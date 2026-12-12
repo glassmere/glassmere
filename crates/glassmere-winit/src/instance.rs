@@ -593,10 +593,13 @@ mod tests {
         let first = claim_in(&dir, "app", &[], &dir);
         assert!(matches!(first, Some(Claim::First(_))));
         drop(first);
-        assert!(
-            matches!(claim_in(&dir, "app", &[], &dir), Some(Claim::First(_))),
-            "a later start is the first again"
-        );
+        // A process another test is spawning holds a copy of the lock file
+        // until it execs, so on Linux the lock can come free a moment after
+        // the drop, and a start that finds it held gives up after three seconds.
+        let again = (0..5)
+            .map(|_| claim_in(&dir, "app", &[], &dir))
+            .find(|claim| matches!(claim, Some(Claim::First(_))));
+        assert!(again.is_some(), "a later start is the first again");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -614,8 +617,17 @@ mod tests {
             .collect();
         let held = |client: &mut TcpStream, wait: Duration| {
             client.set_read_timeout(Some(wait)).unwrap();
+            // A signal handler in the process, a child exiting under another
+            // test, interrupts a read that has a timeout, which answers
+            // nothing: read again.
+            let read = loop {
+                match client.read(&mut [0]) {
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    read => break read,
+                }
+            };
             matches!(
-                client.read(&mut [0]),
+                read,
                 Err(error) if matches!(
                     error.kind(),
                     io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
@@ -673,7 +685,7 @@ mod tests {
     }
 
     #[test]
-    fn port_files_and_names() {
+    fn port_files_are_parsed_and_their_names_are_the_same_in_every_build() {
         assert_eq!(
             parse_port_file(&format!("{HEADER}\n4242\nabc\n")),
             Some((4242, "abc".into()))
@@ -691,8 +703,70 @@ mod tests {
         assert!(file_stem("com.example/App 1").starts_with("glassmere-com.example_App_1-"));
         assert_ne!(file_stem("a/b"), file_stem("a_b"));
         assert_ne!(file_stem("App"), file_stem("app"));
-        assert_eq!(file_stem("App"), file_stem("App"), "the same in every run");
+        // FNV-1a of the exact id, so that a new build finds an old one running.
+        assert_eq!(file_stem("App"), "glassmere-App-a04066ec");
+        assert_eq!(
+            file_stem("com.example.App"),
+            "glassmere-com.example.App-24dafecb"
+        );
         assert_ne!(new_token(), new_token());
+    }
+
+    #[test]
+    fn a_file_written_privately_replaces_the_last_whole_and_leaves_no_partial_one() {
+        let dir = temp_dir("write");
+        let path = dir.join("app.port");
+        write_private(&path, "one").unwrap();
+        write_private(&path, "two").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "two");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_port_file_that_holds_the_token_is_the_users_alone() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = temp_dir("mode");
+        let first = claim_in(&dir, "app", &[], &dir);
+        assert!(matches!(first, Some(Claim::First(_))));
+        let port_file = dir.join(format!("{}.port", file_stem("app")));
+        assert_eq!(fs::metadata(&port_file).unwrap().mode() & 0o777, 0o600);
+        // The token is in it for the one who may read it.
+        let text = fs::read_to_string(&port_file).unwrap();
+        assert!(parse_port_file(&text).is_some(), "{text:?}");
+        drop(first);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_running_listener_refuses_a_wrong_token_and_still_takes_the_right_one() {
+        let dir = temp_dir("live");
+        let Some(Claim::First(first)) = claim_in(&dir, "app", &[], &dir) else {
+            panic!("claimed");
+        };
+        let port = first.listener.local_addr().unwrap().port();
+        let token = first.token.clone();
+        let (taken, arrivals) = std::sync::mpsc::channel();
+        first.serve(move |arrival| taken.send(arrival).is_ok());
+        let wrong = send(
+            port,
+            "not-the-token",
+            &[OsString::from("evil")],
+            Path::new("/"),
+        );
+        assert_eq!(wrong, Sent::NotDelivered);
+        assert!(
+            arrivals.try_recv().is_err(),
+            "nothing reached the application"
+        );
+        let args = [OsString::from("notes.txt")];
+        let right = send(port, &token, &args, Path::new("/work"));
+        assert_eq!(right, Sent::Taken);
+        let arrival = arrivals.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(arrival.args, args);
+        assert_eq!(arrival.directory, Path::new("/work"));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]

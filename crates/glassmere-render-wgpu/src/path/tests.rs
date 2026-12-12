@@ -159,6 +159,19 @@ fn a_miter_past_its_limit_is_bevelled() {
         )
     };
     assert!(area(100.0) > area(4.0) + 5.0);
+    // Past the limit it is the bevel exactly, not a rounded or clipped corner.
+    let bevel = stroked(
+        &spike,
+        &Stroke {
+            join: Join::Bevel,
+            ..solid(2.0)
+        },
+    );
+    assert!(
+        (area(4.0) - bevel).abs() < 0.01,
+        "{} against {bevel}",
+        area(4.0)
+    );
 }
 
 #[test]
@@ -210,21 +223,68 @@ fn a_dash_of_no_length_is_a_dot_with_round_caps() {
     assert!((area - 4.0 * std::f32::consts::PI).abs() < 1.0, "{area}");
 }
 
+/// A square ring from `low` to `high`, wound the other way when `reversed`.
+fn ring(path: &mut Path, low: f32, high: f32, reversed: bool) {
+    let corners = [(low, low), (high, low), (high, high), (low, high)];
+    let order: [usize; 4] = if reversed { [0, 3, 2, 1] } else { [0, 1, 2, 3] };
+    for (step, &corner) in order.iter().enumerate() {
+        let at = Point {
+            x: corners[corner].0,
+            y: corners[corner].1,
+        };
+        if step == 0 {
+            path.move_to(at);
+        } else {
+            path.line_to(at);
+        }
+    }
+    path.close();
+}
+
 #[test]
-fn even_odd_cuts_a_hole_whichever_way_the_inner_ring_winds() {
-    let mut path = square(10.0);
-    path.move_to(Point { x: 2.0, y: 2.0 })
-        .line_to(Point { x: 8.0, y: 2.0 })
-        .line_to(Point { x: 8.0, y: 8.0 })
-        .line_to(Point { x: 2.0, y: 8.0 })
-        .close();
-    let area = |rule| {
-        let mut corners = Vec::new();
-        fill(&path, rule, 1.0, &mut corners);
-        covered(&corners)
-    };
-    assert!((area(FillRule::NonZero) - 100.0).abs() < 0.5);
-    assert!((area(FillRule::EvenOdd) - 64.0).abs() < 0.5);
+fn even_odd_cuts_a_hole_whichever_way_the_rings_wind() {
+    // The outer ring winds +1 or -1: a reversed one is the negative odd case.
+    for (outer_reversed, inner_reversed) in
+        [(false, false), (false, true), (true, false), (true, true)]
+    {
+        let mut path = Path::new();
+        ring(&mut path, 0.0, 10.0, outer_reversed);
+        ring(&mut path, 2.0, 8.0, inner_reversed);
+        let corners = |rule| {
+            let mut corners = Vec::new();
+            fill(&path, rule, 1.0, &mut corners);
+            corners
+        };
+        let case = format!("outer reversed {outer_reversed}, inner reversed {inner_reversed}");
+        let even_odd = corners(FillRule::EvenOdd);
+        assert!((covered(&even_odd) - 64.0).abs() < 0.5, "{case}");
+        // The area alone cannot tell a soft edge from a hard one: the
+        // fringe is the faint corners outside the shape, around the square
+        // and inside the hole.
+        let faint = |inside: fn(Point) -> bool| {
+            even_odd
+                .iter()
+                .any(|&(at, coverage)| coverage == 0.0 && inside(at))
+        };
+        assert!(
+            faint(|at| at.x > 10.0),
+            "no fringe round the square, {case}"
+        );
+        assert!(
+            faint(|at| at.x > 2.0 && at.x < 8.0 && at.y > 2.0 && at.y < 8.0),
+            "no fringe in the hole, {case}"
+        );
+        // Non-zero only cuts the hole when the rings oppose each other.
+        let nonzero = if outer_reversed == inner_reversed {
+            100.0
+        } else {
+            64.0
+        };
+        assert!(
+            (covered(&corners(FillRule::NonZero)) - nonzero).abs() < 0.5,
+            "{case}"
+        );
+    }
 }
 
 fn dashes(lengths: Vec<f32>, offset: f32, cap: Cap) -> Stroke {

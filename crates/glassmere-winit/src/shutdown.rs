@@ -23,30 +23,40 @@ pub(crate) fn end_on_signals(proxy: EventLoopProxy<UserEvent>) {
     let spawned = std::thread::Builder::new()
         .name("glassmere-signals".into())
         .spawn(move || {
-            let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-            let listened = listened(ignored_mask(&status));
-            if listened.is_empty() {
-                return;
-            }
-            let mut signals = match Signals::new(listened) {
-                Ok(signals) => signals,
-                Err(error) => {
-                    tracing::warn!(target: "glassmere", "signals keep their default action: {error}");
-                    return;
-                }
-            };
-            forward(
-                signals.forever(),
+            listen(
+                || (),
                 || proxy.send_event(UserEvent::Terminate).is_ok(),
-                |signal| {
-                    if emulate_default_handler(signal).is_err() {
-                        std::process::exit(128 + signal);
-                    }
-                },
+                die_as_by_default,
             );
         });
     if let Err(error) = spawned {
         tracing::warn!(target: "glassmere", "signals keep their default action: {error}");
+    }
+}
+
+/// Reads the signals this process does not ignore and acts on them as
+/// `forward` says. `registered` runs once they are caught.
+fn listen(registered: impl FnOnce(), end_loop: impl FnMut() -> bool, die: impl FnMut(i32)) {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let listened = listened(ignored_mask(&status));
+    if listened.is_empty() {
+        return;
+    }
+    let mut signals = match Signals::new(listened) {
+        Ok(signals) => signals,
+        Err(error) => {
+            tracing::warn!(target: "glassmere", "signals keep their default action: {error}");
+            return;
+        }
+    };
+    registered();
+    forward(signals.forever(), end_loop, die);
+}
+
+/// Ends the process the way `signal` would have, had it not been caught.
+fn die_as_by_default(signal: i32) {
+    if emulate_default_handler(signal).is_err() {
+        std::process::exit(128 + signal);
     }
 }
 
@@ -89,7 +99,12 @@ fn forward(
 
 #[cfg(test)]
 mod tests {
-    use super::{SIGHUP, SIGINT, SIGTERM, forward, ignored_mask, listened};
+    use super::{
+        SIGHUP, SIGINT, SIGTERM, die_as_by_default, forward, ignored_mask, listen, listened,
+    };
+    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::os::unix::process::ExitStatusExt as _;
+    use std::process::{Command, Stdio};
 
     #[test]
     fn a_signal_started_ignored_stays_ignored() {
@@ -119,5 +134,69 @@ mod tests {
         let mut died = Vec::new();
         forward([SIGTERM], || false, |signal| died.push(signal));
         assert_eq!(died, [SIGTERM]);
+    }
+
+    /// Set in the process that `a_real_signal_ends_the_loop_and_a_second_one_ends_the_process`
+    /// starts, which listens for signals and says what happens to it.
+    const LISTENING: &str = "GLASSMERE_TEST_LISTEN_FOR_SIGNALS";
+
+    fn say(message: &str) {
+        println!("{message}");
+        std::io::stdout().flush().unwrap();
+    }
+
+    #[test]
+    fn a_real_signal_ends_the_loop_and_a_second_one_ends_the_process() {
+        if std::env::var_os(LISTENING).is_some() {
+            // The listener as `end_on_signals` runs it, with the loop that is
+            // asked to end said aloud. A process nobody signals ends alone.
+            std::thread::spawn(|| {
+                std::thread::sleep(std::time::Duration::from_secs(15));
+                std::process::exit(3);
+            });
+            listen(
+                || say("registered"),
+                || {
+                    say("ended");
+                    true
+                },
+                die_as_by_default,
+            );
+            return;
+        }
+        // A signal is the process's own, so it is sent to a process of its
+        // own, which the harness captures nothing of.
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "a_real_signal_ends_the_loop",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(LISTENING, "1")
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let pid = child.id().to_string();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let mut said = |what: &str| {
+            for line in lines.by_ref() {
+                if line.unwrap().ends_with(what) {
+                    return;
+                }
+            }
+            panic!("the process ended before it said {what:?}");
+        };
+        let send = |signal: &str| {
+            let sent = Command::new("kill").args([signal, &pid]).status().unwrap();
+            assert!(sent.success(), "{signal} not sent");
+        };
+        said("registered");
+        send("-TERM");
+        said("ended");
+        // It is still running: the first signal asked the loop to end, and
+        // this one is the one that ends it, by the signal's own default.
+        send("-TERM");
+        let status = child.wait().unwrap();
+        assert_eq!(status.signal(), Some(SIGTERM), "{status:?}");
     }
 }

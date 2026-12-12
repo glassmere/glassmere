@@ -175,7 +175,7 @@ fn form_input() -> Vec<Scenario> {
                             4 => run.key(Key::Tab),
                             _ => run.click(part(&run.context, row, 3)),
                         };
-                        debug_assert!(handled, "step {at}: the input reached no widget");
+                        assert!(handled, "step {at}: the input reached no widget");
                         at += 1;
                         run.frame([]);
                     },
@@ -237,7 +237,7 @@ fn controls_frames() -> Vec<Scenario> {
                         }
                         _ => run.key(Key::Tab),
                     };
-                    debug_assert!(handled, "step {at}: the input reached no widget");
+                    assert!(handled, "step {at}: the input reached no widget");
                     at += 1;
                     run.frame([]);
                 })
@@ -273,7 +273,7 @@ fn applications() -> Vec<Scenario> {
                         4 => run.key(Key::Enter),
                         _ => true,
                     };
-                    debug_assert!(handled, "step {at}: the input reached no widget");
+                    assert!(handled, "step {at}: the input reached no widget");
                     at += 1;
                     run.frame([]);
                 })

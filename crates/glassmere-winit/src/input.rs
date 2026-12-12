@@ -270,7 +270,26 @@ trait ClipboardAccess {
 #[derive(Default)]
 pub(crate) struct HostClipboard {
     system: Option<arboard::Clipboard>,
-    owned: Option<(String, String, Vec<u8>)>,
+    owned: Option<Owned>,
+}
+
+/// The text a copy put on the system clipboard, the format of the private
+/// bytes that went with it, and the bytes.
+type Owned = (String, String, Vec<u8>);
+
+/// What `clip` keeps for this application beside its text.
+fn owned_by(clip: &Clip) -> Option<Owned> {
+    clip.custom
+        .as_ref()
+        .map(|(format, bytes)| (clip.text.clone(), format.clone(), bytes.clone()))
+}
+
+/// The private bytes of `owned` and their format, while `text`, what the
+/// clipboard holds, is still the text they were copied with.
+fn still_ours(owned: Option<&Owned>, text: &str) -> Option<(String, Vec<u8>)> {
+    owned
+        .filter(|(copied, _, _)| copied == text)
+        .map(|(_, format, bytes)| (format.clone(), bytes.clone()))
 }
 
 impl HostClipboard {
@@ -285,10 +304,7 @@ impl HostClipboard {
     /// through this platform layer, so an image wins; anything private stays
     /// here, beside the text that identifies it.
     pub(crate) fn write_clip(&mut self, clip: Clip) {
-        self.owned = clip
-            .custom
-            .as_ref()
-            .map(|(format, bytes)| (clip.text.clone(), format.clone(), bytes.clone()));
+        self.owned = owned_by(&clip);
         #[cfg(feature = "images")]
         if let Some((width, height, pixels)) = clip.image.as_ref().and_then(Image::pixels) {
             let straight = straight_rgba(pixels);
@@ -325,11 +341,7 @@ impl HostClipboard {
         {
             clip.image = Some(image);
         }
-        clip.custom = self
-            .owned
-            .as_ref()
-            .filter(|(copied, _, _)| *copied == text)
-            .map(|(_, format, bytes)| (format.clone(), bytes.clone()));
+        clip.custom = still_ours(self.owned.as_ref(), &text);
         clip
     }
 }
@@ -612,7 +624,10 @@ mod tests {
         assert_eq!(zoom_key(&key("="), ModifiersState::empty()), None);
         assert_eq!(zoom_key(&key("="), primary | ModifiersState::ALT), None);
     }
-    use glassmere_core::{Action, App, AppDriver, Effects, MonospaceMeasurer, Ui};
+    use glassmere_core::{
+        Action, App, AppDriver, CodeEditorOptions, Effects, MonospaceMeasurer, RichDocument,
+        RichEditorOptions, RichOp, TextDocument, TextOp, Ui,
+    };
     use glassmere_scene::Size;
 
     #[derive(Default)]
@@ -694,6 +709,143 @@ mod tests {
             ]
         );
         assert!(events.iter().all(|(level, _)| level == "WARN"));
+    }
+
+    /// A rich editor and a read-only code editor, as the rich text example
+    /// lays them out: both keep their text in a document the application owns.
+    struct Editors {
+        rich: RichDocument,
+        code: TextDocument,
+    }
+
+    #[derive(Clone)]
+    enum Edited {
+        Rich(RichOp),
+        Code(TextOp),
+    }
+
+    impl App for Editors {
+        type Message = Edited;
+
+        fn update(&mut self, message: Edited, effects: &mut Effects<'_, Edited>) {
+            match message {
+                Edited::Rich(op) => self.rich.apply_with(op, effects),
+                Edited::Code(op) => self.code.apply_with(op, effects),
+            }
+        }
+
+        fn view(&self, ui: &mut Ui<'_, Edited>) {
+            ui.rich_editor(
+                &self.rich,
+                RichEditorOptions {
+                    label: "Rich".into(),
+                    ..RichEditorOptions::default()
+                },
+                Edited::Rich,
+            );
+            ui.code_editor(
+                &self.code,
+                CodeEditorOptions {
+                    label: "Code".into(),
+                    read_only: true,
+                    ..CodeEditorOptions::default()
+                },
+                Edited::Code,
+            );
+        }
+    }
+
+    /// What `a_copy_or_cut_key_...` presses: the key as the host maps it and
+    /// executes it, then the frame that lets the application answer.
+    struct Keys {
+        app: Editors,
+        driver: AppDriver<Edited>,
+        context: Context,
+        clipboard: Clipboard,
+    }
+
+    impl Keys {
+        fn frame(&mut self) {
+            self.driver.frame(
+                &mut self.app,
+                &mut self.context,
+                Size::new(600.0, 600.0),
+                &mut MonospaceMeasurer,
+            );
+        }
+
+        fn focus(&mut self, label: &str) {
+            let editor = self
+                .context
+                .snapshots()
+                .into_iter()
+                .find(|node| node.semantics.label == label)
+                .unwrap_or_else(|| panic!("no node labelled {label:?}"))
+                .id;
+            self.context.action(editor, Action::Focus);
+            self.frame();
+        }
+
+        /// Presses the shortcut modifier with `letter`, and returns the text
+        /// that reached the system clipboard, whichever way.
+        fn chord(&mut self, letter: &str) -> Option<String> {
+            let command = pressed(
+                &WinitKey::Character(letter.into()),
+                Some(letter),
+                COMMAND,
+                false,
+                self.context.accepts_text(),
+                false,
+            );
+            if let Some(command) = command {
+                execute(&mut self.context, None, &mut self.clipboard, command);
+            }
+            self.frame();
+            self.context
+                .take_clip()
+                .map(|clip| clip.text)
+                .or_else(|| (self.clipboard.writes > 0).then(|| self.clipboard.text.clone()))
+        }
+    }
+
+    fn keys() -> Keys {
+        let mut keys = Keys {
+            app: Editors {
+                rich: RichDocument::from_markdown("# Notes\n\nsome *rich* text"),
+                code: TextDocument::from_text("# Notes\n\nsome *rich* text"),
+            },
+            driver: AppDriver::new(|| true),
+            context: Context::new(),
+            clipboard: Clipboard::default(),
+        };
+        keys.frame();
+        keys.frame();
+        keys
+    }
+
+    #[test]
+    fn copy_and_cut_keys_reach_the_clipboard_of_an_editor_that_keeps_its_text_in_a_document() {
+        let mut keys = keys();
+        let text = keys.app.rich.plain_text();
+        assert!(text.starts_with("Notes"));
+        keys.focus("Rich");
+        assert_eq!(keys.chord("a"), None, "selecting copies nothing");
+        assert_eq!(keys.chord("c").as_deref(), Some(text.as_str()));
+        assert_eq!(keys.app.rich.plain_text(), text, "a copy leaves it");
+        assert_eq!(keys.chord("x").as_deref(), Some(text.as_str()));
+        assert_eq!(keys.app.rich.plain_text(), "", "a cut takes it");
+    }
+
+    #[test]
+    fn a_read_only_editor_is_copied_by_the_key_and_never_cut() {
+        let mut keys = keys();
+        let text = keys.app.code.text();
+        keys.focus("Code");
+        keys.chord("a");
+        assert_eq!(keys.chord("c").as_deref(), Some(text.as_str()));
+        // Nothing here accepts text, so the cut key is not a cut.
+        assert_eq!(keys.chord("x"), None);
+        assert_eq!(keys.app.code.text(), text);
     }
 
     #[test]
@@ -979,6 +1131,250 @@ mod tests {
     }
 
     #[test]
+    fn premultiplied_pixels_are_made_straight_for_the_platform() {
+        // Opaque pixels are what they were, and a clear one has no colour.
+        assert_eq!(straight_rgba(&[255, 0, 0, 255]), [255, 0, 0, 255]);
+        assert_eq!(straight_rgba(&[0, 0, 0, 0]), [0, 0, 0, 0]);
+        assert_eq!(straight_rgba(&[10, 20, 30, 0]), [0, 0, 0, 0]);
+        // Blue 64 out of alpha 128 is half of it, 128, straight.
+        assert_eq!(straight_rgba(&[0, 0, 64, 128]), [0, 0, 128, 128]);
+        // The division rounds, as 1 out of 2 is 127.5.
+        assert_eq!(straight_rgba(&[1, 0, 0, 2]), [128, 0, 0, 2]);
+        // A channel above its alpha cannot come from a premultiplied pixel
+        // and stays within a byte.
+        assert_eq!(straight_rgba(&[200, 0, 0, 100]), [255, 0, 0, 100]);
+        // Pixels are taken one by one.
+        assert_eq!(
+            straight_rgba(&[255, 0, 0, 255, 0, 0, 64, 128]),
+            [255, 0, 0, 255, 0, 0, 128, 128]
+        );
+    }
+
+    #[test]
+    fn private_bytes_come_back_only_while_the_text_beside_them_is_ours() {
+        let clip = Clip::custom("app/shape", vec![7, 8]).with_text("Shape");
+        let owned = owned_by(&clip);
+        assert_eq!(
+            still_ours(owned.as_ref(), "Shape"),
+            Some(("app/shape".to_owned(), vec![7, 8]))
+        );
+        // Something else copied since: its text is not ours.
+        assert_eq!(still_ours(owned.as_ref(), "something else"), None);
+        assert_eq!(still_ours(owned.as_ref(), "Other"), None);
+        assert_eq!(still_ours(owned.as_ref(), ""), None);
+        // A copy with no private bytes keeps nothing, and replaces what was.
+        assert_eq!(owned_by(&Clip::text("Shape")), None);
+        assert_eq!(still_ours(None, "Shape"), None);
+    }
+
+    fn character(text: &str) -> WinitKey {
+        WinitKey::Character(text.into())
+    }
+
+    #[test]
+    fn the_keys_of_a_code_editor_are_find_replace_cursors_and_formatting() {
+        let command = COMMAND;
+        let none = ModifiersState::empty();
+        let (shift, alt) = (ModifiersState::SHIFT, ModifiersState::ALT);
+        let f3 = WinitKey::Named(NamedKey::F3);
+        assert_eq!(editor_command(&f3, none), Some(EditorCommand::FindNext));
+        assert_eq!(
+            editor_command(&f3, shift),
+            Some(EditorCommand::FindPrevious)
+        );
+        let up = WinitKey::Named(NamedKey::ArrowUp);
+        let down = WinitKey::Named(NamedKey::ArrowDown);
+        assert_eq!(
+            editor_command(&up, command | alt),
+            Some(EditorCommand::AddCursorAbove)
+        );
+        assert_eq!(
+            editor_command(&down, command | alt),
+            Some(EditorCommand::AddCursorBelow)
+        );
+        // An arrow alone, or with only one of the two, moves the caret.
+        assert_eq!(editor_command(&up, command), None);
+        assert_eq!(editor_command(&up, alt), None);
+        for (letter, expected) in [
+            ("f", EditorCommand::Find),
+            ("h", EditorCommand::Replace),
+            ("d", EditorCommand::SelectNextOccurrence),
+            ("b", EditorCommand::ToggleBold),
+            ("i", EditorCommand::ToggleItalic),
+            ("u", EditorCommand::ToggleUnderline),
+            ("e", EditorCommand::ToggleCode),
+        ] {
+            assert_eq!(editor_command(&character(letter), command), Some(expected));
+            // Shift makes the letter a capital, which is the same key.
+            assert_eq!(
+                editor_command(&character(&letter.to_uppercase()), command | shift),
+                Some(expected)
+            );
+            // The letter alone types, and Alt makes it something else.
+            assert_eq!(editor_command(&character(letter), none), None);
+            assert_eq!(editor_command(&character(letter), command | alt), None);
+        }
+        assert_eq!(
+            editor_command(&character("x"), command | shift),
+            Some(EditorCommand::ToggleStrikethrough)
+        );
+        // Cut is the clipboard's and not an editor command.
+        assert_eq!(editor_command(&character("x"), command), None);
+        assert_eq!(editor_command(&character("q"), command), None);
+    }
+
+    /// The text edit a press of `key` with `modifiers` comes to in a text
+    /// field, if it is one.
+    fn edit_in_a_field(key: NamedKey, modifiers: ModifiersState) -> Option<TextEdit> {
+        match pressed(&WinitKey::Named(key), None, modifiers, false, true, false) {
+            Some(Command::Input(Event::Text(edit))) => Some(edit),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn the_word_modifier_moves_and_deletes_by_the_word() {
+        let word = if cfg!(target_os = "macos") {
+            ModifiersState::ALT
+        } else {
+            ModifiersState::CONTROL
+        };
+        let shift = ModifiersState::SHIFT;
+        assert!(matches!(
+            edit_in_a_field(NamedKey::ArrowLeft, word),
+            Some(TextEdit::Move {
+                direction: TextMove::Left,
+                select: false,
+                word: true
+            })
+        ));
+        assert!(matches!(
+            edit_in_a_field(NamedKey::ArrowRight, word | shift),
+            Some(TextEdit::Move {
+                direction: TextMove::Right,
+                select: true,
+                word: true
+            })
+        ));
+        assert!(matches!(
+            edit_in_a_field(NamedKey::Backspace, word),
+            Some(TextEdit::Backspace { word: true })
+        ));
+        assert!(matches!(
+            edit_in_a_field(NamedKey::Delete, word),
+            Some(TextEdit::Delete { word: true })
+        ));
+        // Without the modifier an arrow is a key for the widget, which moves
+        // the caret by a character itself.
+        for key in [NamedKey::ArrowLeft, NamedKey::Backspace, NamedKey::Delete] {
+            assert!(edit_in_a_field(key, ModifiersState::empty()).is_none());
+        }
+        // Outside a field there is no word to move over.
+        let outside = pressed(
+            &WinitKey::Named(NamedKey::ArrowLeft),
+            None,
+            word,
+            false,
+            false,
+            false,
+        );
+        assert!(matches!(
+            outside,
+            Some(Command::Input(Event::KeyDown {
+                key: Key::ArrowLeft,
+                ..
+            }))
+        ));
+    }
+
+    #[test]
+    fn the_command_modifier_with_home_and_end_goes_to_the_ends_of_the_document() {
+        let command = ModifiersState::CONTROL;
+        if cfg!(target_os = "macos") {
+            // Command+arrows are the platform's there; Control+Home is a key.
+            assert!(edit_in_a_field(NamedKey::Home, command).is_none());
+            return;
+        }
+        assert!(matches!(
+            edit_in_a_field(NamedKey::Home, command),
+            Some(TextEdit::Move {
+                direction: TextMove::DocumentStart,
+                select: false,
+                word: false
+            })
+        ));
+        assert!(matches!(
+            edit_in_a_field(NamedKey::End, command | ModifiersState::SHIFT),
+            Some(TextEdit::Move {
+                direction: TextMove::DocumentEnd,
+                select: true,
+                word: false
+            })
+        ));
+        // Another key with the word modifier reaches the widget as a key,
+        // with the modifiers held.
+        let up = WinitKey::Named(NamedKey::ArrowUp);
+        assert!(matches!(
+            pressed(&up, None, command, false, true, false),
+            Some(Command::Input(Event::KeyDown {
+                key: Key::ArrowUp,
+                modifiers,
+                ..
+            })) if modifiers.control
+        ));
+    }
+
+    #[test]
+    fn a_text_field_takes_cut_paste_and_redo_by_their_letters() {
+        let command = COMMAND;
+        let in_a_field = |letter: &str, modifiers| {
+            pressed(
+                &character(letter),
+                Some(letter),
+                modifiers,
+                false,
+                true,
+                false,
+            )
+        };
+        assert!(matches!(in_a_field("x", command), Some(Command::Cut)));
+        assert!(matches!(in_a_field("v", command), Some(Command::Paste)));
+        assert!(matches!(
+            in_a_field("y", command),
+            Some(Command::Input(Event::Text(TextEdit::Redo)))
+        ));
+        assert!(matches!(
+            in_a_field("a", command),
+            Some(Command::Input(Event::Text(TextEdit::SelectAll)))
+        ));
+        assert!(matches!(in_a_field("c", command), Some(Command::Copy)));
+        // A capital is the same shortcut.
+        assert!(matches!(
+            in_a_field("V", command | ModifiersState::SHIFT),
+            Some(Command::Paste)
+        ));
+        // A letter that is no shortcut types nothing while the modifier is held.
+        assert!(in_a_field("q", command).is_none());
+    }
+
+    #[test]
+    fn the_super_key_and_control_characters_type_nothing() {
+        let typed = |text: &str, modifiers| {
+            matches!(
+                pressed(&character(text), Some(text), modifiers, false, true, false),
+                Some(Command::Input(Event::Text(TextEdit::Insert(_))))
+            )
+        };
+        assert!(typed("q", ModifiersState::empty()));
+        // Super is the platform's own and leaves the letter to it.
+        assert!(!typed("q", ModifiersState::SUPER));
+        // What the key sends for a control character is not text.
+        assert!(!typed("\u{7f}", ModifiersState::empty()));
+        assert!(!typed("a\nb", ModifiersState::empty()));
+        assert!(!typed("", ModifiersState::empty()));
+    }
+
+    #[test]
     fn window_reactivation_restores_live_input_without_restarting_composition() {
         let mut context = Context::new();
         let mut field = Field {
@@ -1009,8 +1405,11 @@ mod tests {
 mod clipboard_tests {
     use super::*;
 
-    /// Takes over the system clipboard, so it is opt-in:
-    /// `cargo test -p glassmere-winit --features images -- --ignored`.
+    /// The round trip through the platform's own clipboard, which is all that
+    /// is left to it: `straight_rgba` and the rule for private bytes have unit
+    /// tests of their own. It takes over the system clipboard, so it is
+    /// opt-in: `cargo test -p glassmere-winit --features images -- --ignored`.
+    /// Under `xvfb-run` it takes over only the clipboard of that X server.
     #[test]
     #[ignore = "writes to the system clipboard"]
     fn an_image_and_private_bytes_survive_a_round_trip_through_the_platform() {

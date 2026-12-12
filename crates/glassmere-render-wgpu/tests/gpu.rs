@@ -399,8 +399,11 @@ fn pixel_snapshot_matches_reference_with_bundled_font() {
     });
 }
 
-/// Compares `actual`, `width` by `height` pixels, with the reference picture, or
-/// writes the reference when `UPDATE_SNAPSHOTS` is set or there is none.
+/// Compares `actual`, `width` by `height` pixels, with the reference picture:
+/// no channel may be more than 4 levels off, which the adapters tried (an
+/// NVIDIA GPU and Mesa's lavapipe) are within 1 of; a missing or moved glyph
+/// is far more. Writes the reference when `UPDATE_SNAPSHOTS` is set or there
+/// is none.
 fn assert_matches_reference(actual: &[u8], width: usize, height: usize) {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots");
     let reference = dir.join("reference.rgba");
@@ -426,16 +429,15 @@ fn assert_matches_reference(actual: &[u8], width: usize, height: usize) {
         );
     };
     assert_eq!(expected.len(), actual.len(), "reference size changed");
-    let close = expected
+    let worst = expected
         .iter()
         .zip(actual)
-        .filter(|(a, b)| a.abs_diff(**b) <= 2)
-        .count();
-    let ratio = close as f64 / actual.len() as f64;
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap_or(0);
     assert!(
-        ratio >= 0.995,
-        "{:.2}% of channels within tolerance; set UPDATE_SNAPSHOTS=1 if the change is intended",
-        ratio * 100.0
+        worst <= 4,
+        "a channel is {worst} levels off the reference; set UPDATE_SNAPSHOTS=1 if the change is intended"
     );
 }
 
@@ -1353,6 +1355,12 @@ fn profiled_frames_report_gpu_pass_times_where_the_adapter_has_timestamps() {
         gpu.render(1.0, &scene, frame == 0);
     }
     if !gpu.renderer.timestamps_supported() {
+        // Mesa's lavapipe, which the CI job runs on, has them: there a pass
+        // without them would leave the timestamp path untested.
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "the adapter has no TIMESTAMP_QUERY, so no GPU time was measured"
+        );
         println!("timestamp path: adapter has no TIMESTAMP_QUERY, no GPU times");
         assert!(gpu.renderer.gpu_profile().is_none());
         assert_eq!(gpu.renderer.stats().memory.profiling, 0);
@@ -1999,6 +2007,15 @@ fn shadow_blurs_around_its_rectangle_and_ends_three_deviations_out() {
     let near = grey(&pixels, 64, 86);
     assert!(near > grey(&pixels, 64, 64) && near < 240, "{near}");
     assert!(near < grey(&pixels, 64, 94));
+    // And it fades over the deviation of 6, not faster or slower: past the
+    // edge of the rectangle (at 84) the blurred edge is the Gaussian's tail,
+    // 1 - cdf(d / 6) of the black, blended in linear light and shown in sRGB.
+    // That is about 213 at 2.5 px and 239 at 6.5 px; a deviation of 3 gives 231
+    // and 252 there, and one of 12, 201 and 219.
+    for (y, shown) in [(86, 213), (90, 239)] {
+        let got = grey(&pixels, 64, y);
+        assert!(got.abs_diff(shown) <= 6, "at {y}: {got}, not about {shown}");
+    }
     assert!(grey(&pixels, 64, 94) <= grey(&pixels, 64, 100));
     // Three standard deviations out the Gaussian is spent; nothing is drawn
     // past it, and the corners of the target never hear about it.
@@ -2021,6 +2038,25 @@ fn shadow_blurs_around_its_rectangle_and_ends_three_deviations_out() {
         );
     }
     assert!(grey(&moved, 42, 64) > grey(&pixels, 42, 64) + 20);
+
+    // The corners follow the radius: rounded to a circle, the rectangle's
+    // corner is further from the shadow than the square one's.
+    let round = gpu.render(
+        1.0,
+        &[Primitive::Shadow {
+            rect: rect(44.0, 44.0, 40.0, 40.0),
+            radius: 20.0,
+            color: Color(0, 0, 0, 255),
+            blur: 6.0,
+            spread: 0.0,
+            offset: point(0.0, 0.0),
+            inset: false,
+        }],
+        true,
+    );
+    // The corner pixel is 184 for the square shadow and 226 for the round one.
+    assert!(grey(&round, 47, 47) > grey(&pixels, 47, 47) + 30);
+    assert!(grey(&round, 64, 64) < 20, "{}", grey(&round, 64, 64));
 }
 
 /// An inset shadow is the same blur inverted: the inside edge darkens, the

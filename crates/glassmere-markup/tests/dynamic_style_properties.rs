@@ -73,6 +73,40 @@ fn a_known_dynamic_style_property_parses_and_applies() {
     assert!(harness.context().style_warnings().is_empty());
 }
 
+/// What a button shows with `property`, the pointer over it or not: the
+/// drawing and the layout.
+fn drawn(data: &str, property: &str, hover: bool) -> (String, String) {
+    let mut harness = show(&format!(
+        "data {{ {data} }}\ncolumn {{ button \"x\" {{ {property} }} }}"
+    ));
+    assert!(harness.context().style_warnings().is_empty(), "{property}");
+    if hover {
+        let label = harness.by_label("x");
+        harness.hover(label);
+    }
+    (harness.snapshot_scene(), harness.snapshot_layout())
+}
+
+#[test]
+fn a_dynamic_style_property_does_what_the_fixed_one_does() {
+    // The property, the value it reads and the same value written out.
+    for (property, data, fixed, hover) in [
+        ("background", "\"#12ab34\"", "#12ab34", false),
+        ("hover.background", "\"#12ab34\"", "#12ab34", true),
+        ("padding", "7", "7", false),
+        ("font-size", "30", "30", false),
+        ("opacity", "0.5", "0.5", false),
+        ("radius", "9", "9", false),
+        ("border", "\"3 #12ab34\"", "3 #12ab34", false),
+    ] {
+        let plain = drawn("", "", hover);
+        let written = drawn("", &format!("{property}: {fixed}"), hover);
+        let read = drawn(&format!("v: {data}"), &format!("{property}: {{v}}"), hover);
+        assert_ne!(written, plain, "{property} has an effect to compare");
+        assert_eq!(read, written, "{property}");
+    }
+}
+
 #[test]
 fn a_dynamic_value_the_style_refuses_is_reported_with_its_line() {
     let cases = [

@@ -243,9 +243,13 @@ mod tests {
                 .bounds
         }
 
-        /// Focuses the editor labelled `label`, presses Ctrl+A and then Ctrl+C,
-        /// or Ctrl+X with `cut`, and returns the text the host would write to
-        /// the system clipboard.
+        /// Focuses the editor labelled `label`, selects all and asks for a
+        /// copy, or a cut with `cut`, as the host does for Ctrl+A and Ctrl+C
+        /// or Ctrl+X, and returns the text the host would write to the system
+        /// clipboard. The keys themselves are `glassmere-winit`'s, whose tests
+        /// press them at these two kinds of editor: Ctrl+X in the read-only
+        /// pane is no cut there, so this asks for what the keys never do to
+        /// show that the document would not take it.
         fn copy(&mut self, label: &str, cut: bool) -> Option<String> {
             let editor = self
                 .context

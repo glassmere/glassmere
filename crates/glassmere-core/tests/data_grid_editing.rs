@@ -841,6 +841,20 @@ fn committing_with_enter_or_tab_keeps_the_body_still_until_the_cursor_leaves_the
     app.key(Key::F2);
     assert!(app.editor_shows(10));
     assert_eq!(app.offset(), 200.0);
+
+    // From the last whole row, Enter moves the cursor to row 15, which is cut
+    // by the edge: the body follows it, by as much as shows the row.
+    app.key(Key::Escape);
+    app.click(app.cell_centre(14, 0));
+    app.key(Key::F2);
+    app.retype("Hedy");
+    app.key(Key::Enter);
+    assert_eq!(app.model().rows[14].name, "Hedy");
+    assert_eq!(app.selected(), Some(ItemId(15)));
+    assert_eq!(app.offset(), 224.0, "row 15 ends at the bottom edge");
+    app.key(Key::F2);
+    assert!(app.editor_shows(15));
+    assert_eq!(app.offset(), 224.0);
 }
 
 #[test]

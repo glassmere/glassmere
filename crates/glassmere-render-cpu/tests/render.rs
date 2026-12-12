@@ -1028,7 +1028,6 @@ fn a_shadow_falls_around_its_rectangle_and_an_inset_one_stays_inside() {
 fn an_image_source_or_a_shadow_that_is_not_a_number_draws_nothing() {
     let mut renderer = renderer();
     let blank = render(&mut renderer, 1.0, vec![]);
-    let (nan, inf) = (f32::NAN, f32::INFINITY);
     let image = |image: Image, source: Rect| Primitive::Image {
         rect: rect(8.0, 8.0, 32.0, 32.0),
         image,
@@ -1056,26 +1055,34 @@ fn an_image_source_or_a_shadow_that_is_not_a_number_draws_nothing() {
         offset: at(0.0, 0.0),
         inset,
     };
-    let primitives = [
-        image(four(), rect(nan, 0.0, 1.0, 1.0)),
-        image(four(), rect(0.0, nan, 1.0, 1.0)),
-        image(four(), rect(0.0, 0.0, nan, 1.0)),
-        image(four(), rect(inf, 0.0, 1.0, 1.0)),
-        image(Image::from_vector(Probe), rect(nan, 0.0, 5.0, 5.0)),
-        shadow(card, 3.0, at(0.0, nan), false),
-        shadow(card, 3.0, at(0.0, nan), true),
-        shadow(card, 3.0, at(nan, 0.0), false),
-        shadow(card, 0.0, at(0.0, nan), false),
-        shadow(card, 3.0, at(0.0, inf), false),
-        shadow(rect(8.0, nan, 48.0, 48.0), 3.0, at(0.0, 0.0), false),
-        rounded(nan, 0.0, false),
-        rounded(nan, 0.0, true),
-        rounded(4.0, nan, false),
-        rounded(4.0, nan, true),
-    ];
-    for primitive in primitives {
-        let scene = vec![primitive.clone()];
-        assert_eq!(render(&mut renderer, 1.0, scene), blank, "{primitive:?}");
+    // `nan` and `inf` stand in for the numbers that are not, or not finite.
+    let primitives = |nan: f32, inf: f32| {
+        [
+            image(four(), rect(nan, 0.0, 1.0, 1.0)),
+            image(four(), rect(0.0, nan, 1.0, 1.0)),
+            image(four(), rect(0.0, 0.0, nan, 1.0)),
+            image(four(), rect(inf, 0.0, 1.0, 1.0)),
+            image(Image::from_vector(Probe), rect(nan, 0.0, 5.0, 5.0)),
+            shadow(card, 3.0, at(0.0, nan), false),
+            shadow(card, 3.0, at(0.0, nan), true),
+            shadow(card, 3.0, at(nan, 0.0), false),
+            shadow(card, 0.0, at(0.0, nan), false),
+            shadow(card, 3.0, at(0.0, inf), false),
+            shadow(rect(8.0, nan, 48.0, 48.0), 3.0, at(0.0, 0.0), false),
+            rounded(nan, 0.0, false),
+            rounded(nan, 0.0, true),
+            rounded(4.0, nan, false),
+            rounded(4.0, nan, true),
+        ]
+    };
+    let bad = primitives(f32::NAN, f32::INFINITY);
+    // The same primitives with numbers in place of them: each draws.
+    let good = primitives(1.0, 1.0);
+    for (bad, good) in bad.into_iter().zip(good) {
+        let scene = vec![bad.clone()];
+        assert_eq!(render(&mut renderer, 1.0, scene), blank, "{bad:?}");
+        let scene = vec![good.clone()];
+        assert_ne!(render(&mut renderer, 1.0, scene), blank, "{good:?}");
     }
 }
 
@@ -1338,7 +1345,13 @@ fn a_closed_line_is_joined_at_its_ends_not_capped() {
             ..Stroke::default()
         },
     );
-    // A square cap would reach 4 past the end; a bevel does not.
+    // The line is drawn, to its ends.
+    let ink = [0, 0, 255, 255];
+    assert_near(pixel(&pixels, 32, 32), ink);
+    assert_near(pixel(&pixels, 17, 32), ink);
+    assert_near(pixel(&pixels, 47, 32), ink);
+    // A square cap would reach 4 past either end; a bevel does not.
+    assert_near(pixel(&pixels, 14, 32), WHITE);
     assert_near(pixel(&pixels, 50, 32), WHITE);
 }
 

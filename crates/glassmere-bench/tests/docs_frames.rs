@@ -141,9 +141,9 @@ fn the_table_the_tree_and_the_source_open_declaring_and_then_idle() {
     opens_declaring_then_idles(Source::new(1_000));
 }
 
-/// The scenarios that send input assert, in a debug build, that each step of
-/// it reached a widget; `cargo bench` runs a scenario once in a test, so this
-/// takes two cycles of each.
+/// The scenarios that send input assert that each step of it reached a
+/// widget, in every build; `cargo bench` runs a scenario once in a test, so
+/// this takes two cycles of each.
 #[test]
 fn every_input_of_the_interaction_scenarios_reaches_a_widget() {
     for scenario in scenarios().into_iter().filter(|scenario| {

@@ -132,9 +132,9 @@ pub struct NumberOptions {
     /// committed values snap to (counted from `min`, or from zero without
     /// one). Zero or less disables snapping.
     pub step: f64,
-    /// Digits after the decimal point. `None` shows the fewest that write
-    /// `step` exactly, at most nine: a step that needs more, or is below 1e-9,
-    /// gets nine, and a step of zero gets none.
+    /// Digits after the decimal point, at most a hundred are shown. `None`
+    /// shows the fewest that write `step` exactly, at most nine: a step that
+    /// needs more, or is below 1e-9, gets nine, and a step of zero gets none.
     pub decimals: Option<usize>,
     /// Shown after the number, such as `" px"`; typing it is optional.
     pub suffix: String,
@@ -183,7 +183,8 @@ impl NumberOptions {
     }
 
     /// Sets the number of digits shown after the decimal separator, instead of
-    /// the fewest that write the step exactly (at most nine).
+    /// the fewest that write the step exactly (at most nine). At most a
+    /// hundred are shown.
     pub fn decimals(mut self, decimals: usize) -> Self {
         self.decimals = Some(decimals);
         self
@@ -222,20 +223,25 @@ impl NumberOptions {
     }
 
     fn places(&self) -> usize {
-        self.decimals.unwrap_or_else(|| {
-            // The fewest digits that write the step exactly, up to nine. A
-            // step that rounds to nothing at some count of digits is not
-            // written by it: only a step of zero gets none.
-            if self.step == 0.0 {
-                return 0;
-            }
-            (0..9)
-                .find(|places| {
-                    let scaled = self.step.abs() * 10f64.powi(*places);
-                    scaled.round() >= 1.0 && (scaled - scaled.round()).abs() < 1e-9
-                })
-                .unwrap_or(9) as usize
-        })
+        // `format!` panics past 65535 digits, and markup reads `1 / 0` as
+        // `usize::MAX`; a number has no use for a hundred.
+        const MOST: usize = 100;
+        self.decimals
+            .unwrap_or_else(|| {
+                // The fewest digits that write the step exactly, up to nine. A
+                // step that rounds to nothing at some count of digits is not
+                // written by it: only a step of zero gets none.
+                if self.step == 0.0 {
+                    return 0;
+                }
+                (0..9)
+                    .find(|places| {
+                        let scaled = self.step.abs() * 10f64.powi(*places);
+                        scaled.round() >= 1.0 && (scaled - scaled.round()).abs() < 1e-9
+                    })
+                    .unwrap_or(9) as usize
+            })
+            .min(MOST)
     }
 
     /// Clamps to the range, snaps to the step and drops floating-point dust:
