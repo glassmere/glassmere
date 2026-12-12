@@ -3,9 +3,10 @@
 
 mod support;
 
-use glassmere_core::{Context, MonospaceMeasurer, NodeSnapshot, Role, Style};
-use glassmere_devtools::{ExportStatus, Inspector, InspectorModel, Recorder, Tab};
+use glassmere_core::{Context, Length, MonospaceMeasurer, NodeSnapshot, Role, Store, Style};
+use glassmere_devtools::{ExportStatus, GpuSnapshot, Inspector, InspectorModel, Recorder, Tab};
 use glassmere_scene::{Primitive, Size};
+use std::time::Duration;
 use support::Shown;
 
 const TARGET: Size = Size::new(400.0, 300.0);
@@ -129,6 +130,64 @@ fn a_diagnostic_title_wider_than_its_button_ends_with_an_ellipsis_and_is_in_a_to
     assert!(text.ends_with('\u{2026}'), "{text}");
 }
 
+/// A model with something on every tab: nodes, a layer, a store with a value
+/// derived from another, events, frames, a GPU report and a diagnostic.
+fn full_model() -> InspectorModel {
+    let store = Store::new();
+    let celsius = store.signal("celsius", 20i32);
+    let read = celsius.clone();
+    let fahrenheit = store.memo("fahrenheit", move || read.get() * 9 / 5 + 32);
+    let mut context = Context::new();
+    context.set_diagnostics(true);
+    let mut recorder = Recorder::new(16);
+    for frame in 0..4 {
+        celsius.set(20 + frame);
+        let stats = context.run(TARGET, &mut MonospaceMeasurer, |ui| {
+            ui.observe(&store);
+            ui.keyed("page", |ui| {
+                ui.column(Style::default(), |ui| {
+                    ui.keyed("reading", |ui| ui.label(format!("{}", fahrenheit.get())));
+                    ui.keyed("faded", |ui| {
+                        ui.container(
+                            Style::default()
+                                .width(Length::Px(120.0))
+                                .height(Length::Px(40.0))
+                                .opacity(0.5),
+                            |ui| {
+                                ui.keyed("inside", |ui| ui.label("Faded"));
+                            },
+                        );
+                    });
+                    ui.keyed("nameless", |ui| ui.button(""));
+                });
+            });
+        });
+        recorder.frame(
+            stats,
+            Duration::from_micros(500),
+            Duration::from_micros(900),
+        );
+        recorder.event(1, format!("Event {frame}"), frame % 2 == 0);
+        recorder.gpu(
+            GpuSnapshot {
+                adapter: "Test adapter (Dx12)".into(),
+                timestamps: true,
+                passes: vec![("main".into(), Duration::from_micros(1500))],
+                draw_calls: 12,
+                quads: 340,
+                text_batches: 3,
+                render_passes: 2,
+                memory: vec![("Buffers".into(), 1 << 20), ("Layers".into(), 3 << 20)],
+                memory_peak: 8 << 20,
+                driver: Some((64 << 20, 96 << 20)),
+                ..GpuSnapshot::default()
+            },
+            None,
+        );
+    }
+    InspectorModel::capture(&context, "Target", TARGET, &recorder)
+}
+
 #[test]
 fn the_tab_panel_ends_inside_the_window_for_every_tab() {
     // 400 px wraps the Frames summary onto more lines than 760 does, and a
@@ -141,8 +200,9 @@ fn the_tab_panel_ends_inside_the_window_for_every_tab() {
         (400.0, 820.0, true),
     ] {
         for tab in ALL_TABS {
-            let mut model =
-                InspectorModel::capture(&Context::new(), "Target", TARGET, &Recorder::new(1));
+            let mut model = full_model();
+            assert!(!model.state.is_empty() && !model.layers.is_empty());
+            assert!(!model.diagnostics.is_empty() && model.gpu.is_some());
             if exported {
                 model.export = Some(ExportStatus::Written("exports/frames.csv".into()));
             }
@@ -158,6 +218,15 @@ fn the_tab_panel_ends_inside_the_window_for_every_tab() {
                 bounds.y + bounds.height <= height - 12.0 + 0.5,
                 "{tab:?} at {width}x{height}, exported {exported}: {bounds:?}"
             );
+            if tab == Tab::Scene {
+                // The layers take what the memory lines leave, not nothing.
+                let layers = shown
+                    .context
+                    .find(&["inspector", "tabs", "$panel", "scene", "layers"])
+                    .expect("the layers");
+                let room = shown.context.node(layers).unwrap().bounds.height;
+                assert!(room >= 60.0, "{width}x{height}: {room}");
+            }
         }
     }
 }
