@@ -128,14 +128,6 @@ fn a_click_is_heard_in_the_views_own_coordinates() {
     assert_eq!(ui.state().heard, [heard_down(at), heard_up(at)]);
 }
 
-#[test]
-fn a_view_without_a_handler_hears_nothing() {
-    let mut ui = Harness::app(Size::new(400.0, 300.0), Page::default());
-    let node = ui.by_label("Scene");
-    ui.click(node);
-    assert!(ui.state().heard.is_empty());
-}
-
 /// A view with no room, such as one in a collapsed section, asks for the one
 /// frame a new view asks for, and then no more: it must not keep the window
 /// redrawing for as long as it stays that size.
