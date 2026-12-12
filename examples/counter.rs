@@ -296,6 +296,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         app,
     )?;
+    if smoke {
+        println!("COUNTER_SMOKE_OK");
+    }
     Ok(())
 }
 

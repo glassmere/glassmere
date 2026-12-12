@@ -82,9 +82,9 @@ try {
 
     # Windows asks the window itself where its maximize button is, and only
     # an answer of HTMAXBUTTON (9) makes it offer the snap layouts there. The
-    # close button answers HTCLOSE (20).
+    # minimize button answers HTMINBUTTON (8) and the close button HTCLOSE (20).
     $handle = [IntPtr]$window.Current.NativeWindowHandle
-    foreach ($pair in @(@{ Name = 'Maximize'; Want = 9 }, @{ Name = 'Close'; Want = 20 })) {
+    foreach ($pair in @(@{ Name = 'Minimize'; Want = 8 }, @{ Name = 'Maximize'; Want = 9 }, @{ Name = 'Close'; Want = 20 })) {
         $condition = New-Object System.Windows.Automation.PropertyCondition -ArgumentList @(
             [System.Windows.Automation.AutomationElement]::NameProperty, $pair.Name)
         $button = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)

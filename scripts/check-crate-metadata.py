@@ -14,6 +14,7 @@ Run from anywhere:
     python3 scripts/check-crate-metadata.py
 """
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -32,8 +33,12 @@ failures = []
 
 def check_links(label, text):
     """Reports each link that crates.io or docs.rs would send to a 404."""
-    for target in re.findall(r"\]\(([^)\s]+)", text) + re.findall(
-        r'(?:href|src)="([^"]+)"', text
+    # Code is not rendered as links, but a reference definition is one.
+    text = re.sub(r"^(```|~~~).*?^\1", "", text, flags=re.M | re.S)
+    for target in (
+        re.findall(r"\]\(([^)\s]+)", text)
+        + re.findall(r'(?:href|src)="([^"]+)"', text)
+        + re.findall(r"^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)", text, flags=re.M)
     ):
         if not re.match(r"(https?://|mailto:|#)", target):
             failures.append(
@@ -70,11 +75,12 @@ for package in metadata["packages"]:
         failures.append(f"{name}: {path} does not exist")
         continue
     text = path.read_text(encoding="utf-8")
-    if f"# {name}" not in text:
-        failures.append(f"{name}: README.md does not start with the crate's name")
+    first = next((line for line in text.splitlines() if line.strip()), "")
+    if not re.match(rf"#\s+{re.escape(name)}(?![\w-])", first):
+        failures.append(f"{name}: README.md does not start with the heading `# {name}`")
     if "```" not in text:
         failures.append(f"{name}: README.md has no usage snippet")
-    if "docs.rs/" + name not in text:
+    if not re.search(rf"docs\.rs/{re.escape(name)}(?![\w-])", text):
         failures.append(f"{name}: README.md does not link its docs.rs page")
     check_links(f"{name}: README.md", text)
     license_file = directory / "LICENSE"
@@ -113,8 +119,8 @@ for package in metadata["packages"]:
         )
 
 # Dependabot opens its pull requests against `target-branch`, and a branch that
-# is gone (a release that was merged) stops it without a word. Skipped without
-# a network or an `origin`.
+# is gone (a release that was merged) stops it without a word. Without a network
+# or an `origin` it is skipped on a machine, and fails in CI, which has both.
 try:
     heads = subprocess.run(
         ["git", "ls-remote", "--heads", "origin"],
@@ -126,7 +132,11 @@ try:
 except subprocess.TimeoutExpired:
     heads = None
 if heads is None or heads.returncode != 0:
-    print("skipped: Dependabot target branches (origin could not be read)")
+    unread = "Dependabot target branches could not be checked: origin could not be read"
+    if os.environ.get("CI"):
+        failures.append(unread)
+    else:
+        print(f"skipped: {unread}")
 else:
     existing = {line.split("refs/heads/", 1)[1] for line in heads.stdout.splitlines()}
     configuration = (root / ".github/dependabot.yml").read_text(encoding="utf-8")
