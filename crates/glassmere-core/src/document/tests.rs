@@ -743,6 +743,7 @@ fn regex_matches_are_char_ranges_and_may_cross_line_breaks() {
     assert!(document.find_all_regex("^$", true).unwrap().is_empty());
 }
 
+#[cfg(feature = "regex")]
 #[test]
 fn a_regex_search_can_ignore_case() {
     let document = TextDocument::from_text("foo Foo FOO bar");
