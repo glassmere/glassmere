@@ -27,7 +27,7 @@ for (path, result) in loader.finished() {
 }
 ```
 
-Files are untrusted, so decoding is bounded: a file is at most 256 MiB, a raster image is at most 16384 pixels along a side and 256 MiB decoded (counted as at least 4 bytes a pixel), an SVG file is at most 16 MiB and 32 elements deep and is rasterized within the same side and byte limits, and a file over a limit, or one a decoder panics on, is an `Err` while the loader goes on with the next file.
+Files are untrusted, so decoding is bounded: a file is at most 256 MiB, a raster image is at most 16384 pixels along a side and 256 MiB decoded (counted as at least 4 bytes a pixel), an SVG file is at most 16 MiB and 32 elements deep (an element counts a pattern, mask, clip path, filter, marker, `use` target or SVG image it uses as nested in it) and is rasterized within the same side and byte limits, and a file over a limit, or one a decoder panics on, is an `Err` while the loader goes on with the next file.
 
 The facade exposes this as `glassmere::image` (feature `images`, on by default) and `Ui::image_file` for the common case.
 
