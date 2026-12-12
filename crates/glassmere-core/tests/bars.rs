@@ -199,15 +199,88 @@ fn panel(_: &State, ui: &mut Ui<'_, Msg<State>>) {
             ui.keyed("other", |ui| ui.button("Other"));
         });
     });
+    ui.keyed("outside", |ui| ui.button("Outside"));
 }
 
 #[test]
 fn a_toolbar_command_belongs_to_the_panel_around_it() {
     let mut app = Driven::new(ROOT, State::default(), panel);
+    let save = Shortcut::primary('s');
+    // Nothing has the focus, and then what is outside the panel has it.
+    assert!(!app.context.event(Event::Shortcut(save.clone())));
+    let outside = app.context.find(&["outside"]).unwrap();
+    assert!(app.context.action(outside, glassmere_core::Action::Focus));
+    app.frame();
+    assert!(!app.context.event(Event::Shortcut(save.clone())));
+    app.frame();
+    assert_eq!(app.state().saved, 0, "outside the panel");
     let other = app.context.find(&["panel", "other"]).unwrap();
     assert!(app.context.action(other, glassmere_core::Action::Focus));
     app.frame();
-    assert!(app.context.event(Event::Shortcut(Shortcut::primary('s'))));
+    assert!(app.context.event(Event::Shortcut(save)));
     app.frame();
     assert_eq!(app.state().saved, 1);
+}
+
+/// Two toolbars with `s` in two panels, or twice in one.
+fn panels(count: usize) -> impl Fn(&State, &mut Ui<'_, Msg<State>>) {
+    move |_, ui| {
+        for index in 0..count {
+            ui.keyed(format!("panel-{index}"), |ui| {
+                ui.focus_scope(FocusScope::default(), Style::default(), |ui| {
+                    ui.toolbar(|ui| {
+                        let save = Command {
+                            scoped: true,
+                            ..Command::with_id("save", "Save", Some(Shortcut::primary('s')))
+                        };
+                        ui.tool_button(&save, act(|s: &mut State| s.saved += 1));
+                    });
+                    ui.keyed("other", |ui| ui.button("Other"));
+                });
+            });
+        }
+    }
+}
+
+#[test]
+fn two_panels_may_bind_the_same_keys_and_each_hears_its_own() {
+    let mut app = Driven::new(ROOT, State::default(), panels(2));
+    for (index, expected) in [(0, 1), (1, 2)] {
+        let other = app
+            .context
+            .find(&[&format!("panel-{index}"), "other"])
+            .unwrap();
+        assert!(app.context.action(other, glassmere_core::Action::Focus));
+        app.frame();
+        assert!(app.context.event(Event::Shortcut(Shortcut::primary('s'))));
+        app.frame();
+        assert_eq!(app.state().saved, expected, "panel {index}");
+    }
+    assert!(!support::misuse_reported(&app.context, "duplicate"));
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "duplicate enabled command shortcut in one scope")
+)]
+fn the_same_shortcut_twice_in_one_panel_is_reported() {
+    // Two toolbars, one panel: both commands answer to it.
+    let twice = |_: &State, ui: &mut Ui<'_, Msg<State>>| {
+        ui.focus_scope(FocusScope::default(), Style::default(), |ui| {
+            for name in ["first", "second"] {
+                ui.keyed(name, |ui| {
+                    ui.toolbar(|ui| {
+                        let save = Command::with_id(name, "Save", Some(Shortcut::primary('s')));
+                        ui.tool_button(&save, act(|s: &mut State| s.saved += 1));
+                    });
+                });
+            }
+        });
+    };
+    let app = Driven::new(ROOT, State::default(), twice);
+    assert!(support::misuse_reported(
+        &app.context,
+        "duplicate enabled command shortcut in one scope"
+    ));
 }
