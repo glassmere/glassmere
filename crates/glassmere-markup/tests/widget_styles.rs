@@ -68,23 +68,39 @@ fn scene(kind: &str, properties: &str) -> String {
     show(&source(kind, properties), ShowOptions::default()).snapshot_scene()
 }
 
-/// A size property changes the size of the view.
+/// The bounds of what the property is on: the element, or the page of a `tab`, which is the
+/// parent of what it holds.
+fn styled_bounds(kind: &str, properties: &str) -> glassmere_scene::Rect {
+    let harness = show(&source(kind, properties), ShowOptions::default());
+    let context = harness.context();
+    if kind == "tab" {
+        let page = context.node(harness.by_label("Page")).unwrap().parent;
+        return context.node(page.unwrap()).unwrap().bounds;
+    }
+    let column = context.node(context.root()).unwrap().children[0];
+    context.node(column).unwrap().bounds
+}
+
+/// A size property gives the size: the width and the height are those written.
 #[test]
-fn a_width_changes_the_size_of_each_of_the_six() {
+fn a_width_gives_the_size_of_each_of_the_six() {
     for kind in KINDS {
-        assert_ne!(
-            extent(kind, ""),
-            extent(kind, "width: 333; height: 77"),
-            "{kind}"
-        );
+        let bounds = styled_bounds(kind, "width: 333; height: 77");
+        assert_eq!((bounds.width, bounds.height), (333.0, 77.0), "{kind}");
     }
 }
 
-/// A padding property changes the size of the view.
+/// A padding property adds its sides to the size: nine more on each of two sides is 18 more.
+/// (Not measured from none, as a checkbox is at least as tall as a touch target.)
 #[test]
-fn a_padding_changes_the_size_of_each_of_the_six() {
+fn a_padding_adds_its_sides_to_the_size_of_each_of_the_six() {
     for kind in KINDS {
-        assert_ne!(extent(kind, ""), extent(kind, "padding: 21"), "{kind}");
+        let (small, large) = (extent(kind, "padding: 21"), extent(kind, "padding: 30"));
+        assert!(
+            (large.0 - small.0 - 18.0).abs() < 0.01 && (large.1 - small.1 - 18.0).abs() < 0.01,
+            "{kind}: {small:?} then {large:?}"
+        );
+        assert_ne!(extent(kind, ""), small, "{kind}");
     }
 }
 
@@ -208,26 +224,42 @@ fn a_point_on_a_styled_widget_leads_back_to_its_element() {
 }
 
 /// Without a class or a style property there is no box around a `slider`, `tabs` or the page of
-/// a `tab`: they are children of their parent as before. With one, the box is the child.
+/// a `tab`: they are children of their parent as before. With one, the box is the child, a level
+/// down. The other three take the style themselves.
 #[test]
 fn a_box_is_added_only_when_the_element_has_a_style() {
-    let parent_of = |kind: &str, properties: &str, label: &str| {
+    let depth = |kind: &str, properties: &str, label: &str| {
         let harness = show(&source(kind, properties), ShowOptions::default());
-        let node = harness.by_label(label);
-        let parent = harness.context().node(node).unwrap().parent.unwrap();
-        harness.context().details(parent).unwrap().key
+        let mut node = harness.by_label(label);
+        let mut depth = 0;
+        while let Some(parent) = harness.context().node(node).unwrap().parent {
+            node = parent;
+            depth += 1;
+        }
+        depth
     };
-    for (kind, label) in [("slider", "Level"), ("tab", "Page")] {
-        let plain = parent_of(kind, "", label);
-        let styled = parent_of(kind, "padding: 4", label);
-        assert_ne!(plain, styled, "{kind}");
-        assert!(
-            styled.ends_with("gm1") || styled.ends_with("gm2"),
-            "{kind}: {styled}"
+    for (kind, label) in [("slider", "Level"), ("tabs", "One"), ("tab", "Page")] {
+        assert_eq!(
+            depth(kind, "padding: 4", label),
+            depth(kind, "", label) + 1,
+            "{kind}"
+        );
+    }
+    for (kind, label) in [("checkbox", "Box"), ("radio", "Radio"), ("spinner", "Busy")] {
+        assert_eq!(
+            depth(kind, "padding: 4", label),
+            depth(kind, "", label),
+            "{kind}"
         );
     }
     // The slider's parent without a style is the column, which is the view's first element.
-    assert!(parent_of("slider", "", "Level").ends_with("gm0"));
+    let harness = show(&source("slider", ""), ShowOptions::default());
+    let context = harness.context();
+    let slider = context.node(harness.by_label("Level")).unwrap();
+    assert_eq!(
+        slider.parent,
+        Some(context.node(context.root()).unwrap().children[0])
+    );
 }
 
 /// A tab whose page is not shown has no box, so the ring has nothing to be drawn on.

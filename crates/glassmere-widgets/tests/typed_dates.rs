@@ -487,6 +487,135 @@ fn typed_dates_read_in_iso_order_without_a_locale_and_respect_min() {
     assert_eq!(app.state().date, None);
 }
 
+/// Writes dates the way `shape` says in every style, as a locale does, and
+/// reads nothing else of use.
+struct Dates(fn(Date) -> String);
+
+impl LocaleFormat for Dates {
+    fn number(&self, value: f64, decimals: usize) -> String {
+        format!("{value:.decimals$}")
+    }
+
+    fn parse_number(&self, text: &str) -> Option<f64> {
+        text.parse().ok()
+    }
+
+    fn date(&self, date: Date, _style: DateStyle) -> String {
+        (self.0)(date)
+    }
+
+    fn time(&self, time: Time, _seconds: bool) -> String {
+        format!("{}:{:02}", time.hour, time.minute)
+    }
+}
+
+fn month_first(date: Date) -> String {
+    format!("{}/{}/{}", date.month, date.day, date.year)
+}
+
+fn month_first_short_year(date: Date) -> String {
+    format!("{}/{}/{:02}", date.month, date.day, date.year % 100)
+}
+
+fn day_first(date: Date) -> String {
+    format!("{}. {}. {}", date.day, date.month, date.year)
+}
+
+/// Two numbers around a month's name: no order to read three numbers in.
+fn month_named(date: Date) -> String {
+    format!("Sep {}, {}", date.day, date.year)
+}
+
+fn date_view(today: Option<Date>) -> impl Fn(&State, &mut Ui<'_, Msg<State>>) {
+    move |state, ui| {
+        ui.keyed("date", |ui| {
+            let picker = DatePicker::new("Due");
+            let picker = match today {
+                Some(today) => picker.today(today),
+                None => picker,
+            };
+            ui.date_input(picker, state.date, on(|s: &mut State, date| s.date = date))
+        });
+    }
+}
+
+/// The date the field sends for `typed` when `shape` is how the locale writes
+/// dates, and what the field then shows.
+fn typed_in(
+    shape: fn(Date) -> String,
+    today: Option<Date>,
+    typed: &str,
+) -> (Option<Date>, Option<String>) {
+    let mut app = Driven::new(ROOT, State::default(), date_view(today));
+    app.context.set_format(Some(Box::new(Dates(shape))));
+    app.frame();
+    type_into(&mut app, &["date", "$field"], typed);
+    press(&mut app, Key::Enter);
+    let shown = node(&app, &["date", "$field"]).value;
+    (app.state().date, shown)
+}
+
+#[test]
+fn typed_dates_read_in_the_order_the_locale_writes_them() {
+    let today = Date::new(2026, 12, 6);
+    let sept = Date::new(2026, 9, 21);
+    for (shape, typed, expected, shown) in [
+        (
+            month_first as fn(Date) -> String,
+            "9/21/2026",
+            sept,
+            "9/21/2026",
+        ),
+        (month_first, "09/21/2026", sept, "9/21/2026"),
+        (month_first, "9 21 2026", sept, "9/21/2026"),
+        // The day first is no month: nothing is sent, and the typing stays.
+        (month_first, "21/9/2026", None, "21/9/2026"),
+        (day_first, "21. 9. 2026", sept, "21. 9. 2026"),
+        (day_first, "21.9.2026", sept, "21. 9. 2026"),
+        (day_first, "9. 21. 2026", None, "9. 21. 2026"),
+        // A locale that writes two digits of the year reads two.
+        (month_first_short_year, "9/21/26", sept, "9/21/26"),
+        (month_first_short_year, "9/21/2026", sept, "9/21/26"),
+        // Year first, with four digits, is read whatever the locale writes.
+        (month_first, "2026-09-21", sept, "9/21/2026"),
+        (day_first, "2026-09-21", sept, "21. 9. 2026"),
+        (month_first_short_year, "2026-09-21", sept, "9/21/26"),
+        // A locale that writes no three numbers is read as ISO.
+        (month_named, "2026-09-21", sept, "Sep 21, 2026"),
+        (month_named, "9/21/2026", None, "9/21/2026"),
+        (month_named, "21/9/2026", None, "21/9/2026"),
+    ] {
+        let (date, field) = typed_in(shape, today, typed);
+        assert_eq!(date, expected, "{typed} as {}", shape(sept.unwrap()));
+        // What is sent is written as the locale writes it, and what is not
+        // stays as it was typed.
+        assert_eq!(field.as_deref(), Some(shown), "{typed}");
+    }
+}
+
+#[test]
+fn a_two_digit_year_is_the_one_nearest_today_and_nearest_2050_without_one() {
+    let today = Date::new(2026, 12, 6);
+    for (typed, expected) in [
+        ("9/21/26", Date::new(2026, 9, 21)),
+        ("9/21/99", Date::new(1999, 9, 21)),
+        ("9/21/50", Date::new(2050, 9, 21)),
+        ("9/21/01", Date::new(2001, 9, 21)),
+    ] {
+        let (date, _) = typed_in(month_first_short_year, today, typed);
+        assert_eq!(date, expected, "{typed} near 2026");
+    }
+    for (typed, expected) in [
+        ("9/21/26", Date::new(2026, 9, 21)),
+        ("9/21/99", Date::new(2099, 9, 21)),
+        ("9/21/75", Date::new(2075, 9, 21)),
+        ("9/21/01", Date::new(2001, 9, 21)),
+    ] {
+        let (date, _) = typed_in(month_first_short_year, None, typed);
+        assert_eq!(date, expected, "{typed} without today");
+    }
+}
+
 #[test]
 fn a_date_typed_key_by_key_that_is_no_date_does_not_leave_a_prefix_behind() {
     // `2026-02-3` is the third of February and `2026-01-3` the third of

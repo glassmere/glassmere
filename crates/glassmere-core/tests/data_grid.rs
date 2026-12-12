@@ -122,18 +122,25 @@ impl App {
         self.driven.frame();
     }
 
-    fn header(&self, column: usize, part: &[&str]) -> NodeId {
+    /// A part of a header's column: among the scrolling cells, or else the
+    /// frozen ones, which stand in the row itself.
+    fn column_part(&self, column: usize, part: &[&str]) -> NodeId {
         let column = column.to_string();
-        let mut path = vec![
-            "grid",
-            "$header",
-            "$scrolling",
-            "$strip",
-            column.as_str(),
-            "$cell",
-        ];
+        let find = |lead: &[&str]| {
+            let mut path = lead.to_vec();
+            path.push(&column);
+            path.extend(part);
+            self.driven.context.find(&path)
+        };
+        find(&["grid", "$header", "$scrolling", "$strip"])
+            .or_else(|| find(&["grid", "$header"]))
+            .unwrap()
+    }
+
+    fn header(&self, column: usize, part: &[&str]) -> NodeId {
+        let mut path = vec!["$cell"];
         path.extend(part);
-        self.driven.context.find(&path).unwrap()
+        self.column_part(column, &path)
     }
 
     /// A cell of the first body row, in the scrolling part.
@@ -205,6 +212,36 @@ impl App {
         self.frame();
     }
 
+    /// Opens a header's menu from the keyboard, names the entries that are
+    /// greyed out, and closes it.
+    fn disabled_entries(&mut self, column: usize) -> Vec<String> {
+        let button = self.sort_button(column);
+        self.driven.context.action(button, Action::Focus);
+        let press = |app: &mut Self, key| {
+            app.driven.context.event(Event::KeyDown {
+                key,
+                modifiers: Modifiers::default(),
+                repeat: false,
+            });
+            app.frame();
+        };
+        press(self, Key::ContextMenu);
+        let popup = self.column_part(column, &["$popup"]);
+        let disabled = self
+            .driven
+            .context
+            .node(popup)
+            .unwrap()
+            .children
+            .iter()
+            .map(|entry| self.driven.context.node(*entry).unwrap().semantics.clone())
+            .filter(|semantics| semantics.disabled)
+            .map(|semantics| semantics.label)
+            .collect();
+        press(self, Key::Escape);
+        disabled
+    }
+
     /// Opens a header's menu from the keyboard and activates the entry with `label`.
     fn menu(&mut self, column: usize, label: &str) {
         let button = self.sort_button(column);
@@ -215,18 +252,7 @@ impl App {
             repeat: false,
         });
         self.frame();
-        let popup = self
-            .driven
-            .context
-            .find(&[
-                "grid",
-                "$header",
-                "$scrolling",
-                "$strip",
-                &column.to_string(),
-                "$popup",
-            ])
-            .unwrap();
+        let popup = self.column_part(column, &["$popup"]);
         let entry = self
             .driven
             .context
@@ -369,17 +395,21 @@ fn dragging_a_header_onto_another_moves_the_column_and_a_click_still_sorts() {
     );
 
     // A press and release without movement is still a click on the sort button.
+    assert_eq!(app.driven.state().grid.sort, None, "a drag does not sort");
     let button = app.sort_button(1);
     let at = app.centre(button);
     app.driven.context.event(Event::pointer_moved(at));
     app.driven.context.event(Event::pointer_down());
     app.driven.context.event(Event::pointer_up());
-    assert!(app.driven.context.node(button).is_some());
     app.frame();
     assert_eq!(
         app.driven.state().grid.columns.order,
         [3, 1, 2, 0],
         "no move happened"
+    );
+    assert_eq!(
+        app.driven.state().grid.sort,
+        Some((1, SortDirection::Ascending))
     );
 }
 
@@ -408,33 +438,62 @@ fn every_column_operation_is_in_the_header_menu_for_the_keyboard() {
     assert_eq!(app.driven.state().grid.columns, GridColumns::default());
 
     // Entries that cannot apply are disabled rather than missing.
-    let button = app.sort_button(0);
-    app.driven.context.action(button, Action::Focus);
-    app.driven.context.event(Event::KeyDown {
-        key: Key::ContextMenu,
-        modifiers: Modifiers::default(),
-        repeat: false,
-    });
-    app.frame();
-    let popup = app
-        .driven
-        .context
-        .find(&["grid", "$header", "$scrolling", "$strip", "0", "$popup"])
-        .unwrap();
-    let disabled: Vec<String> = app
-        .driven
-        .context
-        .node(popup)
-        .unwrap()
-        .children
-        .iter()
-        .map(|entry| app.driven.context.node(*entry).unwrap().semantics.clone())
-        .filter(|semantics| semantics.disabled)
-        .map(|semantics| semantics.label)
-        .collect();
     assert_eq!(
-        disabled,
+        app.disabled_entries(0),
         ["Move left", "Show all columns", "Unfreeze columns"]
+    );
+}
+
+#[test]
+fn the_header_menu_freezes_and_unfreezes_and_greys_what_cannot_apply() {
+    let mut app = App::new();
+    let frozen = |app: &App| app.driven.state().grid.columns.frozen;
+    // Freezing up to a column, and then up to that column again, or none.
+    app.menu(1, "Freeze up to City");
+    assert_eq!(frozen(&app), 2);
+    assert_eq!(
+        app.disabled_entries(1),
+        ["Show all columns", "Freeze up to City"]
+    );
+    app.menu(1, "Unfreeze columns");
+    assert_eq!(frozen(&app), 0);
+
+    // A width at either end of its range cannot go further that way.
+    app.driven
+        .state_mut()
+        .grid
+        .columns
+        .set_width(0, GridColumns::MAX_WIDTH);
+    app.frame();
+    assert_eq!(
+        app.disabled_entries(0),
+        ["Move left", "Wider", "Show all columns", "Unfreeze columns"]
+    );
+    app.driven
+        .state_mut()
+        .grid
+        .columns
+        .set_width(0, GridColumns::MIN_WIDTH);
+    app.frame();
+    assert_eq!(
+        app.disabled_entries(0),
+        [
+            "Move left",
+            "Narrower",
+            "Show all columns",
+            "Unfreeze columns"
+        ]
+    );
+
+    // The last column left cannot be hidden, nor moved.
+    app.driven.state_mut().grid.columns.set_width(0, 160.0);
+    for (column, label) in [(1, "Hide City"), (2, "Hide Age"), (3, "Hide Notes")] {
+        app.menu(column, label);
+    }
+    assert_eq!(app.headers(), ["Name"]);
+    assert_eq!(
+        app.disabled_entries(0),
+        ["Move left", "Move right", "Hide Name", "Unfreeze columns"]
     );
 }
 
