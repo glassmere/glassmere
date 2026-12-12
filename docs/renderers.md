@@ -43,7 +43,7 @@ The way to be sure damage is complete is not to reason about it. `glassmere-rend
 
 ## Two renderers, held to each other
 
-`glassmere-render-cpu/tests/compare_gpu.rs` renders scenes with both renderers at scales of 1, 1.25 and 2 and asserts a bound on the mean difference and on the share of pixels that differ by more than 8, 32 and 96. The main scene holds quads, gradients, shadows, text, images, clips and a layer; paths, shrunken images and images drawn without smoothing have scenes of their own, and the scene has no rich text or custom primitive.
+`glassmere-render-cpu/tests/compare_gpu.rs` renders scenes with both renderers at scales of 1, 1.25 and 2, the whole scene at each, and asserts a bound on the mean difference, on the share of pixels that differ by more than 8, 32 and 96, on the mean difference inside any 8-pixel window, and on the difference where both pictures are flat. The main scene holds quads, gradients, shadows, text, images, clips and a layer; paths, shrunken images and images drawn without smoothing have scenes of their own, and the scene has no rich text or custom primitive.
 
 A new renderer should be held to the same scene.
 
