@@ -110,3 +110,16 @@ fn the_animation_size_does_not_wrap_around() {
     assert!(animation_fits(2048, 2048));
     assert!(!animation_fits(2049, 2048));
 }
+
+#[test]
+fn the_limits_are_inclusive_and_do_not_wrap() {
+    // 256 MiB of RGBA is 8192 by 8192, and a byte more is not.
+    assert!(fits(8192, 8192, 4));
+    assert!(!fits(8192, 8193, 4));
+    assert!(fits(16_384, 16_384, 1));
+    assert!(!fits(16_384, 16_385, 1));
+    assert!(!fits(16_385, 1, 1));
+    // The side is looked at first, so what would not fit a count is not multiplied.
+    assert!(!fits(u32::MAX, u32::MAX, 8));
+    assert!(!fits(u32::MAX, 1, 4));
+}

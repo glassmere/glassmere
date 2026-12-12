@@ -173,6 +173,17 @@ fn an_svg_cannot_hide_its_nesting_in_quotes_or_entities() {
 }
 
 #[test]
+fn siblings_do_not_add_up_to_nesting() {
+    // A self-closing tag is a level only while it is open, and so is any other.
+    let rects = r#"<rect width="1" height="1"/>"#.repeat(100);
+    let groups = r#"<g><rect width="1" height="1"/></g>"#.repeat(100);
+    for children in [rects, groups] {
+        let svg = format!("{SVG_OPEN}<g>{children}</g></svg>");
+        assert!(decode(svg.as_bytes()).unwrap().vector().is_some());
+    }
+}
+
+#[test]
 fn markup_the_parser_skips_does_not_count_as_nesting() {
     let open = "<g>".repeat(100);
     let svg = format!(
