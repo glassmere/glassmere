@@ -84,15 +84,29 @@ fn a_styled_checkbox_and_radio_still_send_their_messages() {
 
 #[test]
 fn the_short_forms_are_the_default_look() {
-    // `checkbox_with` of a bare label is `checkbox`.
-    let mut with = Driven::new(ROOT, Page::default(), |page, ui| {
+    // `checkbox_with` and `radio_with` of a bare label are `checkbox` and `radio`.
+    let with = Driven::new(ROOT, Page::default(), |page, ui| {
         ui.keyed("box", |ui| {
             ui.checkbox_with("Notify", page.on, |on| act(move |s: &mut Page| s.on = on));
         });
+        ui.keyed("radio", |ui| {
+            ui.radio_with("Quiet", page.mode, 1, |option| {
+                act(move |s: &mut Page| s.mode = option)
+            });
+        });
     });
     let plain = Driven::new(ROOT, Page::default(), view(false));
-    assert_eq!(height(&with, "box"), height(&plain, "box"));
-    with.frame();
+    for key in ["box", "radio"] {
+        let bounds = |driven: &Driven<Page>| {
+            driven
+                .context
+                .node(driven.context.find(&[key]).unwrap())
+                .unwrap()
+                .bounds
+        };
+        assert_eq!(bounds(&with), bounds(&plain), "{key}");
+    }
+    assert!(with.context.scene().primitives == plain.context.scene().primitives);
 }
 
 fn tabs(styles: Option<TabStyle>) -> Context {

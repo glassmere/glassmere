@@ -161,12 +161,26 @@ fn a_key_of_both_items_follows_an_item_of_a_nested_loop() {
 }
 
 /// A key of the inner item alone is the same in both groups: two elements of one parent have
-/// the same key, which a debug build reports.
-#[cfg(debug_assertions)]
+/// the same key, which a debug build reports by panicking and a release build as a diagnostic.
 #[test]
-fn the_same_key_twice_in_one_parent_is_reported_in_a_debug_build() {
-    let result = std::panic::catch_unwind(|| {
-        let _ = nested("row.id", ["x", "y"]);
-    });
-    assert!(result.is_err());
+fn the_same_key_twice_in_one_parent_is_reported() {
+    let reported = match std::panic::catch_unwind(|| nested("row.id", ["x", "y"]).0) {
+        Err(payload) => payload
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| {
+                payload
+                    .downcast_ref::<&str>()
+                    .map(|text| (*text).to_owned())
+            })
+            .unwrap_or_default(),
+        Ok(harness) => harness
+            .context()
+            .diagnostics()
+            .iter()
+            .find(|entry| entry.kind == glassmere_core::DiagnosticKind::Misuse)
+            .map(|entry| entry.message.clone())
+            .expect("a release build reports it"),
+    };
+    assert!(reported.contains("duplicate widget key"), "{reported}");
 }
