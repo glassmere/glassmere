@@ -527,31 +527,35 @@ mod tests {
 
     #[test]
     fn the_axis_rotation_turns_the_ellipse_of_an_arc() {
-        // A chord as long as the long axis makes a half ellipse as wide as the
-        // short one: 5 across when the long axis runs along the chord (turned a
-        // quarter). When it does not, the radii are scaled up to reach: twice
-        // each, so 20 across.
+        // A chord of 20 down the diagonal. Where the long axis (10) lies along it
+        // the arc is a half ellipse as wide as the short axis (5). Where the long
+        // axis lies across it, the chord is too long for the radii, which are
+        // scaled up to twice: a half ellipse 20 wide. Rotation is clockwise on
+        // screen, and an ellipse is the same turned half a circle.
         let bulge = |degrees| {
             let mut path = Path::new();
-            path.move_to(p(0.0, 0.0))
-                .arc_to((10.0, 5.0), degrees, false, true, p(0.0, 20.0));
-            let mut from = p(0.0, 0.0);
+            let (from, to) = (p(-7.0711, -7.0711), p(7.0711, 7.0711));
+            path.move_to(from)
+                .arc_to((10.0, 5.0), degrees, false, true, to);
+            let mut start = from;
             let mut widest = 0.0f32;
             for segment in &path.segments[1..] {
                 for step in 1..=16 {
-                    let at = cubic_at(from, segment, step as f32 / 16.0);
-                    widest = widest.max(at.x.abs());
+                    let at = cubic_at(start, segment, step as f32 / 16.0);
+                    // The distance from the diagonal.
+                    widest = widest.max(((at.x - at.y) / 2.0f32.sqrt()).abs());
                 }
-                let Segment::Cubic(_, _, to) = *segment else {
+                let Segment::Cubic(_, _, end) = *segment else {
                     panic!("a cubic is expected");
                 };
-                from = to;
+                start = end;
             }
             widest
         };
-        assert!((bulge(90.0) - 5.0).abs() < 0.05, "{}", bulge(90.0));
-        assert!((bulge(-90.0) - 5.0).abs() < 0.05);
-        assert!((bulge(0.0) - 20.0).abs() < 0.05, "{}", bulge(0.0));
+        for (degrees, across) in [(45.0, 5.0), (-135.0, 5.0), (-45.0, 20.0), (135.0, 20.0)] {
+            let widest = bulge(degrees);
+            assert!((widest - across).abs() < 0.05, "{degrees}: {widest}");
+        }
     }
 
     #[test]
