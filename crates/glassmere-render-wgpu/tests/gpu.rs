@@ -2040,6 +2040,25 @@ fn shadow_blurs_around_its_rectangle_and_ends_three_deviations_out() {
         );
     }
     assert!(grey(&moved, 42, 64) > grey(&pixels, 42, 64) + 20);
+
+    // The corners follow the radius: rounded to a circle, the rectangle's
+    // corner is further from the shadow than the square one's.
+    let round = gpu.render(
+        1.0,
+        &[Primitive::Shadow {
+            rect: rect(44.0, 44.0, 40.0, 40.0),
+            radius: 20.0,
+            color: Color(0, 0, 0, 255),
+            blur: 6.0,
+            spread: 0.0,
+            offset: point(0.0, 0.0),
+            inset: false,
+        }],
+        true,
+    );
+    // The corner pixel is 184 for the square shadow and 226 for the round one.
+    assert!(grey(&round, 47, 47) > grey(&pixels, 47, 47) + 30);
+    assert!(grey(&round, 64, 64) < 20, "{}", grey(&round, 64, 64));
 }
 
 /// An inset shadow is the same blur inverted: the inside edge darkens, the
