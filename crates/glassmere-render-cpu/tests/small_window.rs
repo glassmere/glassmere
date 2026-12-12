@@ -9,6 +9,15 @@ use glassmere_scene::Size;
 use glassmere_text::TextSystem;
 use std::path::PathBuf;
 
+/// A pixel counts as different when a channel is more than this many levels
+/// off. The rasterizer gives the same bytes on Windows and on Linux, so this
+/// is only room for rounding on another CPU.
+const LEVELS: u8 = 8;
+/// A snapshot matches when no more pixels than this differ: fewer than a
+/// text caret, a check mark or a three-dot ellipsis, which are all that
+/// changes when one of them is lost.
+const ALLOWED: usize = 8;
+
 fn fonts() -> TextSystem {
     TextSystem::with_fonts([include_bytes!("../fonts/FiraMono-Regular.ttf").to_vec()])
 }
@@ -106,12 +115,11 @@ fn snapshot(name: &str, size: Size, pixels: &[u8]) {
         .0
         .iter()
         .zip(pixels.as_chunks::<4>().0)
-        .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 24))
+        .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > LEVELS))
         .count();
-    let allowed = (width * height) as usize / 500;
-    if off > allowed {
+    if off > ALLOWED {
         write(&dir.join(format!("{name}.actual.png")));
-        panic!("{name}: {off} pixels differ (at most {allowed}); see {name}.actual.png");
+        panic!("{name}: {off} pixels differ (at most {ALLOWED}); see {name}.actual.png");
     }
 }
 

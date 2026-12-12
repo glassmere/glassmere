@@ -9,8 +9,8 @@
 //! Text is shaped with the bundled Fira Mono, so the pixels do not depend on
 //! the fonts installed. A pixel may differ by a little between machines (the
 //! rasterizer's float math), so a pixel counts as different when a channel is
-//! more than 24 levels off, and a snapshot matches when at most 0.2% of its
-//! pixels differ. `UPDATE_SNAPSHOTS=1` writes the snapshots afresh; a
+//! more than `LEVELS` off, and a snapshot matches when at most `ALLOWED` of
+//! its pixels differ. `UPDATE_SNAPSHOTS=1` writes the snapshots afresh; a
 //! failed comparison writes what it drew next to the snapshot, as
 //! `<name>.actual.png`, to look at.
 use glassmere_core::{
@@ -33,6 +33,14 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 const SIZE: Size = Size::new(480.0, 400.0);
+/// A pixel counts as different when a channel is more than this many levels
+/// off. The rasterizer gives the same bytes on Windows and on Linux, so this
+/// is only room for rounding on another CPU.
+const LEVELS: u8 = 8;
+/// A snapshot matches when no more pixels than this differ: fewer than a
+/// text caret, a check mark or a three-dot ellipsis, which are all that
+/// changes when one of them is lost.
+const ALLOWED: usize = 8;
 
 fn fonts() -> TextSystem {
     TextSystem::with_fonts([include_bytes!("../fonts/FiraMono-Regular.ttf").to_vec()])
@@ -497,13 +505,11 @@ fn snapshot(name: &str, pixels: &[u8]) {
         .0
         .iter()
         .zip(pixels.as_chunks::<4>().0)
-        .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 24))
+        .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > LEVELS))
         .count();
-    // Up to 0.2% of the pixels, a few edges' worth.
-    let allowed = (width * height) as usize / 500;
-    if off > allowed {
+    if off > ALLOWED {
         write(&dir.join(format!("{name}.actual.png")));
-        panic!("{name}: {off} pixels differ (at most {allowed}); see {name}.actual.png");
+        panic!("{name}: {off} pixels differ (at most {ALLOWED}); see {name}.actual.png");
     }
 }
 
