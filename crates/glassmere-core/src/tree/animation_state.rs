@@ -144,7 +144,9 @@ impl NodeAnim {
             let elapsed = now.saturating_sub(track.start);
             let (progress, finished) = ProgressMemo::progress(memo, &track.transition, elapsed);
             self.shown = Some(track.from.lerp(track.to, progress));
-            if finished {
+            // Reduced motion turned on while it runs ends it, as it does a
+            // layout transition and keyframes.
+            if finished || reduced {
                 self.shown = Some(track.to);
                 self.track = None;
             } else {

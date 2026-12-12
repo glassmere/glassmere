@@ -155,4 +155,21 @@ mod tests {
             Err(TrySendError::Disconnected(4))
         ));
     }
+
+    #[test]
+    fn a_refused_send_is_not_left_pending() {
+        let (sender, receiver) = message_channel(1, || true);
+        sender.try_send(1).unwrap();
+        assert!(matches!(sender.try_send(2), Err(TrySendError::Full(2))));
+        // The harness waits for this to reach zero: a refused value that
+        // stayed counted would keep it from ever settling.
+        assert_eq!(receiver.pending(), 1);
+        assert_eq!(receiver.drain(10), [1]);
+        assert_eq!(receiver.pending(), 0);
+        let shared = sender.shared.clone();
+        drop(receiver);
+        assert!(sender.try_send(3).is_err());
+        assert!(sender.send_blocking(4).is_err());
+        assert_eq!(shared.pending.load(Ordering::Acquire), 0);
+    }
 }

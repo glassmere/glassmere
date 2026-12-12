@@ -5,6 +5,7 @@ use glassmere_core::{Button, Label};
 use glassmere_core::{Context, Dirty, Event, Key, Length, Modifiers, MonospaceMeasurer, Style, Ui};
 use glassmere_scene::{Color, Point, Primitive, Size};
 use glassmere_widgets::UiWidgets;
+use std::path::{Path, PathBuf};
 use support::{Driven, act, center, misuse_reported};
 
 const ROOT: Size = Size::new(640.0, 480.0);
@@ -285,6 +286,119 @@ fn every_widget_is_identified_by_the_application_line_that_declared_it() {
     }
 }
 
+/// What a public method of `Ui` or a function of the widgets crate that takes
+/// one is, as far as its source tells: where it is, and whether it carries
+/// `#[track_caller]`.
+struct EntryPoint {
+    name: String,
+    tracked: bool,
+}
+
+/// The functions an application reaches that take a `Ui` to declare in: the
+/// public methods of `Ui` and of `UiWidgets`, and the crate-wide functions of
+/// the widgets that those call. Read from the text of one source file, which
+/// keeps its items at the margin and their methods four spaces in.
+fn entry_points(source: &str) -> Vec<EntryPoint> {
+    let mut found = Vec::new();
+    let mut header = "";
+    let mut tracked = false;
+    let mut in_attribute = false;
+    let lines: Vec<&str> = source.lines().collect();
+    for (at, line) in lines.iter().enumerate() {
+        let code = line.trim_start();
+        if in_attribute || code.starts_with("#[") {
+            in_attribute = !code.ends_with(']');
+            tracked |= code == "#[track_caller]";
+            continue;
+        }
+        if code.is_empty() || code.starts_with("//") {
+            continue;
+        }
+        let indent = line.len() - code.len();
+        if indent == 0 && !code.starts_with('}') {
+            header = line;
+        }
+        // The signature runs to the brace or semicolon that ends it.
+        let signature = |from: usize| {
+            lines[from..]
+                .iter()
+                .scan(false, |ended, line| {
+                    let more = !*ended;
+                    *ended = line.contains(['{', ';']);
+                    more.then_some(*line)
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let widgets = header.contains("UiWidgets");
+        let method = indent == 4
+            && (header.contains("Ui<") || widgets)
+            && (code.starts_with("pub fn ") || (widgets && code.starts_with("fn ")));
+        let helper =
+            indent == 0 && (code.starts_with("pub fn ") || code.starts_with("pub(crate) fn "));
+        let declares = (method && signature(at).contains("&mut self"))
+            || (helper && signature(at).contains("&mut Ui<"));
+        if declares && let Some(name) = code.split("fn ").nth(1) {
+            let name = name.split(['(', '<']).next().unwrap();
+            found.push(EntryPoint {
+                name: name.to_owned(),
+                tracked,
+            });
+        }
+        tracked = false;
+    }
+    found
+}
+
+/// Methods of `Ui` that declare no widget of their own, so no line has to
+/// identify what they do.
+const NOT_IDENTIFIED_BY_LINE: &[&str] = &["style_warning", "set_handler"];
+
+#[test]
+fn every_public_entry_point_that_declares_keeps_track_caller() {
+    fn sources(directory: &Path, found: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, found);
+            } else if path.extension().is_some_and(|extension| extension == "rs")
+                && path.file_name().is_some_and(|name| name != "tests.rs")
+            {
+                found.push(path);
+            }
+        }
+    }
+    let core = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = vec![core.join("src/ui.rs")];
+    for directory in ["src/ui", "src/widgets", "../glassmere-widgets/src"] {
+        sources(&core.join(directory), &mut files);
+    }
+    let mut lost = Vec::new();
+    let mut excused = Vec::new();
+    let mut total = 0;
+    for file in &files {
+        let source = std::fs::read_to_string(file).unwrap();
+        for entry in entry_points(&source) {
+            total += 1;
+            if NOT_IDENTIFIED_BY_LINE.contains(&entry.name.as_str()) {
+                excused.push(entry.name);
+            } else if !entry.tracked {
+                lost.push(format!("{}: {}", file.display(), entry.name));
+            }
+        }
+    }
+    // A scan that finds a handful has stopped reading the sources.
+    assert!(total > 100, "only {total} entry points found");
+    assert!(
+        lost.is_empty(),
+        "no #[track_caller] on:\n{}",
+        lost.join("\n")
+    );
+    for name in NOT_IDENTIFIED_BY_LINE {
+        assert!(excused.iter().any(|found| found == name), "{name} is gone");
+    }
+}
+
 #[test]
 fn paint_changes_skip_layout_and_text_changes_update_geometry() {
     let mut context = Context::new();
@@ -437,15 +551,21 @@ fn tab_skips_disabled_buttons_and_keyboard_repeat_does_not_double_activate() {
     assert_eq!(app.context.focused(), Some(first));
 }
 
-#[test]
-fn removing_or_disabling_pressed_nodes_clears_focus_and_capture() {
-    let mut context = Context::new();
-    frame(&mut context, buttons);
-    context.event(Event::pointer_moved(center(
-        &context,
-        &["actions", "first"],
-    )));
+/// Presses the first of the `buttons`, which focuses it and captures the pointer.
+fn press_first(context: &mut Context) {
+    frame(context, buttons);
+    let first = context.find(&["actions", "first"]);
+    assert!(first.is_some());
+    context.event(Event::pointer_moved(center(context, &["actions", "first"])));
     context.event(Event::pointer_down());
+    assert_eq!(context.focused(), first);
+    assert_eq!(context.captured(), first);
+}
+
+#[test]
+fn disabling_a_pressed_node_clears_focus_and_capture() {
+    let mut context = Context::new();
+    press_first(&mut context);
     frame(&mut context, |ui| {
         ui.keyed("actions", |ui| {
             ui.row(Style::default(), |ui| {
@@ -457,8 +577,16 @@ fn removing_or_disabling_pressed_nodes_clears_focus_and_capture() {
     });
     assert!(context.focused().is_none());
     assert!(context.captured().is_none());
+}
+
+#[test]
+fn removing_a_pressed_node_clears_focus_and_capture_and_hover() {
+    let mut context = Context::new();
+    press_first(&mut context);
     frame(&mut context, |_| {});
     assert_eq!(context.node_count(), 1);
+    assert!(context.focused().is_none());
+    assert!(context.captured().is_none());
     assert!(context.hovered().is_none());
 }
 

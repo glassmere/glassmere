@@ -61,7 +61,9 @@ impl App for Areas {
                     ..CustomWidget::default()
                 })
                 .on_event(|event| Some(Msg::Pointer(event)));
-                ui.widget(Style::default(), pad)
+                // Away from the window's origin, so that its own coordinates
+                // are not the window's.
+                ui.widget(Style::default().margin(20.0), pad)
             });
         });
         ui.keyed("canvas", |ui| {
@@ -105,14 +107,11 @@ fn a_custom_widgets_pointer_events_arrive_as_messages_in_its_own_coordinates() {
     harness.run();
     let pad = harness.find(&["pad"]);
     let bounds = harness.bounds(pad);
+    assert!(bounds.x > 0.0 && bounds.y > 0.0, "{bounds:?}");
     let stats = harness.click(pad);
     assert!(stats.declared, "a message declares the view");
-    let at = harness.center(harness.find(&["pad"]));
-    let local = Point {
-        x: at.x - bounds.x,
-        y: at.y - bounds.y,
-    };
-    assert_eq!(local.x, bounds.width / 2.0);
+    // The centre of the 100 by 60 widget, whatever the window position.
+    let local = Point { x: 50.0, y: 30.0 };
     let pointer = &harness.state().pointer;
     assert!(
         pointer
@@ -171,14 +170,67 @@ fn a_gesture_area_sends_its_gesture_as_a_message() {
         },
     );
     harness.run();
-    let panned: f32 = harness.state().gestures.iter().map(|g| g.pan_x).sum();
-    assert!(
-        panned > 0.0,
-        "the finger panned: {:?}",
-        harness.state().gestures
-    );
+    // One batch, one message: the whole pan, centred under the finger in the
+    // area's own coordinates (the area is 200 across and starts at the left).
+    let gestures = &harness.state().gestures;
+    let [pan] = gestures.as_slice() else {
+        panic!("one gesture message for one batch: {gestures:?}");
+    };
+    assert!(pan.active, "{pan:?}");
+    assert_eq!((pan.pan_x, pan.pan_y), (60.0, 0.0));
+    assert_eq!(pan.center, Some(Point { x: 160.0, y: 100.0 }));
     touch(&mut harness, TouchPhase::Ended, start);
     harness.run();
+    let last = harness.state().gestures.last().copied().unwrap();
+    assert!(!last.active, "the finger lifted: {last:?}");
+}
+
+#[test]
+fn a_tap_in_a_gesture_area_sends_where_it_landed_in_the_areas_coordinates() {
+    let mut harness = harness();
+    harness.run();
+    let canvas = harness.bounds(harness.find(&["canvas"]));
+    let position = Point {
+        x: canvas.x + 30.0,
+        y: canvas.y + 40.0,
+    };
+    for phase in [TouchPhase::Started, TouchPhase::Ended] {
+        harness.event(Event::Touch {
+            id: 1,
+            phase,
+            position,
+            force: None,
+            pen: None,
+        });
+        harness.run();
+    }
+    let tapped: Vec<_> = harness
+        .state()
+        .gestures
+        .iter()
+        .filter_map(|gesture| gesture.tapped)
+        .collect();
+    assert_eq!(tapped, [Point { x: 30.0, y: 40.0 }]);
+}
+
+#[test]
+fn a_pinch_and_a_turn_over_a_gesture_area_send_their_scale_and_rotation() {
+    let mut harness = harness();
+    harness.run();
+    let canvas = harness.find(&["canvas"]);
+    harness.hover(canvas);
+    harness.event(Event::Zoom(1.5));
+    harness.event(Event::Rotate(0.25));
+    harness.run();
+    let gestures = &harness.state().gestures;
+    assert!(
+        gestures.iter().any(|gesture| gesture.scale == 1.5),
+        "{gestures:?}"
+    );
+    assert!(
+        gestures.iter().any(|gesture| gesture.rotation == 0.25),
+        "{gestures:?}"
+    );
 }
 
 #[test]
