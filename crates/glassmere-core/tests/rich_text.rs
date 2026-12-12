@@ -139,7 +139,48 @@ fn rich_blocks_wrap_to_their_width_and_relayout_when_runs_change() {
     frame(&mut context, &text, 120.0);
     let wrapped = bounds(&context).height;
     assert!(wrapped >= LINE * 3.0, "{wrapped}");
-    // Underlines follow the wrapped lines.
+    // A link that wraps is underlined on each line it takes, and a strikethrough
+    // crosses each line it takes.
+    let rules = |context: &Context, height: f32| -> Vec<f32> {
+        let top = bounds(context).y;
+        context
+            .scene()
+            .primitives
+            .iter()
+            .filter_map(|primitive| match primitive {
+                Primitive::Quad { rect, .. } if rect.height == height => Some(rect.y - top),
+                _ => None,
+            })
+            .collect()
+    };
+    let wrapping = RichText::new().link("a link that wraps over lines", "https://example.test");
+    frame(&mut context, &wrapping, 120.0);
+    let lines = (bounds(&context).height / LINE).round() as usize;
+    assert!(lines >= 3, "{lines}");
+    let underlines = rules(&context, 1.0);
+    assert_eq!(underlines.len(), lines, "{underlines:?}");
+    for (line, y) in underlines.iter().enumerate() {
+        let expected = line as f32 * LINE + LINE - 3.0;
+        assert!(
+            (y - expected).abs() < 0.01,
+            "line {line}: {y} is not {expected}"
+        );
+    }
+    let crossed =
+        RichText::new().run(RichRun::new("a struck run that wraps over lines").strikethrough());
+    frame(&mut context, &crossed, 120.0);
+    let strikes = rules(&context, 1.0);
+    assert_eq!(
+        strikes.len(),
+        (bounds(&context).height / LINE).round() as usize
+    );
+    for (line, y) in strikes.iter().enumerate() {
+        let line_top = line as f32 * LINE;
+        assert!(
+            *y > line_top + LINE * 0.25 && *y < line_top + LINE * 0.75,
+            "line {line}: {y}"
+        );
+    }
     let longer = sample().text(" and a much longer tail that needs more lines");
     frame(&mut context, &longer, 120.0);
     assert!(bounds(&context).height > wrapped);

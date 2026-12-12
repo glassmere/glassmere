@@ -2,8 +2,9 @@ mod support;
 
 use glassmere_core::Label;
 use glassmere_core::app::Action as Msg;
+use glassmere_core::kernel::{Control, Element, InputCx, Kind, WidgetKind};
 use glassmere_core::{
-    Action, Command, Context, Event, FontFamily, Key, Length, Menu, MenuButton, MenuEntry,
+    Action, Button, Command, Context, Event, FontFamily, Key, Length, Menu, MenuButton, MenuEntry,
     MenuItem, Modifiers, MonospaceMeasurer, Style, TextEdit, TextInput, TextMove, TextWrap, Ui,
 };
 use glassmere_scene::{Point, Primitive, Size};
@@ -191,7 +192,7 @@ fn choices_view(state: &Choices, ui: &mut Ui<'_, Msg<Choices>>) {
                     ui.radio(
                         "Disabled",
                         state.selected,
-                        0,
+                        3,
                         on(|s: &mut Choices, i: usize| s.selected = i),
                     )
                 });
@@ -237,13 +238,142 @@ fn checkbox_radio_keyboard_and_disabled_scope_share_one_activation_path() {
     app.frame();
     assert_eq!(app.state().selected, 2);
     let disabled = app.context.find(&["radios", "disabled"]).unwrap();
+    // Its value is one nothing else holds, so a leak would show as the selection.
     assert!(!app.context.action(disabled, Action::Activate));
+    app.frame();
+    assert_eq!(app.state().selected, 2);
     let one = app.context.find(&["radios", "one"]).unwrap();
     let two = app.context.find(&["radios", "two"]).unwrap();
     app.context.action(one, Action::Activate);
     app.context.action(two, Action::Activate);
     app.frame();
     assert_eq!(app.state().selected, 2);
+}
+
+struct Groups {
+    first: usize,
+    second: usize,
+}
+
+fn groups_view(state: &Groups, ui: &mut Ui<'_, Msg<Groups>>) {
+    ui.keyed("first", |ui| {
+        ui.column(Style::default(), |ui| {
+            for value in 1..=2 {
+                ui.keyed(format!("{value}"), |ui| {
+                    ui.radio(
+                        format!("First {value}"),
+                        state.first,
+                        value,
+                        on(|s: &mut Groups, i: usize| s.first = i),
+                    )
+                });
+            }
+        });
+    });
+    ui.keyed("second", |ui| {
+        ui.column(Style::default(), |ui| {
+            for value in 1..=2 {
+                ui.keyed(format!("{value}"), |ui| {
+                    ui.radio(
+                        format!("Second {value}"),
+                        state.second,
+                        value,
+                        on(|s: &mut Groups, i: usize| s.second = i),
+                    )
+                });
+            }
+        });
+    });
+}
+
+#[test]
+fn radio_buttons_under_different_parents_are_sets_of_their_own() {
+    let mut app = Driven::new(
+        ROOT,
+        Groups {
+            first: 0,
+            second: 0,
+        },
+        groups_view,
+    );
+    // One in each set in one frame: each set takes its own, where two in the
+    // same set leave only the last.
+    let find = |app: &Driven<Groups>, path: [&str; 2]| app.context.find(&path).unwrap();
+    let (first, second) = (find(&app, ["first", "1"]), find(&app, ["second", "2"]));
+    app.context.action(first, Action::Activate);
+    app.context.action(second, Action::Activate);
+    app.frame();
+    assert_eq!((app.state().first, app.state().second), (1, 2));
+
+    // The arrow keys move within the set and wrap at its ends.
+    key(&mut app.context, Key::Tab);
+    assert_eq!(app.context.focused(), Some(first));
+    key(&mut app.context, Key::ArrowRight);
+    app.frame();
+    assert_eq!((app.state().first, app.state().second), (2, 2));
+    key(&mut app.context, Key::ArrowRight);
+    app.frame();
+    assert_eq!((app.state().first, app.state().second), (1, 2));
+    assert_eq!(app.context.focused(), Some(first));
+}
+
+/// A widget of the application's own that, on a key, presses every button
+/// beside it: the one way to press a node that is not under the pointer or
+/// the keyboard, as a tab strip does for the tab a Delete key closes.
+#[derive(Clone, Debug, PartialEq)]
+struct Presser;
+
+impl WidgetKind for Presser {
+    fn focus_stop(&self) -> bool {
+        true
+    }
+
+    fn key(&self, cx: &mut InputCx<'_>, _key: Key) -> Option<bool> {
+        let buttons: Vec<_> = cx
+            .this()
+            .parent()?
+            .children()
+            .filter(|node| node.kind() == Kind::Button)
+            .map(|node| node.id())
+            .collect();
+        for button in buttons {
+            cx.click(button);
+        }
+        Some(true)
+    }
+}
+
+#[derive(Default)]
+struct Presses {
+    on: u32,
+    off: u32,
+}
+
+#[test]
+fn pressing_a_disabled_button_from_a_widget_sends_nothing() {
+    let mut app = Driven::new(ROOT, Presses::default(), |_, ui| {
+        ui.keyed("page", |ui| {
+            ui.column(Style::default(), |ui| {
+                let key = ui.next_key();
+                ui.push(Element {
+                    control: Control::Widget(Box::new(Presser)),
+                    ..Element::new(key, Kind::Widget)
+                });
+                ui.keyed("on", |ui| {
+                    ui.button(Button::new("On").on_click(act(|s: &mut Presses| s.on += 1)))
+                });
+                ui.enabled(false, |ui| {
+                    ui.keyed("off", |ui| {
+                        ui.button(Button::new("Off").on_click(act(|s: &mut Presses| s.off += 1)))
+                    });
+                });
+            });
+        });
+    });
+    key(&mut app.context, Key::Tab);
+    key(&mut app.context, Key::ArrowDown);
+    app.frame();
+    assert_eq!((app.state().on, app.state().off), (1, 0));
 }
 
 #[test]

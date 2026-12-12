@@ -205,7 +205,8 @@ mod jobs {
 }
 
 // The store.
-fn store() {
+#[test]
+fn a_memo_of_the_store_recomputes_when_it_is_next_read() {
     let store = Store::new();
     let quantity = store.signal("quantity", 3.0);
     let price = store.signal("price", 12.5);

@@ -89,6 +89,32 @@ fn a_repeating_track_press_stops_when_the_thumb_reaches_the_pointer() {
 }
 
 #[test]
+fn a_repeating_track_press_stops_at_the_thumb_before_the_end_of_the_content() {
+    // The press is half way down the track, where the thumb gets before the
+    // content has run out: two pages put it over the pointer, of the four
+    // there are.
+    let mut driven = driven();
+    at(&mut driven, 0);
+    press(&mut driven, Point { x: 297.0, y: 100.0 });
+    assert_eq!(offsets(&driven).1, 200.0);
+    at(&mut driven, 400);
+    assert_eq!(offsets(&driven).1, 400.0, "the second page");
+    at(&mut driven, 450);
+    at(&mut driven, 5000);
+    assert_eq!(offsets(&driven).1, 400.0, "the thumb has the pointer");
+    assert_eq!(driven.context.next_wake(), None);
+
+    // The same sideways, where one page puts the thumb over the pointer.
+    let mut driven = self::driven();
+    at(&mut driven, 0);
+    press(&mut driven, Point { x: 140.0, y: 198.0 });
+    assert_eq!(offsets(&driven).0, 300.0);
+    at(&mut driven, 400);
+    at(&mut driven, 5000);
+    assert_eq!(offsets(&driven).0, 300.0, "the thumb has the pointer");
+    assert_eq!(driven.context.next_wake(), None);
+}
+#[test]
 fn a_repeating_track_press_stops_on_release_and_when_the_pointer_leaves() {
     let mut driven = driven();
     at(&mut driven, 0);

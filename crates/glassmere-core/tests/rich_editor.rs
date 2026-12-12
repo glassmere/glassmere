@@ -139,6 +139,78 @@ fn typing_marks_enter_and_undo_flow_through_queued_operations() {
 }
 
 #[test]
+fn backspace_deletes_before_the_caret_and_delete_after_it() {
+    let mut app = started(RichDocument::from_blocks(vec![Block::new(
+        BlockKind::Paragraph,
+        "abc",
+    )]));
+    click(&mut app.context, cell(0, 0));
+    app.frame();
+    app.state_mut().document.set_cursor(at(0, 2), false);
+    app.frame();
+    key(&mut app.context, Key::Backspace, false);
+    app.frame();
+    assert_eq!(app.state().document.plain_text(), "ac");
+    assert_eq!(app.state().document.cursor(), at(0, 1));
+    key(&mut app.context, Key::Delete, false);
+    app.frame();
+    assert_eq!(app.state().document.plain_text(), "a");
+    assert_eq!(app.state().document.cursor(), at(0, 1));
+}
+
+#[test]
+fn text_edits_reach_a_rich_editor_as_the_operation_they_name() {
+    let mut app = started(RichDocument::from_blocks(vec![Block::new(
+        BlockKind::Paragraph,
+        "one two three",
+    )]));
+    click(&mut app.context, cell(0, 0));
+    app.frame();
+    let edit = |app: &mut Driven<State>, edit: TextEdit| {
+        app.context.event(Event::Text(edit));
+        app.frame();
+    };
+    let go = |app: &mut Driven<State>, direction: TextMove, select: bool, word: bool| {
+        edit(
+            app,
+            TextEdit::Move {
+                direction,
+                select,
+                word,
+            },
+        );
+    };
+    go(&mut app, TextMove::End, false, false);
+    assert_eq!(app.state().document.cursor(), at(0, 13));
+    go(&mut app, TextMove::Start, false, false);
+    assert_eq!(app.state().document.cursor(), at(0, 0));
+    go(&mut app, TextMove::Right, false, true);
+    assert_eq!(app.state().document.cursor(), at(0, 4));
+    go(&mut app, TextMove::DocumentEnd, false, false);
+    assert_eq!(app.state().document.cursor(), at(0, 13));
+    go(&mut app, TextMove::Left, false, true);
+    assert_eq!(app.state().document.cursor(), at(0, 8));
+    go(&mut app, TextMove::DocumentStart, true, false);
+    assert_eq!(app.state().document.selected_text(), "one two ");
+
+    edit(&mut app, TextEdit::SelectAll);
+    assert_eq!(app.state().document.selected_text(), "one two three");
+    edit(&mut app, TextEdit::Delete { word: false });
+    assert_eq!(app.state().document.plain_text(), "");
+    edit(&mut app, TextEdit::Undo);
+    assert_eq!(app.state().document.plain_text(), "one two three");
+    edit(&mut app, TextEdit::Redo);
+    assert_eq!(app.state().document.plain_text(), "");
+    edit(&mut app, TextEdit::Undo);
+    go(&mut app, TextMove::End, false, false);
+    edit(&mut app, TextEdit::Backspace { word: true });
+    assert_eq!(app.state().document.plain_text(), "one two ");
+    go(&mut app, TextMove::Start, false, false);
+    edit(&mut app, TextEdit::Delete { word: true });
+    assert_eq!(app.state().document.plain_text(), "two ");
+}
+
+#[test]
 fn pasted_text_goes_into_a_rich_editor_as_typed_text_does() {
     let mut app = started(RichDocument::new());
     click(&mut app.context, cell(0, 0));
@@ -475,10 +547,36 @@ fn clipboard_read_only_composition_and_scrolling_behave_like_the_code_editor() {
     driver.invalidate();
     frame(&mut driver, &mut notes, &mut context);
     assert!(!context.accepts_text());
-    context.request_clipboard(true);
+    // A cut with a selection copies it and leaves the text in place.
+    key(&mut context, Key::ArrowLeft, true);
+    key(&mut context, Key::ArrowLeft, true);
+    assert!(context.request_clipboard(true));
+    frame(&mut driver, &mut notes, &mut context);
+    assert_eq!(context.take_clip().unwrap().text, "59");
+    assert_eq!(notes.document.blocks()[59].text(), "paragraph 59");
     key(&mut context, Key::Backspace, false);
     frame(&mut driver, &mut notes, &mut context);
     assert_eq!(notes.document.blocks()[59].text(), "paragraph 59");
+}
+
+#[test]
+fn a_cut_removes_the_selection_and_puts_it_on_the_clipboard() {
+    let mut notes = Notes {
+        document: RichDocument::from_blocks(vec![Block::new(BlockKind::Paragraph, "paragraph 0")]),
+        read_only: false,
+    };
+    let mut driver = AppDriver::new(|| true);
+    let mut context = Context::new();
+    frame(&mut driver, &mut notes, &mut context);
+    frame(&mut driver, &mut notes, &mut context);
+    click(&mut context, cell(0, 0));
+    key(&mut context, Key::ArrowRight, true);
+    key(&mut context, Key::ArrowRight, true);
+    assert!(context.request_clipboard(true));
+    frame(&mut driver, &mut notes, &mut context);
+    assert_eq!(context.take_clip().unwrap().text, "pa");
+    assert_eq!(notes.document.blocks()[0].text(), "ragraph 0");
+    assert_eq!(notes.document.cursor(), at(0, 0));
 }
 
 #[test]

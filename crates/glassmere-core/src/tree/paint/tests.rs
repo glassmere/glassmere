@@ -417,6 +417,7 @@ impl Twins {
                 scroll_bits(other.scroll),
                 "scroll of {node}"
             );
+            assert_eq!(one.hidden, other.hidden, "hidden of {node}");
             assert_eq!(
                 one.paint_cache.is_some(),
                 other.paint_cache.is_some(),
@@ -452,6 +453,7 @@ impl Twins {
         );
         assert_eq!(walked.pointer.hovered, reference.pointer.hovered);
         assert_eq!(walked.pending, reference.pending);
+        assert_eq!(walked.paint.has_unclipped, reference.paint.has_unclipped);
         assert_eq!(walked.paint.geometry_dirty, reference.paint.geometry_dirty);
         assert_eq!(walked.paint.clips_valid, reference.paint.clips_valid);
         let regions = |context: &Context| {
@@ -477,6 +479,9 @@ struct Page {
     popover: bool,
     /// Whether the boxes are closer together.
     tight: bool,
+    /// Whether the unclipped column with a button inside is hidden, and so is
+    /// the button.
+    hidden: bool,
 }
 
 /// A model of rows labelled by their index.
@@ -538,6 +543,18 @@ fn view(ui: &mut Ui<'_>, page: &Page) {
                         );
                     });
                 }
+            },
+        );
+    });
+    ui.keyed("veil", |ui| {
+        ui.column(
+            Style {
+                hidden: page.hidden,
+                unclipped: true,
+                ..Style::default()
+            },
+            |ui| {
+                ui.keyed("inside", |ui| ui.button("Inside"));
             },
         );
     });
@@ -644,6 +661,7 @@ fn gallery(direction: Direction) {
         selected: 0,
         popover: false,
         tight: false,
+        hidden: false,
     };
     twins.frame(BIG, &page);
 
@@ -678,6 +696,12 @@ fn gallery(direction: Direction) {
     }
 
     gallery_overlays(&mut twins, &mut page);
+
+    // A column that is hidden, with what is in it, and shown again.
+    for hidden in [true, false] {
+        page.hidden = hidden;
+        twins.frame(BIG, &page);
+    }
 
     // Content that shrinks, so that offsets are clamped, and grows again.
     twins.pointer_at(&["outer"]);
@@ -786,6 +810,39 @@ fn the_walk_gives_what_the_plain_one_does_through_every_kind_of_change() {
 #[test]
 fn the_walk_gives_what_the_plain_one_does_in_a_right_to_left_tree() {
     gallery(Direction::Rtl);
+}
+
+/// `run` takes `hidden_changed` once the walk has set it, so the walk is run
+/// by hand here.
+#[test]
+fn the_walk_notes_a_node_that_is_hidden_or_shown_and_what_is_in_it() {
+    let mut twins = Twins::new(Direction::Ltr);
+    let page = Page {
+        rows: 2,
+        tabs: 2,
+        selected: 0,
+        popover: false,
+        tight: false,
+        hidden: false,
+    };
+    twins.frame(BIG, &page);
+    // Whether the walk noted a change, and whether the button inside is hidden.
+    let mut walk = |hidden: Option<bool>| {
+        twins.each(|context| {
+            if let Some(hidden) = hidden {
+                let id = context.find(&["veil"]).unwrap();
+                live_mut(&mut context.nodes, id).style.hidden = hidden;
+            }
+            context.paint.hidden_changed = false;
+            context.refresh_bounds(context.window.size);
+            let inside = context.find(&["veil", "inside"]).unwrap();
+            (context.paint.hidden_changed, context.nodes[&inside].hidden)
+        })
+    };
+    assert_eq!(walk(None), (false, false), "nothing moved");
+    assert_eq!(walk(Some(true)), (true, true), "hidden, and the button");
+    assert_eq!(walk(Some(true)), (false, true), "still hidden");
+    assert_eq!(walk(Some(false)), (true, false), "shown again");
 }
 
 /// Values for which `y + h - h` is below `y`.

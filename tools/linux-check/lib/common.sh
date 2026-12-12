@@ -13,12 +13,13 @@ result() {
 }
 
 # gpu_result: as result, but a verdict that only a real GPU can give becomes
-# WARN in the private session, where the only Vulkan device is lavapipe.
+# SKIP in the private session, where the only Vulkan device is lavapipe: the
+# session cannot decide it.
 gpu_result() {
     local verdict=$1 check=$2
     shift 2
     if [[ $MODE == private && $verdict == FAIL ]]; then
-        result WARN "$check" "(would be FAIL; the private session presents through Xvfb without DRI3, not as a desktop does) $*"
+        result SKIP "$check" "(would be FAIL; the private session presents through Xvfb without DRI3, not as a desktop does) $*"
     else
         result "$verdict" "$check" "$@"
     fi

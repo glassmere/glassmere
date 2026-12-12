@@ -117,9 +117,39 @@ fn the_ui_paints_its_text_and_its_button() {
     assert_eq!(at(&frame, x, y), expected);
     // Its corner is rounded: the very corner pixel is still the background.
     assert_eq!(at(&frame, rect.x as usize, rect.y as usize), background());
-    // The track of the slider is filled up to its value and no further.
-    let (slider_y, fill, track) = (169, 60, 200);
-    assert_ne!(at(&frame, fill, slider_y), at(&frame, track, slider_y));
+    // The track of the slider is filled up to its value and no further: the two
+    // 4 pixel tall quads are its track and its fill, and the knob sits at the end
+    // of the fill.
+    let [(track, track_color), (fill, fill_color)]: [_; 2] = scene
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Quad {
+                rect,
+                color,
+                radius,
+            } if rect.height == 4.0 && *radius == 2.0 => Some((*rect, *color)),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap();
+    let rgb = |color: Color| Rgb565::from_rgb([color.0, color.1, color.2]);
+    assert_ne!(rgb(fill_color), rgb(track_color));
+    assert!(
+        fill.width < track.width / 2.0 && fill.width > 10.0,
+        "{fill:?}"
+    );
+    let row = (track.y + track.height / 2.0) as usize;
+    let end = (fill.x + fill.width) as usize;
+    assert_eq!(
+        at(&frame, end - 10, row),
+        rgb(fill_color),
+        "inside the fill"
+    );
+    assert_eq!(at(&frame, end + 20, row), rgb(track_color), "past the fill");
+    let right = (track.x + track.width) as usize;
+    assert_eq!(at(&frame, right - 5, row), rgb(track_color), "the far end");
 }
 
 #[test]
@@ -216,26 +246,55 @@ fn a_buffer_for_one_rectangle_matches_the_frame() {
     }
 }
 
-/// How many pixels of the UI, painted in format `P`, are not the background.
-fn painted<P: Pixel + PartialEq>(scene: &Scene) -> usize {
+/// The UI painted in format `P`, as the colours of its pixels.
+fn painted<P: Pixel>(scene: &Scene) -> Vec<[u8; 3]> {
     let mut pixels = vec![P::from_rgb([0; 3]); WIDTH * HEIGHT];
     let mut frame = Framebuffer::new(&mut pixels, WIDTH as u32, HEIGHT as u32);
     EmbeddedRenderer::default().render(scene, &mut frame, Some(BACKGROUND));
-    let background = P::from_rgb([BACKGROUND.0, BACKGROUND.1, BACKGROUND.2]);
-    pixels.iter().filter(|pixel| **pixel != background).count()
+    pixels.into_iter().map(Pixel::to_rgb).collect()
+}
+
+/// The brightest channel a pixel of `colours` is off from `reference` by.
+fn furthest(colours: &[[u8; 3]], reference: &[[u8; 3]], of: impl Fn([u8; 3]) -> [u8; 3]) -> u8 {
+    colours
+        .iter()
+        .zip(reference)
+        .flat_map(|(a, b)| a.iter().zip(of(*b)).map(|(a, b)| a.abs_diff(b)))
+        .max()
+        .unwrap()
 }
 
 #[test]
 fn every_pixel_format_gets_the_ui() {
     let scene = scene();
+    let truth = painted::<Rgb888>(&scene);
+    assert!(
+        truth.iter().filter(|rgb| **rgb != [15, 23, 42]).count() > 2000,
+        "the UI is on screen"
+    );
+    // The formats that keep the colours agree with it, to what they can hold.
+    assert_eq!(painted::<Xrgb8888>(&scene), truth);
+    // Five bits a channel are steps of 8; a blended edge adds a rounding or two.
     let rgb565 = painted::<Rgb565>(&scene);
-    assert!(rgb565 > 2000, "{rgb565}");
-    // The formats that keep the colours agree on what is not background.
-    assert_eq!(painted::<Rgb888>(&scene), painted::<Xrgb8888>(&scene));
-    for (name, count) in [
-        ("Gray8", painted::<Gray8>(&scene)),
-        ("Mono", painted::<Mono>(&scene)),
-    ] {
-        assert!(count > 300, "{name} has {count} pixels of ink");
+    assert!(furthest(&rgb565, &truth, |rgb| rgb) <= 8);
+    // The others keep the luma.
+    let luma = |[r, g, b]: [u8; 3]| {
+        let grey = ((u32::from(r) * 77 + u32::from(g) * 150 + u32::from(b) * 29 + 128) >> 8) as u8;
+        [grey; 3]
+    };
+    let gray8 = painted::<Gray8>(&scene);
+    assert!(furthest(&gray8, &truth, luma) <= 2);
+    // Mono has no middle: where the luma is well away from the threshold it
+    // is the right side of it.
+    let mono = painted::<Mono>(&scene);
+    let mut decided = 0;
+    for (mono, truth) in mono.iter().zip(&truth) {
+        let grey = luma(*truth)[0];
+        if !(100..=156).contains(&grey) {
+            assert_eq!(mono[0], if grey > 128 { 255 } else { 0 }, "luma {grey}");
+            decided += 1;
+        }
     }
+    assert!(decided > WIDTH * HEIGHT / 2, "{decided}");
+    assert!(mono.iter().any(|rgb| rgb[0] == 255), "some of it is lit");
 }

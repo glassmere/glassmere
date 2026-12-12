@@ -130,16 +130,13 @@ fn undo_after_several_typed_ops_restores_the_earlier_text() {
 
     harness.event(Event::Text(TextEdit::Undo));
     harness.run();
-    let after_one = harness.state().document.text();
-    assert_ne!(after_one, "helloabc");
-    assert!("helloabc".starts_with(&after_one));
-
-    // Consecutive typing is one undo step, so undo runs out before "hello".
-    while harness.state().document.can_undo() {
-        harness.event(Event::Text(TextEdit::Undo));
-        harness.run();
-    }
+    // Consecutive typing is one undo step, whatever the number of ops.
     assert_eq!(harness.state().document.text(), "hello");
+    assert!(!harness.state().document.can_undo());
+
+    harness.event(Event::Text(TextEdit::Redo));
+    harness.run();
+    assert_eq!(harness.state().document.text(), "helloabc");
 }
 
 #[test]

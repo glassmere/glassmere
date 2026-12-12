@@ -3,7 +3,7 @@
 //! describe an API that is not there. Keep the two in step.
 #![allow(
     dead_code,
-    reason = "each function is one section of the guide, and none is called"
+    reason = "each function is one section of the guide, and some are only compiled"
 )]
 
 use glassmere::devtools::{ExportStatus, InspectorModel};
@@ -372,6 +372,61 @@ impl App for Nothing {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+enum Pressed {
+    Check,
+    Pill(bool),
+}
+
+/// The kernel widgets and the pressed role, declared the way the guide shows.
+#[derive(Default)]
+struct Kernel {
+    heard: Vec<Pressed>,
+}
+
+impl App for Kernel {
+    type Message = Pressed;
+
+    fn update(&mut self, message: Pressed, _: &mut Effects<'_, Pressed>) {
+        self.heard.push(message);
+    }
+
+    fn view(&self, ui: &mut Ui<'_, Pressed>) {
+        meter(ui);
+        pill(ui, "Wi-Fi", false, Pressed::Pill);
+        ui.widget(Style::default(), painted_checkbox(Pressed::Check));
+    }
+}
+
+#[test]
+fn the_kernel_snippets_declare_what_the_guide_says() {
+    let mut harness = Harness::app(Size::new(300.0, 200.0), Kernel::default());
+    let tree = harness.snapshot_tree();
+    assert!(tree.contains("Meter ProgressBar"), "{tree}");
+    assert!(
+        tree.contains("Pill Checkbox \"Wi-Fi\" [focusable]"),
+        "{tree}"
+    );
+
+    // A click and Enter press the pill once each, with the state it is not in.
+    let pill = harness.by_label("Wi-Fi");
+    assert_eq!(harness.context().node(pill).unwrap().checked, Some(false));
+    harness.click(pill);
+    harness.focus(pill);
+    harness.press(Key::Enter);
+    assert_eq!(
+        harness.state().heard,
+        [Pressed::Pill(true), Pressed::Pill(true)]
+    );
+
+    // The same for the painted check box, which asks for it with `on_click`.
+    let checkbox = harness.by_label("Notify me");
+    harness.click(checkbox);
+    harness.focus(checkbox);
+    harness.press(Key::Space);
+    assert_eq!(harness.state().heard[2..], [Pressed::Check, Pressed::Check]);
+}
+
 #[test]
 fn the_snippets_do_what_the_guide_says() {
     let _style = boxed_style_fields();
@@ -401,7 +456,7 @@ fn the_snippets_do_what_the_guide_says() {
         font_family("Inter"),
         (FontFamily::Named("Inter".into()), "Inter".to_owned(), true)
     );
-    assert!(!messages().is_empty());
+    assert_eq!(messages(), "invalid number `x`");
     assert_eq!(
         set_cell(0, 0, CellValue::Bool(true))
             .unwrap_err()

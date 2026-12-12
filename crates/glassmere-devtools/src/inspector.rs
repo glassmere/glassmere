@@ -296,7 +296,7 @@ impl Inspector {
                                 Tab::Events => self.events_tab(ui, model, &mono, list_height),
                                 Tab::Diagnostics => diagnostics_tab(ui, model, &mono, list_height),
                                 Tab::Gpu => gpu_tab(ui, model, &mono),
-                                Tab::Scene => scene_tab(ui, model, &mono),
+                                Tab::Scene => scene_tab(ui, model, &mono, list_height),
                                 Tab::State => state_tab(ui, model, &mono),
                                 Tab::Frames => self.frames_tab(ui, model, &mono, list_height),
                             }

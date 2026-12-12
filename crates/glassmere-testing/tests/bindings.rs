@@ -139,17 +139,35 @@ fn bound_fields_write_the_state_without_messages_of_their_own() {
     assert_eq!(harness.state().name, "");
 }
 
+/// What `run_with` runs: the message is the change itself.
+struct Closures(Form);
+
+impl App for Closures {
+    type Message = Action<Form>;
+
+    fn update(&mut self, action: Action<Form>, _: &mut Effects<'_, Action<Form>>) {
+        action(&mut self.0);
+    }
+
+    fn view(&self, ui: &mut Ui<'_, Action<Form>>) {
+        ui.text_input(
+            "Name",
+            &self.0.name,
+            bind(|form: &mut Form, name| form.name = name),
+        );
+        ui.button(Button::new("Reset").on_click(change(|form: &mut Form| form.name.clear())));
+    }
+}
+
 #[test]
 fn a_bound_field_works_where_the_message_is_the_change_itself() {
-    // `run_with` applications send an `Action` as it is.
-    let on_name: Box<dyn Fn(String) -> Action<Form>> =
-        Box::new(bind(|form: &mut Form, name| form.name = name));
-    let mut form = Form::default();
-    on_name("Grace".into())(&mut form);
-    assert_eq!(form.name, "Grace");
-    let reset: Action<Form> = change(|form: &mut Form| form.name.clear());
-    reset(&mut form);
-    assert_eq!(form.name, "");
+    let mut harness = Harness::app(Size::new(600.0, 600.0), Closures(Form::default()));
+    let name = harness.by_label("Name");
+    harness.focus(name);
+    harness.type_text("Grace");
+    assert_eq!(harness.state().0.name, "Grace");
+    harness.click(harness.by_label("Reset"));
+    assert_eq!(harness.state().0.name, "");
 }
 
 #[derive(Clone)]

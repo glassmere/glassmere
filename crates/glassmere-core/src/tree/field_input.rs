@@ -495,7 +495,7 @@ mod tests {
     }
 
     #[test]
-    fn a_field_holds_the_text_it_was_declared_with_less_its_control_characters() {
+    fn a_field_turns_tabs_and_line_breaks_into_spaces_and_drops_other_control_characters() {
         for (value, held) in [
             ("", ""),
             ("plain", "plain"),

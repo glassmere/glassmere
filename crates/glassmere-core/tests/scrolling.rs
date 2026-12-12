@@ -388,7 +388,9 @@ fn a_right_to_left_scrollbar_drags_toward_the_start() {
     frame(&mut context, wide);
     let view = context.node(find(&context, &["view"])).unwrap().bounds;
     let right = view.x + view.width;
-    // The thumb starts at the right; dragging it left goes toward the end.
+    // The thumb starts at the right; dragging it left goes toward the end. A
+    // quarter of its 286 * 2 / 3 of travel is a quarter of the way along, not
+    // the half that mirrors onto itself.
     press(
         &mut context,
         Point {
@@ -397,11 +399,11 @@ fn a_right_to_left_scrollbar_drags_toward_the_start() {
         },
     );
     context.event(Event::pointer_moved(Point {
-        x: right - 50.0 - 286.0 / 3.0,
+        x: right - 50.0 - 286.0 / 6.0,
         y: 198.0,
     }));
     context.event(Event::pointer_up());
-    assert!((offsets(&context).0 - 300.0).abs() < 0.01);
+    assert!((offsets(&context).0 - 150.0).abs() < 0.01);
     // The vertical bar is on the left edge.
     press(
         &mut context,

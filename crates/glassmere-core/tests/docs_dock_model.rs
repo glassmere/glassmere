@@ -131,6 +131,94 @@ fn new_windows_get_one_more_than_the_largest_id_in_use() {
 }
 
 #[test]
+fn a_new_window_is_one_past_the_largest_id_wherever_that_window_sits_in_the_list() {
+    let new = DockTarget::Window {
+        width: 300.0,
+        height: 300.0,
+    };
+    // The largest id first, in the middle and last: neither the first nor the
+    // last window nor the smallest id gives 10.
+    for ids in [[9, 5, 2], [5, 9, 2], [5, 2, 9]] {
+        let mut layout = DockLayout::new(DockNode::tabs(["a", "b"]));
+        layout.windows = ids
+            .map(|id| DockWindow {
+                id: DockWindowId(id),
+                width: 300.0,
+                height: 300.0,
+                root: DockNode::tabs([format!("w{id}")]),
+            })
+            .to_vec();
+        assert!(layout.move_panel("a", new.clone()), "{ids:?}");
+        assert_eq!(
+            layout.place_of("a"),
+            Some(DockPlace::Window(DockWindowId(10))),
+            "{ids:?}"
+        );
+    }
+}
+
+#[test]
+fn closing_a_window_among_several_frees_its_id_only_when_it_was_the_largest() {
+    let open = |layout: &mut DockLayout, panel: &str| {
+        assert!(layout.move_panel(
+            panel,
+            DockTarget::Window {
+                width: 300.0,
+                height: 300.0,
+            }
+        ));
+        let Some(DockPlace::Window(id)) = layout.place_of(panel) else {
+            panic!("{panel} is not in a window");
+        };
+        id.0
+    };
+    let mut layout = DockLayout::new(DockNode::tabs(["a", "b", "c", "d", "e"]));
+    assert_eq!(open(&mut layout, "a"), 1);
+    assert_eq!(open(&mut layout, "b"), 2);
+    assert_eq!(open(&mut layout, "c"), 3);
+    // The middle one goes: the largest is still 3, so the next is 4, not 2.
+    assert_eq!(layout.remove_window(DockWindowId(2)), ["b"]);
+    assert_eq!(open(&mut layout, "d"), 4);
+    // The largest goes: its id is the one the next window gets.
+    assert_eq!(layout.remove_window(DockWindowId(4)), ["d"]);
+    assert_eq!(open(&mut layout, "e"), 4);
+}
+
+#[test]
+fn remove_window_gives_back_the_panels_of_its_groups_in_order_and_forgets_the_window() {
+    let mut layout = DockLayout::parse(
+        "dock v1
+main { tabs 0 \"main\" }
+window 1 300 300 { tabs 0 \"keep\" }
+window 2 640 480 {
+    split horizontal 0.5 {
+        tabs 0 \"one\" \"two\"
+        split vertical 0.5 {
+            tabs 0 \"three\"
+            tabs 0 \"four\"
+        }
+    }
+}
+",
+    )
+    .unwrap();
+    assert_eq!(
+        layout.remove_window(DockWindowId(2)),
+        ["one", "two", "three", "four"]
+    );
+    assert_eq!(layout.windows.len(), 1);
+    assert_eq!(layout.windows[0].id, DockWindowId(1));
+    assert_eq!(layout.place_of("one"), None);
+    assert_eq!(layout.panels(), ["main", "keep"]);
+
+    // An id the layout does not have leaves it as it was.
+    let before = layout.clone();
+    assert!(layout.remove_window(DockWindowId(2)).is_empty());
+    assert!(layout.remove_window(DockWindowId(99)).is_empty());
+    assert_eq!(layout, before);
+}
+
+#[test]
 fn tab_positions_count_the_strip_with_the_dragged_tab_in_it() {
     let tabs = || DockLayout::new(DockNode::tabs(["a", "b", "c"]));
     for (panel, index, expected) in [

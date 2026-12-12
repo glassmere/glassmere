@@ -1,6 +1,6 @@
 //! Siblings that overlap are stacked by `z_index`, then by declaration order.
 use glassmere_core::{
-    Button, Context, Event, Length, MonospaceMeasurer, NodeId, Style, StyleSheet, Ui,
+    Button, Context, Edges, Event, Length, MonospaceMeasurer, NodeId, Style, StyleSheet, Ui,
 };
 use glassmere_scene::{Point, Size};
 
@@ -146,4 +146,67 @@ fn a_stylesheet_takes_z_index() {
     assert_eq!(sheet.class("under").unwrap().z_index, -2);
     assert!(StyleSheet::parse("class bad {\nz-index: high\n}").is_err());
     let _ = Length::Auto;
+}
+
+/// Three buttons in a row, each pulled 30 pixels over the one before it by a
+/// negative left margin, so they cover 0..80, 50..130 and 100..180.
+fn pulled_over(first_z: i32) -> Context {
+    let mut context = Context::new();
+    context.run(
+        Size::new(300.0, 100.0),
+        &mut MonospaceMeasurer,
+        |ui: &mut Ui<'_, ()>| {
+            ui.keyed("row", |ui| {
+                ui.row(Style::default().gap(0.0), |ui| {
+                    for (name, z, margin) in [("a", first_z, 0.0), ("b", 0, -30.0), ("c", 0, -30.0)]
+                    {
+                        let style = Style::button()
+                            .width(Length::Px(80.0))
+                            .height(Length::Px(40.0))
+                            .margin_edges(Edges::new(0.0, 0.0, 0.0, margin))
+                            .z_index(z);
+                        ui.keyed(name, |ui| ui.button(Button::new(name).style(style)));
+                    }
+                });
+            });
+        },
+    );
+    context
+}
+
+#[test]
+fn siblings_pushed_over_each_other_by_a_negative_margin_stack_in_declaration_order() {
+    let context = pulled_over(0);
+    let bounds = |name: &str| {
+        context
+            .node(context.find(&["row", name]).unwrap())
+            .unwrap()
+            .bounds
+    };
+    assert_eq!(
+        (bounds("a").x, bounds("b").x, bounds("c").x),
+        (0.0, 50.0, 100.0)
+    );
+    // Where a covers b and b covers c, the later one is hit and painted last.
+    let y = 20.0;
+    let hit = |x: f32| over(&context, Point { x, y });
+    assert_eq!(hit(20.0), context.find(&["row", "a"]));
+    assert_eq!(hit(60.0), context.find(&["row", "b"]));
+    assert_eq!(hit(110.0), context.find(&["row", "c"]));
+    let painted = |name: &str| {
+        let x = bounds(name).x;
+        context
+            .scene()
+            .primitives
+            .iter()
+            .position(|p| matches!(p, glassmere_scene::Primitive::Quad { rect, .. } if rect.x == x))
+            .unwrap()
+    };
+    assert!(painted("a") < painted("b") && painted("b") < painted("c"));
+    // A z-index lifts the first one over the one that was on top of it.
+    let lifted = pulled_over(4);
+    assert_eq!(
+        over(&lifted, Point { x: 60.0, y }),
+        lifted.find(&["row", "a"])
+    );
 }

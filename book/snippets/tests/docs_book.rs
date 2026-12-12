@@ -514,12 +514,18 @@ fn the_chapter_code_blocks_compile_and_do_what_they_say() {
 
     // Outside `glassmere-dev` there is no saved state, and a missing
     // catalog directory is not an error.
+    assert_eq!(glassmere::hot::saved_state(), None);
     let count = glassmere::hot::saved_state()
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
-    let app = Hot { count };
-    assert_eq!(app.save_state().as_deref(), Some("0"));
+    assert_eq!(count, 0);
     assert!(catalogs().is_ok());
+
+    // The block of `update` installs the catalogs the application gets.
+    let mut ui = Harness::app(Size::new(100.0, 100.0), Hot { count });
+    assert_eq!(ui.context().locale(), "en");
+    ui.send(());
+    assert_eq!(ui.context().locale(), "cs");
 }
 
 struct Inherit;

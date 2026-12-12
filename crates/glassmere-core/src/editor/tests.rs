@@ -21,6 +21,42 @@ fn grapheme_delete_undo_redo_and_selection_preserve_utf8() {
     assert_eq!(editor.text, "日本語");
 }
 
+/// Undoes until nothing changes any more; how many steps that took.
+fn undo_steps(editor: &mut Editor) -> usize {
+    let mut steps = 0;
+    while editor.apply(TextEdit::Undo) {
+        steps += 1;
+    }
+    steps
+}
+
+#[test]
+fn the_history_keeps_the_last_128_steps() {
+    let mut editor = Editor::new("");
+    for _ in 0..200 {
+        editor.apply(TextEdit::Insert("ab".into()));
+    }
+    assert_eq!(undo_steps(&mut editor), 128);
+    assert_eq!(editor.text, "ab".repeat(72));
+    // Redo is bounded the same way: it was filled by the 128 undos.
+    let mut redone = 0;
+    while editor.apply(TextEdit::Redo) {
+        redone += 1;
+    }
+    assert_eq!(redone, 128);
+    assert_eq!(editor.text, "ab".repeat(200));
+}
+
+#[test]
+fn the_history_keeps_at_most_a_mebibyte_of_text() {
+    // Each step holds the whole text, 300 KiB: three fit, a fourth would not.
+    let mut editor = Editor::new(&"x".repeat(300 * 1024));
+    for _ in 0..10 {
+        editor.apply(TextEdit::Insert("ab".into()));
+    }
+    assert_eq!(undo_steps(&mut editor), 3);
+}
+
 #[test]
 fn preedit_is_transient_and_commit_is_one_undo_unit() {
     let mut editor = Editor::new("hello");

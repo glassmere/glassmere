@@ -67,7 +67,8 @@ impl Panel {
 /// recorded.
 #[test]
 fn the_loop_on_the_page_runs() {
-    let mut touch = Touch(vec![None, Some((20.0, 20.0)), Some((20.0, 20.0)), None]);
+    // The button "+" is the 33 by 42 box under the label.
+    let mut touch = Touch(vec![None, Some((20.0, 50.0)), Some((20.0, 50.0)), None]);
     let mut sensor = Sensor(vec![Some(200), None, None, None]);
     let mut timer = Timer(0);
     let mut panel = Panel::default();
@@ -115,7 +116,9 @@ fn the_loop_on_the_page_runs() {
     }
     assert!(!panel.0.is_empty());
     assert_eq!(panel.0[0], (0, 0));
-    assert!(ui.app().measured >= 1);
+    // The sensor said 200, then the touch pressed, dragged and released on the
+    // button: one more.
+    assert_eq!(ui.app().measured, 201);
     assert!(slept > 0);
 }
 

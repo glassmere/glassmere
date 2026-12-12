@@ -245,19 +245,6 @@ fn pointer_over_a_header_declares_nothing() {
 }
 
 #[test]
-fn edit_message_is_stored_by_set_cell() {
-    let mut harness = table();
-    let ada = ItemId(1);
-    harness.send(Msg::Grid(GridMsg::Edit {
-        row: ada,
-        column: 1,
-        value: CellValue::Text("7".into()),
-    }));
-
-    assert_eq!(harness.state().model.data[1].1, "7");
-}
-
-#[test]
 fn select_message_selects_the_row() {
     let mut harness = table();
     harness.send(Msg::Grid(GridMsg::Select(ItemId(2))));
@@ -274,7 +261,12 @@ fn resize_and_move_messages_change_columns_only() {
     let columns = &harness.state().state.columns;
     assert_eq!(columns.width(1, 80.0), 200.0);
     assert_eq!(columns.arranged(2), vec![1, 0]);
+    let state = &harness.state().state;
+    assert_eq!(state.sort, None);
+    assert_eq!(state.rows.selected(), None);
+    assert!(state.filters.is_empty() && state.applied_filters().is_empty());
     assert_eq!(harness.state().filter_calls, 0);
+    assert_eq!(harness.state().model.shown_names(), ["Cara", "Ada", "Bo"]);
 }
 
 #[test]
@@ -446,6 +438,40 @@ fn typing_in_a_cell_then_enter_sends_edit_and_moves_to_the_next_row() {
 }
 
 #[test]
+fn an_edit_in_a_sorted_grid_names_the_row_by_identity_and_the_model_stores_it_there() {
+    let mut harness = table();
+    let header = harness.by_label("Name");
+    harness.click(header);
+    // Sorted, Ada (row 1 of the data) is the first row shown.
+    assert_eq!(harness.state().model.shown_names(), ["Ada", "Bo", "Cara"]);
+    focused_rows(&mut harness);
+    harness.press(Key::ArrowDown);
+    harness.press(Key::ArrowRight);
+    harness.app_mut().log.clear();
+
+    harness.type_text("7");
+    harness.press(Key::Enter);
+    harness.run();
+
+    assert_eq!(
+        harness.state().log,
+        vec![GridMsg::Edit {
+            row: ItemId(1),
+            column: 1,
+            value: CellValue::Text("7".into()),
+        }]
+    );
+    let quantities: Vec<&str> = harness
+        .state()
+        .model
+        .data
+        .iter()
+        .map(|(_, qty)| qty.as_str())
+        .collect();
+    assert_eq!(quantities, ["3", "7", "2"]);
+}
+
+#[test]
 fn f2_opens_the_editor_and_enter_sends_what_was_typed() {
     let mut harness = table();
     focused_rows(&mut harness);
@@ -467,10 +493,8 @@ fn f2_opens_the_editor_and_enter_sends_what_was_typed() {
     let CellValue::Text(text) = value else {
         panic!("a text value, got {value:?}");
     };
-    assert!(
-        text.contains('5') && text != "5",
-        "typed into `3`: {text:?}"
-    );
+    // F2 edits what is there, with the caret at its end.
+    assert_eq!(text, "35");
 }
 
 #[test]
@@ -482,6 +506,7 @@ fn an_edit_left_unchanged_sends_nothing() {
     harness.app_mut().log.clear();
 
     harness.press(Key::F2);
+    assert!(editing(&harness), "F2 opens the editor");
     harness.run();
     harness.press(Key::Enter);
     harness.run();
@@ -694,5 +719,15 @@ fn right_and_left_arrows_expand_and_collapse_the_selected_row() {
         harness.state().log.last(),
         Some(&GridMsg::Select(ItemId(1))),
         "Left on a child selects its parent"
+    );
+    harness.app_mut().log.clear();
+    harness.press(Key::ArrowLeft);
+    assert_eq!(
+        harness.state().log,
+        vec![GridMsg::Expand {
+            row: ItemId(1),
+            open: false
+        }],
+        "Left on an open folder closes it"
     );
 }

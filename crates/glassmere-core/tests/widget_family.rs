@@ -654,7 +654,11 @@ fn a_focus_scope_with_arrows_leaves_the_arrows_to_a_focused_radio() {
     // The scope does move the focus between the controls that use no arrows.
     focus(&mut app, all[0]);
     key_down(&mut app.context, Key::ArrowDown);
-    assert_ne!(focused_path(&app, &all), Some(0), "the button gave it up");
+    assert_eq!(
+        focused_path(&app, &all),
+        Some(1),
+        "the focus went down to the group's selected radio"
+    );
     assert!(app.state().picks.is_empty());
     // A radio button keeps them for its group: the next one is chosen.
     focus(&mut app, all[1]);

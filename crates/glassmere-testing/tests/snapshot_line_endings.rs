@@ -4,6 +4,10 @@
 use glassmere_testing::assert_snapshot;
 use std::panic::catch_unwind;
 
+#[path = "support/compare_run.rs"]
+mod compare_run;
+use compare_run::in_a_child_without_updating;
+
 fn dir(name: &str) -> std::path::PathBuf {
     let dir =
         std::env::temp_dir().join(format!("glassmere-snapshot-{}-{name}", std::process::id()));
@@ -26,6 +30,9 @@ fn message(result: std::thread::Result<()>) -> String {
 
 #[test]
 fn a_missing_final_newline_is_a_mismatch() {
+    if in_a_child_without_updating("a_missing_final_newline_is_a_mismatch") {
+        return;
+    }
     let dir = dir("final-newline");
     std::fs::write(dir.join("a.snap"), "one\ntwo\n").unwrap();
     let text = message(catch_unwind(|| {
@@ -37,6 +44,9 @@ fn a_missing_final_newline_is_a_mismatch() {
 
 #[test]
 fn a_carriage_return_in_the_text_is_a_mismatch() {
+    if in_a_child_without_updating("a_carriage_return_in_the_text_is_a_mismatch") {
+        return;
+    }
     let dir = dir("carriage-return");
     std::fs::write(dir.join("a.snap"), "one\ntwo\n").unwrap();
     let text = message(catch_unwind(|| {
@@ -48,6 +58,9 @@ fn a_carriage_return_in_the_text_is_a_mismatch() {
 
 #[test]
 fn a_differing_line_is_named() {
+    if in_a_child_without_updating("a_differing_line_is_named") {
+        return;
+    }
     let dir = dir("line");
     std::fs::write(dir.join("a.snap"), "one\ntwo\n").unwrap();
     let text = message(catch_unwind(|| {

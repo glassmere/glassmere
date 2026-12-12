@@ -162,26 +162,77 @@ fn a_theme_is_dark_when_its_window_is() {
     }
 }
 
+/// Every token with the field of the theme it names.
+macro_rules! token_fields {
+    ($($name:literal => $field:ident),* $(,)?) => {
+        [$(($name, (|theme: &Theme| theme.$field) as fn(&Theme) -> glassmere_scene::Color)),*]
+    };
+}
+
 #[test]
 fn tokens_are_hyphenated_and_each_names_one_colour() {
-    assert_eq!(glassmere_core::TOKENS.len(), 26);
-    let theme = Theme::dark();
-    for name in glassmere_core::TOKENS {
-        assert!(theme.token(name).is_some(), "{name}");
-    }
-    assert_eq!(theme.token("control-hover"), Some(theme.control_hover));
-    assert_eq!(
-        theme.token("selection-inactive"),
-        Some(theme.selection_inactive)
+    let fields = token_fields![
+        "window" => window,
+        "surface" => surface,
+        "popup" => popup,
+        "control" => control,
+        "control-hover" => control_hover,
+        "control-pressed" => control_pressed,
+        "control-disabled" => control_disabled,
+        "text" => text,
+        "text-muted" => text_muted,
+        "text-disabled" => text_disabled,
+        "accent" => accent,
+        "focus" => focus,
+        "selection" => selection,
+        "highlight" => highlight,
+        "selection-inactive" => selection_inactive,
+        "row" => row,
+        "row-alternate" => row_alternate,
+        "track" => track,
+        "thumb" => thumb,
+        "scrollbar" => scrollbar,
+        "scrim" => scrim,
+        "popup-border" => popup_border,
+        "shadow" => shadow,
+        "success" => success,
+        "warning" => warning,
+        "danger" => danger,
+    ];
+    // Every token is in the table, in the order of `TOKENS`, spelled in
+    // lower case with hyphens.
+    let names: Vec<_> = fields.iter().map(|(name, _)| *name).collect();
+    assert_eq!(names, glassmere_core::TOKENS);
+    assert!(
+        names
+            .iter()
+            .all(|name| name.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'))
     );
+
+    // Each one reads the colour of its own field, and sets it, and nothing
+    // else: a token set to a colour of its own leaves every other as it was.
+    let mut theme = Theme::dark();
+    for (name, field) in &fields {
+        assert_eq!(theme.token(name), Some(field(&theme)), "{name}");
+    }
+    let own = |index: usize| glassmere_scene::Color::rgb(index as u8, 7, 9);
+    for (index, (name, _)) in fields.iter().enumerate() {
+        assert!(theme.set_token(name, own(index)), "{name}");
+    }
+    for (index, (name, field)) in fields.iter().enumerate() {
+        assert_eq!(field(&theme), own(index), "{name} sets its own field");
+        assert_eq!(theme.token(name), Some(own(index)), "{name}");
+    }
+
+    let before = theme.clone();
     assert_eq!(theme.token("control_hover"), None);
     assert_eq!(theme.token("font-size"), None);
+    assert!(!theme.set_token("nope", glassmere_scene::Color::WHITE));
+    assert_eq!(theme, before);
     assert_eq!(
         (Theme::dark().name.as_str(), Theme::light().name.as_str()),
         ("dark", "light")
     );
-    let mut theme = theme;
-    assert!(!theme.set_token("nope", glassmere_scene::Color::WHITE));
 }
 
 #[test]

@@ -57,8 +57,16 @@ fn a_reversed_column_starts_at_the_bottom() {
 }
 
 #[test]
-fn the_start_of_justify_content_is_the_end_of_a_reversed_row() {
-    // `End` is then the left edge, as in CSS.
+fn start_and_end_of_justify_content_are_the_right_and_the_left_of_a_reversed_row() {
+    // `Start` is the start of the main axis, which is the right edge, and `End`
+    // the left edge, as in CSS.
+    let [a, b, c] = bounds(
+        true,
+        Style::default()
+            .reverse(true)
+            .justify_content(Justify::Start),
+    );
+    assert_eq!((a.x, b.x, c.x), (250.0, 200.0, 150.0));
     let [a, b, c] = bounds(
         true,
         Style::default().reverse(true).justify_content(Justify::End),

@@ -29,8 +29,15 @@ fn places() -> Vec<&'static Location<'static>> {
         here(),
     ];
     places.extend([here(), here(), here(), here()]);
-    // Line 1, column 1 of two files.
-    places.extend([include!("places/first.rs"), include!("places/second.rs")]);
+    // Line 1, column 1 of four files. Two names are as long as the first and
+    // differ from it by one byte each, in the whole words of the file name
+    // and in the rest of it that does not fill a word.
+    places.extend([
+        include!("places/first.rs"),
+        include!("places/second.rs"),
+        include!("places/fxrst.rs"),
+        include!("places/firsx.rs"),
+    ]);
     places
 }
 
@@ -184,6 +191,32 @@ fn a_call_site_hashes_by_its_content() {
     ] {
         assert_ne!(key, base);
         seen.push(hash(key));
+    }
+    // Places that differ in nothing but the column, or in nothing but a byte
+    // of a file name as long as the other, are different keys too.
+    let by_column = [places[10], places[11]];
+    assert_eq!(by_column[0].line(), by_column[1].line());
+    assert_ne!(by_column[0].column(), by_column[1].column());
+    let (first, in_words, in_rest) = (
+        places[SITES_INLINE + 6],
+        places[SITES_INLINE + 8],
+        places[SITES_INLINE + 9],
+    );
+    let whole_words = first.file().len() / 8 * 8;
+    let differing = |other: &Location<'_>| {
+        assert_eq!(other.line(), first.line());
+        assert_eq!(other.column(), first.column());
+        assert_eq!(other.file().len(), first.file().len());
+        let at = first.file().bytes().zip(other.file().bytes());
+        let mut at = at.enumerate().filter(|(_, (a, b))| a != b);
+        let (index, _) = at.next().expect("the file names differ");
+        assert!(at.next().is_none(), "by one byte");
+        index
+    };
+    assert!(differing(in_words) < whole_words);
+    assert!(differing(in_rest) >= whole_words);
+    for [a, b] in [by_column, [first, in_words], [first, in_rest]] {
+        assert_ne!(hash(WidgetKey::Site(a, 0)), hash(WidgetKey::Site(b, 0)));
     }
     seen.sort_unstable();
     seen.dedup();
@@ -341,20 +374,21 @@ fn a_table_is_built_when_the_elements_and_the_retired_keys_pass_the_limit() {
 /// Declares one widget with `declare` and compares the element it added
 /// with the one `Element::new` gives for the same key and kind once
 /// `sets` has written what the widget sets: every other field is its
-/// default. `children` is how many elements the widget holds, `handled`
-/// whether it was given a handler, and `seen` how many elements the
-/// declaration had before.
+/// default. `children` is the kind and text of the elements the widget
+/// holds, `handled` whether it was given a handler, and `seen` how many
+/// elements the declaration had before.
 fn declared_as(
     ui: &mut Ui<'_>,
     seen: &mut u32,
-    (kind, children, handled): (Kind, usize, bool),
+    (kind, children, handled): (Kind, &[(Kind, &str)], bool),
     sets: impl FnOnce(&mut Element),
     declare: impl FnOnce(&mut Ui<'_>),
 ) {
     let handler = ui.handlers.len() as u32;
     declare(ui);
     // A widget is counted after what it holds.
-    *seen += children as u32 + 1;
+    let before = *seen;
+    *seen += children.len() as u32 + 1;
     let element = ui.elements.last().unwrap();
     let mut want = Element::new(element.key.clone(), kind);
     want.handler = handled.then_some(handler);
@@ -369,7 +403,18 @@ fn declared_as(
     assert_eq!(element.text, want.text, "{which}");
     assert_eq!(element.style, want.style, "{which}");
     assert_eq!(element.enabled, want.enabled, "{which}");
-    assert_eq!(element.children.len(), children, "{which}");
+    let held: Vec<_> = element
+        .children
+        .iter()
+        .map(|child| (child.kind, child.text.as_str(), child.seq))
+        .collect();
+    let want_held: Vec<_> = children
+        .iter()
+        .zip(before + 1..)
+        .map(|((kind, text), seq)| (*kind, *text, seq))
+        .collect();
+    assert_eq!(held, want_held, "{which}");
+    assert_eq!(element.field, want.field, "{which}");
     assert_eq!(element.custom, want.custom, "{which}");
     assert_eq!(element.tooltip, want.tooltip, "{which}");
     assert_eq!(element.control, want.control, "{which}");
@@ -390,14 +435,14 @@ fn declare_labels_buttons_and_links(ui: &mut Ui<'_>, own: &Style, seen: &mut u32
     declared_as(
         ui,
         seen,
-        (Kind::Label, 0, false),
+        (Kind::Label, &[], false),
         |want| want.text = "plain".into(),
         |ui| ui.label("plain"),
     );
     declared_as(
         ui,
         seen,
-        (Kind::Label, 0, false),
+        (Kind::Label, &[], false),
         |want| {
             want.text = "styled".into();
             want.style = own.clone();
@@ -407,7 +452,7 @@ fn declare_labels_buttons_and_links(ui: &mut Ui<'_>, own: &Style, seen: &mut u32
     declared_as(
         ui,
         seen,
-        (Kind::Label, 0, false),
+        (Kind::Label, &[], false),
         |want| {
             want.text = "selectable".into();
             want.control = Control::SelectableText;
@@ -417,7 +462,7 @@ fn declare_labels_buttons_and_links(ui: &mut Ui<'_>, own: &Style, seen: &mut u32
     declared_as(
         ui,
         seen,
-        (Kind::Button, 0, false),
+        (Kind::Button, &[], false),
         |want| {
             want.text = "Save".into();
             want.style = Style::button();
@@ -429,7 +474,7 @@ fn declare_labels_buttons_and_links(ui: &mut Ui<'_>, own: &Style, seen: &mut u32
     declared_as(
         ui,
         seen,
-        (Kind::Button, 0, true),
+        (Kind::Button, &[], true),
         |want| {
             want.text = "Send".into();
             want.style = own.clone();
@@ -441,7 +486,7 @@ fn declare_labels_buttons_and_links(ui: &mut Ui<'_>, own: &Style, seen: &mut u32
     declared_as(
         ui,
         seen,
-        (Kind::Button, 0, false),
+        (Kind::Button, &[], false),
         |want| {
             want.text = "Off".into();
             want.style = Style::button();
@@ -454,7 +499,7 @@ fn declare_labels_buttons_and_links(ui: &mut Ui<'_>, own: &Style, seen: &mut u32
     declared_as(
         ui,
         seen,
-        (Kind::Link, 0, false),
+        (Kind::Link, &[], false),
         |want| {
             want.text = "Docs".into();
             want.style = Style {
@@ -471,7 +516,7 @@ fn declare_labels_buttons_and_links(ui: &mut Ui<'_>, own: &Style, seen: &mut u32
     declared_as(
         ui,
         seen,
-        (Kind::Link, 0, false),
+        (Kind::Link, &[], false),
         |want| {
             want.text = "Gone".into();
             want.style = Style {
@@ -492,7 +537,7 @@ fn declare_fields(ui: &mut Ui<'_>, seen: &mut u32) {
     declared_as(
         ui,
         seen,
-        (Kind::Widget, 0, false),
+        (Kind::Widget, &[], false),
         |want| {
             want.text = "shown".into();
             want.style = Style::toggle();
@@ -505,7 +550,7 @@ fn declare_fields(ui: &mut Ui<'_>, seen: &mut u32) {
     declared_as(
         ui,
         seen,
-        (Kind::TextInput, 0, true),
+        (Kind::TextInput, &[], true),
         |want| {
             want.style = Style {
                 wrap: TextWrap::None,
@@ -533,7 +578,7 @@ fn declare_containers(ui: &mut Ui<'_>, own: &Style, seen: &mut u32) {
     declared_as(
         ui,
         seen,
-        (Kind::Row, 2, false),
+        (Kind::Row, &[(Kind::Label, "a"), (Kind::Label, "b")], false),
         |want| want.style = own.clone(),
         |ui| {
             ui.row(own.clone(), |ui| {
@@ -545,21 +590,21 @@ fn declare_containers(ui: &mut Ui<'_>, own: &Style, seen: &mut u32) {
     declared_as(
         ui,
         seen,
-        (Kind::Column, 1, false),
+        (Kind::Column, &[(Kind::Label, "c")], false),
         |want| want.style = own.clone(),
         |ui| ui.column(own.clone(), |ui| ui.label("c")),
     );
     declared_as(
         ui,
         seen,
-        (Kind::Container, 0, false),
+        (Kind::Container, &[], false),
         |_| {},
         |ui| ui.container(Style::default(), |_| {}),
     );
     declared_as(
         ui,
         seen,
-        (Kind::Scroll, 1, false),
+        (Kind::Scroll, &[(Kind::Label, "d")], false),
         |want| want.style = own.clone(),
         |ui| ui.scroll(own.clone(), |ui| ui.label("d")),
     );

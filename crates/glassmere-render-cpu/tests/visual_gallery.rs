@@ -476,7 +476,10 @@ fn snapshot(name: &str, pixels: &[u8]) {
             .write_image_data(pixels)
             .unwrap();
     };
-    if std::env::var_os("UPDATE_SNAPSHOTS").is_some() || !path.exists() {
+    let updating = std::env::var_os("UPDATE_SNAPSHOTS").is_some_and(|value| {
+        !(value.is_empty() || value == "0" || value.eq_ignore_ascii_case("false"))
+    });
+    if updating || !path.exists() {
         let missing = !path.exists();
         std::fs::create_dir_all(&dir).unwrap();
         write(&path);

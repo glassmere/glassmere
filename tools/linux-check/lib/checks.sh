@@ -89,6 +89,12 @@ check_smoke-all() {
         [[ -z $(errors_in "$OUT/logs/smoke-$example.log") ]] ||
             failed+=("$example: $(errors_in "$OUT/logs/smoke-$example.log" | head -1 | cut -c1-120)")
     done
+    # The Wayland picture is of the active window, so two examples whose
+    # pictures are identical were not each captured: another window was.
+    local same
+    same=$(sha256sum "$OUT"/shots/smoke-*.png 2> /dev/null |
+        awk '{ n[$1]++; files[$1] = files[$1] " " $2 } END { for (h in n) if (n[h] > 1) print files[h] }')
+    [[ -z $same ]] || blank+=("identical pictures, so a window other than the example's was captured:$(echo "$same" | xargs -n1 basename | tr '\n' ' ')")
     if ((${#failed[@]})); then
         result FAIL smoke-all "${#failed[@]} of $count failed: ${failed[*]}"
     elif ((${#blank[@]})); then
@@ -139,7 +145,7 @@ check_gpu-vs-cpu() {
     # Path anti-aliasing: the CPU picture is the control of the measurement.
     for target in $(gpu_targets); do
         local gpu=$OUT/shots/compare-$target-paths-gpu.png cpu=$OUT/shots/compare-$target-paths-cpu.png
-        [[ -s $gpu && -s $cpu ]] || { result SKIP path-aa "$target: no paths pictures"; continue; }
+        [[ -s $gpu && -s $cpu ]] || { result WARN path-aa "$target: no paths pictures, nothing was measured"; continue; }
         local control measured adapter
         adapter=$(adapter_of "$OUT/logs/compare-$target-paths-gpu.log")
         if ! control=$(image edges "$cpu"); then
@@ -221,6 +227,8 @@ check_resize() {
             problems+=("no picture at $size")
         elif ! stats=$(image blank "$file"); then
             problems+=("blank at $size: $stats")
+        elif [[ $now != "$size" ]]; then
+            problems+=("asked $size, the window stayed $now")
         elif [[ $stats != "${now/ /x} "* ]]; then
             problems+=("asked $size, window $now, picture ${stats%% *}")
         else
@@ -501,7 +509,7 @@ check_tray() {
         fi
         # Opening or closing the dropdown runs the view again; 0.2.0
         # installed the tray anew on every such run.
-        atspi do "$pid" "Menu" 2> /dev/null
+        atspi do "$pid" "Menu" 2> /dev/null || problems+=("round $round: pressing Menu failed, so the view did not run again")
         sleep 0.8
     done
     stop "$pid"
@@ -551,8 +559,7 @@ check_window-size() {
     sleep 5
     scale=$(wayland_scale)
     if [[ $scale == mixed || -z $scale ]]; then
-        evidence+=("wayland: outputs of different scales, size not judged")
-        verdict=WARN
+        result SKIP window-size-wayland "outputs of different scales (or none read), the picture cannot be turned into a size"
     elif shot wayland "$pid" "$OUT/shots/size-wayland.png" && stats=$(image blank "$OUT/shots/size-wayland.png"); then
         size=$(awk -v s="$scale" -v p="${stats%% *}" 'BEGIN { split(p, a, "x"); printf "%dx%d", a[1] / s + 0.5, a[2] / s + 0.5 }')
         evidence+=("wayland ${size} (picture ${stats%% *} at scale $scale)")
@@ -576,6 +583,10 @@ check_window-size() {
             verdict=FAIL
         fi
         stop "$pid"
+    fi
+    if ((${#evidence[@]} == 0)); then
+        result SKIP window-size "nothing could be measured: outputs of different scales and no xdotool"
+        return
     fi
     result "$verdict" window-size "platform asks for 640x460: ${evidence[*]}"
 }

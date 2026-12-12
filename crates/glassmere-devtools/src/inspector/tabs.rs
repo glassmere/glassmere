@@ -334,7 +334,23 @@ pub(super) fn diagnostics_tab(
 }
 
 /// What the window holds on the CPU, and the layers of its last scene.
-pub(super) fn scene_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Style) {
+pub(super) fn scene_tab(
+    ui: &mut Ui<'_, InspectorMsg>,
+    model: &InspectorModel,
+    mono: &Style,
+    list_height: f32,
+) {
+    // A body of a height of its own, so that the layers fill what the memory
+    // lines, wrapped as many lines as the width makes them, leave.
+    ui.keyed("scene", |ui| {
+        let body = Style::default()
+            .width(Length::Percent(1.0))
+            .height(Length::Px(list_height));
+        ui.column(body, |ui| scene_body(ui, model, mono));
+    });
+}
+
+fn scene_body(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Style) {
     let memory = &model.memory;
     let kb = |bytes: usize| format!("{:.1} kB", bytes as f64 / 1024.0);
     for (index, line) in [
@@ -393,10 +409,10 @@ pub(super) fn scene_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, m
         ui.scroll(
             Style {
                 width: Length::Percent(1.0),
-                height: Length::Px((model.viewport.height - 260.0 - PANEL_HEIGHT_INSET).max(120.0)),
                 gap: 2.0,
                 ..Style::default()
-            },
+            }
+            .flex(1.0),
             |ui| {
                 for (index, layer) in model.layers.iter().enumerate() {
                     let moved = layer.transform != Affine::IDENTITY;

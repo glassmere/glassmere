@@ -3,7 +3,7 @@ mod support;
 use glassmere_core::app::Action as Msg;
 use glassmere_core::kernel::SLIDER_INSET;
 use glassmere_core::{
-    Action, Button, Context, Direction, Dirty, Event, Key, Label, Length, Link, Modifiers,
+    Action, Button, Context, Cursor, Direction, Dirty, Event, Key, Label, Length, Link, Modifiers,
     MonospaceMeasurer, PointerButton, Role, Style, TextEdit, TextOverflow, TextWrap, Transition,
     Ui,
 };
@@ -507,6 +507,7 @@ fn a_switch_thumb_eases_with_the_style_transition_and_only_its_box_is_repainted(
         "the thumb is on its way: {middle:?}"
     );
     assert!(context.animating());
+    assert!(!context.damage_regions().is_empty(), "the thumb moved");
     for region in context.damage_regions() {
         assert!(
             region.x >= node.x - 1.0
@@ -1039,12 +1040,16 @@ fn a_link_is_a_link_with_a_name_and_takes_the_keyboard_and_the_pointing_hand() {
     let node = app.context.node(docs).unwrap();
     assert_eq!(node.semantics.role, Role::Link);
     assert_eq!(node.semantics.label, "Documentation");
-    // The window shows the pointing hand over anything focusable.
+    // The window shows the pointing hand over a link, and not over a disabled one.
     assert!(node.semantics.focusable);
     assert!(!node.semantics.disabled);
+    assert_eq!(app.context.cursor(docs), Cursor::Pointer);
+    let off = app.context.find(&["page", "off"]).unwrap();
+    assert_eq!(app.context.cursor(off), Cursor::Default);
     // Without a message it is still a link: the application may only listen.
     let quiet = app.context.find(&["page", "quiet"]).unwrap();
     assert_eq!(app.context.node(quiet).unwrap().semantics.role, Role::Link);
+    assert_eq!(app.context.cursor(quiet), Cursor::Pointer);
 }
 
 /// The color and the font size of the text drawn for `label`.
@@ -1127,6 +1132,14 @@ fn a_link_style_may_choose_the_color_and_never_wraps() {
         );
     });
     assert_eq!(text_style(&context, "Documentation").0, green);
+    // In a box this narrow a wrapped text would take several lines.
+    let mut plain = Context::new();
+    frame_at(&mut plain, 0, |ui| one_link(ui, None));
+    assert_eq!(
+        label_rect(&context, "Documentation").height,
+        label_rect(&plain, "Documentation").height,
+        "one line"
+    );
     let line = rule(&context, green);
     assert!(
         line.x + line.width <= bounds(&context, &["docs"]).x + 60.0,
@@ -1394,6 +1407,7 @@ fn focus_marks(context: &Context) -> usize {
 fn the_wheel_steps_a_focused_slider_under_the_pointer_and_keeps_its_ring() {
     let mut app = Driven::new(ROOT, Level { volume: 50.0 }, level_page);
     let volume = app.context.find(&["page", "volume"]).unwrap();
+    let top = bounds(&app.context, &["page", "volume"]).y;
     let over = center(&app.context, &["page", "volume"]);
     app.context.event(Event::pointer_moved(over));
     app.context.event(Event::scroll(0.0, 40.0));
@@ -1403,10 +1417,12 @@ fn the_wheel_steps_a_focused_slider_under_the_pointer_and_keeps_its_ring() {
         50.0,
         "not focused: the wheel scrolls the page"
     );
+    assert!(bounds(&app.context, &["page", "volume"]).y < top);
 
     // Back to the top, and the slider takes the keyboard after the page.
     app.context.event(Event::scroll(0.0, -400.0));
     app.frame();
+    assert_eq!(bounds(&app.context, &["page", "volume"]).y, top);
     press(&mut app.context, Key::Tab);
     press(&mut app.context, Key::Tab);
     app.frame();
@@ -1427,12 +1443,26 @@ fn the_wheel_steps_a_focused_slider_under_the_pointer_and_keeps_its_ring() {
         "down is a step down, each notch one"
     );
     assert_eq!(focus_marks(&app.context), ringed, "the ring stays");
-    // Off the slider the wheel scrolls the page, and the ring goes with it.
+    assert_eq!(
+        bounds(&app.context, &["page", "volume"]).y,
+        top,
+        "the page did not scroll"
+    );
+    // At its end the slider keeps the wheel rather than scroll the page from
+    // under the pointer.
+    for _ in 0..12 {
+        app.context.event(Event::scroll(0.0, 40.0));
+    }
+    app.frame();
+    assert_eq!(app.state().volume, 0.0);
+    assert_eq!(bounds(&app.context, &["page", "volume"]).y, top);
+    // Off the slider the wheel scrolls the page, and the slider keeps its ring.
     app.context
         .event(Event::pointer_moved(Point { x: 200.0, y: 250.0 }));
     app.context.event(Event::scroll(0.0, 20.0));
     app.frame();
-    assert_eq!(app.state().volume, 45.0);
+    assert_eq!(app.state().volume, 0.0);
+    assert!(bounds(&app.context, &["page", "volume"]).y < top);
     assert_eq!(focus_marks(&app.context), ringed, "the ring stays");
 }
 
@@ -1478,8 +1508,8 @@ fn a_press_takes_the_nearer_thumb_and_moves_it_to_the_press() {
     press_at(&mut app, 0.9);
     assert_eq!(pressed(&app), (10.0, 90.0));
     assert_eq!(app.context.focused(), app.context.find(&MAXIMUM));
-    // Beyond the end of the track is the end.
-    press_at(&mut app, 1.0);
+    // Beyond the end of the track, still inside the slider, is the end.
+    press_at(&mut app, 1.04);
     assert_eq!(pressed(&app), (10.0, 100.0));
     // Between them, the one that is nearer.
     press_at(&mut app, 0.3);
@@ -1958,9 +1988,18 @@ fn a_selectable_label_has_no_border_and_no_background() {
     let context = shown_notes();
     assert!(quads(&context, context.theme().control).is_empty());
     assert!(quads(&context, context.theme().highlight).is_empty());
-    let order = bounds(&context, &["page", "order"]);
-    let text = label_rect(&context, ORDER);
-    assert!(text.x >= order.x && text.y >= order.y);
+    // Nothing but text is drawn, and no border or padding takes room from it.
+    assert!(
+        !context
+            .scene()
+            .primitives
+            .iter()
+            .any(|primitive| matches!(primitive, Primitive::Quad { .. } | Primitive::Path { .. }))
+    );
+    assert_eq!(
+        label_rect(&context, ORDER),
+        bounds(&context, &["page", "order"])
+    );
 }
 
 #[test]

@@ -42,6 +42,22 @@ function Save-Window($Window, [string]$Name) {
     } finally { $bitmap.Dispose() }
 }
 
+# How many pixels of a saved screenshot, sampled every fourth in each direction,
+# are exactly this colour.
+function Get-PixelCount([string]$Path, [int]$Red, [int]$Green, [int]$Blue) {
+    $bitmap = New-Object System.Drawing.Bitmap -ArgumentList @($Path)
+    try {
+        $count = 0
+        for ($y = 0; $y -lt $bitmap.Height; $y += 4) {
+            for ($x = 0; $x -lt $bitmap.Width; $x += 4) {
+                $pixel = $bitmap.GetPixel($x, $y)
+                if ($pixel.R -eq $Red -and $pixel.G -eq $Green -and $pixel.B -eq $Blue) { $count++ }
+            }
+        }
+        $count
+    } finally { $bitmap.Dispose() }
+}
+
 $stylesheet = Join-Path (Get-Location) 'examples/theming.style'
 $original = [System.IO.File]::ReadAllText($stylesheet)
 $info = New-Object System.Diagnostics.ProcessStartInfo
@@ -52,6 +68,10 @@ try {
     $window = Wait-Window 'Glassmere / Theming'
     Start-Sleep -Seconds 2
     Save-Window $window 'theming-initial'
+    # The window starts with the OS theme, so go to the other one first: on a
+    # light OS the light heading would be there before the click.
+    Invoke-Element (Wait-Element $window 'Dark theme')
+    $null = Wait-Element $window "Theming $([char]0x00B7) dark theme"
     Invoke-Element (Wait-Element $window 'Light theme')
     # The heading names the theme in use; the dot between the words is U+00B7.
     $null = Wait-Element $window "Theming $([char]0x00B7) light theme"
@@ -62,8 +82,16 @@ try {
     [System.IO.File]::WriteAllText($stylesheet, $edited)
     Start-Sleep -Seconds 2
     Save-Window $window 'theming-reloaded'
-    if ((Get-FileHash -LiteralPath 'target/theming-light.png').Hash -eq (Get-FileHash -LiteralPath 'target/theming-reloaded.png').Hash) {
-        throw 'The stylesheet edit did not change the window: hot reload failed'
+    # The primary buttons are #f59e0b (245,158,11) and the edit makes them
+    # #2563eb (37,99,235): any other pixel that changed (a caret, a hover)
+    # does not count.
+    $amberBefore = Get-PixelCount 'target/theming-light.png' 245 158 11
+    $amberAfter = Get-PixelCount 'target/theming-reloaded.png' 245 158 11
+    $blueAfter = Get-PixelCount 'target/theming-reloaded.png' 37 99 235
+    Write-Output "PRIMARY amber $amberBefore -> $amberAfter, blue after $blueAfter"
+    if ($amberBefore -eq 0) { throw 'No primary button was painted amber before the edit' }
+    if ($amberAfter -ge $amberBefore -or $blueAfter -eq 0) {
+        throw 'The stylesheet edit did not retint the primary buttons: hot reload failed'
     }
     Invoke-Element (Wait-Element $window 'Dark theme')
     $null = Wait-Element $window "Theming $([char]0x00B7) dark theme"

@@ -8,6 +8,7 @@ const SNAPSHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/snapshots");
 enum Msg {
     Increase,
     Decrease,
+    Reset,
 }
 
 #[derive(Default)]
@@ -22,6 +23,7 @@ impl App for Counter {
         match message {
             Msg::Increase => self.count += 1,
             Msg::Decrease => self.count -= 1,
+            Msg::Reset => self.count = 0,
         }
     }
 
@@ -47,7 +49,10 @@ impl App for Counter {
                             });
                             ui.keyed("reset", |ui| {
                                 ui.button(
-                                    Button::new("Reset").enabled(false).style(Style::button()),
+                                    Button::new("Reset")
+                                        .enabled(false)
+                                        .on_click(Msg::Reset)
+                                        .style(Style::button()),
                                 )
                             });
                         });
@@ -96,6 +101,7 @@ fn semantic_finders_drive_pointer_and_keyboard_through_real_input() {
     assert_eq!(harness.context().focused(), Some(increase));
     harness.press(Key::Enter);
     assert_eq!(harness.state().count, 1);
+    // A disabled button has a handler and does not send it when clicked.
     let reset = harness.by_label("Reset");
     harness.click(reset);
     assert_eq!(harness.state().count, 1);
@@ -147,7 +153,10 @@ fn ambiguous_labels_report_both_key_paths() {
 
 #[test]
 fn mismatching_snapshots_name_the_first_differing_line() {
-    if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
+    let updating = std::env::var_os("UPDATE_SNAPSHOTS").is_some_and(|value| {
+        !(value.is_empty() || value == "0" || value.eq_ignore_ascii_case("false"))
+    });
+    if updating {
         return; // updating rewrites instead of comparing
     }
     let dir = std::env::temp_dir().join(format!("glassmere-testing-{}", std::process::id()));

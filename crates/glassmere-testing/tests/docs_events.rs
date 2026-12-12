@@ -310,13 +310,22 @@ fn a_widget_of_the_applications_own_cannot_keep_pointer_events_from_what_is_unde
         consume: true,
         ..EventArea::default()
     };
+    // An area around it that listens, to see that it still hears the pointer.
     let mut ui = started(Page {
+        outer: EventArea::pointer(),
         widget: Some(own),
         click: true,
         ..Page::default()
     });
     let node = ui.by_label("Own");
     ui.click(node);
+    assert!(
+        outer(&ui)
+            .iter()
+            .any(|event| matches!(event, UiEvent::PointerDown { .. })),
+        "{:?}",
+        ui.state().heard
+    );
     // Its own click still came, along with the pointer events.
     assert!(ui.state().heard.contains(&Msg::WidgetClicked));
     let widget: Vec<_> = ui

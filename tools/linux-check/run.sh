@@ -158,8 +158,13 @@ for check in "${SELECTED[@]}"; do
         continue
     fi
     echo "== $check: $(describe "$check")"
+    recorded=$(wc -l < "$OUT/results.tsv")
     "check_$check"
     stop_all
+    # A check that stopped on an error before it decided leaves no line, and
+    # that must not read as a pass.
+    (($(wc -l < "$OUT/results.tsv") > recorded)) ||
+        result FAIL "$check" "recorded no verdict: it stopped before it could decide, see logs/"
 done
 
 # The table and the report.
@@ -185,4 +190,6 @@ for verdict in PASS WARN SKIP FAIL; do
 done
 echo
 echo "report: $OUT/report.md"
-! grep -q '^FAIL' "$OUT/results.tsv"
+# WARN is a check that could not decide, so it fails the run as FAIL does. SKIP
+# is a check that cannot run in this session or was left out, and does not.
+! grep -qE '^(FAIL|WARN)' "$OUT/results.tsv"

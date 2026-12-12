@@ -202,9 +202,9 @@ pub enum TextDecoration {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum TextOverflow {
     /// Cut at the edge of the box.
-    #[default]
     Clip,
-    /// Ended with an ellipsis, `…`, where the next character would not fit.
+    /// Ended with an ellipsis, `…`, where the next character would not fit. The default.
+    #[default]
     Ellipsis,
 }
 
@@ -371,5 +371,17 @@ impl Shadow {
     pub fn inset(mut self) -> Self {
         self.inset = true;
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TextOverflow;
+    use crate::Style;
+
+    #[test]
+    fn text_overflow_default_is_ellipsis_like_style() {
+        assert_eq!(TextOverflow::default(), TextOverflow::Ellipsis);
+        assert_eq!(TextOverflow::default(), Style::default().text_overflow);
     }
 }

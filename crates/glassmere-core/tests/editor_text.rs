@@ -579,6 +579,13 @@ fn a_rich_editor_read_after_every_change_equals_a_fresh_read() {
     }
 }
 
+fn assert_close(actual: f32, expected: f32) {
+    assert!(
+        (actual - expected).abs() < 0.01,
+        "{actual} is not {expected}"
+    );
+}
+
 /// It grows into the room around it; where there is none it is still there
 /// to be seen and pressed.
 #[test]
@@ -590,14 +597,27 @@ fn a_text_area_with_nothing_to_grow_into_has_two_lines() {
         },
         |state: &Notes, ui| {
             ui.column(Style::default(), |ui| {
-                ui.column(Style::default(), |ui| notes(state, ui));
+                ui.column(Style::default(), |ui| {
+                    ui.text_area(
+                        &state.document,
+                        CodeEditorOptions {
+                            label: "Notes".into(),
+                            style: Style::default()
+                                .width(Length::Px(400.0))
+                                .height(Length::Px(200.0))
+                                .padding(8.0),
+                            ..CodeEditorOptions::default()
+                        },
+                        on(|s: &mut Notes, op: TextOp| s.document.apply(op)),
+                    );
+                });
             });
         },
     );
     let id = editor_named(&app.context, "Notes");
-    // Two 14 px lines at 1.4 and the default padding of 8 above and below.
+    // Two 14 px lines at 1.4 and a padding of 8 above and below.
     let height = app.context.node(id).unwrap().bounds.height;
-    assert!(height >= 2.0 * 14.0 * 1.4, "{height}");
+    assert_close(height, 2.0 * (14.0 * 1.4 + 8.0));
 }
 
 #[test]
@@ -613,7 +633,7 @@ fn a_code_editor_with_no_height_has_two_lines() {
                     &state.document,
                     CodeEditorOptions {
                         label: "Source".into(),
-                        style: Style::default(),
+                        style: Style::default().padding(8.0),
                         ..CodeEditorOptions::default()
                     },
                     on(|s: &mut Notes, op: TextOp| s.document.apply(op)),
@@ -623,7 +643,7 @@ fn a_code_editor_with_no_height_has_two_lines() {
     );
     let id = editor_named(&app.context, "Source");
     let height = app.context.node(id).unwrap().bounds.height;
-    assert!(height >= 2.0 * 14.0 * 1.4, "{height}");
+    assert_close(height, 2.0 * (14.0 * 1.4 + 8.0));
 }
 
 #[test]
@@ -639,7 +659,7 @@ fn a_rich_editor_with_no_height_has_two_lines() {
                     &RichDocument::new(),
                     RichEditorOptions {
                         label: "Rich".into(),
-                        style: Style::default(),
+                        style: Style::default().padding(8.0),
                         ..RichEditorOptions::default()
                     },
                     on(|_: &mut Notes, _: RichOp| {}),
@@ -649,5 +669,5 @@ fn a_rich_editor_with_no_height_has_two_lines() {
     );
     let id = editor_named(&app.context, "Rich");
     let height = app.context.node(id).unwrap().bounds.height;
-    assert!(height >= 2.0 * 16.0 * 1.4, "{height}");
+    assert_close(height, 2.0 * (16.0 * 1.4 + 8.0));
 }

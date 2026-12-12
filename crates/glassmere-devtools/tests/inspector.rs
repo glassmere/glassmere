@@ -4,7 +4,7 @@ use glassmere_core::{
     Action, Context, Dirty, Event, Key, Length, Modifiers, MonospaceMeasurer, Role, Store, Style,
 };
 use glassmere_devtools::{ExportStatus, Inspector, InspectorModel, InspectorMsg, Recorder, Tab};
-use glassmere_scene::{Primitive, Size, TextMeasurer, TextStyle};
+use glassmere_scene::{Color, Primitive, Size, TextMeasurer, TextStyle};
 use std::time::Duration;
 use support::Shown;
 
@@ -120,6 +120,49 @@ fn inspector_rows_follow_collapse_selection_drives_overlay_and_export_is_request
 }
 
 #[test]
+fn the_damage_checkbox_turns_the_overlay_of_the_last_declarations_damage_on_and_off() {
+    let mut context = Context::new();
+    let mut recorder = Recorder::new(8);
+    declare(&mut context, &mut recorder, "Hello");
+    declare(&mut context, &mut recorder, "Hello!");
+    let model = InspectorModel::capture(&context, "Target", TARGET, &recorder);
+    assert!(!model.damage.is_empty(), "the title changed");
+    let damage = model.damage.clone();
+    let mut shown = Shown::new(Inspector::default(), model);
+    shown.frame();
+    assert!(!shown.host.inspector.show_damage);
+    assert!(shown.host.inspector.overlay(&shown.host.model).is_empty());
+
+    let checkbox = shown
+        .context
+        .find(&["inspector", "tabs", "$panel", "overlays", "damage"])
+        .expect("the Damage checkbox");
+    assert!(shown.context.action(checkbox, Action::Activate));
+    shown.frame();
+    assert!(shown.host.inspector.show_damage);
+    // Each region is a translucent fill with a one pixel outline, all red.
+    let overlay = shown.host.inspector.overlay(&shown.host.model);
+    assert_eq!(overlay.len(), damage.len() * 5);
+    for (region, drawn) in damage.iter().zip(overlay.chunks(5)) {
+        let Primitive::Quad { rect, color, .. } = &drawn[0] else {
+            panic!("a fill first: {drawn:?}");
+        };
+        assert_eq!((rect, *color), (region, Color(255, 80, 80, 60)));
+        assert!(
+            drawn[1..].iter().all(|edge| matches!(
+                edge,
+                Primitive::Quad { color, .. } if *color == Color(255, 80, 80, 220)
+            )),
+            "{drawn:?}"
+        );
+    }
+
+    assert!(shown.context.action(checkbox, Action::Activate));
+    shown.frame();
+    assert!(shown.host.inspector.overlay(&shown.host.model).is_empty());
+}
+
+#[test]
 fn the_diagnostics_tab_lists_entries_and_selecting_one_shows_its_node_in_the_tree() {
     let mut context = Context::new();
     context.set_diagnostics(true);
@@ -207,6 +250,8 @@ fn the_state_tab_lists_a_stores_values_their_edges_and_what_moved_last() {
     let celsius = store.signal("celsius", 20i32);
     let read = celsius.clone();
     let fahrenheit = store.memo("fahrenheit", move || read.get() * 9 / 5 + 32);
+    // Never set again, so it is not what moved last.
+    let _unit = store.signal("unit", 0i32);
     let mut context = Context::new();
     let declare = |context: &mut Context| {
         context.run(TARGET, &mut MonospaceMeasurer, |ui| {
@@ -219,7 +264,7 @@ fn the_state_tab_lists_a_stores_values_their_edges_and_what_moved_last() {
     declare(&mut context);
 
     let model = InspectorModel::capture(&context, "Target", TARGET, &recorderless());
-    assert_eq!(model.state.len(), 2);
+    assert_eq!(model.state.len(), 3);
     let mut shown = Shown::new(Inspector::showing(Tab::State), model);
     shown.frame();
     let host = &shown.context;
@@ -233,11 +278,16 @@ fn the_state_tab_lists_a_stores_values_their_edges_and_what_moved_last() {
                 &format!("state-{index}"),
             ])
             .expect("a row for every value");
-        host.details(id).expect("the row").text
+        host.details(id).expect("the row")
     };
-    assert_eq!(row(0), "signal  celsius     v1");
-    assert_eq!(row(1), "memo    fahrenheit  v2  <- celsius");
-    // The signal moved last, so it is the one picked out.
+    assert_eq!(row(0).text, "signal  celsius     v1");
+    assert_eq!(row(1).text, "memo    fahrenheit  v2  <- celsius");
+    assert_eq!(row(2).text, "signal  unit        v0");
+    // What moved last, the signal and the memo that follows it, is picked out
+    // in the accent colour; what did not move is muted.
+    assert_eq!(row(0).style.foreground, Some(Color::rgb(103, 232, 206)));
+    assert_eq!(row(1).style.foreground, Some(Color::rgb(103, 232, 206)));
+    assert_eq!(row(2).style.foreground, Some(Color::rgb(162, 180, 198)));
     assert!(host.diagnostics().is_empty(), "{:?}", host.diagnostics());
 }
 
@@ -281,7 +331,7 @@ fn the_scene_tab_counts_what_is_held_and_lists_the_layers() {
     shown.frame();
     let host = &shown.context;
     let nodes = host
-        .find(&["inspector", "tabs", "$panel", "memory-0"])
+        .find(&["inspector", "tabs", "$panel", "scene", "memory-0"])
         .and_then(|id| host.details(id))
         .expect("the first memory line");
     assert!(
@@ -290,7 +340,7 @@ fn the_scene_tab_counts_what_is_held_and_lists_the_layers() {
         nodes.text
     );
     let layer = host
-        .find(&["inspector", "tabs", "$panel", "layers", "layer-0"])
+        .find(&["inspector", "tabs", "$panel", "scene", "layers", "layer-0"])
         .and_then(|id| host.details(id))
         .expect("the layer row");
     assert!(layer.text.contains("opacity 0.50"), "{}", layer.text);
@@ -322,8 +372,31 @@ fn the_events_tab_follows_the_newest_event_in_its_own_row_style() {
             "label",
         ])
         .expect("the newest event is in view");
-    let text = shown.context.details(row).unwrap().text;
+    let newest_row = shown.context.details(row).unwrap();
+    let text = newest_row.text;
     assert!(text.contains("Event 149"), "{text}");
+    // Event 149 went unhandled: a hollow marker, in the muted shade. The one
+    // before it was handled: a solid marker, in white.
+    assert!(text.contains("\u{25cb}"), "{text}");
+    assert_eq!(newest_row.style.foreground, Some(Color::rgb(162, 180, 198)));
+    let before = shown
+        .context
+        .find(&[
+            "inspector",
+            "tabs",
+            "$panel",
+            "events",
+            &format!("item-{}", newest - 1),
+            "label",
+        ])
+        .expect("the one before is in view");
+    let before = shown.context.details(before).unwrap();
+    assert!(
+        before.text.contains("\u{25cf} Event 148"),
+        "{}",
+        before.text
+    );
+    assert_eq!(before.style.foreground, Some(Color::WHITE));
     assert!(
         shown
             .context

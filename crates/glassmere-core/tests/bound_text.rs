@@ -4,7 +4,7 @@ mod support;
 
 use glassmere_core::{
     Action, App, AppDriver, Button, Context, Effects, Event, FrameStats, Key, Length, Memo,
-    Modifiers, MonospaceMeasurer, Signal, Store, Style, TextEdit, TouchPhase, Ui,
+    Modifiers, MonospaceMeasurer, Signal, Store, Style, TextEdit, TextSource, TouchPhase, Ui,
 };
 use glassmere_scene::{Point, Size};
 use std::cell::Cell;
@@ -31,10 +31,37 @@ enum Declares {
     Items,
 }
 
+/// A text source that counts how often its text is read.
+#[derive(Clone)]
+struct Watched<T> {
+    source: T,
+    reads: Rc<Cell<u32>>,
+}
+
+impl<T> Watched<T> {
+    fn new(source: T) -> Self {
+        Self {
+            source,
+            reads: Rc::new(Cell::new(0)),
+        }
+    }
+}
+
+impl<T: TextSource> TextSource for Watched<T> {
+    fn version(&self) -> u64 {
+        self.source.version()
+    }
+
+    fn text(&self) -> String {
+        self.reads.set(self.reads.get() + 1);
+        self.source.text()
+    }
+}
+
 struct Counter {
     count: Signal<u32>,
-    caption: Memo<String>,
-    name: Signal<String>,
+    caption: Watched<Memo<String>>,
+    name: Watched<Signal<String>>,
     items: u32,
     declares: Declares,
     views: Rc<Cell<u32>>,
@@ -48,8 +75,8 @@ impl Counter {
         let caption = store.memo("caption", move || format!("Count {}", read.get()));
         Self {
             count,
-            caption,
-            name: store.signal("name", "Ada".to_string()),
+            caption: Watched::new(caption),
+            name: Watched::new(store.signal("name", "Ada".to_string())),
             items: 0,
             declares,
             views: Rc::new(Cell::new(0)),
@@ -66,7 +93,7 @@ impl App for Counter {
                 self.count.update(|count| *count += 1);
                 self.items += 1;
             }
-            Msg::Rename => self.name.set("Grace Hopper".to_string()),
+            Msg::Rename => self.name.source.set("Grace Hopper".to_string()),
         }
     }
 
@@ -188,10 +215,14 @@ fn a_source_the_message_did_not_touch_is_not_shown_again() {
     let _turn = turn();
     let mut rig = Rig::new(Declares::Constant);
     rig.press("add");
+    let (caption, name) = (rig.app.caption.reads.get(), rig.app.name.reads.get());
     let stats = rig.press("rename");
     assert!(!stats.declared);
     assert_eq!(rig.text("name"), "Grace Hopper");
     assert_eq!(rig.text("caption"), "Count 1");
+    // Only the source that moved was read again.
+    assert_eq!(rig.app.name.reads.get(), name + 1);
+    assert_eq!(rig.app.caption.reads.get(), caption);
 }
 
 #[test]
@@ -216,9 +247,16 @@ fn a_frame_with_nothing_to_show_changes_nothing() {
     let _turn = turn();
     let mut rig = Rig::new(Declares::Constant);
     rig.press("add");
+    let (caption, name) = (rig.app.caption.reads.get(), rig.app.name.reads.get());
     let stats = rig.frame();
     assert!(!stats.declared);
     assert_eq!(rig.text("caption"), "Count 1");
+    // Nothing is read, measured, laid out or painted.
+    assert_eq!(rig.app.caption.reads.get(), caption);
+    assert_eq!(rig.app.name.reads.get(), name);
+    assert_eq!(stats.text_measures, 0);
+    assert_eq!(stats.layout_passes, 0);
+    assert!(!stats.scene_rebuilt);
 }
 
 /// A real press and release, and a real Enter, as a window delivers them:

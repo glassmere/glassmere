@@ -49,10 +49,34 @@ fn the_corner_follows_the_size_of_the_parent() {
 
 #[test]
 fn it_leaves_the_flow() {
-    let context = stage(badge().offset_end(0.0, 0.0), (200.0, 100.0));
-    // A parent with nothing else in it, and a child in the corner: nothing
-    // pushed the parent's own size.
-    assert_eq!(at(&context, &["parent"]).height, 100.0);
+    // A parent with no height of its own, the pinned child declared first and
+    // a plain one after it: the pinned child neither sizes the parent nor
+    // pushes the one that follows.
+    let mut context = Context::new();
+    context.run(
+        Size::new(400.0, 300.0),
+        &mut MonospaceMeasurer,
+        |ui: &mut Ui<'_>| {
+            ui.keyed("parent", |ui| {
+                ui.container(Style::default().width(Length::Px(200.0)), |ui| {
+                    ui.keyed("child", |ui| {
+                        ui.container(badge().offset_end(0.0, 0.0), |_| {});
+                    });
+                    ui.keyed("next", |ui| {
+                        ui.container(
+                            Style::default()
+                                .width(Length::Px(30.0))
+                                .height(Length::Px(40.0)),
+                            |_| {},
+                        );
+                    });
+                });
+            });
+        },
+    );
+    let (parent, next) = (at(&context, &["parent"]), at(&context, &["parent", "next"]));
+    assert_eq!(next.y, parent.y, "nothing is above the plain child");
+    assert_eq!(parent.height, 40.0, "the parent is as tall as it alone");
 }
 
 #[test]

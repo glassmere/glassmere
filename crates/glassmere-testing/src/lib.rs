@@ -822,18 +822,18 @@ fn app_frame<A: App>(
 
 /// Compares `actual` with the file `<dir>/<name>.snap`.
 ///
-/// When the environment variable `UPDATE_SNAPSHOTS` is set, to any value
-/// (`0` and the empty string included), the file is written with `actual`
-/// instead, creating `dir` if need be, and nothing is compared. Without it, a
-/// missing file is written and then the call panics, so that the test fails
-/// until the new snapshot has been reviewed and the test is run again. An
-/// existing file is compared line by line after `\r\n` in it becomes `\n`;
-/// on a difference the call panics naming the first line that differs, as
-/// counted from one, with the expected and actual text of that line (`<end>`
-/// where one side has no such line). Texts whose lines are all equal but which
-/// differ in their line breaks, such as a final line break one has and the
-/// other lacks, or `\r\n` in `actual`, also fail, and the panic says that
-/// only the line endings differ.
+/// When the environment variable `UPDATE_SNAPSHOTS` is set to a true value,
+/// anything but the empty string, `0` and `false` (in any case), the file is
+/// written with `actual` instead, creating `dir` if need be, and nothing is
+/// compared. Without it, or with a false value, a missing file is written and
+/// then the call panics, so that the test fails until the new snapshot has
+/// been reviewed and the test is run again. An existing file is compared line
+/// by line after `\r\n` in it becomes `\n`; on a difference the call panics
+/// naming the first line that differs, as counted from one, with the expected
+/// and actual text of that line (`<end>` where one side has no such line).
+/// Texts whose lines are all equal but which differ in their line breaks, such
+/// as a final line break one has and the other lacks, or `\r\n` in `actual`,
+/// also fail, and the panic says that only the line endings differ.
 ///
 /// # Panics
 ///
@@ -847,7 +847,10 @@ pub fn assert_snapshot(dir: impl AsRef<Path>, name: &str, actual: &str) {
             .unwrap_or_else(|error| panic!("{}: {error}", dir.as_ref().display()));
         std::fs::write(&path, actual).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     };
-    if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
+    let updating = std::env::var_os("UPDATE_SNAPSHOTS").is_some_and(|value| {
+        !(value.is_empty() || value == "0" || value.eq_ignore_ascii_case("false"))
+    });
+    if updating {
         return write();
     }
     let Ok(expected) = std::fs::read_to_string(&path) else {

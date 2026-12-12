@@ -31,6 +31,23 @@ fn an_added_font_is_found_and_shapes_text() {
 }
 
 #[test]
+fn a_block_shaped_before_the_font_was_added_is_shaped_again_with_it() {
+    let mut system = TextSystem::with_fonts([FIRA.to_vec()]);
+    let style = TextStyle {
+        font_size: 20.0,
+        ..TextStyle::default()
+    };
+    let before = system.measure_styled("abcd", &style, None);
+    assert_eq!(system.buffers.len(), 1);
+    // A face that was not there when the block was shaped may suit it better,
+    // so what was shaped is dropped, and shaped again at the next use.
+    assert_eq!(system.add_font(&Font::from_static(FIRA)), 1);
+    assert!(system.buffers.is_empty());
+    assert_eq!(system.measure_styled("abcd", &style, None), before);
+    assert_eq!(system.buffers.len(), 1);
+}
+
+#[test]
 fn bytes_that_are_not_a_font_add_no_face() {
     let mut system = empty();
     assert_eq!(
