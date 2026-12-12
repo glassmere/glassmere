@@ -1,6 +1,8 @@
 //! `Response::pressed` is observed state like `hovered`: reading it makes a
 //! change in it declare the view again; a button nobody read only repaints.
-use glassmere_core::{App, AppDriver, Button, Context, Effects, Event, MonospaceMeasurer, Ui};
+use glassmere_core::{
+    App, AppDriver, Button, Context, Effects, Event, FrameStats, MonospaceMeasurer, Ui,
+};
 use glassmere_scene::{Point, Size};
 use std::cell::Cell;
 
@@ -29,9 +31,10 @@ impl App for Probe {
     }
 }
 
-/// Whether the pointer moving over the button declared the view, and what
-/// the declaration after the press read.
-fn run(read: bool) -> (bool, bool, bool) {
+/// The frames of the pointer moving over the button and of the press, and
+/// whether the declaration after the press read it held and the one after the
+/// release read it let go.
+fn run(read: bool) -> (FrameStats, FrameStats, bool) {
     let mut app = Probe {
         read,
         seen: Cell::new(false),
@@ -52,9 +55,9 @@ fn run(read: bool) -> (bool, bool, bool) {
         y: bounds.y + bounds.height / 2.0,
     };
     context.event(Event::pointer_moved(at));
-    let hovered = frame(&mut app, &mut context).declared;
+    let hovered = frame(&mut app, &mut context);
     context.event(Event::pointer_down());
-    let pressed = frame(&mut app, &mut context).declared;
+    let pressed = frame(&mut app, &mut context);
     let seen_pressed = app.seen.get();
     context.event(Event::pointer_up());
     frame(&mut app, &mut context);
@@ -65,15 +68,18 @@ fn run(read: bool) -> (bool, bool, bool) {
 fn reading_pressed_observes_the_widget() {
     let (hovered, pressed, seen) = run(true);
     assert!(
-        hovered,
+        hovered.declared,
         "a read widget declares when the pointer reaches it"
     );
-    assert!(pressed, "pressing declares");
+    assert!(pressed.declared, "pressing declares");
     assert!(seen, "pressed() was true while held and false after");
 }
 
 #[test]
 fn a_widget_nobody_read_only_repaints_on_hover() {
-    let (hovered, _, _) = run(false);
-    assert!(!hovered);
+    let (hovered, pressed, _) = run(false);
+    for (what, stats) in [("hover", hovered), ("press", pressed)] {
+        assert!(!stats.declared, "{what} did not declare");
+        assert!(stats.scene_rebuilt, "{what} repainted");
+    }
 }

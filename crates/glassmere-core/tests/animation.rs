@@ -163,8 +163,15 @@ fn hover_state_can_animate_opacity_and_transform_through_a_layer() {
     let moved = transform.apply(center);
     assert!(close(moved.x, center.x) && close(moved.y, center.y));
     balanced(&context);
-    // Hit testing keeps using the layout bounds.
+    // Hit testing keeps using the layout bounds: just outside them is not on
+    // the button, though the scaled button is drawn over that point.
     assert_eq!(context.hovered(), context.find(&["lift"]));
+    context.event(Event::pointer_moved(Point {
+        x: rect.x - 1.0,
+        y: center.y,
+    }));
+    frame_at(&mut context, 50, view);
+    assert_eq!(context.hovered(), None);
 }
 
 #[test]
@@ -358,6 +365,10 @@ fn keyframes_loop_alternate_finish_and_freeze_under_reduced_motion() {
     context.set_reduced_motion(true);
     frame_at(&mut context, 300_000, view(Repeat::Forever));
     frame_at(&mut context, 300_050, view(Repeat::Forever));
+    assert!(!context.animating());
+    // A run that has a last frame holds it, from the first frame on.
+    frame_at(&mut context, 300_100, view(Repeat::Count(1)));
+    assert!(close(opacity(&context), 0.0), "{}", opacity(&context));
     assert!(!context.animating());
 }
 

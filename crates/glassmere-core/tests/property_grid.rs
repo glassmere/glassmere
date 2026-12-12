@@ -927,10 +927,13 @@ fn widths(driven: &Driven<Pair>) -> [f64; 2] {
 #[test]
 fn rows_over_several_objects_show_a_value_where_all_agree_and_mixed_where_they_differ() {
     // Width and name differ; the rest agree.
-    let driven = pair(|shape| {
+    let mut driven = pair(|shape| {
         shape.width = 80.0;
         shape.name = "Badge".into();
     });
+    // The first width is the grid's default, so only `mixed` can enable its reset.
+    driven.state_mut().shapes[0].width = 100.0;
+    driven.frame();
     let node = |path: &[&str]| driven.context.node(pair_node(&driven, path)).unwrap();
     assert_eq!(
         node(&["row:Width", "$editor", "$value", "$field"])
@@ -962,7 +965,7 @@ fn rows_over_several_objects_show_a_value_where_all_agree_and_mixed_where_they_d
     assert!(!node(&["row:Width", "$reset"]).semantics.disabled);
 
     // Visible, align and fill differ; the width and the name agree.
-    let driven = pair(|shape| {
+    let mut driven = pair(|shape| {
         shape.visible = false;
         shape.align = 2;
         shape.fill = Color::rgb(1, 2, 3);
@@ -985,6 +988,15 @@ fn rows_over_several_objects_show_a_value_where_all_agree_and_mixed_where_they_d
         Some("120")
     );
     assert_eq!(drawn(&driven, "Mixed"), 3);
+    // The width agrees and is not the default, so the reset is enabled; once
+    // it is the default and still agrees, it is not.
+    assert!(!node(&["row:Width", "$reset"]).semantics.disabled);
+    for shape in &mut driven.state_mut().shapes {
+        shape.width = 100.0;
+    }
+    driven.frame();
+    let node = |path: &[&str]| driven.context.node(pair_node(&driven, path)).unwrap();
+    assert!(node(&["row:Width", "$reset"]).semantics.disabled);
 }
 
 #[test]

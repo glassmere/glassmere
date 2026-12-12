@@ -4,7 +4,8 @@
 use glassmere_core::{
     Action, Button, CodeEditorOptions, ComboBox, Context, Date, Diagnostic, Event, FindState,
     FormField, MIN_NON_TEXT_CONTRAST, MonospaceMeasurer, NumberOptions, RichDocument,
-    RichEditorOptions, Severity, Style, TextDocument, TextEdit, TextInput, Theme, Time, Ui,
+    RichEditorOptions, Severity, Style, TextDocument, TextEdit, TextInput, TextMove, Theme, Time,
+    Ui,
 };
 use glassmere_scene::{Color, Primitive, Size};
 use glassmere_widgets::{ColorPicker, DatePicker, TimeInput, UiWidgets};
@@ -197,7 +198,9 @@ fn the_focus_ring_and_the_error_outline_are_drawn_over_the_edge() {
                     });
                     ui.keyed("email", |ui| {
                         ui.form_field(FormField::new("Email").error("Wrong".to_owned()), |ui| {
-                            ui.text_input("Email", "ada@", |_| ());
+                            ui.keyed("input", |ui| {
+                                ui.text_input("Email", "ada@", |_| ());
+                            });
                         });
                     });
                 });
@@ -219,6 +222,17 @@ fn the_focus_ring_and_the_error_outline_are_drawn_over_the_edge() {
         let ring = all.iter().position(|(_, c)| *c == theme.focus).unwrap();
         assert!(edge < ring, "{}: {all:?}", theme.name);
         assert_eq!(all[ring].0, 2.0, "the ring is thicker than the edge");
+
+        // The ring of the errored field takes the outline's place.
+        let email = context.find(&["page", "email", "input"]).unwrap();
+        context.action(email, Action::Focus);
+        context.run(Size::new(400.0, 300.0), &mut MonospaceMeasurer, form);
+        let danger: Vec<f32> = strokes(&context)
+            .into_iter()
+            .filter(|(_, color)| *color == theme.danger)
+            .map(|(width, _)| width)
+            .collect();
+        assert_eq!(danger, [2.0], "{}: the ring and no outline", theme.name);
     }
 }
 
@@ -302,16 +316,26 @@ fn a_disabled_field_shows_no_selection_or_caret() {
             .count()
     };
     assert_eq!(highlight(&context), 1, "a selection in the live field");
-    declare(&mut context, false);
-    assert_eq!(highlight(&context), 0, "none once it is disabled");
-    assert_eq!(
-        fills(&context)
+    let carets = |context: &Context| {
+        fills(context)
             .into_iter()
             .filter(|color| *color == theme.text)
-            .count(),
-        0,
-        "no caret"
-    );
+            .count()
+    };
+    // Collapsing the selection leaves the caret, drawn in the text colour.
+    context.event(Event::Text(TextEdit::Move {
+        direction: TextMove::End,
+        select: false,
+        word: false,
+    }));
+    declare(&mut context, true);
+    assert_eq!(highlight(&context), 0, "no selection, only the caret");
+    assert_eq!(carets(&context), 1, "a caret in the live field");
+    context.event(Event::Text(TextEdit::SelectAll));
+    declare(&mut context, true);
+    declare(&mut context, false);
+    assert_eq!(highlight(&context), 0, "none once it is disabled");
+    assert_eq!(carets(&context), 0, "no caret");
 }
 
 #[test]
