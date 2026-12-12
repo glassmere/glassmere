@@ -120,6 +120,7 @@ fn an_opened_window_inherits_the_main_windows_options_but_its_own_title_and_size
         devtools,
         reduced_motion: true,
         min_size: Some(Size::new(720.0, 480.0)),
+        window_state: Some("main.state".into()),
         ..AppOptions::default()
     };
     let request = glassmere_core::WindowRequest {
@@ -131,6 +132,17 @@ fn an_opened_window_inherits_the_main_windows_options_but_its_own_title_and_size
     assert_eq!(options.title, "Second");
     assert_eq!(options.size, AppOptions::default().size);
     assert_eq!(options.placement, Placement::System);
+    // One file holds one window: the main one.
+    assert_eq!(options.window_state, None);
+    let sized = window_options(
+        &main,
+        glassmere_core::WindowRequest {
+            size: Some(Size::new(300.0, 200.0)),
+            ..glassmere_core::WindowRequest::default()
+        },
+    );
+    assert_eq!(sized.size, Size::new(300.0, 200.0));
+    assert_eq!(sized.window_state, None);
     let owned = window_options(
         &main,
         glassmere_core::WindowRequest {
