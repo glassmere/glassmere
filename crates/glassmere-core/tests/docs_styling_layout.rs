@@ -10,7 +10,7 @@ use glassmere_core::{
     DockPanel, DockTarget, DockZone, Event, GridArea, Label, Length, MonospaceMeasurer, Role,
     Style, StyleSheet, Theme, Track, TrackSize, Ui,
 };
-use glassmere_scene::{Point, Size};
+use glassmere_scene::{Point, Rect, Size};
 use support::bounds;
 
 const WINDOW: Size = Size::new(600.0, 600.0);
@@ -48,7 +48,19 @@ fn baseline_alignment_follows_the_text_and_not_the_bottoms_of_the_boxes() {
     };
     let (small, big) = row(Align::Start);
     assert_eq!(small.y, big.y, "start: both at the top");
+    // The synthetic measurer puts the baseline at four fifths of the size.
+    let baselines = |(small, big): (Rect, Rect)| (small.y + 12.0 * 0.8, big.y + 32.0 * 0.8);
+    let (small_line, big_line) = baselines(row(Align::Center));
+    assert!(
+        (small_line - big_line).abs() > 1.0,
+        "centred, the texts are on lines of their own"
+    );
     let (small, big) = row(Align::Baseline);
+    let (small_line, big_line) = baselines((small, big));
+    assert!(
+        (small_line - big_line).abs() < 0.01,
+        "the text of both sits on one line: {small_line} and {big_line}"
+    );
     assert!(
         small.y > big.y,
         "the smaller text is moved down to the baseline"

@@ -1,9 +1,12 @@
 //! Margin and border: room outside a box, and a stroke along its edge that
 //! takes room inside it.
+mod support;
+
 use glassmere_core::{
     Action, Align, Button, Context, Edges, Length, MonospaceMeasurer, Style, StyleSheet, Ui,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
+use support::{Driven, act, click};
 
 const WINDOW: Size = Size::new(400.0, 400.0);
 const BORDER: Color = Color(200, 40, 40, 255);
@@ -83,31 +86,86 @@ fn a_margin_can_differ_per_side() {
 }
 
 #[test]
+fn the_right_and_the_bottom_margin_keep_their_own_distance() {
+    let gaps = |row: bool| {
+        let mut context = Context::new();
+        run(&mut context, |ui| {
+            ui.keyed("page", |ui| {
+                let children = |ui: &mut Ui<'_>| {
+                    // 17 to the right, 9 below, and none of the other sides.
+                    ui.keyed("a", |ui| {
+                        ui.container(
+                            panel(50.0, 20.0).margin_edges(Edges::new(0.0, 17.0, 9.0, 0.0)),
+                            |_| {},
+                        );
+                    });
+                    ui.keyed("b", |ui| ui.container(panel(50.0, 20.0), |_| {}));
+                };
+                if row {
+                    ui.row(column(), children);
+                } else {
+                    ui.column(column(), children);
+                }
+            });
+        });
+        let (a, b) = (
+            bounds(&context, &["page", "a"]),
+            bounds(&context, &["page", "b"]),
+        );
+        (b.x - (a.x + a.width), b.y - (a.y + a.height))
+    };
+    assert_eq!(gaps(true).0, 17.0, "the right margin, beside the next one");
+    assert_eq!(gaps(false).1, 9.0, "the bottom margin, above the next one");
+}
+
+#[test]
 fn a_press_in_the_margin_reaches_nothing() {
-    use glassmere_core::Event;
-    let mut context = Context::new();
-    let view = |ui: &mut Ui<'_>| {
+    use glassmere_core::app::Action as Message;
+    let mut driven = Driven::new(WINDOW, 0u32, |_, ui: &mut Ui<'_, Message<u32>>| {
         ui.keyed("page", |ui| {
             ui.column(column(), |ui| {
                 ui.keyed("button", |ui| {
-                    ui.button(Button::new("Go").style(Style::button().margin(20.0)))
+                    ui.button(
+                        Button::new("Go")
+                            .style(Style::button().margin(20.0))
+                            .on_click(act(|clicks: &mut u32| *clicks += 1)),
+                    )
                 });
             });
         });
-    };
-    run(&mut context, view);
-    let at = bounds(&context, &["page", "button"]);
+    });
+    driven.frame();
+    let at = bounds(&driven.context, &["page", "button"]);
+    let button = driven.context.find(&["page", "button"]);
     // 10 px outside the box, inside its margin.
-    context.event(Event::pointer_moved(Point {
-        x: at.x - 10.0,
-        y: at.y + at.height / 2.0,
-    }));
-    run(&mut context, view);
+    click(
+        &mut driven.context,
+        Point {
+            x: at.x - 10.0,
+            y: at.y + at.height / 2.0,
+        },
+    );
+    driven.frame();
     assert_ne!(
-        context.hovered(),
-        context.find(&["page", "button"]),
+        driven.context.hovered(),
+        button,
         "the margin is not the button"
     );
+    assert_eq!(
+        *driven.state(),
+        0,
+        "the press in the margin clicked nothing"
+    );
+    // The same press on the box is a click.
+    click(
+        &mut driven.context,
+        Point {
+            x: at.x + at.width / 2.0,
+            y: at.y + at.height / 2.0,
+        },
+    );
+    driven.frame();
+    assert_eq!(*driven.state(), 1, "a press on the button clicks it");
 }
 
 #[test]
@@ -261,7 +319,10 @@ fn the_focus_ring_sits_inside_the_border() {
             _ => unreachable!(),
         };
         assert!(
-            outline.x >= at.x + 4.0 - 0.01 && outline.y >= at.y + 4.0 - 0.01,
+            outline.x >= at.x + 4.0 - 0.01
+                && outline.y >= at.y + 4.0 - 0.01
+                && outline.x + outline.width <= at.x + at.width - 4.0 + 0.01
+                && outline.y + outline.height <= at.y + at.height - 4.0 + 0.01,
             "{outline:?} is outside the 4 px border of {at:?}"
         );
     }

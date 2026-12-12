@@ -127,6 +127,24 @@ fn assert_as_fresh(
     assert_eq!(context.scene(), fresh.scene());
 }
 
+/// Each of `count` paragraphs is as tall as the measurer says it is at the
+/// width it was given, asked outside the context and not through its memo.
+fn assert_as_measured(context: &Context, measurer: &Probe, count: usize, window: &str) {
+    let text_style = measurer.style.clone().unwrap();
+    for (n, path) in labels(count).iter().enumerate() {
+        let text = format!("{n} {PARAGRAPH}").repeat(3);
+        let path: Vec<&str> = path.iter().map(String::as_str).collect();
+        let bounds = context.node(context.find(&path).unwrap()).unwrap().bounds;
+        let asked = Some(bounds.width);
+        let size = MonospaceMeasurer.measure_styled(&text, &text_style, asked);
+        let height = uneven(size, asked).height;
+        assert!(
+            (bounds.height - height).abs() < 0.01,
+            "window {window}: {bounds:?} should be {height} tall"
+        );
+    }
+}
+
 fn run(
     context: &mut Context,
     window: Size,
@@ -237,14 +255,16 @@ fn a_leaf_measured_at_several_widths_in_a_pass_gets_each_answer() {
     };
     let mut context = Context::new();
     let mut measurer = Probe::new();
+    // What is measured at one width is wrong at any other, so a leaf given the
+    // answer for another width is as tall as that one.
+    measurer.uneven = true;
     run(&mut context, Size::new(700.0, 400.0), &mut measurer, view);
-    let window = Size::new(450.0, 400.0);
-    run(&mut context, window, &mut measurer, view);
+    run(&mut context, Size::new(450.0, 400.0), &mut measurer, view);
     let mut widths: Vec<_> = measurer.plain.iter().map(|(_, width)| *width).collect();
     widths.sort();
     widths.dedup();
     assert!(widths.len() > 1, "{widths:?}");
-    assert_as_fresh(&context, window, &labels(3), view);
+    assert_as_measured(&context, &measurer, 3, "450");
 }
 
 #[test]
@@ -266,19 +286,7 @@ fn a_leaf_is_as_tall_as_its_width_makes_it() {
     measurer.uneven = true;
     for width in [500.5, 333.37, 10.0, 333.37, 87.31] {
         run(&mut context, Size::new(width, 300.0), &mut measurer, view);
-        let text_style = measurer.style.clone().unwrap();
-        for (n, path) in labels(3).iter().enumerate() {
-            let text = format!("{n} {PARAGRAPH}").repeat(3);
-            let path: Vec<&str> = path.iter().map(String::as_str).collect();
-            let bounds = context.node(context.find(&path).unwrap()).unwrap().bounds;
-            let asked = Some(bounds.width);
-            let size = MonospaceMeasurer.measure_styled(&text, &text_style, asked);
-            let height = uneven(size, asked).height;
-            assert!(
-                (bounds.height - height).abs() < 0.01,
-                "window {width}: {bounds:?} should be {height} tall"
-            );
-        }
+        assert_as_measured(&context, &measurer, 3, &width.to_string());
     }
 }
 

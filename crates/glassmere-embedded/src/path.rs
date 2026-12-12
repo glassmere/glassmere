@@ -541,6 +541,58 @@ mod tests {
         assert_eq!(rows[5], [255; 6]);
     }
 
+    /// Three squares inside each other, 12, 8 and 4 wide, all wound the same
+    /// way: the winding number is 1, 2 and 3 (or -1, -2 and -3) going in.
+    fn nested_squares(reversed: bool) -> Path {
+        let mut path = Path::new();
+        for (at, size) in [(0.0, 12.0), (2.0, 8.0), (4.0, 4.0)] {
+            let mut corners = [
+                point(at, at),
+                point(at + size, at),
+                point(at + size, at + size),
+                point(at, at + size),
+            ];
+            if reversed {
+                corners.reverse();
+            }
+            path.move_to(corners[0])
+                .line_to(corners[1])
+                .line_to(corners[2])
+                .line_to(corners[3])
+                .close();
+        }
+        path
+    }
+
+    #[test]
+    fn the_even_odd_rule_cuts_a_hole_where_the_non_zero_rule_fills_it() {
+        for reversed in [false, true] {
+            let path = nested_squares(reversed);
+            let mut scratch = PathScratch::default();
+            scratch.fill(&path, [0.0, 0.0], FillRule::NonZero);
+            let (_, rows) = coverage(&mut scratch);
+            assert_eq!(
+                rows,
+                vec![vec![255; 12]; 12],
+                "non-zero, reversed {reversed}"
+            );
+            // The ring (winding 1) and the middle (3) are in; the band between (2) is out.
+            scratch.fill(&path, [0.0, 0.0], FillRule::EvenOdd);
+            let (_, rows) = coverage(&mut scratch);
+            let covered = |x: usize, y: usize| {
+                let within =
+                    |from: usize, to: usize| (from..to).contains(&x) && (from..to).contains(&y);
+                within(4, 8) || !within(2, 10)
+            };
+            for (y, row) in rows.iter().enumerate() {
+                for (x, &cover) in row.iter().enumerate() {
+                    let expected = if covered(x, y) { 255 } else { 0 };
+                    assert_eq!(cover, expected, "even-odd, reversed {reversed}, ({x}, {y})");
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_circle_of_curves_has_the_area_of_a_circle() {
         let k = 0.552_284_8 * 10.0;
@@ -608,8 +660,9 @@ mod tests {
         assert_eq!((bounds.x0, bounds.y0, bounds.x1, bounds.y1), (2, 2, 14, 14));
         // The outer corner pixel is filled, which a bevel would leave half empty.
         assert_eq!(rows[11][11], 255);
-        // And the inner one is not.
-        assert_eq!(rows[0][0], 0);
+        // The inner corner is at (10, 10): the pixel before it is empty, the one after it full.
+        assert_eq!(rows[7][7], 0);
+        assert_eq!(rows[8][8], 255);
     }
 
     /// The area a stroke of `path` covers, in pixels, from its coverage.
@@ -731,16 +784,63 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_sharp_turn_is_bevelled_instead_of_spiking_out() {
+    /// A turn of 177 degrees: a mitre would reach about 40 pixels past the corner.
+    fn sharp_turn() -> Path {
         let mut path = Path::new();
         path.move_to(point(0.0, 20.0))
             .line_to(point(20.0, 20.0))
             .line_to(point(0.0, 19.0));
+        path
+    }
+
+    #[test]
+    fn a_sharp_turn_is_bevelled_instead_of_spiking_out() {
         let mut scratch = PathScratch::default();
-        scratch.stroke(&path, [0.0, 0.0], &plain(4.0));
-        let bounds = scratch.bounds();
-        assert!(bounds.x1 <= 23 && bounds.y1 <= 23, "{bounds:?}");
+        scratch.stroke(&sharp_turn(), [0.0, 0.0], &plain(4.0));
+        // Both bars, and a bevel at the corner: 20.1 across, short of the 22 of a round join.
+        assert_eq!(
+            scratch.bounds(),
+            IRect {
+                x0: -1,
+                y0: 17,
+                x1: 21,
+                y1: 22
+            }
+        );
+        // It is the miter limit that cuts it: with no limit the same turn spikes out.
+        scratch.stroke(
+            &sharp_turn(),
+            [0.0, 0.0],
+            &Stroke {
+                miter_limit: 100.0,
+                ..plain(4.0)
+            },
+        );
+        assert!(scratch.bounds().x1 > 40, "{:?}", scratch.bounds());
+    }
+
+    #[test]
+    fn a_corner_is_mitred_up_to_the_miter_limit_and_not_past_it() {
+        // A right angle has a mitre 1.414 widths long.
+        let corner = |miter_limit| {
+            let mut path = Path::new();
+            path.move_to(point(2.0, 12.0))
+                .line_to(point(12.0, 12.0))
+                .line_to(point(12.0, 2.0));
+            let mut scratch = PathScratch::default();
+            scratch.stroke(
+                &path,
+                [0.0, 0.0],
+                &Stroke {
+                    miter_limit,
+                    ..plain(4.0)
+                },
+            );
+            let (_, rows) = coverage(&mut scratch);
+            rows[11][11]
+        };
+        assert_eq!(corner(1.5), 255, "mitred");
+        assert!(corner(1.4) < 255, "bevelled");
     }
 
     #[test]

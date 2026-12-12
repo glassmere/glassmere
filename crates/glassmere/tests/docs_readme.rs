@@ -196,9 +196,14 @@ fn focus_undo_history_and_scroll_offset_survive_redeclaration() {
     assert_eq!(harness.state().text, "z");
 
     // And so does the undo history, through all of that.
+    // Typing over the selection is one step, and the typing before the
+    // redeclarations is another.
     harness.event(glassmere::Event::Text(glassmere::TextEdit::Undo));
     harness.run();
     assert_eq!(harness.state().text, "ab");
+    harness.event(glassmere::Event::Text(glassmere::TextEdit::Undo));
+    harness.run();
+    assert_eq!(harness.state().text, "");
 }
 
 use glassmere::{

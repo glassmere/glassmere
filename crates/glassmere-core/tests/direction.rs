@@ -3,9 +3,9 @@ mod support;
 use glassmere_core::Label;
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Align, Axis, CodeEditorOptions, Context, Direction, Event, ItemId, Key, Length, ListState,
-    Modifiers, MonospaceMeasurer, Role, SplitOptions, Style, StyleSheet, Tab, TextDocument, TextOp,
-    TextWrap, Track, TreeItem, TreeModel, Ui, VirtualListOptions,
+    Align, Axis, CodeEditorOptions, Context, Direction, Edges, Event, ItemId, Key, Length,
+    ListState, Modifiers, MonospaceMeasurer, Role, SplitOptions, Style, StyleSheet, Tab,
+    TextDocument, TextOp, TextWrap, Track, TreeItem, TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use glassmere_widgets::UiWidgets;
@@ -96,6 +96,80 @@ fn rows_columns_and_grids_run_from_the_right_and_subtrees_can_opt_out() {
         Some(Direction::Rtl)
     );
     assert!(StyleSheet::parse("class bad {\ndirection: up\n}").is_err());
+}
+
+/// A stretched child of a box 200 wide, with the sides on the box or on the
+/// child, and a row of children with a margin on the right of the first.
+fn physical_sides(ui: &mut Ui<'_>) {
+    let tile = || boxed(50.0).height(Length::Px(20.0));
+    let stretched = || {
+        Style::default()
+            .width(Length::Px(200.0))
+            .align_items(Align::Stretch)
+            .gap(0.0)
+    };
+    let bar = || Style::default().height(Length::Px(20.0));
+    ui.keyed("padded", |ui| {
+        ui.column(
+            stretched().padding_sides(Edges::new(0.0, 17.0, 0.0, 3.0)),
+            |ui| ui.keyed("child", |ui| ui.container(bar(), |_| {})),
+        );
+    });
+    ui.keyed("bordered", |ui| {
+        ui.column(
+            stretched().border_sides(Edges::new(0.0, 17.0, 0.0, 3.0)),
+            |ui| ui.keyed("child", |ui| ui.container(bar(), |_| {})),
+        );
+    });
+    ui.keyed("margined", |ui| {
+        ui.column(stretched(), |ui| {
+            ui.keyed("child", |ui| {
+                ui.container(bar().margin_edges(Edges::new(0.0, 17.0, 0.0, 3.0)), |_| {});
+            });
+        });
+    });
+    ui.keyed("beside", |ui| {
+        ui.row(Style::default().width(Length::Px(200.0)).gap(0.0), |ui| {
+            ui.keyed("a", |ui| {
+                ui.container(tile().margin_edges(Edges::new(0.0, 17.0, 0.0, 0.0)), |_| {});
+            });
+            ui.keyed("b", |ui| ui.container(tile(), |_| {}));
+        });
+    });
+}
+
+#[test]
+fn margins_padding_and_border_sides_stay_on_the_side_they_name_in_both_directions() {
+    let mut context = Context::new();
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        context.set_direction(direction);
+        frame(&mut context, physical_sides);
+        let inside = |name: &str| {
+            let (box_, child) = (
+                bounds(&context, &[name]),
+                bounds(&context, &[name, "child"]),
+            );
+            (child.x - box_.x, child.width)
+        };
+        // 200 less 3 on the left and 17 on the right, whichever way it runs.
+        assert_eq!(inside("padded"), (3.0, 180.0), "{direction:?}");
+        assert_eq!(inside("bordered"), (3.0, 180.0), "{direction:?}");
+        assert_eq!(inside("margined"), (3.0, 180.0), "{direction:?}");
+        // The 17 on the right of `a` is on its right, where `a` is first
+        // and at the right edge, or second and at 50 + 17 from the left.
+        let (row, a, b) = (
+            bounds(&context, &["beside"]),
+            bounds(&context, &["beside", "a"]),
+            bounds(&context, &["beside", "b"]),
+        );
+        match direction {
+            Direction::Ltr => assert_eq!((a.x - row.x, b.x - row.x), (0.0, 67.0)),
+            Direction::Rtl => assert_eq!(
+                (row.x + row.width - (a.x + a.width), a.x - (b.x + b.width)),
+                (17.0, 0.0)
+            ),
+        }
+    }
 }
 
 #[test]

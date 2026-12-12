@@ -227,16 +227,36 @@ fn the_edges_lie_along_the_window_and_each_one_pulls_its_own_way() {
     assert!(h.context.take_window_commands().is_empty());
 }
 
+/// How many of the eight grips the context declares.
+fn edges(context: &Context) -> usize {
+    ResizeEdge::ALL
+        .into_iter()
+        .filter(|edge| context.find(&["edges", edge.name()]).is_some())
+        .count()
+}
+
 #[test]
 fn a_window_too_small_for_its_own_edges_has_none() {
-    let mut context = Context::new();
-    context.run(Size::new(8.0, 8.0), &mut MonospaceMeasurer, |ui| {
-        ui.keyed("edges", |ui| ui.resize_frame(6.0));
-    });
-    context.run(Size::new(8.0, 8.0), &mut MonospaceMeasurer, |ui| {
-        ui.keyed("edges", |ui| ui.resize_frame(6.0));
-    });
-    assert!(context.find(&["edges", "north"]).is_none());
+    // Of 6 px, the two edges along a side need more than 12 px between them.
+    for ((width, height), grips) in [
+        ((400.0, 300.0), 8),
+        ((13.0, 300.0), 8),
+        ((300.0, 13.0), 8),
+        ((8.0, 8.0), 0),
+        ((8.0, 300.0), 0),
+        ((300.0, 8.0), 0),
+        ((12.0, 300.0), 0),
+        ((300.0, 12.0), 0),
+    ] {
+        let mut context = Context::new();
+        // The first frame does not know the size yet; the second does.
+        for _ in 0..2 {
+            context.run(Size::new(width, height), &mut MonospaceMeasurer, |ui| {
+                ui.keyed("edges", |ui| ui.resize_frame(6.0));
+            });
+        }
+        assert_eq!(edges(&context), grips, "{width} x {height}");
+    }
 }
 
 #[test]
@@ -248,7 +268,7 @@ fn a_maximized_window_has_no_edges_over_its_title_bar() {
     });
     h.frame();
     h.frame();
-    assert!(h.context.find(&["edges", "north"]).is_none());
+    assert_eq!(edges(&h.context), 0);
     // The top row of the screen is the title bar's, as it is the system's.
     press(&mut h.context, Point { x: 200.0, y: 1.0 });
     assert_eq!(h.context.take_window_commands(), [WindowCommand::Drag]);

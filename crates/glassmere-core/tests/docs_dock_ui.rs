@@ -19,6 +19,7 @@ const INSET: f32 = 30.0;
 struct Docked {
     layout: DockLayout,
     actions: Vec<DockAction>,
+    native: bool,
 }
 
 fn panels() -> Vec<DockPanel> {
@@ -40,7 +41,10 @@ fn view(state: &Docked, ui: &mut Ui<'_, Message<Docked>>) {
             ui.dock(
                 &state.layout,
                 &panels(),
-                DockOptions::default(),
+                DockOptions {
+                    native_windows: state.native,
+                    ..DockOptions::default()
+                },
                 |action| {
                     act(move |s: &mut Docked| {
                         s.actions.push(action.clone());
@@ -64,6 +68,7 @@ fn start() -> Driven<Docked> {
         Docked {
             layout,
             actions: Vec::new(),
+            native: false,
         },
         view,
     );
@@ -249,7 +254,7 @@ fn a_pinned_panel_has_no_close_button_and_a_closable_one_is_closed_by_delete() {
 }
 
 #[test]
-fn each_panel_menu_entry_sends_the_move_its_label_names() {
+fn each_entry_of_the_main_docks_panel_menu_sends_the_move_its_label_names() {
     let editor = |target| DockAction::Move {
         panel: "editor".into(),
         target,
@@ -258,7 +263,28 @@ fn each_panel_menu_entry_sends_the_move_its_label_names() {
         area: DockArea::Main,
         zone,
     };
+    // "Move to main window" is for a panel in a window of its own, which the
+    // window tests in `docking.rs` cover.
     for (label, expected) in [
+        (
+            // The inspector floats already, so the next float is offset by one.
+            "Float",
+            editor(DockTarget::Float {
+                x: 64.0,
+                y: 64.0,
+                width: 360.0,
+                height: 260.0,
+            }),
+        ),
+        (
+            "Move to new window",
+            editor(DockTarget::Window {
+                width: 640.0,
+                height: 480.0,
+            }),
+        ),
+        ("Dock left", editor(edge(DockZone::Left))),
+        ("Dock right", editor(edge(DockZone::Right))),
         ("Dock top", editor(edge(DockZone::Top))),
         ("Dock bottom", editor(edge(DockZone::Bottom))),
         (
@@ -271,6 +297,8 @@ fn each_panel_menu_entry_sends_the_move_its_label_names() {
         ("Close", DockAction::Close("editor".into())),
     ] {
         let mut driven = start();
+        driven.state_mut().native = true;
+        driven.frame();
         let tab = center(labelled(&driven.context, Role::Tab, "Editor"));
         driven.context.event(Event::pointer_moved(tab));
         driven.context.event(Event::pointer_down());

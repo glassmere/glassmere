@@ -175,15 +175,28 @@ fn a_split_with_room_keeps_its_share() {
     assert_eq!(bounds(&context, &["split", "$second"]).width, 594.0);
 }
 
-fn narrow(ui: &mut Ui<'_>, overflow: TextOverflow) {
+/// A button and a label with a text too long for the 216 px box they are in,
+/// with the given `text_overflow` or, with none, as `Button::new` and
+/// `Label::new` make them.
+fn narrow(ui: &mut Ui<'_>, overflow: Option<TextOverflow>) {
     let area = Style::default().width(Length::Px(216.0)).padding(12.0);
     ui.keyed("area", |ui| {
         ui.container(area, |ui| {
             ui.keyed("button", |ui| {
-                ui.button(Button::new(LONG).style(Style::button().text_overflow(overflow)));
+                ui.button(match overflow {
+                    Some(overflow) => {
+                        Button::new(LONG).style(Style::button().text_overflow(overflow))
+                    }
+                    None => Button::new(LONG),
+                });
             });
             ui.keyed("label", |ui| {
-                ui.label(Label::new(LONG).style(Style::default().text_overflow(overflow)));
+                ui.label(match overflow {
+                    Some(overflow) => {
+                        Label::new(LONG).style(Style::default().text_overflow(overflow))
+                    }
+                    None => Label::new(LONG),
+                });
             });
         });
     });
@@ -194,7 +207,7 @@ fn a_button_and_a_label_too_long_for_their_box_end_with_an_ellipsis_inside_it() 
     for size in SMALL {
         let mut context = Context::new();
         run(&mut context, size, |ui| {
-            narrow(ui, Style::default().text_overflow);
+            narrow(ui, None);
         });
         let area = shrunk(bounds(&context, &["area"]), 12.0);
         for path in [["area", "button"], ["area", "label"]] {
@@ -219,7 +232,9 @@ fn a_button_and_a_label_too_long_for_their_box_end_with_an_ellipsis_inside_it() 
 #[test]
 fn clip_keeps_the_whole_line_as_wide_as_its_text() {
     let mut context = Context::new();
-    run(&mut context, SMALL[0], |ui| narrow(ui, TextOverflow::Clip));
+    run(&mut context, SMALL[0], |ui| {
+        narrow(ui, Some(TextOverflow::Clip));
+    });
     let area = bounds(&context, &["area"]);
     assert!(bounds(&context, &["area", "label"]).width > area.width);
     assert!(texts(&context).iter().filter(|text| *text == LONG).count() == 2);
@@ -231,10 +246,10 @@ fn a_label_that_fits_is_as_wide_as_its_text() {
     run(&mut context, SMALL[0], |ui| {
         ui.keyed("label", |ui| ui.label("Short"));
     });
-    // Five characters of the monospace measurer, which is 8 px a character
-    // at the default size.
+    // Five characters of the monospace measurer, which is 0.6 of the font
+    // size, 16 px by default, a character.
     let label = bounds(&context, &["label"]);
-    assert!(label.width < 100.0, "{label:?}");
+    assert_eq!(label.width, 5.0 * 0.6 * 16.0, "{label:?}");
     assert_eq!(texts(&context), ["Short"]);
 }
 

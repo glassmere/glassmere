@@ -3,10 +3,10 @@
 mod support;
 
 use glassmere_core::{
-    App, AppBar, Command, Context, Effects, Event, Key, Menu, MenuEntry, MenuItem, Modifiers,
+    Action, App, AppBar, Command, Context, Effects, Event, Key, Menu, MenuEntry, Modifiers,
     ResizeEdge, Role, Style, Ui, WindowCommand,
 };
-use glassmere_scene::{Point, Primitive, Size};
+use glassmere_scene::{Color, Point, Primitive, Size};
 use std::time::Duration;
 use support::Host;
 
@@ -99,11 +99,45 @@ fn the_edges_lie_over_the_body_and_the_bar() {
     let mut h = shell();
     // The first frame does not know the size yet.
     h.frame();
-    press(&mut h.context, Point { x: 200.0, y: 3.0 });
-    assert_eq!(
-        h.context.take_window_commands(),
-        [WindowCommand::Resize(ResizeEdge::North)]
-    );
+    let bounds = |h: &Host<Shell>, key: &str| {
+        h.context
+            .node(h.context.find(&[key]).unwrap())
+            .unwrap()
+            .bounds
+    };
+    let (bar, body) = (bounds(&h, "$title-bar"), bounds(&h, "body"));
+    let in_bar = bar.y + bar.height / 2.0;
+    let in_body = body.y + body.height / 2.0;
+    assert!(in_bar < body.y && in_body < ROOT.height - 6.0);
+    for (edge, at) in [
+        // Over the bar: its top row, and its two ends.
+        (ResizeEdge::North, Point { x: 200.0, y: 3.0 }),
+        (ResizeEdge::West, Point { x: 3.0, y: in_bar }),
+        (
+            ResizeEdge::East,
+            Point {
+                x: 397.0,
+                y: in_bar,
+            },
+        ),
+        // Over the body: its sides and the bottom of the window.
+        (ResizeEdge::West, Point { x: 3.0, y: in_body }),
+        (
+            ResizeEdge::East,
+            Point {
+                x: 397.0,
+                y: in_body,
+            },
+        ),
+        (ResizeEdge::South, Point { x: 200.0, y: 297.0 }),
+    ] {
+        press(&mut h.context, at);
+        assert_eq!(
+            h.context.take_window_commands(),
+            [WindowCommand::Resize(edge)],
+            "{at:?}"
+        );
+    }
 }
 
 #[test]
@@ -218,5 +252,23 @@ fn a_separator_is_a_rule_in_the_dropdown_and_no_item() {
     assert_eq!(role("0"), Role::MenuItem);
     assert_ne!(role("1"), Role::MenuItem, "the separator");
     assert_eq!(role("2"), Role::MenuItem);
-    assert!(MenuItem::separator().label.is_empty());
+    // It is drawn as a one pixel rule across its row, in the text colour made
+    // faint, and nothing can be chosen there.
+    let row = h.context.node(item("1")).unwrap().bounds;
+    let rule = h
+        .context
+        .find(&["$title-bar", "$menu", "menu0", "$popup", "1", "$rule"])
+        .expect("the rule");
+    let rule = h.context.node(rule).unwrap().bounds;
+    let theme = h.context.theme();
+    let faint = Color(theme.text.0, theme.text.1, theme.text.2, 48);
+    assert_eq!((rule.width, rule.height), (row.width, 1.0));
+    assert!(row.y < rule.y && rule.y + rule.height < row.y + row.height);
+    assert!(
+        h.context.scene().primitives.iter().any(
+            |primitive| matches!(primitive, Primitive::Quad { rect, color, .. } if *rect == rule && *color == faint)
+        ),
+        "the rule is painted"
+    );
+    assert!(!h.context.action(item("1"), Action::Activate));
 }

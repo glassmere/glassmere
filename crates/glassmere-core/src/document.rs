@@ -446,7 +446,9 @@ impl TextDocument {
     }
 
     /// What copy puts on the clipboard: the selection, or the caret's whole
-    /// line when nothing is selected.
+    /// line when nothing is selected. That line always ends in a line break,
+    /// the last line of a text that does not end in one included, so that
+    /// pasting it makes a whole line.
     pub fn copy_text(&self) -> String {
         if self
             .selections
@@ -698,9 +700,12 @@ impl TextDocument {
         self.replace_ranges(vec![(range, text.to_owned())])
     }
 
-    /// Replaces ascending, non-overlapping ranges as one undo step. The ranges
-    /// are not cursors: the selections collapse to one caret after the last
-    /// replacement.
+    /// Replaces ranges of chars, which may come in any order, as one undo step.
+    /// A range that is reversed, reaches past the end of the text, or starts
+    /// before the end of the one before it in ascending order is skipped; the
+    /// rest still apply, and none of it panics. Returns whether the text
+    /// changed. The ranges are not cursors: the selections collapse to one
+    /// caret after the last replacement.
     pub fn replace_ranges(&mut self, mut edits: Vec<(Range<usize>, String)>) -> bool {
         let len = self.len_chars();
         edits.retain(|(range, _)| range.start <= range.end && range.end <= len);
