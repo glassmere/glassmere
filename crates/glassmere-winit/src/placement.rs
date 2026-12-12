@@ -130,6 +130,10 @@ mod tests {
         assert_eq!(screen_at(screens, (3000.0, -200.0)), Some("right"));
         assert_eq!(screen_at(screens, (3000.0, -200.1)), None);
         assert_eq!(screen_at(screens, (4480.0, 0.0)), None);
+        // The bottom edge is no more the screen's than the right one.
+        assert_eq!(screen_at(screens, (10.0, 1080.0)), None);
+        assert_eq!(screen_at(screens, (3000.0, 1239.9)), Some("right"));
+        assert_eq!(screen_at(screens, (3000.0, 1240.0)), None);
         assert_eq!(screen_at(screens, (-1.0, 0.0)), None);
     }
 
