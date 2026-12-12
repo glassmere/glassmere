@@ -1,8 +1,13 @@
 //! A border of a different width on each side of a node that holds others.
-use glassmere_core::{Context, Edges, Length, MonospaceMeasurer, Style, StyleSheet, Ui};
+use glassmere_core::{Align, Context, Edges, Length, MonospaceMeasurer, Style, StyleSheet, Ui};
 use glassmere_scene::{Color, Primitive, Rect, Size};
 
 fn run(style: Style) -> Context {
+    run_child(style, Length::Px(50.0))
+}
+
+/// A box with one child of that width, and 20 tall.
+fn run_child(style: Style, width: Length) -> Context {
     let mut context = Context::new();
     context.run(
         Size::new(300.0, 200.0),
@@ -12,9 +17,7 @@ fn run(style: Style) -> Context {
                 ui.column(style.clone(), |ui| {
                     ui.keyed("child", |ui| {
                         ui.container(
-                            Style::default()
-                                .width(Length::Px(50.0))
-                                .height(Length::Px(20.0)),
+                            Style::default().width(width).height(Length::Px(20.0)),
                             |_| {},
                         );
                     });
@@ -57,6 +60,25 @@ fn each_side_takes_room_by_its_own_width() {
     assert_eq!((child.x - frame.x, child.y - frame.y), (4.0, 1.0));
     // 1 + 20 + 3 tall.
     assert_eq!(frame.height, 24.0);
+}
+
+#[test]
+fn the_right_and_the_bottom_take_room_by_their_own_width() {
+    // A stretched child of the 120 wide box takes what the left and right leave.
+    let context = run_child(
+        base()
+            .align_items(Align::Stretch)
+            .border_sides(Edges::new(0.0, 9.0, 0.0, 2.0)),
+        Length::Auto,
+    );
+    let (frame, child) = (
+        bounds(&context, &["box"]),
+        bounds(&context, &["box", "child"]),
+    );
+    assert_eq!((child.x - frame.x, child.width), (2.0, 120.0 - 2.0 - 9.0));
+    // The box wraps the child and 6 above, 13 below.
+    let context = run(base().border_sides(Edges::new(6.0, 0.0, 13.0, 0.0)));
+    assert_eq!(bounds(&context, &["box"]).height, 6.0 + 20.0 + 13.0);
 }
 
 #[test]

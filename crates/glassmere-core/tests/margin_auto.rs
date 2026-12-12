@@ -1,5 +1,7 @@
 //! Automatic margins: `margin: auto` as CSS has it.
-use glassmere_core::{AutoEdges, Context, Length, MonospaceMeasurer, Style, StyleSheet, Ui};
+use glassmere_core::{
+    AutoEdges, Context, Direction, Length, MonospaceMeasurer, Style, StyleSheet, Ui,
+};
 use glassmere_scene::{Rect, Size};
 
 fn tile(width: f32) -> Style {
@@ -8,9 +10,14 @@ fn tile(width: f32) -> Style {
         .height(Length::Px(20.0))
 }
 
-/// Bounds of three children of a row 300 wide and 60 tall.
+/// Bounds of three children of a row 300 wide and 60 tall, from its left edge.
 fn row(styles: [Style; 3], align: glassmere_core::Align) -> [Rect; 3] {
+    row_in(Direction::Ltr, styles, align)
+}
+
+fn row_in(direction: Direction, styles: [Style; 3], align: glassmere_core::Align) -> [Rect; 3] {
     let mut context = Context::new();
+    context.set_direction(direction);
     context.run(
         Size::new(400.0, 200.0),
         &mut MonospaceMeasurer,
@@ -31,11 +38,20 @@ fn row(styles: [Style; 3], align: glassmere_core::Align) -> [Rect; 3] {
             });
         },
     );
+    let row_x = context
+        .node(context.find(&["row"]).unwrap())
+        .unwrap()
+        .bounds
+        .x;
     ["a", "b", "c"].map(|name| {
-        context
+        let bounds = context
             .node(context.find(&["row", name]).unwrap())
             .unwrap()
-            .bounds
+            .bounds;
+        Rect {
+            x: bounds.x - row_x,
+            ..bounds
+        }
     })
 }
 
@@ -113,4 +129,50 @@ fn a_stylesheet_has_auto_margins() {
     assert_eq!(again.margin.left, 8.0);
     assert!(StyleSheet::parse("class bad {\nmargin: 1 2 3 4 5\n}").is_err());
     assert!(StyleSheet::parse("class bad {\nmargin: sideways\n}").is_err());
+}
+
+#[test]
+fn an_auto_right_margin_pushes_what_follows_to_the_end() {
+    let [a, b, c] = row(
+        [tile(50.0).margin_right_auto(), tile(50.0), tile(50.0)],
+        start(),
+    );
+    // 300 less three of 50 is 150, all of it on the right of the first.
+    assert_eq!(a.x, 0.0);
+    assert_eq!((b.x, c.x), (50.0 + 150.0, 250.0));
+}
+
+#[test]
+fn an_auto_margin_on_the_top_or_the_bottom_takes_the_room_across_the_row() {
+    use glassmere_core::Align;
+    // The row is 60 tall and the children 20: 40 of room to take.
+    let [a, b, c] = row(
+        [
+            tile(40.0).margin_top_auto(),
+            tile(40.0).margin_bottom_auto(),
+            tile(40.0),
+        ],
+        Align::Center,
+    );
+    assert_eq!((a.y, b.y, c.y), (40.0, 0.0, 20.0));
+}
+
+#[test]
+fn auto_margins_are_on_the_side_they_name_in_a_right_to_left_row_too() {
+    // The row runs from the right: a at 250, b at 200, c next to b.
+    let [a, b, c] = row_in(
+        Direction::Rtl,
+        [tile(50.0), tile(50.0), tile(50.0).margin_left_auto()],
+        start(),
+    );
+    assert_eq!((a.x, b.x), (250.0, 200.0));
+    // The room is on c's left, as asked: c is not pushed to the end.
+    assert_eq!(c.x, 150.0);
+    // The right is what takes the room that puts c at the left edge.
+    let [_, _, c] = row_in(
+        Direction::Rtl,
+        [tile(50.0), tile(50.0), tile(50.0).margin_right_auto()],
+        start(),
+    );
+    assert_eq!(c.x, 0.0);
 }
