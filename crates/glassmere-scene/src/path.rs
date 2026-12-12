@@ -456,6 +456,18 @@ mod tests {
             ends(&path)[..3],
             [Some((13.0, 20.0)), Some((47.0, 20.0)), Some((50.0, 23.0))]
         );
+        // The corner is a quarter circle to a fraction of a percent: the middle of
+        // the curve is `radius * (1 - 1/sqrt(2))` in from the corner.
+        let Segment::Cubic(a, b, to) = path.segments()[2] else {
+            panic!("a corner is a cubic")
+        };
+        let middle = |p: f32, q: f32, r: f32, s: f32| (p + 3.0 * q + 3.0 * r + s) / 8.0;
+        let (x, y) = (middle(47.0, a.x, b.x, to.x), middle(20.0, a.y, b.y, to.y));
+        let inset = 3.0 * (1.0 - core::f32::consts::FRAC_1_SQRT_2);
+        assert!(
+            (50.0 - x - inset).abs() < 0.01 && (y - 20.0 - inset).abs() < 0.01,
+            "{x} {y}"
+        );
         // A square is a circle, with no straight run at all.
         let square = Rect {
             width: 12.0,
