@@ -424,8 +424,8 @@ mod enabled {
 
     #[cfg(test)]
     mod tests {
-        use super::{Post, Poster, WAITING, items, tray_title};
-        use glassmere_core::{Command, MenuEntry, Notification, Tray};
+        use super::{Post, Poster, WAITING, tray_title};
+        use glassmere_core::{Notification, Tray};
         use std::{
             sync::mpsc,
             thread,
@@ -439,6 +439,8 @@ mod enabled {
         #[cfg(not(target_os = "macos"))]
         #[test]
         fn a_native_submenu_is_disabled_while_nothing_in_it_can_be_chosen() {
+            use super::items;
+            use glassmere_core::{Command, MenuEntry};
             let command = |id: &str, enabled: bool| {
                 MenuEntry::Command(Command::with_id(id, id, None).enabled(enabled))
             };
