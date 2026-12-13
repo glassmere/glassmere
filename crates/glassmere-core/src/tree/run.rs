@@ -828,11 +828,16 @@ impl Context {
         // are read until then (the children by the anchor's layout style);
         // nothing reads the others again. A None over a None is not written:
         // the move would copy a whole widget or control to leave everything
-        // as it was.
+        // as it was. Nor is a style that is the same, which is half a
+        // kilobyte copied twice for every node of every frame: the one
+        // declared holds nothing the node's does not, so it goes with the
+        // elements and nothing is dropped for the last time there.
         node.text = core::mem::take(&mut element.text);
-        self.census.z_count -= usize::from(node.style.z_index != 0);
-        self.census.z_count += usize::from(element.style.z_index != 0);
-        node.style = core::mem::take(&mut element.style);
+        if !style_same {
+            self.census.z_count -= usize::from(node.style.z_index != 0);
+            self.census.z_count += usize::from(element.style.z_index != 0);
+            node.style = core::mem::take(&mut element.style);
+        }
         node.resolved = resolved;
         node.tooltip = element.tooltip.take();
         if node.field.is_some() || element.field.is_some() {
