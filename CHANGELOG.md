@@ -16,9 +16,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A time or date field (`time_input`, `date_input`) sends `on_change` when you press Enter, leave the field or pick from its list, no longer for every prefix you type. Typing `25:99` used to commit 2:00, and `2026-02-30` a day in February; now text that is not a valid time or date sends nothing and reverts. A valid one is rewritten in the locale's form.
 - The check box, radio button and switch have 6 px of padding instead of 4, so the focus ring leaves room between itself and the label. A toggle is 4 px wider.
+- A frame without a declaration, such as a hover or a caret blink, no longer cuts every one-line label to its width and prepares every editor again: only a label or editor whose box, text or style changed is prepared. An idle frame of a 300-row form takes 99% fewer instructions.
+- A wheel scroll places only what is inside the scrolled area, and the bounds walk costs less per node: scrolling a pane beside 1,000 other widgets takes 51% fewer instructions, scrolling a 300-row form 9%.
+- Removing a node no longer hashes its id for four per-node tables that are nearly always empty.
+- A declaration of more than 512 containers no longer allocates its element vectors again every frame: each container keeps the vector its children were declared in. A 10,000-widget form allocates 0.43 MB a frame instead of 23.6 MB, and holds up to 13 MB more between frames.
+- A widget declared again with the style it had no longer copies that style into its node, and a node is 176 bytes smaller: a form declared again as it was takes about 7% fewer instructions, and a 10,000-widget form holds 2.9 MB less.
+- A widget declared again as it was allocates less: a scope of more than eight widgets reuses its key table, reconciling a container no longer copies its child list, an unchanged text input keeps its value and placeholder strings, a check box reuses its box, and a switch, radio button or collapsible header keeps one copy of its label. An unchanged form row makes 6 allocations instead of 9.
+- `TreeModel::set_expanded` works out only the rows under the item it opens or closes, not the visible order of the whole tree: collapsing a branch of a 100,000-node tree takes 94% fewer instructions.
 
 ### Fixed
 
+- Switching `Style::unclipped` on its own updates clips and hit testing in the same frame, not at the next layout.
 - A window drawn by the CPU renderer asks for its next animation frame one refresh interval after the last one started, not at once. On Windows, macOS and X11 presenting a CPU frame does not wait for the display, so an animating window redrew in a loop at about 75 % of a core.
 - A GPU surface that wgpu refuses to configure, at start or on a resize, falls back to the CPU renderer (for that window) instead of panicking on the first frame. A native Wayland compositor that rejects the buffer afterwards still closes the connection; `docs/limitations.md` says to set `GLASSMERE_RENDERER=cpu` there.
 - A notification posted with `platform::notify` is handed to a thread of its own. With a notification service that never answers, the window froze for the 25 s D-Bus timeout on every post.
