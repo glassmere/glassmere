@@ -795,6 +795,14 @@ impl Editor {
         }
     }
 
+    /// Whether [`prepare_in`](Self::prepare_in) left itself nothing to do the
+    /// next time, for as long as the editor, its style, its width and its
+    /// direction stay as they are: a wrapped text is shaped, and a line has
+    /// settled.
+    pub(crate) fn at_rest(&self) -> bool {
+        self.wrapped || self.settled.is_some()
+    }
+
     /// [`prepare`](Self::prepare) for a caller that knows the style cannot
     /// have changed since `epoch` last saw this editor: then `style` is not
     /// called, unless the text has to be shaped again.

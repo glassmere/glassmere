@@ -280,6 +280,8 @@ impl InputCx<'_> {
     pub fn widget_mut<T: 'static>(&mut self, id: NodeId) -> Option<&mut T> {
         self.context.nodes.get(&id)?;
         self.context.pending |= Dirty::ACCESSIBILITY;
+        // The room it keeps before its text may be what is changed.
+        self.context.census.ellipses_due = true;
         self.context.invalidate_paint(id);
         match &mut live_mut(&mut self.context.nodes, id).control {
             Control::Widget(widget) => (widget.as_mut() as &mut dyn Any).downcast_mut::<T>(),

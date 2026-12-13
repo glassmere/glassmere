@@ -193,10 +193,9 @@ impl Context {
         let bounds = node.bounds;
         let moved = old_bounds != bounds;
         let changed = moved || old_clip != node.clip || old_scroll != node.scroll;
-        if moved {
-            self.diagnostic.bounds_changed = true;
-        }
+        self.diagnostic.bounds_changed |= moved;
         if changed {
+            self.census.resized |= old_bounds.width != bounds.width;
             // The node is repainted, and where its shadow fell before.
             let reach = node_shadow(&self.config.theme, node).map(|shadow| shadow_reach(&shadow));
             let painted = reach.map_or(node.clip, |reach| grown(node.clip, reach));

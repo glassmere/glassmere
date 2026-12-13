@@ -98,6 +98,7 @@ impl Context {
         if old_bounds != node.bounds {
             self.diagnostic.bounds_changed = true;
         }
+        self.census.resized |= old_bounds.width != node.bounds.width;
         if old_bounds != node.bounds || old_clip != node.clip || old_scroll != node.scroll {
             let reach = self
                 .shadow_of(&self.nodes[&id])
