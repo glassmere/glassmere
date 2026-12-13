@@ -386,6 +386,10 @@ enum Bare {
     Field,
     CheckBox,
     Button,
+    Switch,
+    Radio,
+    /// A closed collapsible section.
+    Section,
 }
 
 /// `count` widgets of one kind, told apart by the order they are declared in
@@ -416,6 +420,13 @@ impl App for Plain {
                 Bare::Button => {
                     ui.button(Button::new(label).on_click(Msg::Increase));
                 }
+                Bare::Switch => {
+                    ui.switch(label, true, |_| Msg::Increase);
+                }
+                Bare::Radio => {
+                    ui.radio(label, 0, 1, |_| Msg::Increase);
+                }
+                Bare::Section => ui.collapsible(label, false, |_| Msg::Increase, |_| {}),
             }
         }
     }
@@ -805,6 +816,20 @@ fn an_unchanged_check_box_declares_without_allocating() {
 #[test]
 fn an_unchanged_button_declares_without_allocating() {
     assert_eq!(unchanged_cost(200, Bare::Button, ""), 0);
+}
+
+// The label of each of these is the text of its node, which is also its
+// name: the one string the builder made of it is all a label costs.
+#[test]
+fn a_label_written_beside_its_widget_is_not_copied_for_its_name() {
+    const COUNT: usize = 50;
+    for bare in [Bare::CheckBox, Bare::Switch, Bare::Radio, Bare::Section] {
+        let (named, bare_cost) = (
+            unchanged_cost(COUNT, bare, "Wi-Fi"),
+            unchanged_cost(COUNT, bare, ""),
+        );
+        assert_eq!(named - bare_cost, COUNT, "{bare:?}");
+    }
 }
 
 /// What a declaration of `count` fields showing `text` allocates.
