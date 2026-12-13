@@ -4,7 +4,7 @@ use super::super::bounds::Opener;
 use super::*;
 use crate::{
     Action, Button, Command, Direction, Event, ItemId, Key, Label, ListModel, ListState, Menu,
-    MenuEntry, MenuItem, Modifiers, MonospaceMeasurer, PopoverOptions, Tab, Transition, Ui,
+    MenuEntry, MenuItem, Modifiers, MonospaceMeasurer, PopoverOptions, Shadow, Tab, Transition, Ui,
     VirtualListOptions,
 };
 use alloc::format;
@@ -453,7 +453,17 @@ impl Twins {
             "spare chunks"
         );
         assert_eq!(walked.pointer.hovered, reference.pointer.hovered);
+        assert_eq!(
+            walked.ime_cursor_rect().map(bits),
+            reference.ime_cursor_rect().map(bits),
+            "input method rectangle"
+        );
         assert_eq!(walked.pending, reference.pending);
+        let due = |context: &Context| {
+            let census = &context.census;
+            (census.resized, census.ellipses_due, census.editors_due)
+        };
+        assert_eq!(due(walked), due(reference), "what is due to be prepared");
         assert_eq!(walked.paint.has_unclipped, reference.paint.has_unclipped);
         assert_eq!(walked.paint.geometry_dirty, reference.paint.geometry_dirty);
         assert_eq!(walked.paint.clips_valid, reference.paint.clips_valid);
@@ -844,6 +854,235 @@ fn the_walk_notes_a_node_that_is_hidden_or_shown_and_what_is_in_it() {
     assert_eq!(walk(Some(true)), (true, true), "hidden, and the button");
     assert_eq!(walk(Some(true)), (false, true), "still hidden");
     assert_eq!(walk(Some(false)), (true, false), "shown again");
+}
+
+/// A page with nothing unclipped and no overlay, where a scroll places only
+/// what is inside the view that moved: buttons around a scroll view that
+/// overflows on both axes and holds a field, a hidden column, a label with a
+/// shadow, a box that glides and a nested view, and a list.
+fn sheet(ui: &mut Ui<'_>) {
+    ui.keyed("before", |ui| ui.button("Before"));
+    ui.keyed("outer", |ui| {
+        ui.scroll(
+            Style::default()
+                .width(Length::Px(400.0))
+                .height(Length::Px(320.0))
+                .padding(8.0),
+            |ui| {
+                ui.keyed("name", |ui| ui.text_input("Name", "typed", |_| ()));
+                ui.keyed("gone", |ui| {
+                    ui.column(
+                        Style {
+                            hidden: true,
+                            ..Style::default()
+                        },
+                        |ui| {
+                            ui.keyed("inside", |ui| ui.button("Inside"));
+                        },
+                    );
+                });
+                ui.keyed("lifted", |ui| {
+                    ui.label(
+                        Label::new("Lifted").style(
+                            Style::default()
+                                .shadow(Shadow::lift(Color::rgb(0, 0, 0), 6.0, 2.0))
+                                .layout_transition(Transition::new(160)),
+                        ),
+                    );
+                });
+                ui.keyed("inner", |ui| {
+                    ui.scroll(Style::default().height(Length::Px(90.0)), |ui| {
+                        for row in 0..8 {
+                            ui.keyed(format!("n{row}"), |ui| ui.label("nested row"));
+                        }
+                    });
+                });
+                for row in 0..12 {
+                    ui.keyed(format!("row{row}"), |ui| {
+                        ui.button(
+                            Button::new("Open").style(Style::button().width(Length::Px(700.0))),
+                        );
+                    });
+                }
+            },
+        );
+    });
+    ui.keyed("list", |ui| {
+        ui.virtual_list(
+            &Rows(60),
+            &ListState::default(),
+            VirtualListOptions {
+                height: 150.0,
+                row_height: 30.0,
+                ..VirtualListOptions::default()
+            },
+            |_| (),
+        );
+    });
+    ui.keyed("after", |ui| ui.button("After"));
+}
+
+fn sheet_frame(context: &mut Context) {
+    context.run(BIG, &mut MonospaceMeasurer, sheet);
+}
+
+/// The sheet with its field focused, so that the input method has a
+/// rectangle to follow.
+fn focused_sheet(context: &mut Context) {
+    sheet_frame(context);
+    let field = context.find(&["outer", "name"]).unwrap();
+    assert!(context.action(field, Action::Focus));
+    sheet_frame(context);
+}
+
+/// Wheels over each view of the sheet, several to a frame, and compares the
+/// walk a scroll makes with the plain one of the whole tree.
+fn scrolled_sheet(direction: Direction) {
+    let mut twins = Twins::new(direction);
+    twins.each(focused_sheet);
+    for path in [&["outer"][..], &["outer", "inner"], &["list"], &["outer"]] {
+        twins.pointer_at(path);
+        // Nothing is unclipped and nothing floats, so each of these scrolls
+        // is one that places only what it moves.
+        assert!(twins.walked.can_prune_at());
+        for (delta_x, delta_y) in [
+            (0.0, 50.0),
+            (0.0, 30.5),
+            (60.0, 0.0),
+            (0.0, -20.0),
+            (-40.0, 0.0),
+            (0.0, 5000.0),
+            (0.0, -70.0),
+        ] {
+            twins.wheel(delta_x, delta_y);
+        }
+        twins.each(sheet_frame);
+    }
+    // A scroll that follows a change the walk has yet to see.
+    twins.each(|context| {
+        let id = context.find(&["before"]).unwrap();
+        live_mut(&mut context.nodes, id).style.hidden = true;
+        context.paint.geometry_dirty = true;
+        context.event(Event::scroll(0.0, -30.0))
+    });
+    twins.each(sheet_frame);
+}
+
+#[test]
+fn a_scroll_places_what_the_plain_walk_of_the_whole_tree_does() {
+    scrolled_sheet(Direction::Ltr);
+}
+
+#[test]
+fn a_scroll_places_what_the_plain_walk_does_in_a_right_to_left_tree() {
+    scrolled_sheet(Direction::Rtl);
+}
+
+/// No frame runs after the wheel here: what reads bounds between an event and
+/// the next frame finds them moved already.
+#[test]
+fn a_wheel_moves_what_is_in_the_view_at_once_and_nothing_around_it() {
+    let mut context = Context::new();
+    focused_sheet(&mut context);
+    let bounds = |context: &Context, path: &[&str]| {
+        context
+            .node(context.find(path).unwrap())
+            .map(|node| (node.bounds, node.clip))
+            .unwrap()
+    };
+    // Up by `by` from where it was, to the rounding of the sums on the way.
+    let moved = |now: Rect, (before, _): (Rect, Rect), by: f32| {
+        (now.y - (before.y - by)).abs() < 0.001 && Rect { y: before.y, ..now } == before
+    };
+    let around = [&["before"][..], &["outer"], &["list"], &["after"]];
+    let inside = [
+        &["outer", "name"][..],
+        &["outer", "gone", "inside"],
+        &["outer", "lifted"],
+        &["outer", "inner"],
+        &["outer", "inner", "n3"],
+        &["outer", "row0"],
+        &["outer", "row11"],
+    ];
+    let places = |context: &Context, paths: &[&[&str]]| {
+        paths
+            .iter()
+            .map(|path| bounds(context, path))
+            .collect::<Vec<_>>()
+    };
+    let (around_before, inside_before) = (places(&context, &around), places(&context, &inside));
+    let caret = context.ime_cursor_rect().unwrap();
+    let view = bounds(&context, &["outer"]).1;
+    let row = bounds(&context, &["outer", "row0"]).0;
+    let pointer = Point {
+        x: row.x + 20.0,
+        y: row.y + row.height / 2.0,
+    };
+    context.event(Event::pointer_moved(pointer));
+    assert_eq!(context.hovered(), context.find(&["outer", "row0"]));
+
+    assert!(context.event(Event::scroll(0.0, 6.0)));
+    assert_eq!(places(&context, &around), around_before);
+    for (path, before) in inside.iter().zip(&inside_before) {
+        assert!(moved(bounds(&context, path).0, *before, 6.0), "{path:?}");
+    }
+    // The hidden button stays hidden, and a row below the view stays cut.
+    assert_eq!(bounds(&context, &["outer", "gone", "inside"]).1.height, 0.0);
+    assert_eq!(bounds(&context, &["outer", "row11"]).1.height, 0.0);
+    // The input method follows the field, and so does the reader.
+    assert_eq!(
+        context.ime_cursor_rect().unwrap(),
+        Rect {
+            y: caret.y - 6.0,
+            ..caret
+        }
+    );
+    let field = context.find(&["outer", "name"]).unwrap();
+    let read = context
+        .snapshots()
+        .into_iter()
+        .find(|node| node.id == field)
+        .unwrap();
+    assert!(moved(read.bounds, inside_before[0], 6.0));
+
+    // Far enough that the row two below is under the pointer, which has not
+    // moved.
+    assert!(context.event(Event::scroll(0.0, row.height * 2.0)));
+    let under = context.find(&["outer", "row2"]);
+    assert_eq!(context.hit_test(pointer), under);
+    assert_eq!(context.hovered(), under);
+    let scrolled = 6.0 + row.height * 2.0;
+
+    // The nested view moves what is in it and nothing else, on top of what
+    // the outer one moved it by.
+    let inner = bounds(&context, &["outer", "inner"]);
+    assert!(inner.1.height > 0.0, "the nested view shows: {inner:?}");
+    context.event(Event::pointer_moved(Point {
+        x: inner.1.x + 20.0,
+        y: inner.1.y + inner.1.height / 2.0,
+    }));
+    assert!(context.event(Event::scroll(0.0, 15.0)));
+    assert_eq!(places(&context, &around), around_before);
+    for (path, before) in inside.iter().zip(&inside_before) {
+        let by = if path.ends_with(&["n3"]) { 15.0 } else { 0.0 };
+        assert!(
+            moved(bounds(&context, path).0, *before, scrolled + by),
+            "{path:?}"
+        );
+    }
+
+    // The frame draws the view again, with the shadow of the label in it,
+    // which reaches 20 px past the label and so 12 px past the view's edge,
+    // and nothing above or below.
+    sheet_frame(&mut context);
+    assert_eq!(
+        context.damage_regions(),
+        [Rect {
+            x: view.x - 12.0,
+            width: view.width + 12.0,
+            ..view
+        }]
+    );
 }
 
 /// Values for which `y + h - h` is below `y`.

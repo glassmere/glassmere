@@ -87,6 +87,29 @@ impl Context {
         self.pending |= Dirty::ACCESSIBILITY;
     }
 
+    /// Places node `id` and what is inside it, after its scroll offset changed
+    /// while every node was where the last walk had put it: nothing around
+    /// the node moves, so it is handed what its parent handed it then. Where
+    /// that cannot be read off the parent the whole tree is walked: at the
+    /// root, under a tab strip, which places its children itself, and with a
+    /// popup, a popover or an unclipped node in the tree, which their parents
+    /// do not cut.
+    pub(super) fn refresh_bounds_inside(&mut self, id: NodeId) {
+        let parent = self.nodes[&id]
+            .parent
+            .map(|parent| &self.nodes[&parent])
+            .filter(|parent| parent.kind != Kind::TabList && self.can_prune_at());
+        #[cfg(test)]
+        let parent = parent.filter(|_| !self.paint.reference_walk);
+        let Some(parent) = parent else {
+            return self.refresh_bounds(self.window.size);
+        };
+        let (origin, clip, hidden) = (children_origin(parent), parent.clip, parent.hidden);
+        self.update_bounds(id, origin, clip, hidden);
+        self.paint.geometry_dirty = false;
+        self.pending |= Dirty::ACCESSIBILITY;
+    }
+
     /// Places node `id`. `parent_hidden` is whether its parent is hidden,
     /// which the walk already knows and so does not look up again.
     pub(super) fn update_bounds(
