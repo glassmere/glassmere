@@ -99,7 +99,7 @@ fn declare_header<M: 'static>(
     ui.keyed("$header", |ui| {
         let key = ui.next_key();
         ui.push(Element {
-            text: section.label.clone(),
+            text: section.label,
             style: Style {
                 wrap: TextWrap::None,
                 ..section.style.unwrap_or(Style {
@@ -109,10 +109,7 @@ fn declare_header<M: 'static>(
                 })
             },
             enabled: ui.enabled,
-            control: Control::Widget(Box::new(DisclosureWidget {
-                label: section.label,
-                open,
-            })),
+            control: Control::Widget(Box::new(DisclosureWidget { open })),
             ..Element::new(key, Kind::Widget)
         });
         ui.set_handler(Handler::Message(message));
@@ -143,20 +140,16 @@ fn content_look() -> Style {
     Style::default().padding(8.0).gap(8.0)
 }
 
-/// What a declared section header holds between declarations.
+/// What a declared section header holds between declarations. Its name is
+/// the text of its node, which is written in it.
 #[derive(Clone, Debug, PartialEq)]
 struct DisclosureWidget {
-    label: String,
     open: bool,
 }
 
 impl WidgetKind for DisclosureWidget {
     fn name(&self) -> &'static str {
         "Disclosure"
-    }
-
-    fn label(&self) -> Option<&str> {
-        Some(&self.label)
     }
 
     fn expanded(&self) -> Option<bool> {
