@@ -232,3 +232,49 @@ fn a_node_declared_again_holds_the_custom_widget_and_the_control_it_was_given() 
         }
     }
 }
+
+// What the tables kept per node hold for a node goes with it, and what they
+// hold for a node that stays does not. Each table is tried on its own, so
+// that one being empty says nothing of another.
+#[test]
+fn a_removed_node_leaves_the_tables_kept_per_node_and_no_other_does() {
+    let element = |key: &str| Element::new(WidgetKey::named(key), Kind::Column);
+    for table in 0..4 {
+        let mut context = Context::new();
+        let both = vec![element("stays"), element("goes")];
+        context.reconcile(context.root, both, &mut MonospaceMeasurer);
+        let [stays, goes] = root_children(&context)[..] else {
+            panic!("two children");
+        };
+        for id in [stays, goes] {
+            match table {
+                0 => drop(context.dispatch.clicks.insert(id)),
+                1 => drop(
+                    context
+                        .dispatch
+                        .updates
+                        .insert(id, crate::controls::ControlUpdate::Number(1.0)),
+                ),
+                2 => drop(context.widget_states.insert(id, Box::new(()))),
+                _ => drop(context.dispatch.submitted.insert(id)),
+            }
+        }
+        context.reconcile(context.root, vec![element("stays")], &mut MonospaceMeasurer);
+        assert_eq!(root_children(&context), [stays]);
+        assert!(!context.nodes.contains_key(&goes));
+        let held = |id: NodeId| {
+            [
+                context.dispatch.clicks.contains(&id),
+                context.dispatch.updates.contains_key(&id),
+                context.widget_states.contains_key(&id),
+                context.dispatch.submitted.contains(&id),
+            ]
+        };
+        assert_eq!(held(goes), [false; 4], "table {table}");
+        assert_eq!(
+            held(stays),
+            core::array::from_fn(|at| at == table),
+            "table {table}"
+        );
+    }
+}
