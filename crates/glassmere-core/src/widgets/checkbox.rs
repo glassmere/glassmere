@@ -9,6 +9,7 @@ use crate::{Role, Style};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::string::String;
+use core::any::Any;
 use glassmere_scene::Scene;
 
 impl<'a, M: 'static> Ui<'a, M> {
@@ -27,13 +28,17 @@ impl<'a, M: 'static> Ui<'a, M> {
         style: Option<Style>,
     ) -> Response<'a> {
         let key = self.next_key();
-        let label = label.into();
+        let widget = CheckboxWidget {
+            label: Some(label.into()),
+            checked,
+        };
+        let control = Control::Widget(boxed(self.context.take_check(), widget));
         self.control(
             key,
             Kind::Widget,
             shown.to_owned(),
             style.unwrap_or_else(Style::toggle),
-            control(label, checked),
+            control,
         )
     }
 
@@ -50,25 +55,50 @@ impl<'a, M: 'static> Ui<'a, M> {
         style: Option<Style>,
     ) -> Response<'a> {
         let key = self.next_key();
+        let widget = CheckboxWidget {
+            label: None,
+            checked,
+        };
+        let control = Control::Widget(boxed(self.context.take_check(), widget));
         self.control(
             key,
             Kind::Widget,
             label,
             style.unwrap_or_else(Style::toggle),
-            Control::Widget(Box::new(CheckboxWidget {
-                label: None,
-                checked,
-            })),
+            control,
         )
     }
 }
 
 /// The control of a check box declared with `label` as its name.
+#[cfg(test)]
 pub(crate) fn control(label: String, checked: bool) -> Control {
     Control::Widget(Box::new(CheckboxWidget {
         label: Some(label),
         checked,
     }))
+}
+
+/// `widget` in `spare`, the box of a check box declared before, or in a new
+/// one.
+fn boxed(spare: Option<Box<dyn WidgetKind>>, widget: CheckboxWidget) -> Box<dyn WidgetKind> {
+    match spare.map(|spare| (spare as Box<dyn Any>).downcast::<CheckboxWidget>()) {
+        Some(Ok(mut spare)) => {
+            *spare = widget;
+            spare
+        }
+        _ => Box::new(widget),
+    }
+}
+
+/// Whether `widget` is a check box's, whose box the tree keeps for the next
+/// declaration of one when a node lets go of it. It holds a name and a
+/// flag, nothing whose drop the application sees.
+// ponytail: the one widget the kernel boxes for itself in every row of a
+// form. The widgets crate boxes its own before the kernel sees them, so they
+// need a kernel function to take a spare box from.
+pub(crate) fn recycles(widget: &dyn WidgetKind) -> bool {
+    (widget as &dyn Any).is::<CheckboxWidget>()
 }
 
 /// What a declared check box holds between declarations.

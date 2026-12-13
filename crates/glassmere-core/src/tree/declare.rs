@@ -6,31 +6,37 @@ use super::*;
 
 impl super::Declaration {
     /// Keeps what a declaration can fill in again of the control a node no
-    /// longer holds: the strings of a text field, which hold nothing of the
-    /// application's. The rest of it is dropped here. A value with room for
-    /// more than four times what it holds was written into the string of
-    /// another, far longer field, and is let go, so that no field keeps that
-    /// room. So is a long one, which the tree would otherwise hold twice
-    /// until the next declaration.
+    /// longer holds: the strings of a text field and the box of a check box,
+    /// neither of which holds anything of the application's. The rest of it
+    /// is dropped here. A value with room for more than four times what it
+    /// holds was written into the string of another, far longer field, and
+    /// is let go, so that no field keeps that room. So is a long one, which
+    /// the tree would otherwise hold twice until the next declaration.
     pub(super) fn recycle(&mut self, old: Control) {
         const LONGEST: usize = 4096;
-        if let Control::TextInput {
-            mut value,
-            placeholder,
-            ..
-        } = old
-        {
-            if value.capacity() > LONGEST.min(4 * value.len().max(16)) {
-                value = String::new();
+        match old {
+            Control::TextInput {
+                mut value,
+                placeholder,
+                ..
+            } => {
+                if value.capacity() > LONGEST.min(4 * value.len().max(16)) {
+                    value = String::new();
+                }
+                self.text_spare.get_mut().push_back((value, placeholder));
             }
-            self.text_spare.get_mut().push_back((value, placeholder));
+            Control::Widget(widget) if crate::widgets::checkbox::recycles(&*widget) => {
+                self.check_spare.get_mut().push(widget);
+            }
+            _ => {}
         }
     }
 
     /// Lets go of what the view did not take: it declared fewer text fields
-    /// than the reconcile before it replaced.
+    /// or check boxes than the reconcile before it replaced.
     pub(super) fn drop_spares(&mut self) {
         self.text_spare.get_mut().clear();
+        self.check_spare.get_mut().clear();
     }
 }
 
@@ -110,6 +116,11 @@ impl Context {
             .borrow_mut()
             .pop_front()
             .unwrap_or_default()
+    }
+
+    /// The box a check box was last declared in, to hold the next one.
+    pub(crate) fn take_check(&self) -> Option<Box<dyn crate::widget_kind::WidgetKind>> {
+        self.declaration.check_spare.borrow_mut().pop()
     }
 
     /// The emptied table of a scope of many siblings, for the next one.
