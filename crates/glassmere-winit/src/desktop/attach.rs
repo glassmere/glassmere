@@ -1,7 +1,7 @@
 //! Making a window: where it opens, its attributes, and the surface and renderer
 //! it gets, shared with another window's when there is one.
 
-use super::{AppOptions, Desktop, WindowKey};
+use super::{AppOptions, Desktop, StartupShow, WindowKey};
 use crate::{
     Placement, Result, RunError, diagnostics,
     graphics::{self, LossLadder},
@@ -181,6 +181,7 @@ impl Desktop {
         event_loop: &ActiveEventLoop,
         options: &AppOptions,
         owner: Option<WindowKey>,
+        startup: StartupShow,
     ) -> Result<WindowState> {
         let mut attributes = Self::window_attributes(options);
         // Where the window opens, when the application asked for something
@@ -228,6 +229,12 @@ impl Desktop {
                 }
             }
         }
+        // What the program that started this one asked, which stands over what
+        // was remembered. A maximized window is not centred, as above.
+        if startup.maximized {
+            screen = None;
+        }
+        attributes = startup.apply(attributes);
         #[cfg(target_os = "windows")]
         if let Some(owner) = owner.and_then(|key| self.windows.get(&key)?.state.as_ref()) {
             use winit::platform::windows::WindowAttributesExtWindows;
