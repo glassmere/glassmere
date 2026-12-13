@@ -107,6 +107,14 @@ inherits = "release"
 debug = "line-tables-only"
 ```
 
+## Each step timed alone
+
+`--samples N` times each of N steps on its own, after `--warmup N` steps (32 unless given), and prints one line of `name=value` fields: the mean, p50, p90, p95, p99, p99.9 (with 1,000 samples or more) and maximum of a step, the allocations and bytes a step made, the mean and p95 of each phase, the element counts of the last frame, and the heap the scenario holds after building and after the warm-up. `--raw FILE` also writes every step as a CSV row. `performance/headless.py` runs every scenario this way in fresh processes, in a shuffled order, and compares two builds; [the benchmark methodology](../performance/BENCHMARK_METHODOLOGY.md) says how its numbers are read.
+
+```sh
+target/profiling/profile table/jump --samples 1000
+```
+
 ## Counting instead of timing
 
 A timing moves by a few percent from one run to the next, more on a busy machine, so it cannot show that a change saved two percent. Counting what the processor executed can. `--steps` runs exactly that many steps, which makes a run the same work every time:
