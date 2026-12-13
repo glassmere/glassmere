@@ -384,6 +384,7 @@ enum Bare {
     Row,
     /// A text input showing `SHOWN`.
     Field,
+    CheckBox,
     Button,
 }
 
@@ -408,6 +409,9 @@ impl App for Plain {
                 Bare::Row => ui.row(Style::default(), |ui| ui.label(label)),
                 Bare::Field => {
                     ui.text_input(label, SHOWN, Msg::Name);
+                }
+                Bare::CheckBox => {
+                    ui.checkbox(label, true, |_| Msg::Increase);
                 }
                 Bare::Button => {
                     ui.button(Button::new(label).on_click(Msg::Increase));
@@ -790,6 +794,12 @@ fn an_unchanged_row_declares_without_allocating() {
 #[test]
 fn an_unchanged_text_input_declares_without_allocating() {
     assert_eq!(unchanged_cost(200, Bare::Field, ""), 0);
+}
+
+// The widget of a check box goes into the box its last declaration left.
+#[test]
+fn an_unchanged_check_box_declares_without_allocating() {
+    assert_eq!(unchanged_cost(200, Bare::CheckBox, ""), 0);
 }
 
 #[test]
