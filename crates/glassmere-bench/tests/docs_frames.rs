@@ -466,6 +466,29 @@ fn the_split_scenario_drags_the_divider_eight_pixels_a_step() {
     }
 }
 
+/// The wheel moves the rows of the first pane 120 pixels a step, down eight
+/// steps and then back, and nothing of the pane beside it.
+#[test]
+fn the_pane_scroll_scenario_moves_one_pane_and_leaves_the_other() {
+    for (steps, y) in [
+        (1, -120.0),
+        (8, -960.0),
+        (9, -840.0),
+        (16, 0.0),
+        (17, -120.0),
+    ] {
+        let panes = after("split/scroll", steps);
+        let rows: Vec<&str> = panes
+            .lines()
+            .filter(|line| line.contains("label: \"Row 0\""))
+            .collect();
+        let side = format!("Rect {{ x: 0.0, y: {y:?}, width: 220.0, height: 22.4 }}");
+        assert!(rows[0].contains(&side), "{steps} steps: {side}");
+        let main = "Rect { x: 606.0, y: 0.0, width: 220.0, height: 22.4 }";
+        assert!(rows[1].contains(main), "{steps} steps");
+    }
+}
+
 struct Wall {
     lit: bool,
 }

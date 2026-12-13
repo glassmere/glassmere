@@ -53,6 +53,7 @@ cargo run -p glassmere-bench --profile profiling --bin profile -- --list
 | `list/toggle-child-1000`, `list/toggle-child-10000` | One keyed child added to, then removed from, a list of 1,000 or 10,000 labels in columns of a hundred: reconcile of one node. |
 | `tabs/switch` | A click on the next of ten tabs, each over a page of 100 widgets of its own: that page is declared and the one before it dropped. |
 | `split/resize` | The divider between two panes of 100 widgets each dragged 8 pixels a frame, right and back. |
+| `split/scroll` | The wheel scrolls a pane of 50 rows, eight notches down and back up, beside a pane of 1,000 widgets that stays where it is. |
 | `render-cpu/full` | The CPU renderer painting the whole form at 1200 by 800. |
 | `render-cpu/damage` | The same scene with one row damaged. |
 | `render-cpu/photo-cold` | A 3 MP photo drawn at thumbnail size by a renderer that has not seen it: the filtering on the render thread. |
