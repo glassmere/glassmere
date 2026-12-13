@@ -845,7 +845,7 @@ impl Context {
         }
         node.enabled = element.enabled;
         if node.custom.is_some() || element.custom.is_some() {
-            node.custom = element.custom.take();
+            node.hold_custom(element.custom.take());
         }
         if let Control::Collection { offset, .. }
         | Control::TextArea {
@@ -922,7 +922,7 @@ impl Context {
             || !style_same
             || !resolved_same
             || node.enabled != element.enabled
-            || node.custom != element.custom
+            || node.custom.as_deref() != element.custom.as_ref()
             // The error outline is painted from it.
             || !field_same
             || !control_same;
@@ -983,7 +983,7 @@ impl Context {
             }
             self.pending |= Dirty::TEXT | Dirty::PAINT | Dirty::ACCESSIBILITY;
         }
-        if node.custom != element.custom {
+        if node.custom.as_deref() != element.custom.as_ref() {
             if let Some(widget) = &element.custom
                 && self.layout.get_node_context(node.layout_id)
                     != Some(&Measurement::fixed(widget.size))
@@ -1059,7 +1059,7 @@ impl Context {
                     maximum: 0.0,
                     ..ScrollState::default()
                 },
-                custom: element.custom,
+                custom: element.custom.map(Box::new),
                 editor,
                 control: element.control,
                 changed_frame: self.frame,
