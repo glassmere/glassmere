@@ -530,8 +530,9 @@ impl Context {
     ) {
         // A dock's panels are found by id while its subtree is reconciled.
         let outer = (self.nodes[&parent].kind == Kind::Dock).then(|| self.enter_dock(Some(parent)));
-        let old_children = self.copy_children(parent);
-        let inherited = self.nodes[&parent].resolved.clone();
+        let node = &self.nodes[&parent];
+        let old_children = self.declaration.copy_ids(&node.children);
+        let inherited = node.resolved.clone();
         let total = elements.len();
         // A child is nearly always where it was last time, so it is looked
         // for there first. Only when one is not is a map of the children
@@ -869,8 +870,8 @@ impl Context {
             ) if old != new
         );
         if !(matches!(node.control, Control::None) && matches!(element.control, Control::None)) {
-            let old = core::mem::replace(&mut node.control, core::mem::take(&mut element.control));
-            self.declaration.recycle(old);
+            self.declaration.recycle(&mut node.control);
+            node.control = core::mem::take(&mut element.control);
         }
         if gained_editor {
             self.census.editable.insert(id);

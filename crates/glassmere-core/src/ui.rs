@@ -259,14 +259,7 @@ impl Keys {
         key: &WidgetKey,
         spare: impl FnOnce() -> Option<KeyIndex>,
     ) -> bool {
-        if self.index.is_none()
-            && elements.len() + self.retired.len() > KEYS_SCANNED
-            && let Some((state, mut index)) = spare()
-        {
-            index.extend(self.retired.iter().map(|key| digest_of(&state, key)));
-            self.index = Some((state, index));
-        }
-        self.claim_with(elements, key, digest_of)
+        self.claim_with(elements, key, digest_of, spare)
     }
 
     /// `claim` with the hash chosen, so that a test can make keys collide.
@@ -275,6 +268,7 @@ impl Keys {
         elements: &[Element],
         key: &WidgetKey,
         digest: fn(&KeyState, &WidgetKey) -> u64,
+        spare: impl FnOnce() -> Option<KeyIndex>,
     ) -> bool {
         if self.index.is_none() && elements.len() + self.retired.len() <= KEYS_SCANNED {
             return !elements.iter().any(|element| element.key.same(key))
@@ -283,8 +277,8 @@ impl Keys {
         let (state, index) = match &mut self.index {
             Some(index) => index,
             None => {
-                let state = KeyState::default();
-                let index = self.retired.iter().map(|key| digest(&state, key)).collect();
+                let (state, mut index) = spare().unwrap_or_default();
+                index.extend(self.retired.iter().map(|key| digest(&state, key)));
                 self.index.insert((state, index))
             }
         };
@@ -1209,8 +1203,10 @@ impl<'a, M: 'static> Ui<'a, M> {
         let mut child = self.scope(parent);
         content(&mut child);
         element.children = child.elements;
-        let keys = child.keys;
-        self.context.give_keys(keys);
+        if child.keys.index.is_some() {
+            let keys = child.keys;
+            self.context.give_keys(keys);
+        }
         self.push(element);
     }
 
@@ -1279,8 +1275,10 @@ impl<'a, M: 'static> Ui<'a, M> {
         let mut child = self.scope(parent);
         content(&mut child);
         element.children = child.elements;
-        let keys = child.keys;
-        self.context.give_keys(keys);
+        if child.keys.index.is_some() {
+            let keys = child.keys;
+            self.context.give_keys(keys);
+        }
         self.push(element)
     }
 

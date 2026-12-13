@@ -149,7 +149,7 @@ fn claim(
     key: &WidgetKey,
     digest: fn(&KeyState, &WidgetKey) -> u64,
 ) -> bool {
-    let free = keys.claim_with(elements, key, digest);
+    let free = keys.claim_with(elements, key, digest, || None);
     if free {
         elements.push(Element::new(key.clone(), Kind::Label));
     }
