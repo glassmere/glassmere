@@ -136,9 +136,12 @@ impl Context {
         ))
     }
 
-    /// Records `rect` as changed.
+    /// Records `rect` as changed. One with no area changes nothing, and is
+    /// told apart here: most of what a scroll moves is out of view.
     pub(super) fn add_damage(&mut self, rect: Rect) {
-        glassmere_scene::add_damage(&mut self.paint.pending_damage, rect);
+        if rect.width > 0.0 && rect.height > 0.0 {
+            glassmere_scene::add_damage(&mut self.paint.pending_damage, rect);
+        }
     }
 
     /// Damages everything the last scene covered.
