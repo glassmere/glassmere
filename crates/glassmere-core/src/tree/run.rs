@@ -800,6 +800,8 @@ impl Context {
         }
         if !style_same {
             self.pending |= Dirty::STYLE | Dirty::PAINT;
+            // What it cuts is worked out by the bounds walk.
+            self.paint.geometry_dirty |= node.style.unclipped != element.style.unclipped;
         }
         if node.enabled != element.enabled {
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
