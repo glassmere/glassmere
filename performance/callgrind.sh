@@ -6,8 +6,9 @@
 #     performance/callgrind.sh OUT_DIR [--steps N] [--jobs N] [scenario...]
 #
 # Builds the `profile` runner with the `profiling` profile into $TARGET_DIR
-# (default ~/glassmere-perf-target, off a Windows drive that WSL reads slowly)
-# and writes OUT_DIR/callgrind.csv and one callgrind output per scenario.
+# (default ~/glassmere-perf-target, off a Windows drive that WSL reads slowly;
+# give each checkout its own) and writes OUT_DIR/callgrind.csv and one
+# callgrind output per scenario.
 set -euo pipefail
 
 out=${1:?usage: callgrind.sh OUT_DIR [--steps N] [--jobs N] [scenario...]}
@@ -23,7 +24,8 @@ while (($#)); do
   esac
 done
 
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# ROOT counts another checkout with this script, e.g. the base of an A/B.
+root=${ROOT:-"$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"}
 target=${TARGET_DIR:-$HOME/glassmere-perf-target}
 cargo build -q --manifest-path "$root/Cargo.toml" -p glassmere-bench --profile profiling \
   --bin profile --locked --target-dir "$target"
