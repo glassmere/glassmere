@@ -43,6 +43,20 @@ impl Context {
         }
     }
 
+    /// The children of `parent`, copied because reconciling one needs the
+    /// tree mutably: into a list from an earlier frame when there is one,
+    /// which `give_ids` takes back. A node with no children takes none.
+    pub(super) fn copy_children(&mut self, parent: NodeId) -> Vec<NodeId> {
+        let children = &self.nodes[&parent].children;
+        let mut copy = if children.is_empty() {
+            Vec::new()
+        } else {
+            self.declaration.id_spare.pop().unwrap_or_default()
+        };
+        copy.extend_from_slice(children);
+        copy
+    }
+
     /// Keeps an emptied list for the next copy. The caps are well above a
     /// real tree's depth and breadth, so a one-off container with a great
     /// many children does not leave its room behind.

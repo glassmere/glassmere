@@ -529,7 +529,7 @@ impl Context {
     ) {
         // A dock's panels are found by id while its subtree is reconciled.
         let outer = (self.nodes[&parent].kind == Kind::Dock).then(|| self.enter_dock(Some(parent)));
-        let old_children = self.nodes[&parent].children.clone();
+        let old_children = self.copy_children(parent);
         let inherited = self.nodes[&parent].resolved.clone();
         let total = elements.len();
         // A child is nearly always where it was last time, so it is looked
@@ -631,6 +631,7 @@ impl Context {
             self.leave_dock(outer);
         }
         self.diagnose_children(parent, created_here, removed_here);
+        self.give_ids(old_children);
     }
 
     /// The old children that nothing declared matched.
