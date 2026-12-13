@@ -23,6 +23,8 @@ glassmere-scene = { workspace = true, features = ["std"] }
 glassmere-widgets = { workspace = true, features = ["std"] }
 glassmere-text.workspace = true
 glassmere-render-cpu.workspace = true
+# The `profile` runner counts what each step allocates with its allocator.
+glassmere-allocations = { path = "../glassmere-allocations" }
 
 [dev-dependencies]
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
