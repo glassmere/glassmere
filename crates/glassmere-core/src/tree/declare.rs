@@ -4,6 +4,36 @@
 
 use super::*;
 
+impl super::Declaration {
+    /// Keeps what a declaration can fill in again of the control a node no
+    /// longer holds: the strings of a text field, which hold nothing of the
+    /// application's. The rest of it is dropped here. A value with room for
+    /// more than four times what it holds was written into the string of
+    /// another, far longer field, and is let go, so that no field keeps that
+    /// room. So is a long one, which the tree would otherwise hold twice
+    /// until the next declaration.
+    pub(super) fn recycle(&mut self, old: Control) {
+        const LONGEST: usize = 4096;
+        if let Control::TextInput {
+            mut value,
+            placeholder,
+            ..
+        } = old
+        {
+            if value.capacity() > LONGEST.min(4 * value.len().max(16)) {
+                value = String::new();
+            }
+            self.text_spare.get_mut().push_back((value, placeholder));
+        }
+    }
+
+    /// Lets go of what the view did not take: it declared fewer text fields
+    /// than the reconcile before it replaced.
+    pub(super) fn drop_spares(&mut self) {
+        self.text_spare.get_mut().clear();
+    }
+}
+
 impl Context {
     /// The state hash a memoized container was declared from.
     pub(crate) fn memo_hash(&self, id: NodeId) -> Option<u64> {
@@ -68,6 +98,18 @@ impl Context {
             ids.clear();
             self.declaration.id_spare.push(ids);
         }
+    }
+
+    /// The strings the text field declared now writes its value and its
+    /// placeholder into: those of the field that was reconciled in its place
+    /// last time, which is the same field while the view declares the same
+    /// ones, and so has the room. Empty ones when none are left.
+    pub(crate) fn take_texts(&self) -> (String, String) {
+        self.declaration
+            .text_spare
+            .borrow_mut()
+            .pop_front()
+            .unwrap_or_default()
     }
 
     /// The emptied table of a scope of many siblings, for the next one.

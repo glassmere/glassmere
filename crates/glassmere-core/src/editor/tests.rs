@@ -1021,7 +1021,11 @@ fn a_text_without_control_characters_is_single_line_and_copied_whole() {
     for text in texts {
         assert_eq!(single_line(&text), stripped(&text), "{text:?}");
         assert_eq!(is_single_line(&text), stripped(&text) == text, "{text:?}");
-        assert_eq!(single_line_owned(&text), stripped(&text), "{text:?}");
+        let mut line = String::from("left from before");
+        single_line_into(&text, &mut line);
+        assert_eq!(line, stripped(&text), "{text:?}");
     }
-    assert_eq!(single_line_owned("").capacity(), 0);
+    let mut line = String::new();
+    single_line_into("", &mut line);
+    assert_eq!(line.capacity(), 0);
 }

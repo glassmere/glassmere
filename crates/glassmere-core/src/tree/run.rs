@@ -114,6 +114,7 @@ impl Context {
         self.apply_outbox(host);
         let size = Size::new(size.width.max(0.0), size.height.max(0.0));
         self.resize_root(size);
+        self.declaration.drop_spares();
         self.reconcile(self.root, elements, measurer);
         self.declaration.observed_new.borrow_mut().clear();
         self.declaration.bound_new.borrow_mut().clear();
@@ -868,7 +869,8 @@ impl Context {
             ) if old != new
         );
         if !(matches!(node.control, Control::None) && matches!(element.control, Control::None)) {
-            node.control = core::mem::take(&mut element.control);
+            let old = core::mem::replace(&mut node.control, core::mem::take(&mut element.control));
+            self.declaration.recycle(old);
         }
         if gained_editor {
             self.census.editable.insert(id);

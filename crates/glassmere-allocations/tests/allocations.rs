@@ -382,6 +382,8 @@ impl App for Scrolling {
 enum Bare {
     /// A row of one label.
     Row,
+    /// A text input showing `SHOWN`.
+    Field,
     Button,
 }
 
@@ -404,6 +406,9 @@ impl App for Plain {
         for _ in 0..self.count {
             match self.bare {
                 Bare::Row => ui.row(Style::default(), |ui| ui.label(label)),
+                Bare::Field => {
+                    ui.text_input(label, SHOWN, Msg::Name);
+                }
                 Bare::Button => {
                     ui.button(Button::new(label).on_click(Msg::Increase));
                 }
@@ -780,6 +785,13 @@ fn an_unchanged_row_declares_without_allocating() {
     assert_eq!(unchanged_cost(200, Bare::Row, ""), 0);
 }
 
+// The value a field shows is written into the string the field's last
+// declaration left.
+#[test]
+fn an_unchanged_text_input_declares_without_allocating() {
+    assert_eq!(unchanged_cost(200, Bare::Field, ""), 0);
+}
+
 #[test]
 fn an_unchanged_button_declares_without_allocating() {
     assert_eq!(unchanged_cost(200, Bare::Button, ""), 0);
@@ -806,9 +818,10 @@ fn sweep_cost(count: usize, text: &'static str) -> usize {
     allocations() - before
 }
 
-// A field's text is copied once in a declaration: into the element, which
-// owns it. Comparing it with the editor's takes no copy of it, however long
-// it is, and neither does cancelling a composition.
+// A field's text is copied once in the first declaration that finds the
+// field there: into the element, which owns it. Comparing it with the
+// editor's takes no copy of it, however long it is, and neither does
+// cancelling a composition.
 #[test]
 fn a_declared_field_text_costs_one_allocation_per_field() {
     for count in [20, 50, 200] {
