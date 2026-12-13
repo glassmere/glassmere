@@ -565,24 +565,57 @@ impl TreeItem {
     }
 }
 
-/// Indexed forest. Structural input is validated once; expansion rebuilds only
-/// the visible order. Widget declarations still visit only the viewport range.
+/// Indexed forest. Structural input is validated once, and the items are kept
+/// depth first, an order that opening and closing does not change: the visible
+/// rows are the items of it whose ancestors are all open. Opening or closing an
+/// item works out only the rows under it. Widget declarations still visit only
+/// the viewport range.
 pub struct TreeModel {
-    items: HashMap<ItemId, TreeItem>,
-    children: HashMap<Option<ItemId>, Vec<ItemId>>,
-    expanded: HashSet<ItemId>,
-    order: ItemOrder,
-    depths: Vec<usize>,
+    /// Every item, depth first, siblings in the order they were given.
+    nodes: Vec<TreeNode>,
+    /// Where each item is in `nodes`.
+    places: HashMap<ItemId, usize>,
+    /// Where each visible row is in `nodes`, first row to last, so ascending.
+    // ponytail: a toggle moves the rows after it, 8 bytes each, which is the
+    // one cost left that grows with the tree. A Fenwick tree of visible
+    // counts over `nodes` has no such move and makes every row lookup
+    // O(log n).
+    rows: Vec<usize>,
     /// Heights given with `set_row_height`, by item.
     heights: HashMap<ItemId, f32>,
     /// `heights` along the visible order; empty while `heights` is.
     row_heights: RowHeights,
 }
 
+struct TreeNode {
+    item: TreeItem,
+    depth: usize,
+    /// How many items are under this one, at any depth. They follow it.
+    descendants: usize,
+    expanded: bool,
+}
+
+/// The items of `nodes` from `at` to before `end` that are not under a closed
+/// one of them: the rows that an open item shows under it.
+fn rows_in(nodes: &[TreeNode], mut at: usize, end: usize) -> impl Iterator<Item = usize> {
+    core::iter::from_fn(move || {
+        (at < end).then(|| {
+            let node = &nodes[at];
+            let here = at;
+            at += if node.expanded {
+                1
+            } else {
+                node.descendants + 1
+            };
+            here
+        })
+    })
+}
+
 impl core::fmt::Debug for TreeModel {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("TreeModel")
-            .field("items", &self.items.len())
+            .field("items", &self.nodes.len())
             .finish_non_exhaustive()
     }
 }
@@ -625,60 +658,60 @@ impl TreeModel {
             }
             done.extend(chain);
         }
-        let mut model = Self {
-            items: map,
-            children,
-            expanded: HashSet::new(),
-            order: ItemOrder::default(),
-            depths: Vec::new(),
-            heights: HashMap::new(),
-            row_heights: RowHeights::default(),
-        };
-        model.rebuild();
-        Ok(model)
-    }
-    fn rebuild(&mut self) {
-        let mut stack: Vec<_> = self
-            .children
-            .get(&None)
-            .into_iter()
-            .flatten()
-            .rev()
-            .map(|id| (*id, 0))
-            .collect();
-        let mut ids = Vec::new();
-        self.depths.clear();
+        let under = |parent| children.get(&parent).into_iter().flatten().rev();
+        let mut stack: Vec<_> = under(None).map(|id| (*id, 0)).collect();
+        let mut nodes = Vec::with_capacity(map.len());
+        let mut places = HashMap::with_capacity(map.len());
         while let Some((id, depth)) = stack.pop() {
-            ids.push(id);
-            self.depths.push(depth);
-            if self.expanded.contains(&id) {
-                stack.extend(
-                    self.children
-                        .get(&Some(id))
-                        .into_iter()
-                        .flatten()
-                        .rev()
-                        .map(|id| (*id, depth + 1)),
-                );
+            places.insert(id, nodes.len());
+            nodes.extend(map.remove(&id).map(|item| TreeNode {
+                item,
+                depth,
+                descendants: 0,
+                expanded: false,
+            }));
+            stack.extend(under(Some(id)).map(|id| (*id, depth + 1)));
+        }
+        // An item comes before what is under it, so from the end each one is
+        // complete by the time it is added to its parent.
+        for at in (0..nodes.len()).rev() {
+            if let Some(parent) = nodes[at].item.parent {
+                nodes[places[&parent]].descendants += nodes[at].descendants + 1;
             }
         }
-        self.order = ItemOrder::new(ids).expect("validated unique tree identities");
-        if !self.heights.is_empty() {
-            self.index_heights();
-        }
+        Ok(Self {
+            rows: rows_in(&nodes, 0, nodes.len()).collect(),
+            nodes,
+            places,
+            heights: HashMap::new(),
+            row_heights: RowHeights::default(),
+        })
+    }
+    /// Marks `id` open or closed and leaves the rows as they were. Returns
+    /// where the item is in `nodes` if that changed it.
+    fn mark(&mut self, id: ItemId, expanded: bool) -> Option<usize> {
+        let at = *self.places.get(&id)?;
+        let node = &mut self.nodes[at];
+        (node.descendants > 0 && node.expanded != expanded).then(|| {
+            node.expanded = expanded;
+            at
+        })
+    }
+    /// The item that is row `index`. Panics if `index` is not a row.
+    fn row(&self, index: usize) -> &TreeNode {
+        &self.nodes[self.rows[index]]
     }
     fn index_heights(&mut self) {
         self.row_heights = RowHeights::new(
-            self.order
-                .ids
+            self.rows
                 .iter()
-                .map(|id| self.heights.get(id).copied()),
+                .map(|at| self.heights.get(&self.nodes[*at].item.id).copied()),
         );
     }
     /// The item with this identity, whether or not it is visible now.
     #[must_use]
     pub fn item(&self, id: ItemId) -> Option<&TreeItem> {
-        self.items.get(&id)
+        self.places.get(&id).map(|at| &self.nodes[*at].item)
     }
     /// Opens the items in `ids` that have children, and works the visible rows
     /// out once. Restoring k saved open rows with [`ListModel::set_expanded`]
@@ -687,12 +720,14 @@ impl TreeModel {
     pub fn expand_many(&mut self, ids: impl IntoIterator<Item = ItemId>) -> bool {
         let mut changed = false;
         for id in ids {
-            if self.children.contains_key(&Some(id)) {
-                changed |= self.expanded.insert(id);
-            }
+            changed |= self.mark(id, true).is_some();
         }
         if changed {
-            self.rebuild();
+            self.rows.clear();
+            self.rows.extend(rows_in(&self.nodes, 0, self.nodes.len()));
+            if !self.heights.is_empty() {
+                self.index_heights();
+            }
         }
         changed
     }
@@ -700,7 +735,7 @@ impl TreeModel {
     /// or `None` to give it back. Heights follow their items as the tree
     /// expands and collapses. Ignored for an id the tree does not have.
     pub fn set_row_height(&mut self, id: ItemId, height: Option<f32>) {
-        if !self.items.contains_key(&id) {
+        if !self.places.contains_key(&id) {
             return;
         }
         match height {
@@ -709,54 +744,58 @@ impl TreeModel {
         };
         if self.heights.is_empty() {
             self.row_heights = RowHeights::default();
-        } else if self.row_heights.len() != self.order.ids.len() {
+        } else if self.row_heights.len() != self.rows.len() {
             self.index_heights();
-        } else if let Some(index) = self.order.index_of(id) {
+        } else if let Some(index) = self.index_of(id) {
             self.row_heights.set(index, height);
         }
     }
 }
 impl ListModel for TreeModel {
     fn len(&self) -> usize {
-        self.order.ids.len()
+        self.rows.len()
     }
     fn item_id(&self, index: usize) -> ItemId {
-        self.order.ids[index]
+        self.row(index).item.id
     }
     fn index_of(&self, id: ItemId) -> Option<usize> {
-        self.order.index_of(id)
+        self.rows.binary_search(self.places.get(&id)?).ok()
     }
     fn label(&self, index: usize) -> String {
-        self.items[&self.item_id(index)].label.clone()
+        self.row(index).item.label.clone()
     }
     fn icon(&self, index: usize) -> Option<crate::Icon> {
-        self.items[&self.item_id(index)].icon.clone()
+        self.row(index).item.icon.clone()
     }
     fn depth(&self, index: usize) -> usize {
-        self.depths[index]
+        self.row(index).depth
     }
     fn expanded(&self, index: usize) -> Option<bool> {
-        let id = self.item_id(index);
-        self.children
-            .contains_key(&Some(id))
-            .then(|| self.expanded.contains(&id))
+        let node = self.row(index);
+        (node.descendants > 0).then_some(node.expanded)
     }
     fn parent(&self, id: ItemId) -> Option<ItemId> {
-        self.items.get(&id).and_then(|item| item.parent)
+        self.item(id).and_then(|item| item.parent)
     }
     fn set_expanded(&mut self, id: ItemId, expanded: bool) -> bool {
-        if !self.children.contains_key(&Some(id)) {
+        let Some(at) = self.mark(id, expanded) else {
             return false;
-        }
-        let changed = if expanded {
-            self.expanded.insert(id)
-        } else {
-            self.expanded.remove(&id)
         };
-        if changed {
-            self.rebuild();
+        // An item under a closed one is not a row, and then no row changes.
+        if let Ok(row) = self.rows.binary_search(&at) {
+            let (under, end) = (row + 1, at + 1 + self.nodes[at].descendants);
+            if expanded {
+                self.rows
+                    .splice(under..under, rows_in(&self.nodes, at + 1, end));
+            } else {
+                let shown = self.rows[under..].partition_point(|place| *place < end);
+                self.rows.drain(under..under + shown);
+            }
+            if !self.heights.is_empty() {
+                self.index_heights();
+            }
         }
-        changed
+        true
     }
     fn row_heights(&self) -> Option<&RowHeights> {
         (!self.heights.is_empty()).then_some(&self.row_heights)
