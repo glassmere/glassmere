@@ -231,12 +231,15 @@ pub(crate) struct Keys {
     /// want it, and the state that made them. Equal keys have equal hashes,
     /// so a hash that is not here belongs to a key that is free; one that is
     /// here is only a candidate.
-    index: Option<(KeyState, crate::collections::FastSet<u64>)>,
+    index: Option<KeyIndex>,
     /// How many of the first `elements` have their hash in `index`.
     indexed: usize,
     /// The keys of elements `take_declared` took back out, which stay taken.
     retired: Vec<WidgetKey>,
 }
+
+/// The hashes of the keys a scope has taken, and the state that made them.
+pub(crate) type KeyIndex = (KeyState, crate::collections::FastSet<u64>);
 
 /// The hash a scope's table holds a key by.
 fn digest_of(state: &KeyState, key: &WidgetKey) -> u64 {
@@ -248,7 +251,21 @@ impl Keys {
     /// Whether `key` is free among the siblings in `elements`, and takes it
     /// if so. `elements` are the siblings before the element, which stays
     /// right behind them after a `true`.
-    fn claim(&mut self, elements: &[Element], key: &WidgetKey) -> bool {
+    /// A scope that has just grown past what it scans takes its table from
+    /// `spare`, which an earlier scope emptied and left with its room.
+    fn claim(
+        &mut self,
+        elements: &[Element],
+        key: &WidgetKey,
+        spare: impl FnOnce() -> Option<KeyIndex>,
+    ) -> bool {
+        if self.index.is_none()
+            && elements.len() + self.retired.len() > KEYS_SCANNED
+            && let Some((state, mut index)) = spare()
+        {
+            index.extend(self.retired.iter().map(|key| digest_of(&state, key)));
+            self.index = Some((state, index));
+        }
         self.claim_with(elements, key, digest_of)
     }
 
@@ -287,6 +304,11 @@ impl Keys {
         }
         self.indexed = elements.len() + 1;
         true
+    }
+
+    /// The table, once the scope is over and has no more use for it.
+    pub(crate) fn into_index(self) -> Option<KeyIndex> {
+        self.index
     }
 
     /// Keeps `key` taken after its element, the last of the scope, was taken
@@ -841,7 +863,11 @@ impl<'a, M: 'static> Ui<'a, M> {
                 background.source = crate::ImageSource::Image(image);
             }
         }
-        if !self.keys.claim(siblings, &element.key) {
+        let context = self.context;
+        if !self
+            .keys
+            .claim(siblings, &element.key, || context.take_key_index())
+        {
             let message = format!("duplicate widget key among siblings: {:?}", element.key);
             // It leaves the list before `misuse`, which can panic, so that
             // it is dropped where a widget that was never added is.
@@ -1183,6 +1209,8 @@ impl<'a, M: 'static> Ui<'a, M> {
         let mut child = self.scope(parent);
         content(&mut child);
         element.children = child.elements;
+        let keys = child.keys;
+        self.context.give_keys(keys);
         self.push(element);
     }
 
@@ -1251,6 +1279,8 @@ impl<'a, M: 'static> Ui<'a, M> {
         let mut child = self.scope(parent);
         content(&mut child);
         element.children = child.elements;
+        let keys = child.keys;
+        self.context.give_keys(keys);
         self.push(element)
     }
 

@@ -56,6 +56,28 @@ impl Context {
         }
     }
 
+    /// The emptied table of a scope of many siblings, for the next one.
+    pub(crate) fn take_key_index(&self) -> Option<crate::ui::KeyIndex> {
+        self.declaration.key_spare.borrow_mut().pop()
+    }
+
+    /// Keeps the table a scope that is over told its siblings apart with,
+    /// when it had one, for another. The caps are those of `give_ids`, for
+    /// the same reason; scopes that are open at once are few.
+    pub(crate) fn give_keys(&self, keys: crate::ui::Keys) {
+        const KEEP: usize = 16;
+        const LARGEST: usize = 4096;
+        if let Some(mut index) = keys.into_index()
+            && index.1.capacity() <= LARGEST
+        {
+            let mut spare = self.declaration.key_spare.borrow_mut();
+            if spare.len() < KEEP {
+                index.1.clear();
+                spare.push(index);
+            }
+        }
+    }
+
     /// A font family a style named, kept for the host to check once the
     /// declaration is over.
     pub(crate) fn note_family(&self, name: &str) {

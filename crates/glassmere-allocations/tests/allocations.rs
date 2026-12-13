@@ -886,11 +886,10 @@ fn the_siblings_of_a_big_scope_are_told_apart_without_copying_their_keys() {
     const SMALL: usize = 100;
     const LARGE: usize = 400;
     const PER_LABEL: usize = 2;
-    // The table of hashes grows by a few steps for the extra labels.
-    const GROWTH: usize = 8;
     let (small, large) = (leaves_cost(SMALL), leaves_cost(LARGE));
-    assert!(
-        large - small <= (LARGE - SMALL) * PER_LABEL + GROWTH,
+    assert_eq!(
+        large - small,
+        (LARGE - SMALL) * PER_LABEL,
         "{SMALL} labels allocated {small} times in a declaration and {LARGE} labels {large}"
     );
 }
