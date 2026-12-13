@@ -341,6 +341,8 @@ struct Declaration {
     /// Emptied lists of node ids, which placing the children of a node copies
     /// them into.
     id_spare: Vec<Vec<NodeId>>,
+    /// The emptied tables of the scopes that told many siblings apart.
+    key_spare: core::cell::RefCell<Vec<crate::ui::KeyIndex>>,
     /// Elements whose hover or focus the view read before their node existed.
     observed_new: core::cell::RefCell<Vec<u32>>,
     /// Elements declared with a text source this frame, with the version of

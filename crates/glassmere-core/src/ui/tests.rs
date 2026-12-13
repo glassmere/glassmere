@@ -356,7 +356,7 @@ fn builds_a_table(elements: usize, retired: usize) -> bool {
         keys.retire(key.clone(), elements);
     }
     assert!(keys.index.is_none());
-    assert!(keys.claim(&scope, &all[elements + retired]));
+    assert!(keys.claim(&scope, &all[elements + retired], || None));
     keys.index.is_some()
 }
 

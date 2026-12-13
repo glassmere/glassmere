@@ -98,6 +98,7 @@ impl Context {
             ui.declare_toasts();
         });
         let mut elements = ui.elements;
+        self.give_keys(ui.keys);
         for message in refused {
             self.misuse(None, message);
         }
