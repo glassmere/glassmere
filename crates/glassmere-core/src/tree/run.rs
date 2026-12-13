@@ -586,10 +586,6 @@ impl Context {
                 }
                 None => {
                     created_here += 1;
-                    let element = core::mem::replace(
-                        element,
-                        Element::new(WidgetKey::Named(String::new()), Kind::Column),
-                    );
                     self.create_node(parent, element, resolved, measurer)
                 }
             };
@@ -1006,17 +1002,19 @@ impl Context {
         (style_same, paint_changed)
     }
 
-    /// Creates the node for an element declared for the first time.
-    /// Returns its identity and the element's children. Only a declaration
-    /// does this: see `Preparing::valid`.
+    /// Creates the node for an element declared for the first time, taking
+    /// out of the element what the node keeps: the element is a kilobyte,
+    /// and is not moved to be taken apart. Returns the node's identity and
+    /// the element's children. Only a declaration does this: see
+    /// `Preparing::valid`.
     fn create_node(
         &mut self,
         parent: NodeId,
-        element: Element,
+        element: &mut Element,
         resolved: ResolvedText,
         measurer: &mut impl TextMeasurer,
     ) -> (NodeId, Vec<Element>) {
-        let layout_id = self.new_leaf(&element, &resolved, measurer);
+        let layout_id = self.new_leaf(element, &resolved, measurer);
         let id = NodeId(self.next_id);
         self.next_id = self
             .next_id
@@ -1033,53 +1031,44 @@ impl Context {
         {
             self.census.reveal_tabs.push(id);
         }
-        let editor = new_editor(&element);
+        let editor = new_editor(element);
         let editable = editor.is_some();
-        self.count_created(&element);
-        self.nodes.insert(
-            id,
-            Node {
-                anim: animation_state::NodeAnim::entering(element.style.enter.as_deref().copied()),
-                observed: core::cell::Cell::new(
-                    element.seq != 0
-                        && self
-                            .declaration
-                            .observed_new
-                            .borrow()
-                            .contains(&element.seq),
-                ),
-                text: element.text,
-                enabled: element.enabled,
-                scroll: ScrollState {
-                    offset: if let Control::Collection { offset, .. } = element.control {
-                        offset
-                    } else {
-                        0.0
-                    },
-                    maximum: 0.0,
-                    ..ScrollState::default()
-                },
-                custom: element.custom.map(Box::new),
-                editor,
-                control: element.control,
-                changed_frame: self.frame,
-                scope: matches!(
-                    element.kind,
-                    Kind::FocusScope | Kind::Dialog | Kind::Popover
-                )
-                .then(|| Box::new(ScopeState::default())),
-                tooltip: element.tooltip,
-                field: element.field,
-                ..Node::new(
-                    element.key,
-                    element.kind,
-                    Some(parent),
-                    element.style,
-                    layout_id,
-                    resolved,
-                )
-            },
+        self.count_created(element);
+        let mut node = Node::new(
+            core::mem::replace(&mut element.key, WidgetKey::Named(String::new())),
+            element.kind,
+            Some(parent),
+            core::mem::take(&mut element.style),
+            layout_id,
+            resolved,
         );
+        node.anim = animation_state::NodeAnim::entering(node.style.enter.as_deref().copied());
+        node.observed.set(
+            element.seq != 0
+                && self
+                    .declaration
+                    .observed_new
+                    .borrow()
+                    .contains(&element.seq),
+        );
+        node.text = core::mem::take(&mut element.text);
+        node.enabled = element.enabled;
+        if let Control::Collection { offset, .. } = element.control {
+            node.scroll.offset = offset;
+        }
+        node.custom = element.custom.take().map(Box::new);
+        node.editor = editor;
+        node.control = core::mem::take(&mut element.control);
+        node.changed_frame = self.frame;
+        if matches!(
+            element.kind,
+            Kind::FocusScope | Kind::Dialog | Kind::Popover
+        ) {
+            node.scope = Some(Box::new(ScopeState::default()));
+        }
+        node.tooltip = element.tooltip.take();
+        node.field = element.field.take();
+        self.nodes.insert(id, node);
         if editable {
             self.census.editable.insert(id);
         }
@@ -1102,7 +1091,7 @@ impl Context {
         self.declaration.attach_bound(id, node, element.seq);
         self.stats.created += 1;
         self.pending |= Dirty::all();
-        (id, element.children)
+        (id, core::mem::take(&mut element.children))
     }
 
     /// A leaf in the layout for a new node, measured as its element says.
