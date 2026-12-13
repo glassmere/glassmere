@@ -5,28 +5,45 @@
 use super::*;
 
 impl super::Declaration {
-    /// Keeps what a declaration can fill in again of the control a node no
-    /// longer holds: the strings of a text field and the box of a check box,
-    /// neither of which holds anything of the application's. The rest of it
-    /// is dropped here. A value with room for more than four times what it
-    /// holds was written into the string of another, far longer field, and
-    /// is let go, so that no field keeps that room. So is a long one, which
-    /// the tree would otherwise hold twice until the next declaration.
-    pub(super) fn recycle(&mut self, old: Control) {
+    /// The children of a node, copied because reconciling one needs the
+    /// tree mutably: into a list from an earlier frame when there is one,
+    /// which `give_ids` takes back. A node with no children takes none.
+    #[inline]
+    pub(super) fn copy_ids(&mut self, children: &[NodeId]) -> Vec<NodeId> {
+        if children.is_empty() {
+            return Vec::new();
+        }
+        let mut copy = self.id_spare.pop().unwrap_or_default();
+        copy.extend_from_slice(children);
+        copy
+    }
+
+    /// Takes out of the control a node is about to let go of what a
+    /// declaration can fill in again: the strings of a text field and the
+    /// box of a check box, neither of which holds anything of the
+    /// application's. The rest stays for the node to drop. A value with room
+    /// for more than four times what it holds was written into the string of
+    /// another, far longer field, and is let go, so that no field keeps that
+    /// room. So is a long one, which the tree would otherwise hold twice
+    /// until the next declaration.
+    #[inline]
+    pub(super) fn recycle(&mut self, old: &mut Control) {
         const LONGEST: usize = 4096;
         match old {
             Control::TextInput {
-                mut value,
-                placeholder,
-                ..
+                value, placeholder, ..
             } => {
+                let mut value = core::mem::take(value);
                 if value.capacity() > LONGEST.min(4 * value.len().max(16)) {
                     value = String::new();
                 }
-                self.text_spare.get_mut().push_back((value, placeholder));
+                let spare = self.text_spare.get_mut();
+                spare.push_back((value, core::mem::take(placeholder)));
             }
-            Control::Widget(widget) if crate::widgets::checkbox::recycles(&*widget) => {
-                self.check_spare.get_mut().push(widget);
+            Control::Widget(widget) if crate::widgets::checkbox::recycles(&**widget) => {
+                if let Control::Widget(widget) = core::mem::take(old) {
+                    self.check_spare.get_mut().push(widget);
+                }
             }
             _ => {}
         }
@@ -79,23 +96,10 @@ impl Context {
         }
     }
 
-    /// The children of `parent`, copied because reconciling one needs the
-    /// tree mutably: into a list from an earlier frame when there is one,
-    /// which `give_ids` takes back. A node with no children takes none.
-    pub(super) fn copy_children(&mut self, parent: NodeId) -> Vec<NodeId> {
-        let children = &self.nodes[&parent].children;
-        let mut copy = if children.is_empty() {
-            Vec::new()
-        } else {
-            self.declaration.id_spare.pop().unwrap_or_default()
-        };
-        copy.extend_from_slice(children);
-        copy
-    }
-
     /// Keeps an emptied list for the next copy. The caps are well above a
     /// real tree's depth and breadth, so a one-off container with a great
     /// many children does not leave its room behind.
+    #[inline]
     pub(super) fn give_ids(&mut self, mut ids: Vec<NodeId>) {
         const KEEP: usize = 256;
         const LARGEST: usize = 4096;
