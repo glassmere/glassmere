@@ -1148,7 +1148,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             parent,
             pending_key: None,
             clicks: self.clicks,
-            elements: self.context.take_spare(),
+            elements: self.context.take_spare(parent),
             keys: Keys::default(),
             declared: None,
             sites: Sites::default(),

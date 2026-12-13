@@ -59,6 +59,11 @@ pub(super) struct Node {
     /// The text this label follows, and the version of it last shown. Set
     /// only by a declaration; `Context::refresh_bound` is what reads it.
     pub(super) bound: Option<Box<Bound>>,
+    /// The emptied vector this node's children were last declared in. A
+    /// declaration is thrown away every frame; the memory it used does not
+    /// have to be, and it goes when the node does. A cell because `Ui` only
+    /// holds a shared reference to the context.
+    pub(super) spare: core::cell::Cell<Vec<Element>>,
 }
 
 impl Node {
@@ -101,6 +106,7 @@ impl Node {
             observed: core::cell::Cell::new(false),
             observing: core::cell::Cell::new(false),
             bound: None,
+            spare: core::cell::Cell::default(),
             control: Control::None,
             editor: None,
             changed: Dirty::all(),
