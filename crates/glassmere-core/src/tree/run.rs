@@ -794,11 +794,6 @@ impl Context {
                 self.diagnostic.layout_cause.get_or_insert(id);
             }
         }
-        if !style_same {
-            self.pending |= Dirty::STYLE | Dirty::PAINT;
-            // What it cuts is worked out by the bounds walk.
-            self.paint.geometry_dirty |= node.style.unclipped != element.style.unclipped;
-        }
         if node.enabled != element.enabled {
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
         }
@@ -830,6 +825,9 @@ impl Context {
         // elements and nothing is dropped for the last time there.
         node.text = core::mem::take(&mut element.text);
         if !style_same {
+            self.pending |= Dirty::STYLE | Dirty::PAINT;
+            // What it cuts is worked out by the bounds walk.
+            self.paint.geometry_dirty |= node.style.unclipped != element.style.unclipped;
             self.census.z_count -= usize::from(node.style.z_index != 0);
             self.census.z_count += usize::from(element.style.z_index != 0);
             node.style = core::mem::take(&mut element.style);
