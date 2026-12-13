@@ -65,6 +65,16 @@ median of the per-round ratios with a bootstrap interval. A difference is a
 result only if the interval excludes 1 and an A/A run of the same executable
 against itself, on the same day, stays inside the noise band it implies.
 
+Where an executable file lies moves its timings on this machine: the same
+binary from two file names gave `table/jump` 1.013 [1.008, 1.024] and
+`render-cpu/damage` 0.986 [0.980, 0.995] against itself, and an earlier audit
+saw 6.5% between two paths. So each build runs from ten copies under
+different names (`--copies`, default 10), copy `round % 10` in round `round`,
+and the interval spans the copies. With ten copies the same A/A run gives
+intervals that include 1 for all four scenarios
+([raw](raw/2026-12-13-aa-2d35040e)). A comparison of one file against one
+file (`--copies 0`) cannot show a difference smaller than this bias.
+
 Timing runs are made with release-grade code (`profiling` is `release` plus
 line tables), with no other build or test running (agents are paused), on AC
 power with the High performance plan. The machine is the user's desktop, so
