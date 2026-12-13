@@ -3,8 +3,8 @@
 
 use crate::apps::{
     Article, CELLS, Change, Controls, ControlsMsg, Form, FormMsg, List, ListMsg, NODES, Outline,
-    OutlineMsg, Panes, Picker, ROWS, SHOWN, Source, SourceMsg, TABS, Tabbed, Table, TableMsg, Wall,
-    WallMsg, controls_part, part,
+    OutlineMsg, Panes, Picker, ROWS, SHOWN, Sidebar, Source, SourceMsg, TABS, Tabbed, Table,
+    TableMsg, Wall, WallMsg, controls_part, part,
 };
 use crate::harness::{Step, WINDOW, frames, text_system};
 use crate::steps::{Paint, Paints, Photo, Shapes, Visit};
@@ -720,7 +720,7 @@ fn lists() -> Vec<Scenario> {
     ]
 }
 
-/// Tabs switched and a divider dragged, each over pages of 100 widgets.
+/// Tabs switched, a divider dragged and a pane scrolled.
 fn panes() -> Vec<Scenario> {
     vec![
         Scenario {
@@ -768,6 +768,27 @@ fn panes() -> Vec<Scenario> {
                         .event(Event::pointer_moved(Point { x, y: grab.y }));
                     assert!(handled, "step {at}: the pointer reached no widget");
                     at += 1;
+                    run.frame([]);
+                })
+            },
+        },
+        Scenario {
+            name: "split/scroll",
+            about: "the wheel scrolls a pane of 50 rows beside a pane of 1,000 widgets",
+            build: || {
+                let mut at = 0usize;
+                frames(Sidebar, MonospaceMeasurer, move |run| {
+                    if at == 0 {
+                        run.context
+                            .event(Event::pointer_moved(Point { x: 300.0, y: 400.0 }));
+                    }
+                    // Down eight notches, then back up them.
+                    let down = (at / 8).is_multiple_of(2);
+                    at += 1;
+                    let handled = run
+                        .context
+                        .event(Event::scroll(0.0, if down { 120.0 } else { -120.0 }));
+                    assert!(handled, "step {at}: the wheel scrolled nothing");
                     run.frame([]);
                 })
             },
