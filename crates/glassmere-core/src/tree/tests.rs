@@ -1268,3 +1268,14 @@ fn what_the_side_tables_keep_for_a_node_goes_when_a_declaration_removes_the_node
     assert_eq!(held(gone), [false; 6]);
     assert_eq!(held(kept), [true; 6]);
 }
+
+/// A node is kept for every widget there is and an element is copied for
+/// every widget of every frame, so their sizes are memory and time. A node
+/// was 1,352 bytes before the custom widget few have went behind a `Box`.
+/// Raise a limit only with a measurement of `form/redeclare-10000`.
+#[test]
+fn node_and_element_stay_small() {
+    let (node, element) = (size_of::<Node>(), size_of::<Element>());
+    assert!(node <= 1184, "Node is {node} bytes");
+    assert!(element <= 1056, "Element is {element} bytes");
+}

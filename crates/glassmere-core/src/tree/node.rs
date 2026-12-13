@@ -17,7 +17,8 @@ pub(super) struct Node {
     pub(super) bounds: Rect,
     pub(super) clip: Rect,
     pub(super) scroll: ScrollState,
-    pub(super) custom: Option<CustomWidget>,
+    // Few nodes are a widget of the application's own; the rest pay one pointer.
+    pub(super) custom: Option<Box<CustomWidget>>,
     pub(super) paint_cache: Option<Rc<PaintChunk>>,
     pub(super) control: Control,
     // Labels and other controls pay one pointer, not an inline editing history.
@@ -117,6 +118,15 @@ impl Node {
             scope: None,
             tooltip: None,
             field: None,
+        }
+    }
+
+    /// Takes the custom widget declared for the node, into the box it has
+    /// when it has one, so that a widget declared again allocates nothing.
+    pub(super) fn hold_custom(&mut self, widget: Option<CustomWidget>) {
+        match (&mut self.custom, widget) {
+            (Some(held), Some(widget)) => **held = widget,
+            (held, widget) => *held = widget.map(Box::new),
         }
     }
 

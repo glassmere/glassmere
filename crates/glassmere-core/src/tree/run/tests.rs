@@ -219,7 +219,7 @@ fn a_node_declared_again_holds_the_custom_widget_and_the_control_it_was_given() 
         context.reconcile(context.root, vec![element], &mut MonospaceMeasurer);
         let id = context.nodes[&context.root].children[0];
         let node = &context.nodes[&id];
-        assert_eq!(node.custom, *custom);
+        assert_eq!(node.custom.as_deref(), custom.as_ref());
         assert_eq!(node.control, *control);
     };
     for first in &pairs {
