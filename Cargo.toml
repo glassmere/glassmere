@@ -28,6 +28,8 @@ members = [
     "examples/dial-widget",
     # The programs the guide in `book/` includes.
     "book/snippets",
+    # The application the desktop performance measurements start.
+    "performance/minimal",
 ]
 
 [workspace.package]

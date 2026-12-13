@@ -225,10 +225,13 @@ fn summary(name: &str, samples: &[Sample], last: Option<FrameStats>, heap: [isiz
         samples.iter().map(|sample| sample.bytes).max().unwrap_or(0),
     );
     for (index, label) in ["declare", "layout", "paint", "shaping"].iter().enumerate() {
+        let mut phase: Vec<u64> = samples.iter().map(|sample| sample.phases[index]).collect();
+        phase.sort_unstable();
         let _ = write!(
             line,
-            " {label}_us={:.3}",
-            mean_of(&|sample| sample.phases[index] as f64) / 1000.0
+            " {label}_us={:.3} {label}_p95_us={:.3}",
+            mean_of(&|sample| sample.phases[index] as f64) / 1000.0,
+            us(rank(&phase, 95.0))
         );
     }
     if let Some(last) = last {

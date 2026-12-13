@@ -1921,6 +1921,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "glassmere-perf-minimal"
+version = "0.2.0"
+dependencies = [
+ "glassmere",
+]
+
+[[package]]
 name = "glassmere-render-cpu"
 version = "0.2.0"
 dependencies = [

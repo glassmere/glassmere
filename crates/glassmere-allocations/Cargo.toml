@@ -1,6 +1,6 @@
 [package]
 name = "glassmere-allocations"
-description = "Counts what the kernel allocates per batch, with a global allocator of its own."
+description = "A counting global allocator, and the tests that count what the kernel allocates per batch."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
