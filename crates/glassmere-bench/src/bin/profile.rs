@@ -154,6 +154,7 @@ fn sample(step: &mut dyn Step, out: &mut Vec<Sample>) {
         step.step();
         let elapsed = started.elapsed();
         let (calls, bytes) = (allocations() - calls, allocated_bytes() - bytes);
+        step.settle();
         let phases = step.stats().map_or([0; 4], |stats| {
             [stats.declare, stats.layout, stats.paint, stats.shaping].map(nanos)
         });
@@ -316,6 +317,7 @@ fn main() -> ExitCode {
         let built_heap = live_bytes() - before;
         for _ in 0..options.warmup {
             built.step();
+            built.settle();
         }
         let mut taken = Vec::with_capacity(samples);
         let warm = live_bytes() - before;
@@ -337,7 +339,11 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let mut built = (scenario.build)();
-    let mut step = || built.step();
+    // A renderer's share of the step is counted with it here.
+    let mut step = || {
+        built.step();
+        built.settle();
+    };
     // Warm caches and pools before anything is counted.
     for _ in 0..options.warmup {
         step();
