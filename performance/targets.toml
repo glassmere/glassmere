@@ -120,6 +120,9 @@ workload = "headless: form/redeclare-100 heap_warm (tree, layout, paint caches o
 platform = "headless-win"
 unit = "MiB"
 target = 8
+measured = 0.8964
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/redeclare-100 heap_warm)"
 
 [[target]]
 id = "memory.gpu.dedicated"
@@ -149,6 +152,9 @@ workload = "headless: table/scroll heap_warm"
 platform = "headless-win"
 unit = "MiB"
 target = 20
+measured = 5.302
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (table/scroll heap_warm)"
 notes = "inclusive; the bench model computes rows on demand, so this is nearly all framework"
 
 [[target]]
@@ -159,6 +165,9 @@ workload = "headless: tree/scroll heap_warm"
 platform = "headless-win"
 unit = "MiB"
 target = 20
+measured = 17.42
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (tree/scroll heap_warm)"
 notes = "inclusive of the application's TreeModel"
 
 [[target]]
@@ -169,6 +178,9 @@ workload = "headless: form/redeclare-10000 heap_warm"
 platform = "headless-win"
 unit = "MiB"
 target = 16
+measured = 52.51
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/redeclare-10000 heap_warm)"
 
 # 5. Idle ------------------------------------------------------------------
 
@@ -218,6 +230,9 @@ workload = "headless: form/idle allocs_max; glassmere-allocations idle tests"
 platform = "headless-win"
 unit = "count"
 target = 0
+measured = 0
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/idle allocs_max)"
 
 [[target]]
 id = "idle.power"
@@ -240,6 +255,9 @@ platform = "headless-win"
 unit = "ms"
 target = 2
 stretch = 1
+measured = 0.9094
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/one-row p95_us_median)"
 
 [[target]]
 id = "frame.typical.total"
@@ -291,6 +309,9 @@ workload = "headless: input/pointer-move"
 platform = "headless-win"
 unit = "us"
 target = 100
+measured = 4.7
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (input/pointer-move p95_us_median)"
 
 [[target]]
 id = "input.hit_test"
@@ -300,6 +321,9 @@ workload = "headless: input/pointer-move (dispatch includes the hit test)"
 platform = "headless-win"
 unit = "us"
 target = 50
+measured = 4.7
+confidence = "low"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (input/pointer-move p95_us_median)"
 
 [[target]]
 id = "input.key"
@@ -309,6 +333,9 @@ workload = "headless: input/key (Tab)"
 platform = "headless-win"
 unit = "us"
 target = 100
+measured = 103.2
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (input/key p95_us_median)"
 
 [[target]]
 id = "input.pointer_to_state"
@@ -318,6 +345,9 @@ workload = "headless: form/hover"
 platform = "headless-win"
 unit = "ms"
 target = 0.5
+measured = 0.06955
+confidence = "low"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/hover p95_us_median)"
 
 [[target]]
 id = "input.to_submission"
@@ -377,6 +407,9 @@ workload = "headless: form/redeclare allocs_mean"
 platform = "headless-win"
 unit = "count"
 target = 0
+measured = 2723
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/redeclare allocs_mean)"
 
 [[target]]
 id = "reconcile.identical.10k"
@@ -386,6 +419,9 @@ workload = "headless: form/redeclare-10000"
 platform = "headless-win"
 unit = "ms"
 target = 0.25
+measured = 20.5
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/redeclare-10000 p95_us_median)"
 
 [[target]]
 id = "reconcile.local.10k"
@@ -395,6 +431,9 @@ workload = "headless: form/one-row-10000"
 platform = "headless-win"
 unit = "ms"
 target = 0.25
+measured = 20.9
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/one-row-10000 p95_us_median)"
 
 [[target]]
 id = "reconcile.local.100k"
@@ -404,6 +443,9 @@ workload = "headless: form/one-row-100000"
 platform = "headless-win"
 unit = "ms"
 target = 0.5
+measured = 255.5
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/one-row-100000 p95_us_median)"
 
 [[target]]
 id = "reconcile.full.10k"
@@ -413,6 +455,9 @@ workload = "headless: form/relayout-10000 declare_p95"
 platform = "headless-win"
 unit = "ms"
 target = 3
+measured = 18.91
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/relayout-10000 declare_p95_us)"
 
 [[target]]
 id = "reconcile.bookkeeping"
@@ -422,6 +467,9 @@ workload = "headless: form/hover layout+paint phases (no declaration)"
 platform = "headless-win"
 unit = "ms"
 target = 0.1
+measured = 0.06955
+confidence = "low"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/hover p95_us_median)"
 
 [[target]]
 id = "reconcile.keyed.single"
@@ -431,6 +479,9 @@ workload = "headless: list/toggle-child-10000"
 platform = "headless-win"
 unit = "ms"
 target = 0.1
+measured = 13.14
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (list/toggle-child-10000 p95_us_median)"
 
 # 9. Layout ----------------------------------------------------------------
 
@@ -442,6 +493,9 @@ workload = "headless: form/relayout-100 layout_p95"
 platform = "headless-win"
 unit = "ms"
 target = 0.1
+measured = 0.013
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/relayout-100 layout_p95_us)"
 
 [[target]]
 id = "layout.1000"
@@ -451,6 +505,9 @@ workload = "headless: form/relayout-1000 layout_p95"
 platform = "headless-win"
 unit = "ms"
 target = 0.5
+measured = 0.0873
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/relayout-1000 layout_p95_us)"
 
 [[target]]
 id = "layout.10000"
@@ -460,6 +517,9 @@ workload = "headless: form/relayout-10000 layout_p95"
 platform = "headless-win"
 unit = "ms"
 target = 3
+measured = 2.792
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/relayout-10000 layout_p95_us)"
 
 [[target]]
 id = "layout.local"
@@ -469,6 +529,10 @@ workload = "headless: form/one-row layout_p95"
 platform = "headless-win"
 unit = "ms"
 target = 0.25
+measured = 0.0001
+confidence = "low"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/one-row layout_p95_us)"
+notes = "most steps of form/one-row lay nothing out, so its p95 is the timer's resolution"
 
 [[target]]
 id = "layout.cached"
@@ -478,6 +542,9 @@ workload = "headless: form/redeclare layout_p95"
 platform = "headless-win"
 unit = "ms"
 target = 0.05
+measured = 0.0001
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/redeclare layout_p95_us)"
 
 [[target]]
 id = "layout.resize"
@@ -487,6 +554,9 @@ workload = "headless: form/resize"
 platform = "headless-win"
 unit = "ms"
 target = 2
+measured = 1.367
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/resize p95_us_median)"
 
 # 10. Paint and GPU --------------------------------------------------------
 
@@ -498,6 +568,9 @@ workload = "headless: form/repaint-1000 paint_p95"
 platform = "headless-win"
 unit = "ms"
 target = 0.5
+measured = 0.02185
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/repaint-1000 paint_p95_us)"
 
 [[target]]
 id = "paint.10000"
@@ -507,6 +580,9 @@ workload = "headless: form/repaint-10000 paint_p95"
 platform = "headless-win"
 unit = "ms"
 target = 2
+measured = 0.5205
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/repaint-10000 paint_p95_us)"
 
 [[target]]
 id = "paint.local"
@@ -516,6 +592,9 @@ workload = "headless: form/one-row paint_p95"
 platform = "headless-win"
 unit = "ms"
 target = 0.25
+measured = 0.0132
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/one-row paint_p95_us)"
 
 [[target]]
 id = "gpu.1440p"
@@ -555,6 +634,9 @@ workload = "headless: table/scroll (ten rows a frame)"
 platform = "headless-win"
 unit = "ms"
 target = 0.5
+measured = 0.5733
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (table/scroll mean_us_median)"
 
 [[target]]
 id = "table.scroll.p95"
@@ -564,6 +646,9 @@ workload = "headless: table/scroll"
 platform = "headless-win"
 unit = "ms"
 target = 1
+measured = 0.5958
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (table/scroll p95_us_median)"
 
 [[target]]
 id = "table.jump.mean"
@@ -573,6 +658,9 @@ workload = "headless: table/jump"
 platform = "headless-win"
 unit = "ms"
 target = 0.75
+measured = 0.9132
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (table/jump mean_us_median)"
 
 [[target]]
 id = "table.jump.p95"
@@ -582,6 +670,9 @@ workload = "headless: table/jump"
 platform = "headless-win"
 unit = "ms"
 target = 1.5
+measured = 0.9461
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (table/jump p95_us_median)"
 
 [[target]]
 id = "table.cell"
@@ -591,6 +682,9 @@ workload = "headless: table/cell"
 platform = "headless-win"
 unit = "ms"
 target = 0.1
+measured = 0.3215
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (table/cell p95_us_median)"
 
 [[target]]
 id = "table.select"
@@ -600,6 +694,9 @@ workload = "headless: table/select"
 platform = "headless-win"
 unit = "ms"
 target = 0.25
+measured = 0.4605
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (table/select p95_us_median)"
 
 [[target]]
 id = "table.realized"
@@ -620,6 +717,9 @@ workload = "headless: tree/scroll"
 platform = "headless-win"
 unit = "ms"
 target = 0.15
+measured = 0.1983
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (tree/scroll mean_us_median)"
 
 [[target]]
 id = "tree.scroll.p95"
@@ -629,6 +729,9 @@ workload = "headless: tree/scroll"
 platform = "headless-win"
 unit = "ms"
 target = 0.5
+measured = 0.2062
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (tree/scroll p95_us_median)"
 
 [[target]]
 id = "tree.toggle.mean"
@@ -639,6 +742,9 @@ platform = "headless-win"
 unit = "ms"
 target = 2
 stretch = 1
+measured = 5.522
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (tree/toggle mean_us_median)"
 
 [[target]]
 id = "tree.toggle.p95"
@@ -648,6 +754,9 @@ workload = "headless: tree/toggle"
 platform = "headless-win"
 unit = "ms"
 target = 4
+measured = 5.941
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (tree/toggle p95_us_median)"
 
 [[target]]
 id = "tree.select"
@@ -657,6 +766,9 @@ workload = "headless: tree/select"
 platform = "headless-win"
 unit = "ms"
 target = 0.1
+measured = 0.1533
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (tree/select p95_us_median)"
 
 # 13. Text and code editing ------------------------------------------------
 
@@ -668,6 +780,9 @@ workload = "headless: editor/type (40,000 lines)"
 platform = "headless-win"
 unit = "us"
 target = 20
+measured = 31.92
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (editor/type mean_us_median)"
 
 [[target]]
 id = "text.type.10mb"
@@ -677,6 +792,9 @@ workload = "headless: editor/type-10mb"
 platform = "headless-win"
 unit = "ms"
 target = 0.25
+measured = 0.03455
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (editor/type-10mb p95_us_median)"
 
 [[target]]
 id = "text.delete"
@@ -686,6 +804,9 @@ workload = "headless: editor/type (every other step erases)"
 platform = "headless-win"
 unit = "ms"
 target = 0.25
+measured = 0.03505
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (editor/type p95_us_median)"
 
 [[target]]
 id = "text.cursor"
@@ -695,6 +816,9 @@ workload = "headless: editor/cursor"
 platform = "headless-win"
 unit = "ms"
 target = 0.1
+measured = 0.03675
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (editor/cursor p95_us_median)"
 
 [[target]]
 id = "text.scroll"
@@ -704,6 +828,9 @@ workload = "headless: editor/scroll"
 platform = "headless-win"
 unit = "ms"
 target = 0.5
+measured = 0.05665
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (editor/scroll p95_us_median)"
 
 [[target]]
 id = "text.select"
@@ -713,6 +840,9 @@ workload = "headless: editor/select"
 platform = "headless-win"
 unit = "ms"
 target = 0.1
+measured = 0.05755
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (editor/select p95_us_median)"
 
 [[target]]
 id = "text.visible_layout"
@@ -722,6 +852,9 @@ workload = "headless: text/wrap-resize (real shaping)"
 platform = "headless-win"
 unit = "ms"
 target = 1
+measured = 0.0855
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (text/wrap-resize p95_us_median)"
 
 [[target]]
 id = "text.glyph_lookup"
@@ -731,6 +864,9 @@ workload = "headless: text/shape-warm allocs_max"
 platform = "headless-win"
 unit = "count"
 target = 0
+measured = 100
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (text/shape-warm allocs_max)"
 
 # 14. Animation ------------------------------------------------------------
 
@@ -742,6 +878,9 @@ workload = "headless: animation/transitions"
 platform = "headless-win"
 unit = "ms"
 target = 0.4
+measured = 0.06063
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (animation/transitions mean_us_median)"
 
 [[target]]
 id = "animation.400.p95"
@@ -751,6 +890,9 @@ workload = "headless: animation/transitions"
 platform = "headless-win"
 unit = "ms"
 target = 0.8
+measured = 0.05895
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (animation/transitions p95_us_median)"
 
 [[target]]
 id = "animation.1000"
@@ -760,6 +902,9 @@ workload = "headless: animation/transitions-1000"
 platform = "headless-win"
 unit = "ms"
 target = 2
+measured = 0.1032
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (animation/transitions-1000 p95_us_median)"
 
 [[target]]
 id = "animation.10000"
@@ -769,6 +914,9 @@ workload = "headless: animation/transitions-10000"
 platform = "headless-win"
 unit = "ms"
 target = 6
+measured = 2.75
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (animation/transitions-10000 p95_us_median)"
 
 [[target]]
 id = "animation.allocations"
@@ -789,6 +937,9 @@ workload = "headless: form/scroll allocs_mean"
 platform = "headless-win"
 unit = "count"
 target = 0
+measured = 161.4
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/scroll allocs_mean)"
 
 [[target]]
 id = "alloc.incremental.count"
@@ -798,6 +949,9 @@ workload = "headless: form/one-row allocs_mean"
 platform = "headless-win"
 unit = "count"
 target = 10
+measured = 2729
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/one-row allocs_mean)"
 
 [[target]]
 id = "alloc.incremental.bytes"
@@ -807,6 +961,9 @@ workload = "headless: form/one-row bytes_mean"
 platform = "headless-win"
 unit = "bytes"
 target = 4096
+measured = 55136
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/one-row bytes_mean)"
 
 [[target]]
 id = "alloc.hover"
@@ -816,6 +973,9 @@ workload = "headless: form/hover allocs_mean"
 platform = "headless-win"
 unit = "count"
 target = 0
+measured = 20.67
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/hover allocs_mean)"
 
 # 17. Multi-window and workspace ------------------------------------------
 
@@ -836,6 +996,9 @@ workload = "headless: tabs/switch"
 platform = "headless-win"
 unit = "ms"
 target = 1
+measured = 0.3596
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (tabs/switch p95_us_median)"
 
 [[target]]
 id = "windows.panel_resize"
@@ -845,6 +1008,9 @@ workload = "headless: split/resize"
 platform = "headless-win"
 unit = "ms"
 target = 2
+measured = 0.3318
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (split/resize p95_us_median)"
 
 [[target]]
 id = "windows.docking"
@@ -865,6 +1031,9 @@ workload = "headless: render-cpu/damage"
 platform = "headless-win"
 unit = "ms"
 target = 2
+measured = 0.09765
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (render-cpu/damage p95_us_median)"
 
 [[target]]
 id = "software.full.1080p"
@@ -919,4 +1088,7 @@ workload = "headless: heap_growth of every scenario after warm-up"
 platform = "headless-win"
 unit = "bytes"
 target = 0
-notes = "bounded caches may grow once; repeated growth is a leak"
+measured = 657385385
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (heap_growth_max of every scenario)"
+notes = "bounded caches may grow once; repeated growth is a leak. The largest is form/relayout-shaped: TextSystem keeps every shaped text until a renderer calls retain, and the profile runner has no renderer; the next is text/wrap-resize, the same cache"
