@@ -23,8 +23,8 @@ env:
   # cache, and a pull request reads what `main` and the release branches left.
   SAVE_CACHE: ${{ github.event_name != 'pull_request' }}
   # No job reads debug information, and a failed test names its file and line without it. With
-  # the `debug = 1` of Cargo.toml, a build of every target writes 44 GB on Linux: the same
-  # information, linked into each of some 350 test and example binaries.
+  # the `debug = 1` of Cargo.toml, a build of every target writes 46 GB on Linux, and 6 GB
+  # without: it is the same information, linked into each of some 350 test and example binaries.
   CARGO_PROFILE_DEV_DEBUG: 0
   LINUX_DEV_PACKAGES: >-
     libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
