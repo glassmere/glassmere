@@ -27,7 +27,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+<<<<<<< HEAD
+- On Windows the first window honours the show command its launcher passes: a shortcut set to run minimized or maximized, `start /min`, or a launcher asking for `SW_SHOWNOACTIVATE` opens it minimized, maximized or without taking the foreground. The host used to show every window activated. `glassmere_win32::startup_show_command` reads the command.
+=======
 - Switching `Style::unclipped` on its own updates clips and hit testing in the same frame, not at the next layout.
+>>>>>>> 36578d13 (docs: Record the performance milestones in the changelog)
 - A window drawn by the CPU renderer asks for its next animation frame one refresh interval after the last one started, not at once. On Windows, macOS and X11 presenting a CPU frame does not wait for the display, so an animating window redrew in a loop at about 75 % of a core.
 - A GPU surface that wgpu refuses to configure, at start or on a resize, falls back to the CPU renderer (for that window) instead of panicking on the first frame. A native Wayland compositor that rejects the buffer afterwards still closes the connection; `docs/limitations.md` says to set `GLASSMERE_RENDERER=cpu` there.
 - A notification posted with `platform::notify` is handed to a thread of its own. With a notification service that never answers, the window froze for the 25 s D-Bus timeout on every post.
