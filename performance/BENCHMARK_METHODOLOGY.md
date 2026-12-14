@@ -50,6 +50,11 @@ and maxima, the mean and p95 of each phase, the last frame's element counts,
 and the live heap after building, after warm-up and its growth over the
 samples. Percentiles are nearest rank. `--raw` writes every step.
 
+A scenario is not always steady after the warm-up: from M4a to M4d,
+`table/jump` painted 1.45 times slower for its first 625 to 975 steps on
+Windows, while the heap had not settled, and 300 samples after 32 timed
+only that. `--raw` over 1,500 steps shows such a start.
+
 ### Timing runs
 
 [headless.py](headless.py) runs each scenario in a fresh process per round

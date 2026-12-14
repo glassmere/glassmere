@@ -1,0 +1,155 @@
+process profile pid 8388 cpu 10061 ms
+window 0..500 ms after the run starts at 431 ms
+== self: 4095 samples
+    457  11,16%  vcruntime140!memcpy_avx_no_faststring_amd
+    361   8,82%  ntdll!RtlpLowFragHeapAllocFromContext
+    230   5,62%  profile!unicode_segmentation::grapheme::impl$4::next
+    207   5,05%  profile!taffy::compute::flexbox::compute_flexbox_layout<taffy::tree::taffy_tree::TaffyView<glassmere_core::tree::measure::Measurement,glassmere_core::tree::run::impl$0::l
+    203   4,96%  ntdll!RtlFreeHeap
+    120   2,93%  profile!glassmere_core::tree::Context::reconcile<glassmere_core::tree::measure::Timed<glassmere_scene::text::MonospaceMeasurer> >
+    104   2,54%  profile!glassmere_core::tree::Context::paint
+     84   2,05%  profile!core::iter::adapters::map::impl$2::fold<tuple$<usize,taffy::tree::node::NodeId,ref$<taffy::style::Style<alloc::string::String> > >,core::iter::adapters::enumerate
+     81   1,98%  ntdll!RtlpAllocateNTHeapInternal
+     68   1,66%  profile!glassmere_core::style::Style::layout
+     66   1,61%  ntdll!RtlQueryPerformanceCounter
+     65   1,59%  profile!glassmere_core::tree::Context::update_bounds
+     51   1,25%  profile!glassmere_core::tree::Context::paint_own
+     50   1,22%  profile!glassmere_core::tree::Context::create_node<glassmere_core::tree::measure::Timed<glassmere_scene::text::MonospaceMeasurer> >
+     48   1,17%  profile!core::ptr::drop_glue<glassmere_core::style::Style>
+     46   1,12%  profile!core::hash::BuildHasher::hash_one<std::hash::random::RandomState,ref$<glassmere_core::collection::ItemId> >
+     45   1,10%  profile!std::time::Instant::now
+     44   1,07%  profile!glassmere_core::tree::Context::text_place
+     40   0,98%  profile!glassmere_allocations::imp::impl$0::dealloc
+     40   0,98%  profile!glassmere_core::ui::Ui::label<enum2$<glassmere_bench::apps::TableMsg>,glassmere_core::ui::builders::Label>
+     38   0,93%  profile!taffy::tree::taffy_tree::impl$10::compute_child_layout::closure$0<glassmere_core::tree::measure::Measurement,glassmere_core::tree::run::impl$0::layout_pass::closu
+     36   0,88%  profile!glassmere_allocations::imp::impl$0::alloc
+     36   0,88%  profile!slotmap::sparse_secondary::SparseSecondaryMap::remove<slotmap::DefaultKey,glassmere_core::tree::measure::Measurement,core::hash::BuildHasherDefault<rustc_hash::Fx
+     35   0,85%  profile!glassmere_core::tree::Context::remove
+     33   0,81%  profile!taffy::compute::flexbox::calculate_flex_item<taffy::tree::taffy_tree::TaffyView<glassmere_core::tree::measure::Measurement,glassmere_core::tree::run::impl$0::layo
+     31   0,76%  profile!glassmere_core::tree::Context::prepare_controls<glassmere_core::tree::measure::Timed<glassmere_scene::text::MonospaceMeasurer> >
+     29   0,71%  profile!glassmere_core::ui::collections::grid::impl$0::data_grid::closure$11::closure$0::closure$0<enum2$<glassmere_bench::apps::TableMsg>,glassmere_bench::apps::Rows,enu
+     29   0,71%  profile!taffy::tree::taffy_tree::TaffyTree::remove<glassmere_core::tree::measure::Measurement>
+     26   0,63%  vcruntime140!memcmp_avx2_amd
+     26   0,63%  profile!glassmere_core::style::impl$6::clone
+     25   0,61%  profile!hashbrown::map::HashMap::insert<enum2$<glassmere_core::ui::WidgetKey>,glassmere_core::tree::types::NodeId,glassmere_core::collections::KeyState,alloc::alloc::Glob
+     24   0,59%  profile!taffy::compute::flexbox::resolve_cross_axis_auto_margins
+     24   0,59%  profile!core::hash::BuildHasher::hash_one<glassmere_core::collections::KeyState,ref$<enum2$<glassmere_core::ui::WidgetKey> > >
+     23   0,56%  profile!alloc::vec::impl$13::clone<enum2$<glassmere_core::style::layout::Track>,alloc::alloc::Global>
+     22   0,54%  profile!glassmere_scene::add_damage
+     22   0,54%  ntdll!RtlAllocateHeap
+     21   0,51%  profile!glassmere_core::tree::Context::capture_ghosts
+     20   0,49%  profile!glassmere_core::tree::paint_chunk::place_slice
+     18   0,44%  profile!taffy::tree::cache::Cache::store
+     18   0,44%  profile!glassmere_core::collections::impl$5::write
+== inclusive: 4095 samples
+   4095 100,00%  profile!glassmere_core::app::AppDriver::frame<enum2$<glassmere_bench::apps::TableMsg>,glassmere_bench::apps::Table,glassmere_scene::text::MonospaceMeasurer>
+   4095 100,00%  profile!glassmere_bench::harness::Run::frame<glassmere_bench::apps::Table,glassmere_scene::text::MonospaceMeasurer,array$<enum2$<glassmere_bench::apps::TableMsg>,1> >
+   4095 100,00%  profile!glassmere_bench::harness::impl$3::step<glassmere_bench::apps::Table,glassmere_scene::text::MonospaceMeasurer,glassmere_bench::scenarios::collections::closure$0::c
+   4095 100,00%  profile!profile::run
+   4095 100,00%  profile!profile::main
+   4095 100,00%  profile!std::sys::backtrace::__rust_begin_short_backtrace<std::process::ExitCode (*)(),std::process::ExitCode>
+   4095 100,00%  profile!std::rt::lang_start_internal
+   4095 100,00%  profile!main
+   4095 100,00%  profile!__scrt_common_main_seh
+   4095 100,00%  kernel32!0x7fffe988dda7
+   4095 100,00%  ntdll!RtlUserThreadStart
+   4091  99,90%  profile!glassmere_core::tree::Context::run_app<enum2$<glassmere_bench::apps::TableMsg>,glassmere_scene::text::MonospaceMeasurer,glassmere_core::app::driver::impl$1::decla
+   1806  44,10%  profile!glassmere_core::tree::Context::reconcile<glassmere_core::tree::measure::Timed<glassmere_scene::text::MonospaceMeasurer> >
+    739  18,05%  profile!glassmere_core::tree::Context::layout_pass<glassmere_scene::text::MonospaceMeasurer>
+    663  16,19%  profile!glassmere_core::tree::Context::create_node<glassmere_core::tree::measure::Timed<glassmere_scene::text::MonospaceMeasurer> >
+    658  16,07%  profile!taffy::tree::taffy_tree::TaffyTree::compute_layout_with_measure<glassmere_core::tree::measure::Measurement,glassmere_core::tree::run::impl$0::layout_pass::closure
+    657  16,04%  profile!taffy::tree::taffy_tree::impl$10::compute_child_layout::closure$0<glassmere_core::tree::measure::Measurement,glassmere_core::tree::run::impl$0::layout_pass::closu
+    657  16,04%  profile!taffy::compute::flexbox::compute_flexbox_layout<taffy::tree::taffy_tree::TaffyView<glassmere_core::tree::measure::Measurement,glassmere_core::tree::run::impl$0::l
+    651  15,90%  profile!taffy::compute::flexbox::calculate_flex_item<taffy::tree::taffy_tree::TaffyView<glassmere_core::tree::measure::Measurement,glassmere_core::tree::run::impl$0::layo
+    651  15,90%  profile!taffy::compute::flexbox::calculate_layout_line<taffy::tree::taffy_tree::TaffyView<glassmere_core::tree::measure::Measurement,glassmere_core::tree::run::impl$0::la
+    641  15,65%  profile!glassmere_core::ui::Ui::keyed<enum2$<glassmere_bench::apps::TableMsg>,tuple$<>,ref$<str$>,glassmere_bench::apps::impl$8::view::closure_env$0>
+    641  15,65%  profile!glassmere_core::reactive::declaration::declaring<tuple$<>,glassmere_core::tree::run::impl$0::declare::closure_env$1<enum2$<glassmere_bench::apps::TableMsg>,glassm
+    623  15,21%  profile!glassmere_core::ui::collections::grid::impl$0::data_grid::closure$11<enum2$<glassmere_bench::apps::TableMsg>,glassmere_bench::apps::Rows,enum2$<glassmere_bench::a
+    545  13,31%  profile!glassmere_core::tree::Context::paint_and_finish<glassmere_scene::text::MonospaceMeasurer>
+    522  12,75%  profile!glassmere_core::ui::collections::columns::spread<enum2$<glassmere_bench::apps::TableMsg> >
+    513  12,53%  profile!glassmere_core::tree::Context::paint
+    508  12,41%  profile!glassmere_core::tree::Context::remove
+    508  12,41%  profile!alloc::vec::in_place_collect::from_iter_in_place<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<glassmere_core::tree::types::NodeId,alloc::alloc::
+    506  12,36%  profile!glassmere_core::ui::Ui::row_at<enum2$<glassmere_bench::apps::TableMsg>,ref$<str$>,glassmere_core::ui::collections::columns::spread::closure_env$0<enum2$<glassmere
+    493  12,04%  ntdll!RtlAllocateHeap
+    471  11,50%  ntdll!RtlpAllocateNTHeapInternal
+    467  11,40%  vcruntime140!memcpy_avx_no_faststring_amd
+    410  10,01%  profile!taffy::compute::oof::compute_oof_layout<taffy::tree::taffy_tree::TaffyView<glassmere_core::tree::measure::Measurement,glassmere_core::tree::run::impl$0::layout_pa
+    384   9,38%  profile!taffy::compute::oof::perform_oof_layout<taffy::tree::taffy_tree::TaffyView<glassmere_core::tree::measure::Measurement,glassmere_core::tree::run::impl$0::layout_pa
+    381   9,30%  ntdll!RtlpLowFragHeapAllocFromContext
+    319   7,79%  profile!glassmere_core::tree::Context::prepare_controls<glassmere_core::tree::measure::Timed<glassmere_scene::text::MonospaceMeasurer> >
+    285   6,96%  profile!glassmere_core::ui::collections::grid::impl$0::data_grid::closure$11::closure$0::closure$0<enum2$<glassmere_bench::apps::TableMsg>,glassmere_bench::apps::Rows,enu
+    256   6,25%  profile!glassmere_scene::text::impl$4::measure_styled
+    247   6,03%  profile!glassmere_core::tree::Context::adopt_children
+    243   5,93%  profile!unicode_segmentation::grapheme::impl$4::next
+    221   5,40%  ntdll!RtlFreeHeap
+    206   5,03%  profile!glassmere_core::tree::measure::Measurement::leaf<glassmere_core::tree::measure::Timed<glassmere_scene::text::MonospaceMeasurer> >
+    191   4,66%  profile!glassmere_core::tree::ellipsis::fit<glassmere_core::tree::measure::Timed<glassmere_scene::text::MonospaceMeasurer> >
+    190   4,64%  profile!glassmere_core::tree::measure::Measurement::text<glassmere_core::tree::measure::Timed<glassmere_scene::text::MonospaceMeasurer> >
+    176   4,30%  profile!alloc::raw_vec::RawVecInner::finish_grow<alloc::alloc::Global>
+    147   3,59%  profile!taffy::tree::taffy_tree::TaffyTree::remove<glassmere_core::tree::measure::Measurement>
+    126   3,08%  profile!glassmere_core::ui::collections::grid::grid_header<enum2$<glassmere_bench::apps::TableMsg> >
+    117   2,86%  profile!glassmere_core::ui::collections::grid::grid_header::closure$0<enum2$<glassmere_bench::apps::TableMsg> >
+    116   2,83%  profile!std::time::Instant::now
+    111   2,71%  profile!glassmere_core::tree::measure::layout_style
+    111   2,71%  profile!core::iter::adapters::map::impl$2::fold<tuple$<usize,taffy::tree::node::NodeId,ref$<taffy::style::Style<alloc::string::String> > >,core::iter::adapters::enumerate
+    108   2,64%  profile!taffy::tree::taffy_tree::TaffyTree::new_leaf_with_context<glassmere_core::tree::measure::Measurement>
+    102   2,49%  profile!glassmere_core::tree::Context::paint_own
+    100   2,44%  profile!core::iter::adapters::map::impl$2::fold<tuple$<enum2$<glassmere_core::ui::WidgetKey>,glassmere_core::tree::types::NodeId>,core::slice::iter::Iter<glassmere_core::
+    100   2,44%  profile!glassmere_core::style::Style::layout
+     98   2,39%  profile!alloc::string::impl$6::clone
+     98   2,39%  profile!alloc::fmt::format::format_inner
+     97   2,37%  profile!glassmere_core::ui::Ui::push<enum2$<glassmere_bench::apps::ControlsMsg> >
+     97   2,37%  profile!glassmere_core::ui::Ui::label<enum2$<glassmere_bench::apps::TableMsg>,glassmere_core::ui::builders::Label>
+     80   1,95%  profile!glassmere_core::tree::Context::update_bounds
+== self within 'Context::paint_and_finish': 545 samples
+    104  19,08%  profile!glassmere_core::tree::Context::paint
+     51   9,36%  profile!glassmere_core::tree::Context::paint_own
+     30   5,50%  ntdll!RtlFreeHeap  <-  profile!alloc::rc::Rc::drop_slow<glassmere_core::tree::paint_chunk::PaintChunk,alloc::alloc::Global>
+     25   4,59%  ntdll!RtlpLowFragHeapAllocFromContext  <-  profile!glassmere_core::tree::paint_chunk::PaintChunk::put_in
+     22   4,04%  ntdll!RtlpLowFragHeapAllocFromContext  <-  profile!alloc::raw_vec::RawVecInner::finish_grow<alloc::alloc::Global>
+     20   3,67%  profile!glassmere_core::tree::paint_chunk::place_slice
+     18   3,30%  profile!glassmere_core::tree::Context::text_place
+     17   3,12%  profile!glassmere_core::tree::Context::bars
+     17   3,12%  profile!core::ptr::drop_glue<enum2$<glassmere_scene::Primitive> >
+     16   2,94%  profile!alloc::vec::spec_from_iter_nested::impl$0::from_iter<glassmere_core::tree::types::NodeId,core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied
+     16   2,94%  profile!core::iter::adapters::copied::impl$1::try_fold<core::slice::iter::Iter<glassmere_core::tree::types::NodeId>,glassmere_core::tree::types::NodeId,tuple$<>,core::ite
+     16   2,94%  profile!glassmere_core::animation::Transform::to_affine
+     15   2,75%  ntdll!RtlpLowFragHeapAllocFromContext  <-  profile!glassmere_core::tree::paint_chunk::refill
+     12   2,20%  profile!glassmere_core::tree::paint_chunk::PaintChunk::put_in
+     10   1,83%  profile!glassmere_core::tree::paint_chunk::PaintChunk::place
+     10   1,83%  profile!alloc::rc::Rc::drop_slow<glassmere_core::tree::paint_chunk::PaintChunk,alloc::alloc::Global>
+      9   1,65%  profile!hashbrown::map::HashMap::get_mut<glassmere_core::tree::types::NodeId,glassmere_core::tree::node::Node,core::hash::BuildHasherDefault<glassmere_core::collections::
+      8   1,47%  profile!std::sys::alloc::windows::process_heap_alloc
+      7   1,28%  ntdll!RtlpLowFragHeapAllocFromContext  <-  profile!alloc::vec::spec_from_iter_nested::impl$0::from_iter<glassmere_core::tree::types::NodeId,core::iter::adapters::filter::
+      7   1,28%  profile!glassmere_scene::Affine::about
+      7   1,28%  profile!glassmere_allocations::imp::impl$0::dealloc
+      6   1,10%  ntdll!RtlpLowFragHeapAllocFromContext  <-  profile!profile::_::__rust_realloc
+      6   1,10%  profile!glassmere_core::tree::node::Node::shown_text
+      6   1,10%  ntdll!RtlpAllocateNTHeapInternal  <-  profile!glassmere_core::tree::paint_chunk::refill
+      5   0,92%  ntdll!RtlpAllocateNTHeapInternal  <-  profile!glassmere_core::tree::paint_chunk::PaintChunk::put_in
+      5   0,92%  ntdll!RtlpAllocateNTHeapInternal  <-  profile!alloc::raw_vec::RawVecInner::finish_grow<alloc::alloc::Global>
+      4   0,73%  ntdll!RtlpSubSegmentInitialize  <-  profile!alloc::raw_vec::RawVecInner::finish_grow<alloc::alloc::Global>
+      4   0,73%  ntdll!RtlpAllocateNTHeapInternal  <-  profile!alloc::vec::spec_from_iter_nested::impl$0::from_iter<glassmere_core::tree::types::NodeId,core::iter::adapters::filter::Filte
+      4   0,73%  profile!alloc::vec::in_place_collect::from_iter_in_place<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<glassmere_core::tree::types::NodeId,alloc::alloc::
+      4   0,73%  profile!glassmere_core::tree::animation_state::layer_for
+      4   0,73%  profile!alloc::raw_vec::RawVecInner::reserve_exact<alloc::alloc::Global>
+      4   0,73%  profile!glassmere_allocations::imp::impl$0::alloc
+      3   0,55%  profile!alloc::raw_vec::RawVecInner::finish_grow<alloc::alloc::Global>
+      3   0,55%  profile!glassmere_core::tree::widget_paint::PaintCx::new
+      3   0,55%  profile!hashbrown::raw::RawTable::remove_entry<tuple$<glassmere_core::tree::types::NodeId,alloc::rc::Rc<glassmere_core::tree::paint_chunk::PaintChunk,alloc::alloc::Global
+      3   0,55%  ntdll!RtlpAllocateNTHeapInternal  <-  profile!profile::_::__rust_realloc
+      3   0,55%  ntdll!RtlAllocateHeap  <-  profile!alloc::raw_vec::RawVecInner::finish_grow<alloc::alloc::Global>
+      3   0,55%  ntdll!RtlFreeHeap  <-  profile!glassmere_core::tree::paint_chunk::PaintChunk::take_room
+      3   0,55%  ntdll!RtlpReAllocateHeap  <-  profile!profile::_::__rust_realloc
+      2   0,37%  vcruntime140!memcpy_avx_no_faststring_amd  <-  profile!glassmere_core::tree::paint_chunk::refill
+      2   0,37%  ucrtbase!sinf  <-  profile!glassmere_core::animation::Transform::to_affine
+      2   0,37%  ntdll!RtlpFindEntry  <-  profile!alloc::raw_vec::RawVecInner::finish_grow<alloc::alloc::Global>
+      2   0,37%  ucrtbase!cosf  <-  profile!glassmere_core::animation::Transform::to_affine
+      2   0,37%  profile!glassmere_core::tree::paint_chunk::refill
+      2   0,37%  profile!glassmere_core::tree::paint_chunk::PaintChunk::take_room
+      2   0,37%  ntdll!RtlAllocateHeap  <-  profile!glassmere_core::tree::paint_chunk::PaintChunk::put_in
+      1   0,18%  ntdll!ExpInterlockedPopEntrySListEnd  <-  profile!glassmere_core::tree::paint_chunk::PaintChunk::put_in
+      1   0,18%  profile!profile::_::__rust_alloc
+      1   0,18%  profile!std::sys::alloc::windows::alloc
+      1   0,18%  kernel32!0x7fffe9883460  <-  profile!std::sys::alloc::windows::process_heap_alloc

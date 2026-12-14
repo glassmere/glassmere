@@ -1,0 +1,1 @@
+﻿table/jump: 9776 steps in 10.01 s, 1024.3 ┬Ás each

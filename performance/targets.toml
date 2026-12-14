@@ -288,6 +288,9 @@ platform = "win-d3d12"
 unit = "percent"
 target = 0.1
 stretch = 0.01
+measured = 0.0
+confidence = "low"
+source = "performance/raw/2026-12-14-elevated/presentmon-stress.csv (python performance/presentmon.py: 0 of 4,315 refreshes missed at 144 Hz in one 30 s capture)"
 notes = "PresentMon needs an elevated session"
 
 [[target]]
@@ -298,6 +301,9 @@ workload = "performance/minimal --stress, PresentMon"
 platform = "win-d3d12"
 unit = "count"
 target = 0
+measured = 0
+confidence = "low"
+source = "performance/raw/2026-12-14-elevated/presentmon-stress.csv (python performance/presentmon.py: no present more than 50 ms after the one before in one 30 s capture)"
 
 # 7. Input -----------------------------------------------------------------
 
@@ -1056,6 +1062,9 @@ platform = "win-d3d12"
 unit = "MB"
 target = 10
 stretch = 7
+measured = 19.48
+confidence = "high"
+source = "performance/raw/2026-12-14-size/sizes.csv (19,480,576 bytes at b3e222e5)"
 
 [[target]]
 id = "size.software"

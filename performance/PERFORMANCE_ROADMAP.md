@@ -106,9 +106,36 @@ median with a bootstrap 95% interval.
     the same as the baseline's under callgrind. The baseline takes no page
     faults once warm; every build from M4a on takes 1 to 2 a step, with 2 MB
     less heap held. Turning off M4d's caps changes nothing, since they never
-    apply here. So paint pays for the state of the Windows heap or for where
-    things land in memory, and it needs a sampling profiler on Windows to
-    tell which. Not done: ETW needs an elevated prompt.
+    apply here. A WPR trace sampled every 0.12 ms
+    ([raw](raw/2026-12-14-elevated)) and the paint phase timed step by step
+    ([raw](raw/2026-12-14-paint-warmup)) tell why. The slow paint is the
+    first 625 to 975 steps of every process from M4a on, 175 to 190 µs, then
+    120 to 124, the baseline's, which has no such start; the A/B times 300
+    steps after 32, all inside it. Over the trace's 10 s the head's step is
+    the shorter, 1,030 µs against 1,046. In its first half second the head's
+    paint has 805 samples, where a later half second has 611 and the
+    baseline's first 545, and the extra is the heap's: vectors growing into
+    new heap subsegments (`RtlpSubSegmentInitialize`) and faulting their
+    pages in (`KiPageFault`), and the chunks of removed rows freed and their
+    pages decommitted (`MiDecommitAddToList`). A chunk was written over only
+    by the node it was painted for, and every row `table/jump` shows is a
+    new node.
+  - M4e keeps the chunks of removed nodes for nodes painted without one of
+    their own, a node's after its children's, so the first taken is a
+    row's, and it lets go of its children's for the new row's children.
+    `table/jump` paints in 86 µs from its first step, where the head took
+    186 and then 121; allocations a step 4,049 -> 3,355, bytes 576 KB ->
+    252 KB. Against the head ([raw](raw/2026-12-14-m4e)) `table/jump` is
+    0.886 [0.875, 0.911], `tabs/switch` 0.968, `tree/toggle` 0.977 and
+    `table/scroll` 0.991. 21 scenarios are 0.5 to 3.4% slower with the same
+    allocations, `render-cpu/*` and `text/shape-cold` among them, which do
+    not paint the tree, and under callgrind
+    ([raw](raw/2026-12-14-m4e/callgrind-m4e.csv)) their instructions are the
+    head's to 0.1%, `render-cpu/*` to the instruction, so that is placement.
+    Instructions: `table/jump` -5.2%, `tree/toggle` -2.8%, `table/scroll`
+    -2.0%, `tabs/switch` -1.8%; `controls/redeclare` +2.0%, all of it in
+    glibc's `malloc` (`_int_malloc`, `malloc_consolidate`) for the same
+    allocations of the same bytes, the heap's layout, as with M4d.
   - `render-cpu/*` time only the CPU rasterizer: no declare, layout or paint
     in the timed step, the same instructions and the same allocations at
     every step. They move by 1.6 to 4% at commits that do not touch the
@@ -121,8 +148,9 @@ median with a bootstrap 95% interval.
 ## Blocked or not measured in this pass
 
 - Linux (Gentoo, KDE Wayland, Vulkan): not measured in this pass.
-- Displayed frames and missed deadlines: PresentMon needs an elevated
-  session, which the agent does not have.
+- Idle presents (`idle.redraws` on the desktop): the elevated PresentMon
+  run wrote nothing for the idle app, but did not check that the app was
+  still running, so it is not counted.
 - Physical input-to-photon latency, idle power: no instruments.
 - 4K GPU time: no 4K display.
 - Cold start: needs a reboot before the run.
