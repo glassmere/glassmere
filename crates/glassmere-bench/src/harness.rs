@@ -133,6 +133,12 @@ pub trait Step {
     /// What the last step left, as text that is the same whenever the
     /// output is. It is not part of what `step` costs.
     fn describe(&mut self) -> String;
+
+    /// What the last frame of the last step reported, for a scenario that
+    /// runs frames.
+    fn stats(&self) -> Option<FrameStats> {
+        None
+    }
 }
 
 /// An application, the tree it declares into and what measures its text.
@@ -142,6 +148,8 @@ pub struct Run<A: App, T: TextMeasurer> {
     driver: AppDriver<A::Message>,
     measurer: T,
     pub size: Size,
+    /// What the last frame reported.
+    pub last: FrameStats,
 }
 
 impl<A: App, T: TextMeasurer> Run<A, T> {
@@ -152,6 +160,7 @@ impl<A: App, T: TextMeasurer> Run<A, T> {
             driver: AppDriver::new(|| true),
             measurer,
             size: WINDOW,
+            last: FrameStats::default(),
         };
         // The first frame builds everything; no scenario is about that one.
         run.frame([]);
@@ -163,12 +172,13 @@ impl<A: App, T: TextMeasurer> Run<A, T> {
         for message in messages {
             self.driver.send(message);
         }
-        self.driver.frame(
+        self.last = self.driver.frame(
             &mut self.app,
             &mut self.context,
             self.size,
             &mut self.measurer,
-        )
+        );
+        self.last
     }
 
     /// A press and a release in the middle of `rect`; whether the release
@@ -205,6 +215,10 @@ impl<A: App, T: TextMeasurer, F: FnMut(&mut Run<A, T>)> Step for Frames<A, T, F>
 
     fn describe(&mut self) -> String {
         describe(&self.run.context)
+    }
+
+    fn stats(&self) -> Option<FrameStats> {
+        Some(self.run.last)
     }
 }
 

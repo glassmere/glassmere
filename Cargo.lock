@@ -1795,6 +1795,7 @@ name = "glassmere-bench"
 version = "0.2.0"
 dependencies = [
  "criterion",
+ "glassmere-allocations",
  "glassmere-core",
  "glassmere-render-cpu",
  "glassmere-scene",
@@ -1917,6 +1918,13 @@ dependencies = [
  "glassmere-scene",
  "glassmere-testing",
  "glassmere-widgets",
+]
+
+[[package]]
+name = "glassmere-perf-minimal"
+version = "0.2.0"
+dependencies = [
+ "glassmere",
 ]
 
 [[package]]

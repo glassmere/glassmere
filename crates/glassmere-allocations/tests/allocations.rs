@@ -1,5 +1,5 @@
-//! What a batch allocates, counted per thread by a global allocator of its
-//! own, so the tests of this binary do not count each other.
+//! What a batch allocates, counted per thread by the allocator of this
+//! crate, so the tests of this binary do not count each other.
 use glassmere_core::app::{Action as Change, bind};
 use glassmere_core::{
     Action, App, AppDriver, Block, BlockKind, Button, Context, Effects, Event, FontFamily,
@@ -10,54 +10,10 @@ use glassmere_scene::{Color, Point, Size};
 use glassmere_widgets::UiWidgets;
 use std::time::Duration;
 
-/// The only unsafe code of the crate, which denies it everywhere else.
-mod counting {
-    #![allow(unsafe_code, reason = "a counting global allocator is an unsafe impl")]
-    use std::alloc::{GlobalAlloc, Layout, System};
-    use std::cell::Cell;
-
-    pub struct Counting;
-
-    thread_local! {
-        static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
-    }
-
-    // SAFETY: every call is forwarded to `System`; counting touches only a
-    // thread-local `Cell`, which does not allocate.
-    unsafe impl GlobalAlloc for Counting {
-        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the counter may be gone while a thread ends"
-            )]
-            let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
-            // SAFETY: the caller's contract is the one `System` needs.
-            unsafe { System.alloc(layout) }
-        }
-        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-            // SAFETY: as above.
-            unsafe { System.dealloc(ptr, layout) }
-        }
-        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the counter may be gone while a thread ends"
-            )]
-            let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
-            // SAFETY: as above.
-            unsafe { System.realloc(ptr, layout, new_size) }
-        }
-    }
-
-    pub fn allocations() -> usize {
-        ALLOCATIONS.with(Cell::get)
-    }
-}
-
-use counting::allocations;
+use glassmere_allocations::{Counting, allocations};
 
 #[global_allocator]
-static GLOBAL: counting::Counting = counting::Counting;
+static GLOBAL: Counting = Counting;
 
 #[derive(Clone)]
 enum Msg {

@@ -22,9 +22,9 @@ mod scenarios;
 mod steps;
 
 pub use apps::{
-    Article, Change, Controls, ControlsMsg, Form, FormMsg, List, ListMsg, NODES, Outline,
-    OutlineMsg, Picker, PickerMsg, ROWS, SHOWN, Source, SourceMsg, Table, TableMsg, Wall, WallMsg,
-    controls_part, part,
+    Article, CELLS, Change, Controls, ControlsMsg, Form, FormMsg, List, ListMsg, NODES, Outline,
+    OutlineMsg, PAGE_ROWS, Panes, PanesMsg, Picker, PickerMsg, ROWS, SHOWN, Source, SourceMsg,
+    TABS, Tabbed, TabbedMsg, Table, TableMsg, Wall, WallMsg, controls_part, part,
 };
 pub use harness::{Fingerprint, Run, Step, WINDOW, describe, text_system};
 pub use scenarios::{Scenario, scenarios};

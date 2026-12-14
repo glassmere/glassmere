@@ -2,13 +2,13 @@
 //! the applications and steps of the other modules.
 
 use crate::apps::{
-    Article, Change, Controls, ControlsMsg, Form, FormMsg, List, ListMsg, NODES, Outline,
-    OutlineMsg, Picker, ROWS, SHOWN, Source, SourceMsg, Table, TableMsg, Wall, WallMsg,
-    controls_part, part,
+    Article, CELLS, Change, Controls, ControlsMsg, Form, FormMsg, List, ListMsg, NODES, Outline,
+    OutlineMsg, Panes, Picker, ROWS, SHOWN, Source, SourceMsg, TABS, Tabbed, Table, TableMsg, Wall,
+    WallMsg, controls_part, part,
 };
 use crate::harness::{Step, WINDOW, frames, text_system};
 use crate::steps::{Paint, Paints, Photo, Shapes, Visit};
-use glassmere_core::{Action, Event, Key, TextEdit};
+use glassmere_core::{Action, App, Context, Event, ItemId, Key, Modifiers, TextEdit, TextMove};
 use glassmere_scene::{MonospaceMeasurer, Point, Rect, Size};
 use std::time::Duration;
 
@@ -20,10 +20,108 @@ pub struct Scenario {
     pub build: fn() -> Box<dyn Step>,
 }
 
-fn form(change: Change) -> Box<dyn Step> {
-    frames(Form::new(300, change), MonospaceMeasurer, |run| {
+fn form(rows: usize, change: Change) -> Box<dyn Step> {
+    frames(Form::new(rows, change), MonospaceMeasurer, |run| {
         run.frame([FormMsg::Tick]);
     })
+}
+
+/// The wall of `cells` cells, retargeted every twentieth frame.
+fn wall(cells: usize) -> Box<dyn Step> {
+    let mut at = 0u64;
+    frames(Wall::new(cells), MonospaceMeasurer, move |run| {
+        at += 1;
+        // Sixteen milliseconds a frame.
+        run.context.set_now(Duration::from_millis(at * 16));
+        if at.is_multiple_of(20) {
+            run.frame([WallMsg::Retarget((at / 20).is_multiple_of(2))]);
+        } else {
+            run.frame([]);
+        }
+    })
+}
+
+/// A character typed into a document of `lines` lines, or erased from it.
+fn typing(lines: usize) -> Box<dyn Step> {
+    let mut typed = false;
+    frames(Source::new(lines), MonospaceMeasurer, move |run| {
+        // Typed and erased in turn, so that the line stays the length it was
+        // however long the scenario runs.
+        typed = !typed;
+        run.frame([if typed {
+            SourceMsg::Type("x".into())
+        } else {
+            SourceMsg::Erase
+        }]);
+    })
+}
+
+/// Gives the widget at `path` the keyboard, as a click on it would.
+fn focus(context: &mut Context, path: &[&str]) {
+    let widget = context.find(path).expect("the widget the keys go to");
+    assert!(
+        context.action(widget, Action::Focus),
+        "{path:?} refused the focus"
+    );
+}
+
+/// The box of the widget at `path`.
+fn bounds(context: &Context, path: &[&str]) -> Rect {
+    let widget = context.find(path).expect("the widget");
+    context.node(widget).expect("the widget").bounds
+}
+
+/// Rows the selection of `table/select` and `tree/select` moves down before
+/// Home takes it back to the top, so that it stays in the data however long
+/// the scenario runs.
+const SELECT_LAP: usize = 50_000;
+
+/// `ArrowDown` in the rows at `rows`, from the first row on, and Home after
+/// `SELECT_LAP` of them. `selected` says which row is selected, which Home
+/// is checked against.
+fn select_down<A: App + 'static>(
+    app: A,
+    rows: &'static [&'static str],
+    selected: fn(&A) -> Option<ItemId>,
+) -> Box<dyn Step> {
+    let mut at = 0usize;
+    frames(app, MonospaceMeasurer, move |run| {
+        if at == 0 {
+            focus(&mut run.context, rows);
+        }
+        let home = at.is_multiple_of(SELECT_LAP);
+        let handled = run.key(if home { Key::Home } else { Key::ArrowDown });
+        assert!(handled, "step {at}: the key reached no widget");
+        run.frame([]);
+        if home {
+            assert_eq!(selected(&run.app), Some(ItemId(0)), "step {at}: Home");
+        }
+        at += 1;
+    })
+}
+
+/// Lines the caret of `editor/cursor` moves down before it goes back to the
+/// top.
+const CURSOR_LAP: usize = 10_000;
+
+/// Lines the selection of `editor/select` grows by before it is dropped and
+/// starts again at the top.
+const SELECT_LINES: usize = 1_000;
+
+/// The caret to the top of the document, as Ctrl+Home does, which drops a
+/// selection.
+fn to_top() -> Event {
+    Event::Text(TextEdit::Move {
+        direction: TextMove::DocumentStart,
+        select: false,
+        word: false,
+    })
+}
+
+/// The line the caret of an editor is on.
+fn caret_line(source: &Source) -> usize {
+    let document = source.document();
+    document.position(document.primary().cursor).0
 }
 
 /// Every scenario, in the order they are listed and run.
@@ -37,9 +135,14 @@ pub fn scenarios() -> Vec<Scenario> {
     [
         form_frames(),
         form_input(),
+        input_processing(),
         controls_frames(),
         applications(),
+        collections(),
+        editor(),
         lists(),
+        sizes(),
+        panes(),
         rendering(),
     ]
     .into_iter()
@@ -62,7 +165,7 @@ fn form_frames() -> Vec<Scenario> {
         Scenario {
             name: "form/redeclare",
             about: "1,200 widgets declared again and found unchanged: declare and reconcile",
-            build: || form(Change::Heading),
+            build: || form(300, Change::Heading),
         },
         Scenario {
             name: "form/memo",
@@ -76,17 +179,17 @@ fn form_frames() -> Vec<Scenario> {
         Scenario {
             name: "form/repaint",
             about: "every row a new colour: declare, reconcile and paint",
-            build: || form(Change::Colours),
+            build: || form(300, Change::Colours),
         },
         Scenario {
             name: "form/relayout",
             about: "every row a new text: measure, layout and paint as well",
-            build: || form(Change::Texts),
+            build: || form(300, Change::Texts),
         },
         Scenario {
             name: "form/one-row",
             about: "the text of one row changes, as most frames of an application go",
-            build: || form(Change::OneRow),
+            build: || form(300, Change::OneRow),
         },
         Scenario {
             name: "form/resize",
@@ -282,19 +385,7 @@ fn applications() -> Vec<Scenario> {
         Scenario {
             name: "animation/transitions",
             about: "400 cells easing to a colour that changes every twentieth frame",
-            build: || {
-                let mut at = 0u64;
-                frames(Wall { lit: true }, MonospaceMeasurer, move |run| {
-                    at += 1;
-                    // Sixteen milliseconds a frame.
-                    run.context.set_now(Duration::from_millis(at * 16));
-                    if at.is_multiple_of(20) {
-                        run.frame([WallMsg::Retarget((at / 20).is_multiple_of(2))]);
-                    } else {
-                        run.frame([]);
-                    }
-                })
-            },
+            build: || wall(CELLS),
         },
         Scenario {
             name: "table/scroll",
@@ -321,19 +412,7 @@ fn applications() -> Vec<Scenario> {
         Scenario {
             name: "editor/type",
             about: "a character typed into a 40,000-line document, or erased from it",
-            build: || {
-                let mut typed = false;
-                frames(Source::new(40_000), MonospaceMeasurer, move |run| {
-                    // Typed and erased in turn, so that the line stays the
-                    // length it was however long the scenario runs.
-                    typed = !typed;
-                    run.frame([if typed {
-                        SourceMsg::Type("x".into())
-                    } else {
-                        SourceMsg::Erase
-                    }]);
-                })
-            },
+            build: || typing(40_000),
         },
         Scenario {
             name: "text/wrap-resize",
@@ -350,6 +429,272 @@ fn applications() -> Vec<Scenario> {
                     run.frame([]);
                 })
             },
+        },
+    ]
+}
+
+/// The table and the tree, moved about as a user does.
+fn collections() -> Vec<Scenario> {
+    vec![
+        Scenario {
+            name: "table/jump",
+            about: "a grid of 1,000,000 rows jumps to a pseudo-random row each frame",
+            build: || {
+                // xorshift64 from a fixed seed.
+                let mut random = 0x2545_f491_4f6c_dd1d_u64;
+                frames(Table::new(), MonospaceMeasurer, move |run| {
+                    random ^= random << 13;
+                    random ^= random >> 7;
+                    random ^= random << 17;
+                    run.frame([TableMsg::Reveal((random % ROWS as u64) as usize)]);
+                })
+            },
+        },
+        Scenario {
+            name: "table/select",
+            about: "ArrowDown moves the selection to the next row of a grid of 1,000,000 rows",
+            build: || select_down(Table::new(), &["grid", "$rows"], Table::selected),
+        },
+        Scenario {
+            name: "table/cell",
+            about: "the text of one visible cell of a grid of 1,000,000 rows changes",
+            build: || {
+                let mut at = 0usize;
+                frames(Table::new(), MonospaceMeasurer, move |run| {
+                    // The six columns of each of the first twenty rows, which
+                    // are on screen, in turn.
+                    let (row, column) = (at % (2 * SHOWN), at / (2 * SHOWN) % 6);
+                    at += 1;
+                    run.frame([TableMsg::Cell(row, column, format!("edit {at}"))]);
+                })
+            },
+        },
+        Scenario {
+            name: "tree/toggle",
+            about: "the first branch of a tree of 100,000 nodes collapsed, then expanded",
+            build: || {
+                let mut open = true;
+                frames(Outline::new(), MonospaceMeasurer, move |run| {
+                    open = !open;
+                    run.frame([OutlineMsg::Collapse(open)]);
+                })
+            },
+        },
+        Scenario {
+            name: "tree/select",
+            about: "ArrowDown moves the selection to the next node of a tree of 100,000 nodes",
+            build: || select_down(Outline::new(), &["tree"], Outline::selected),
+        },
+    ]
+}
+
+/// The code editor, in the document the others use, under the keys and the wheel.
+fn editor() -> Vec<Scenario> {
+    vec![
+        Scenario {
+            name: "editor/cursor",
+            about: "ArrowDown moves the caret one line down in a 40,000-line document, \
+                    back to the top after 10,000 lines",
+            build: || {
+                let mut at = 0usize;
+                frames(Source::new(40_000), MonospaceMeasurer, move |run| {
+                    if at == 0 {
+                        focus(&mut run.context, &["editor", "$area"]);
+                    }
+                    let top = at % CURSOR_LAP == CURSOR_LAP - 1;
+                    let handled = if top {
+                        run.context.event(to_top())
+                    } else {
+                        run.key(Key::ArrowDown)
+                    };
+                    assert!(handled, "step {at}: the key reached no widget");
+                    run.frame([]);
+                    if top {
+                        assert_eq!(caret_line(&run.app), 0, "step {at}: back to the top");
+                    }
+                    at += 1;
+                })
+            },
+        },
+        Scenario {
+            name: "editor/select",
+            about: "Shift+ArrowDown extends the selection by a line in a 40,000-line document, \
+                    which restarts at the top after 1,000 lines",
+            build: || {
+                let mut at = 0usize;
+                frames(Source::new(40_000), MonospaceMeasurer, move |run| {
+                    if at == 0 {
+                        focus(&mut run.context, &["editor", "$area"]);
+                    }
+                    let restart = at % SELECT_LINES == SELECT_LINES - 1;
+                    let handled = if restart {
+                        run.context.event(to_top())
+                    } else {
+                        run.context.event(Event::KeyDown {
+                            key: Key::ArrowDown,
+                            modifiers: Modifiers {
+                                shift: true,
+                                ..Modifiers::default()
+                            },
+                            repeat: false,
+                        })
+                    };
+                    assert!(handled, "step {at}: the key reached no widget");
+                    run.frame([]);
+                    if restart {
+                        let selection = run.app.document().primary();
+                        assert_eq!(selection.anchor, selection.cursor, "step {at}: collapsed");
+                        assert_eq!(caret_line(&run.app), 0, "step {at}: back to the top");
+                    }
+                    at += 1;
+                })
+            },
+        },
+        Scenario {
+            name: "editor/scroll",
+            about: "the wheel scrolls a 40,000-line document down, then back up",
+            build: || {
+                let mut at = 0usize;
+                frames(Source::new(40_000), MonospaceMeasurer, move |run| {
+                    if at == 0 {
+                        // Over the editor, which is the top 320 pixels.
+                        run.context
+                            .event(Event::pointer_moved(Point { x: 600.0, y: 160.0 }));
+                    }
+                    // Down sixteen notches, then back up them.
+                    let down = (at / 16).is_multiple_of(2);
+                    let handled = run
+                        .context
+                        .event(Event::scroll(0.0, if down { 120.0 } else { -120.0 }));
+                    assert!(handled, "step {at}: the wheel reached no widget");
+                    at += 1;
+                    run.frame([]);
+                })
+            },
+        },
+    ]
+}
+
+/// Input handled and nothing else: the event, with no frame after it.
+fn input_processing() -> Vec<Scenario> {
+    vec![
+        Scenario {
+            name: "input/pointer-move",
+            about: "the pointer moves to another widget of the form, and no frame follows",
+            build: || {
+                let mut at = 0usize;
+                let mut targets = Vec::new();
+                frames(
+                    Form::new(300, Change::Heading),
+                    MonospaceMeasurer,
+                    move |run| {
+                        if targets.is_empty() {
+                            // The field, the checkbox and the button of each
+                            // row on screen, found once.
+                            targets = (0..3 * SHOWN)
+                                .map(|at| {
+                                    let over = part(&run.context, at / 3, 1 + at % 3);
+                                    Point {
+                                        x: over.x + over.width / 2.0,
+                                        y: over.y + over.height / 2.0,
+                                    }
+                                })
+                                .collect();
+                        }
+                        let handled = run
+                            .context
+                            .event(Event::pointer_moved(targets[at % targets.len()]));
+                        assert!(handled, "step {at}: the pointer reached no widget");
+                        at += 1;
+                    },
+                )
+            },
+        },
+        Scenario {
+            name: "input/key",
+            about: "Tab moves the focus to the next widget of the form, and no frame follows",
+            build: || {
+                let mut at = 0usize;
+                frames(
+                    Form::new(300, Change::Heading),
+                    MonospaceMeasurer,
+                    move |run| {
+                        assert!(run.key(Key::Tab), "step {at}: Tab reached no widget");
+                        at += 1;
+                    },
+                )
+            },
+        },
+    ]
+}
+
+/// The scenarios that grow what another measures, to see how a step scales.
+fn sizes() -> Vec<Scenario> {
+    vec![
+        Scenario {
+            name: "form/redeclare-100",
+            about: "form/redeclare with 25 rows: 100 widgets",
+            build: || form(25, Change::Heading),
+        },
+        Scenario {
+            name: "form/redeclare-1000",
+            about: "form/redeclare with 250 rows: 1,000 widgets",
+            build: || form(250, Change::Heading),
+        },
+        Scenario {
+            name: "form/redeclare-10000",
+            about: "form/redeclare with 2,500 rows: 10,000 widgets",
+            build: || form(2_500, Change::Heading),
+        },
+        Scenario {
+            name: "form/relayout-100",
+            about: "form/relayout with 25 rows: 100 widgets",
+            build: || form(25, Change::Texts),
+        },
+        Scenario {
+            name: "form/relayout-1000",
+            about: "form/relayout with 250 rows: 1,000 widgets",
+            build: || form(250, Change::Texts),
+        },
+        Scenario {
+            name: "form/relayout-10000",
+            about: "form/relayout with 2,500 rows: 10,000 widgets",
+            build: || form(2_500, Change::Texts),
+        },
+        Scenario {
+            name: "form/repaint-1000",
+            about: "form/repaint with 250 rows: 1,000 widgets",
+            build: || form(250, Change::Colours),
+        },
+        Scenario {
+            name: "form/repaint-10000",
+            about: "form/repaint with 2,500 rows: 10,000 widgets",
+            build: || form(2_500, Change::Colours),
+        },
+        Scenario {
+            name: "form/one-row-10000",
+            about: "form/one-row with 2,500 rows: 10,000 widgets",
+            build: || form(2_500, Change::OneRow),
+        },
+        Scenario {
+            name: "form/one-row-100000",
+            about: "form/one-row with 25,000 rows: 100,000 widgets",
+            build: || form(25_000, Change::OneRow),
+        },
+        Scenario {
+            name: "animation/transitions-1000",
+            about: "animation/transitions with 1,000 cells",
+            build: || wall(1_000),
+        },
+        Scenario {
+            name: "animation/transitions-10000",
+            about: "animation/transitions with 10,000 cells",
+            build: || wall(10_000),
+        },
+        Scenario {
+            name: "editor/type-10mb",
+            about: "editor/type in a document of 125,000 lines and 10,013,890 bytes",
+            build: || typing(125_000),
         },
     ]
 }
@@ -371,6 +716,61 @@ fn lists() -> Vec<Scenario> {
             name: "list/toggle-child-10000",
             about: "the same among 10,000 labels",
             build: || toggle_child(10_000),
+        },
+    ]
+}
+
+/// Tabs switched and a divider dragged, each over pages of 100 widgets.
+fn panes() -> Vec<Scenario> {
+    vec![
+        Scenario {
+            name: "tabs/switch",
+            about: "a click on the next of ten tabs, each over a page of 100 widgets of its own",
+            build: || {
+                let mut at = 0usize;
+                let mut tabs = Vec::new();
+                frames(Tabbed::new(), MonospaceMeasurer, move |run| {
+                    if tabs.is_empty() {
+                        tabs = (0..TABS)
+                            .map(|tab| bounds(&run.context, &["tabs", "$strip", &tab.to_string()]))
+                            .collect();
+                    }
+                    at += 1;
+                    let handled = run.click(tabs[at % TABS]);
+                    assert!(handled, "step {at}: the click reached no widget");
+                    run.frame([]);
+                })
+            },
+        },
+        Scenario {
+            name: "split/resize",
+            about: "the divider between two panes of 100 widgets each dragged 8 pixels a frame",
+            build: || {
+                let mut at = 0usize;
+                let mut grab = Point { x: 0.0, y: 0.0 };
+                frames(Panes::new(), MonospaceMeasurer, move |run| {
+                    if at == 0 {
+                        let divider = bounds(&run.context, &["split", "$divider"]);
+                        grab = Point {
+                            x: divider.x + divider.width / 2.0,
+                            y: divider.y + divider.height / 2.0,
+                        };
+                        run.context.event(Event::pointer_moved(grab));
+                        assert!(run.context.event(Event::pointer_down()), "the divider");
+                    }
+                    // Forty notches right, then back left, one more than the
+                    // other way so that no step leaves it where it was.
+                    let along = at % 80;
+                    let notch = if along < 40 { along } else { 80 - along };
+                    let x = grab.x + 8.0 * (notch + 1) as f32;
+                    let handled = run
+                        .context
+                        .event(Event::pointer_moved(Point { x, y: grab.y }));
+                    assert!(handled, "step {at}: the pointer reached no widget");
+                    at += 1;
+                    run.frame([]);
+                })
+            },
         },
     ]
 }

@@ -23,7 +23,7 @@
     reason = "a benchmark reports on standard output and warns on standard error"
 )]
 use glassmere_bench::{
-    Outline, OutlineMsg, ROWS, Source, SourceMsg, Table, TableMsg, WINDOW, Wall, WallMsg,
+    CELLS, Outline, OutlineMsg, ROWS, Source, SourceMsg, Table, TableMsg, WINDOW, Wall, WallMsg,
 };
 use glassmere_core::{
     Action, App, AppDriver, Button, Context, Effects, Event, FrameStats, MonospaceMeasurer, NodeId,
@@ -208,7 +208,7 @@ fn text() -> Vec<Timing> {
 }
 
 fn animation() -> Vec<Timing> {
-    let mut run = Run::new(Wall { lit: true });
+    let mut run = Run::new(Wall::new(CELLS));
     let mut clock = Duration::ZERO;
     vec![measure("animation", "transitions", RUNS * 4, |index| {
         // Sixteen milliseconds a frame.

@@ -1,0 +1,1094 @@
+# The performance targets, one table per target. `performance/targets.py`
+# checks this file, derives each status from `measured` and prints the
+# results table of PERFORMANCE_RESULTS.md. A target is never changed here
+# without a line in the "Revised targets" section of PERFORMANCE_ROADMAP.md.
+#
+# Fields:
+#   id          stable name
+#   section     section of the initiative's specification
+#   metric      what is measured
+#   workload    the exact workload (see BENCHMARK_METHODOLOGY.md)
+#   platform    where: headless-win (headless, Windows 11, Ryzen 9 3900X),
+#               win-d3d12 (desktop, RTX 3070, Direct3D 12, 2560x1440),
+#               win-cpu (desktop, CPU renderer), any
+#   unit        ms, us, MiB, MB, percent, per_s, count, bytes, W, or check
+#   target      the bound (a value at or below it meets it; `check` targets
+#               are "pass")
+#   stretch     the stretch bound, where there is one
+#   measured    the current value, absent when not measured
+#   blocked     why it cannot be measured here, for BLOCKED_BY_PLATFORM
+#   confidence  low, medium or high, with `measured`
+#   source      the raw result the value comes from
+#   notes       short; bottlenecks and next steps are in the roadmap
+
+# 3. Startup ---------------------------------------------------------------
+
+[[target]]
+id = "startup.gpu.cold"
+section = "3"
+metric = "GPU cold start to first frame presented"
+workload = "performance/minimal, first launch after a reboot (driver and file caches cold)"
+platform = "win-d3d12"
+unit = "ms"
+target = 250
+stretch = 150
+
+[[target]]
+id = "startup.gpu.first_launch"
+section = "3"
+metric = "GPU start to first frame presented, first launch of a fresh build"
+workload = "performance/minimal, run 1 of desktop.ps1 -Mode startup after a rebuild; not a true cold start"
+platform = "win-d3d12"
+unit = "ms"
+target = 250
+stretch = 150
+
+[[target]]
+id = "startup.gpu.warm"
+section = "3"
+metric = "GPU warm start to first frame presented (median of runs 2..30)"
+workload = "performance/minimal, desktop.ps1 -Mode startup -Renderer gpu -Runs 30, parent clock from CreateProcess"
+platform = "win-d3d12"
+unit = "ms"
+target = 100
+
+[[target]]
+id = "startup.cpu.cold"
+section = "3"
+metric = "CPU renderer cold start to first frame presented"
+workload = "performance/minimal with GLASSMERE_RENDERER=cpu, first launch after a reboot"
+platform = "win-cpu"
+unit = "ms"
+target = 50
+stretch = 30
+
+[[target]]
+id = "startup.cpu.warm"
+section = "3"
+metric = "CPU renderer warm start to first frame presented (median of runs 2..30)"
+workload = "performance/minimal, desktop.ps1 -Mode startup -Renderer cpu -Runs 30"
+platform = "win-cpu"
+unit = "ms"
+target = 25
+
+[[target]]
+id = "startup.window.first"
+section = "3"
+metric = "Simple window creation after initialization (window created to first frame, GPU device ready)"
+workload = "performance/minimal: first_frame minus renderer_and_fonts stage"
+platform = "win-d3d12"
+unit = "ms"
+target = 20
+
+[[target]]
+id = "startup.window.additional"
+section = "3"
+metric = "Additional window creation to its first frame"
+workload = "performance/minimal --windows N"
+platform = "win-d3d12"
+unit = "ms"
+target = 15
+notes = "needs a per-window first-frame mark in the host"
+
+# 4. Memory ----------------------------------------------------------------
+
+[[target]]
+id = "memory.gpu.private_ws"
+section = "4"
+metric = "Idle private working set, GPU renderer"
+workload = "performance/minimal, 10 s settle, desktop.ps1 -Mode idle -Renderer gpu"
+platform = "win-d3d12"
+unit = "MiB"
+target = 40
+stretch = 25
+
+[[target]]
+id = "memory.cpu.private_ws"
+section = "4"
+metric = "Idle private working set, CPU renderer"
+workload = "performance/minimal, 10 s settle, desktop.ps1 -Mode idle -Renderer cpu"
+platform = "win-cpu"
+unit = "MiB"
+target = 20
+stretch = 12
+
+[[target]]
+id = "memory.heap.minimal"
+section = "4"
+metric = "Glassmere live heap of a minimal application"
+workload = "headless: form/redeclare-100 heap_warm (tree, layout, paint caches of 100 widgets); the desktop host's own heap is not yet counted"
+platform = "headless-win"
+unit = "MiB"
+target = 8
+measured = 0.8964
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/redeclare-100 heap_warm)"
+
+[[target]]
+id = "memory.gpu.dedicated"
+section = "4"
+metric = "Dedicated GPU memory, minimal application"
+workload = "performance/minimal, GPU process memory counters after settle"
+platform = "win-d3d12"
+unit = "MiB"
+target = 64
+stretch = 32
+
+[[target]]
+id = "memory.window.additional"
+section = "4"
+metric = "Private working set per additional simple window (slope of 1, 2, 5, 10 windows)"
+workload = "performance/minimal --windows N, desktop.ps1 -Mode windows"
+platform = "win-d3d12"
+unit = "MiB"
+target = 5
+stretch = 2
+
+[[target]]
+id = "memory.table.1m"
+section = "4"
+metric = "Live heap of the 1,000,000-row table, inclusive of the model"
+workload = "headless: table/scroll heap_warm"
+platform = "headless-win"
+unit = "MiB"
+target = 20
+measured = 5.302
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (table/scroll heap_warm)"
+notes = "inclusive; the bench model computes rows on demand, so this is nearly all framework"
+
+[[target]]
+id = "memory.tree.100k"
+section = "4"
+metric = "Live heap of the 100,000-node tree, inclusive of the model"
+workload = "headless: tree/scroll heap_warm"
+platform = "headless-win"
+unit = "MiB"
+target = 20
+measured = 17.42
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (tree/scroll heap_warm)"
+notes = "inclusive of the application's TreeModel"
+
+[[target]]
+id = "memory.widgets.10k"
+section = "4"
+metric = "Live heap of 10,000 realized simple widgets"
+workload = "headless: form/redeclare-10000 heap_warm"
+platform = "headless-win"
+unit = "MiB"
+target = 16
+measured = 52.51
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/redeclare-10000 heap_warm)"
+
+# 5. Idle ------------------------------------------------------------------
+
+[[target]]
+id = "idle.cpu"
+section = "5"
+metric = "Idle process CPU, percent of one logical core (cycle counter)"
+workload = "performance/minimal, 10 s settle then 60 s idle, GPU renderer"
+platform = "win-d3d12"
+unit = "percent"
+target = 0.1
+stretch = 0.01
+
+[[target]]
+id = "idle.cpu.software"
+section = "5"
+metric = "Idle process CPU, percent of one logical core, CPU renderer"
+workload = "performance/minimal, 10 s settle then 60 s idle, CPU renderer"
+platform = "win-cpu"
+unit = "percent"
+target = 0.1
+stretch = 0.01
+
+[[target]]
+id = "idle.wakeups"
+section = "5"
+metric = "Thread wakeups (context switches in) per second while idle"
+workload = "performance/minimal, 60 s idle, GPU renderer"
+platform = "win-d3d12"
+unit = "per_s"
+target = 1
+
+[[target]]
+id = "idle.redraws"
+section = "5"
+metric = "Framework-driven redraws and GPU submissions while idle"
+workload = "headless: form/idle declares, lays out and paints nothing; desktop: presents counted by PresentMon"
+platform = "any"
+unit = "check"
+target = "pass"
+
+[[target]]
+id = "idle.allocations"
+section = "5"
+metric = "Heap allocations per idle frame"
+workload = "headless: form/idle allocs_max; glassmere-allocations idle tests"
+platform = "headless-win"
+unit = "count"
+target = 0
+measured = 0
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/idle allocs_max)"
+
+[[target]]
+id = "idle.power"
+section = "5"
+metric = "Idle power over the OS idle baseline"
+workload = "performance/minimal idle"
+platform = "win-d3d12"
+unit = "W"
+target = 0.5
+blocked = "no power meter on the reference machine; software estimates are below instrument resolution"
+
+# 6. Frame time ------------------------------------------------------------
+
+[[target]]
+id = "frame.typical.cpu"
+section = "6"
+metric = "UI CPU processing p95 of a typical frame"
+workload = "headless: form/one-row (1,200 widgets, one row's text changes)"
+platform = "headless-win"
+unit = "ms"
+target = 2
+stretch = 1
+measured = 0.9094
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/one-row p95_us_median)"
+
+[[target]]
+id = "frame.typical.total"
+section = "6"
+metric = "Typical active frame processing p95 at 1440p (CPU + GPU, overlapping)"
+workload = "typical desktop workload at 2560x1440; not yet defined as a runnable app"
+platform = "win-d3d12"
+unit = "ms"
+target = 4
+stretch = 2
+
+[[target]]
+id = "frame.typical.gpu"
+section = "6"
+metric = "GPU execution p95 of a typical frame at 1440p"
+workload = "GPU timestamp queries of the renderer's passes"
+platform = "win-d3d12"
+unit = "ms"
+target = 2
+stretch = 1
+
+[[target]]
+id = "frame.missed"
+section = "6"
+metric = "Missed frame deadlines under steady typical load at 144 Hz"
+workload = "performance/minimal --stress, PresentMon"
+platform = "win-d3d12"
+unit = "percent"
+target = 0.1
+stretch = 0.01
+notes = "PresentMon needs an elevated session"
+
+[[target]]
+id = "frame.stalls"
+section = "6"
+metric = "Framework frame stalls above 50 ms in steady state"
+workload = "performance/minimal --stress, PresentMon"
+platform = "win-d3d12"
+unit = "count"
+target = 0
+
+# 7. Input -----------------------------------------------------------------
+
+[[target]]
+id = "input.dispatch"
+section = "7"
+metric = "Pointer event dispatch p95 (no frame)"
+workload = "headless: input/pointer-move"
+platform = "headless-win"
+unit = "us"
+target = 100
+measured = 4.7
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (input/pointer-move p95_us_median)"
+
+[[target]]
+id = "input.hit_test"
+section = "7"
+metric = "Hit test of a pointer move p95"
+workload = "headless: input/pointer-move (dispatch includes the hit test)"
+platform = "headless-win"
+unit = "us"
+target = 50
+measured = 4.7
+confidence = "low"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (input/pointer-move p95_us_median)"
+
+[[target]]
+id = "input.key"
+section = "7"
+metric = "Keyboard event processing p95 (no frame)"
+workload = "headless: input/key (Tab)"
+platform = "headless-win"
+unit = "us"
+target = 100
+measured = 103.2
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (input/key p95_us_median)"
+
+[[target]]
+id = "input.pointer_to_state"
+section = "7"
+metric = "Pointer event to updated UI state p95 (event and the frame it causes)"
+workload = "headless: form/hover"
+platform = "headless-win"
+unit = "ms"
+target = 0.5
+measured = 0.06955
+confidence = "low"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/hover p95_us_median)"
+
+[[target]]
+id = "input.to_submission"
+section = "7"
+metric = "Input event to render submission p95"
+workload = "headless: pipeline/one-row approximates it with the CPU renderer; GPU submission needs the desktop host"
+platform = "headless-win"
+unit = "ms"
+target = 4
+stretch = 2
+
+[[target]]
+id = "input.photon.144"
+section = "7"
+metric = "Physical input-to-photon latency p95 at 144 Hz"
+workload = "external photodiode or high-speed camera"
+platform = "win-d3d12"
+unit = "ms"
+target = 20
+blocked = "needs external measuring equipment"
+
+[[target]]
+id = "input.photon.240"
+section = "7"
+metric = "Physical input-to-photon latency p95 at 240 Hz"
+workload = "external photodiode or high-speed camera"
+platform = "win-d3d12"
+unit = "ms"
+target = 12
+blocked = "needs external measuring equipment and a 240 Hz display"
+
+# 8. Retained tree and reconciliation -------------------------------------
+
+[[target]]
+id = "reconcile.unchanged.layout"
+section = "8"
+metric = "Layout work in a frame whose declaration changed nothing"
+workload = "headless: form/redeclare layout_us against form/idle (bounds walk only)"
+platform = "headless-win"
+unit = "check"
+target = "pass"
+
+[[target]]
+id = "reconcile.unchanged.paint"
+section = "8"
+metric = "Paint regenerated for unchanged subtrees"
+workload = "headless: form/redeclare paint_nodes"
+platform = "headless-win"
+unit = "count"
+target = 0
+
+[[target]]
+id = "reconcile.unchanged.allocations"
+section = "8"
+metric = "Allocations of a fully unchanged frame (declared, nothing changed)"
+workload = "headless: form/redeclare allocs_mean"
+platform = "headless-win"
+unit = "count"
+target = 0
+measured = 2723
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/redeclare allocs_mean)"
+
+[[target]]
+id = "reconcile.identical.10k"
+section = "8"
+metric = "Identical view reconciliation, 10,000 widgets, p95 (declare and reconcile)"
+workload = "headless: form/redeclare-10000"
+platform = "headless-win"
+unit = "ms"
+target = 0.25
+measured = 20.5
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/redeclare-10000 p95_us_median)"
+
+[[target]]
+id = "reconcile.local.10k"
+section = "8"
+metric = "Localized update in a 10,000-widget tree p95"
+workload = "headless: form/one-row-10000"
+platform = "headless-win"
+unit = "ms"
+target = 0.25
+measured = 20.9
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/one-row-10000 p95_us_median)"
+
+[[target]]
+id = "reconcile.local.100k"
+section = "8"
+metric = "Localized update in a 100,000-widget tree p95"
+workload = "headless: form/one-row-100000"
+platform = "headless-win"
+unit = "ms"
+target = 0.5
+measured = 255.5
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/one-row-100000 p95_us_median)"
+
+[[target]]
+id = "reconcile.full.10k"
+section = "8"
+metric = "Full reconciliation of 10,000 simple nodes p95 (every row's text new)"
+workload = "headless: form/relayout-10000 declare_p95"
+platform = "headless-win"
+unit = "ms"
+target = 3
+measured = 18.91
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/relayout-10000 declare_p95_us)"
+
+[[target]]
+id = "reconcile.bookkeeping"
+section = "8"
+metric = "Incremental invalidation bookkeeping p95"
+workload = "headless: form/hover layout+paint phases (no declaration)"
+platform = "headless-win"
+unit = "ms"
+target = 0.1
+measured = 0.06955
+confidence = "low"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/hover p95_us_median)"
+
+[[target]]
+id = "reconcile.keyed.single"
+section = "8"
+metric = "Keyed insertion or removal of one node p95 (10,000 labels)"
+workload = "headless: list/toggle-child-10000"
+platform = "headless-win"
+unit = "ms"
+target = 0.1
+measured = 13.14
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (list/toggle-child-10000 p95_us_median)"
+
+# 9. Layout ----------------------------------------------------------------
+
+[[target]]
+id = "layout.100"
+section = "9"
+metric = "Layout of 100 simple widgets p95 (layout phase, every text new)"
+workload = "headless: form/relayout-100 layout_p95"
+platform = "headless-win"
+unit = "ms"
+target = 0.1
+measured = 0.013
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/relayout-100 layout_p95_us)"
+
+[[target]]
+id = "layout.1000"
+section = "9"
+metric = "Layout of 1,000 simple widgets p95"
+workload = "headless: form/relayout-1000 layout_p95"
+platform = "headless-win"
+unit = "ms"
+target = 0.5
+measured = 0.0873
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/relayout-1000 layout_p95_us)"
+
+[[target]]
+id = "layout.10000"
+section = "9"
+metric = "Layout of 10,000 simple widgets p95"
+workload = "headless: form/relayout-10000 layout_p95"
+platform = "headless-win"
+unit = "ms"
+target = 3
+measured = 2.792
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/relayout-10000 layout_p95_us)"
+
+[[target]]
+id = "layout.local"
+section = "9"
+metric = "Localized layout update p95"
+workload = "headless: form/one-row layout_p95"
+platform = "headless-win"
+unit = "ms"
+target = 0.25
+measured = 0.0001
+confidence = "low"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/one-row layout_p95_us)"
+notes = "most steps of form/one-row lay nothing out, so its p95 is the timer's resolution"
+
+[[target]]
+id = "layout.cached"
+section = "9"
+metric = "Cached layout reuse overhead p95"
+workload = "headless: form/redeclare layout_p95"
+platform = "headless-win"
+unit = "ms"
+target = 0.05
+measured = 0.0001
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/redeclare layout_p95_us)"
+
+[[target]]
+id = "layout.resize"
+section = "9"
+metric = "Typical workspace resize p95 (whole frame)"
+workload = "headless: form/resize"
+platform = "headless-win"
+unit = "ms"
+target = 2
+measured = 1.367
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/resize p95_us_median)"
+
+# 10. Paint and GPU --------------------------------------------------------
+
+[[target]]
+id = "paint.1000"
+section = "10"
+metric = "Paint generation for 1,000 simple widgets p95 (paint phase)"
+workload = "headless: form/repaint-1000 paint_p95"
+platform = "headless-win"
+unit = "ms"
+target = 0.5
+measured = 0.02185
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/repaint-1000 paint_p95_us)"
+
+[[target]]
+id = "paint.10000"
+section = "10"
+metric = "Paint generation for 10,000 simple widgets p95"
+workload = "headless: form/repaint-10000 paint_p95"
+platform = "headless-win"
+unit = "ms"
+target = 2
+measured = 0.5205
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/repaint-10000 paint_p95_us)"
+
+[[target]]
+id = "paint.local"
+section = "10"
+metric = "Localized paint regeneration p95"
+workload = "headless: form/one-row paint_p95"
+platform = "headless-win"
+unit = "ms"
+target = 0.25
+measured = 0.0132
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/one-row paint_p95_us)"
+
+[[target]]
+id = "gpu.1440p"
+section = "10"
+metric = "Typical UI GPU execution p95 at 2560x1440"
+workload = "GPU timestamp queries; typical workload not yet runnable unattended"
+platform = "win-d3d12"
+unit = "ms"
+target = 2
+
+[[target]]
+id = "gpu.4k"
+section = "10"
+metric = "Typical UI GPU execution p95 at 3840x2160"
+workload = "as gpu.1440p at 4K"
+platform = "win-d3d12"
+unit = "ms"
+target = 4
+blocked = "no 4K display on the reference machine"
+
+[[target]]
+id = "gpu.unchanged_upload"
+section = "10"
+metric = "Bytes uploaded to the GPU for unchanged paint data"
+workload = "GPU renderer with a scene that did not change"
+platform = "win-d3d12"
+unit = "bytes"
+target = 0
+
+# 11. Virtualized tables ---------------------------------------------------
+
+[[target]]
+id = "table.scroll.mean"
+section = "11"
+metric = "1,000,000-row table, steady scrolling, mean"
+workload = "headless: table/scroll (ten rows a frame)"
+platform = "headless-win"
+unit = "ms"
+target = 0.5
+measured = 0.5733
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (table/scroll mean_us_median)"
+
+[[target]]
+id = "table.scroll.p95"
+section = "11"
+metric = "1,000,000-row table, steady scrolling, p95"
+workload = "headless: table/scroll"
+platform = "headless-win"
+unit = "ms"
+target = 1
+measured = 0.5958
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (table/scroll p95_us_median)"
+
+[[target]]
+id = "table.jump.mean"
+section = "11"
+metric = "1,000,000-row table, random viewport jump, mean"
+workload = "headless: table/jump"
+platform = "headless-win"
+unit = "ms"
+target = 0.75
+measured = 0.9132
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (table/jump mean_us_median)"
+
+[[target]]
+id = "table.jump.p95"
+section = "11"
+metric = "1,000,000-row table, random viewport jump, p95"
+workload = "headless: table/jump"
+platform = "headless-win"
+unit = "ms"
+target = 1.5
+measured = 0.9461
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (table/jump p95_us_median)"
+
+[[target]]
+id = "table.cell"
+section = "11"
+metric = "Single visible cell update p95"
+workload = "headless: table/cell"
+platform = "headless-win"
+unit = "ms"
+target = 0.1
+measured = 0.3215
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (table/cell p95_us_median)"
+
+[[target]]
+id = "table.select"
+section = "11"
+metric = "Selection change p95"
+workload = "headless: table/select"
+platform = "headless-win"
+unit = "ms"
+target = 0.25
+measured = 0.4605
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (table/select p95_us_median)"
+
+[[target]]
+id = "table.realized"
+section = "11"
+metric = "Realized rows proportional to the viewport plus bounded overscan"
+workload = "headless: table/scroll and table/jump elements per frame"
+platform = "headless-win"
+unit = "check"
+target = "pass"
+
+# 12. Virtualized trees ----------------------------------------------------
+
+[[target]]
+id = "tree.scroll.mean"
+section = "12"
+metric = "100,000-node tree, steady scrolling, mean"
+workload = "headless: tree/scroll"
+platform = "headless-win"
+unit = "ms"
+target = 0.15
+measured = 0.1983
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (tree/scroll mean_us_median)"
+
+[[target]]
+id = "tree.scroll.p95"
+section = "12"
+metric = "100,000-node tree, steady scrolling, p95"
+workload = "headless: tree/scroll"
+platform = "headless-win"
+unit = "ms"
+target = 0.5
+measured = 0.2062
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (tree/scroll p95_us_median)"
+
+[[target]]
+id = "tree.toggle.mean"
+section = "12"
+metric = "Expand/collapse of a branch, mean"
+workload = "headless: tree/toggle"
+platform = "headless-win"
+unit = "ms"
+target = 2
+stretch = 1
+measured = 5.522
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (tree/toggle mean_us_median)"
+
+[[target]]
+id = "tree.toggle.p95"
+section = "12"
+metric = "Expand/collapse of a branch, p95"
+workload = "headless: tree/toggle"
+platform = "headless-win"
+unit = "ms"
+target = 4
+measured = 5.941
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (tree/toggle p95_us_median)"
+
+[[target]]
+id = "tree.select"
+section = "12"
+metric = "Selection change p95"
+workload = "headless: tree/select"
+platform = "headless-win"
+unit = "ms"
+target = 0.1
+measured = 0.1533
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (tree/select p95_us_median)"
+
+# 13. Text and code editing ------------------------------------------------
+
+[[target]]
+id = "text.type.3mb"
+section = "13"
+metric = "Typing in the 3.2 MB document, mean"
+workload = "headless: editor/type (40,000 lines)"
+platform = "headless-win"
+unit = "us"
+target = 20
+measured = 31.92
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (editor/type mean_us_median)"
+
+[[target]]
+id = "text.type.10mb"
+section = "13"
+metric = "Typing in a 10 MB document, p95"
+workload = "headless: editor/type-10mb"
+platform = "headless-win"
+unit = "ms"
+target = 0.25
+measured = 0.03455
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (editor/type-10mb p95_us_median)"
+
+[[target]]
+id = "text.delete"
+section = "13"
+metric = "Localized deletion p95"
+workload = "headless: editor/type (every other step erases)"
+platform = "headless-win"
+unit = "ms"
+target = 0.25
+measured = 0.03505
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (editor/type p95_us_median)"
+
+[[target]]
+id = "text.cursor"
+section = "13"
+metric = "Cursor movement p95"
+workload = "headless: editor/cursor"
+platform = "headless-win"
+unit = "ms"
+target = 0.1
+measured = 0.03675
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (editor/cursor p95_us_median)"
+
+[[target]]
+id = "text.scroll"
+section = "13"
+metric = "Viewport scrolling p95"
+workload = "headless: editor/scroll"
+platform = "headless-win"
+unit = "ms"
+target = 0.5
+measured = 0.05665
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (editor/scroll p95_us_median)"
+
+[[target]]
+id = "text.select"
+section = "13"
+metric = "Selection update p95"
+workload = "headless: editor/select"
+platform = "headless-win"
+unit = "ms"
+target = 0.1
+measured = 0.05755
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (editor/select p95_us_median)"
+
+[[target]]
+id = "text.visible_layout"
+section = "13"
+metric = "Visible text layout of a wrapped page p95"
+workload = "headless: text/wrap-resize (real shaping)"
+platform = "headless-win"
+unit = "ms"
+target = 1
+measured = 0.0855
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (text/wrap-resize p95_us_median)"
+
+[[target]]
+id = "text.glyph_lookup"
+section = "13"
+metric = "Allocations of a cached shaping lookup"
+workload = "headless: text/shape-warm allocs_max"
+platform = "headless-win"
+unit = "count"
+target = 0
+measured = 100
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (text/shape-warm allocs_max)"
+
+# 14. Animation ------------------------------------------------------------
+
+[[target]]
+id = "animation.400.mean"
+section = "14"
+metric = "400 animated elements, mean"
+workload = "headless: animation/transitions"
+platform = "headless-win"
+unit = "ms"
+target = 0.4
+measured = 0.06063
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (animation/transitions mean_us_median)"
+
+[[target]]
+id = "animation.400.p95"
+section = "14"
+metric = "400 animated elements, p95"
+workload = "headless: animation/transitions"
+platform = "headless-win"
+unit = "ms"
+target = 0.8
+measured = 0.05895
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (animation/transitions p95_us_median)"
+
+[[target]]
+id = "animation.1000"
+section = "14"
+metric = "1,000 animated elements, p95"
+workload = "headless: animation/transitions-1000"
+platform = "headless-win"
+unit = "ms"
+target = 2
+measured = 0.1032
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (animation/transitions-1000 p95_us_median)"
+
+[[target]]
+id = "animation.10000"
+section = "14"
+metric = "10,000 animated elements, p95"
+workload = "headless: animation/transitions-10000"
+platform = "headless-win"
+unit = "ms"
+target = 6
+measured = 2.75
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (animation/transitions-10000 p95_us_median)"
+
+[[target]]
+id = "animation.allocations"
+section = "14"
+metric = "Allocations per frame of a fixed animation workload (frames that do not declare)"
+workload = "headless: animation/transitions allocs per non-declaring frame (raw rows)"
+platform = "headless-win"
+unit = "count"
+target = 0
+
+# 15. Allocation -----------------------------------------------------------
+
+[[target]]
+id = "alloc.scroll"
+section = "15"
+metric = "Allocations per frame of steady wheel scrolling (nothing declared)"
+workload = "headless: form/scroll allocs_mean"
+platform = "headless-win"
+unit = "count"
+target = 0
+measured = 161.4
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/scroll allocs_mean)"
+
+[[target]]
+id = "alloc.incremental.count"
+section = "15"
+metric = "Allocations of a typical incremental update"
+workload = "headless: form/one-row allocs_mean"
+platform = "headless-win"
+unit = "count"
+target = 10
+measured = 2729
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/one-row allocs_mean)"
+
+[[target]]
+id = "alloc.incremental.bytes"
+section = "15"
+metric = "Bytes allocated by a typical incremental update"
+workload = "headless: form/one-row bytes_mean"
+platform = "headless-win"
+unit = "bytes"
+target = 4096
+measured = 55136
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/one-row bytes_mean)"
+
+[[target]]
+id = "alloc.hover"
+section = "15"
+metric = "Allocations of a hover change (no declaration)"
+workload = "headless: form/hover allocs_mean"
+platform = "headless-win"
+unit = "count"
+target = 0
+measured = 20.67
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (form/hover allocs_mean)"
+
+# 17. Multi-window and workspace ------------------------------------------
+
+[[target]]
+id = "windows.ten.idle"
+section = "17"
+metric = "Ten simple windows idle: CPU percent of one core"
+workload = "performance/minimal --windows 10, 60 s idle"
+platform = "win-d3d12"
+unit = "percent"
+target = 0.1
+
+[[target]]
+id = "windows.tab_switch"
+section = "17"
+metric = "Tab switch UI processing p95"
+workload = "headless: tabs/switch"
+platform = "headless-win"
+unit = "ms"
+target = 1
+measured = 0.3596
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (tabs/switch p95_us_median)"
+
+[[target]]
+id = "windows.panel_resize"
+section = "17"
+metric = "Panel resize UI processing p95"
+workload = "headless: split/resize"
+platform = "headless-win"
+unit = "ms"
+target = 2
+measured = 0.3318
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (split/resize p95_us_median)"
+
+[[target]]
+id = "windows.docking"
+section = "17"
+metric = "Docking operation UI processing p95"
+workload = "headless docking scenario, not yet written"
+platform = "headless-win"
+unit = "ms"
+target = 4
+
+# 18. Software renderer ----------------------------------------------------
+
+[[target]]
+id = "software.local_repaint"
+section = "18"
+metric = "Localized repaint p95 (one row damaged, 1200x800)"
+workload = "headless: render-cpu/damage"
+platform = "headless-win"
+unit = "ms"
+target = 2
+measured = 0.09765
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (render-cpu/damage p95_us_median)"
+
+[[target]]
+id = "software.full.1080p"
+section = "18"
+metric = "Full typical software frame p95 at 1920x1080"
+workload = "headless: render-cpu/full is 1200x800; a 1080p variant is needed"
+platform = "headless-win"
+unit = "ms"
+target = 16.67
+stretch = 8.33
+
+# 19. Binary size ----------------------------------------------------------
+
+[[target]]
+id = "size.gpu"
+section = "19"
+metric = "Stripped release executable, GPU-enabled (default features)"
+workload = "performance/minimal, cargo build --release"
+platform = "win-d3d12"
+unit = "MB"
+target = 10
+stretch = 7
+
+[[target]]
+id = "size.software"
+section = "19"
+metric = "Stripped release executable, software renderer only"
+workload = "performance/minimal without wgpu"
+platform = "win-cpu"
+unit = "MB"
+target = 5
+stretch = 3
+notes = "no build without wgpu exists: the desktop feature always includes it"
+
+# 20. Long-running stability -----------------------------------------------
+
+[[target]]
+id = "stability.growth"
+section = "20"
+metric = "Post-warm-up live memory growth"
+workload = "1 h smoke stress: performance/minimal --stress"
+platform = "win-d3d12"
+unit = "MiB"
+target = 1
+notes = "MiB per hour"
+
+[[target]]
+id = "stability.headless.growth"
+section = "20"
+metric = "Heap growth over the sampled steps of every headless scenario"
+workload = "headless: heap_growth of every scenario after warm-up"
+platform = "headless-win"
+unit = "bytes"
+target = 0
+measured = 657385385
+confidence = "medium"
+source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary-baseline.csv (heap_growth_max of every scenario)"
+notes = "bounded caches may grow once; repeated growth is a leak. The largest is form/relayout-shaped: TextSystem keeps every shaped text until a renderer calls retain, and the profile runner has no renderer; the next is text/wrap-resize, the same cache"

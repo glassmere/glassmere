@@ -20,21 +20,39 @@ cargo run -p glassmere-bench --profile profiling --bin profile -- --list
 | `form/repaint` | Every row a new colour: paint as well. |
 | `form/relayout` | Every row a new text: measure and layout as well. |
 | `form/one-row` | The text of one row changes, as most frames of an application go. |
+| `form/redeclare-100`, `form/redeclare-1000`, `form/redeclare-10000` | `form/redeclare` with 25, 250 or 2,500 rows (100, 1,000 or 10,000 widgets): how a step grows with the tree. |
+| `form/relayout-100`, `form/relayout-1000`, `form/relayout-10000` | `form/relayout` at the same three sizes. |
+| `form/repaint-1000`, `form/repaint-10000` | `form/repaint` with 1,000 or 10,000 widgets. |
+| `form/one-row-10000`, `form/one-row-100000` | `form/one-row` with 10,000 or 100,000 widgets. |
 | `form/resize` | The window a different width every frame. |
 | `form/hover` | The pointer moves to another widget: a hit test and the repaint of a few nodes, with no declaration and no layout. |
 | `form/scroll` | The wheel scrolls the form: every box moves, nothing is declared. |
 | `form/interact` | A checkbox clicked, a field focused, typed in and erased, Tab, a button. |
+| `input/pointer-move` | The pointer moves to another widget of the form and no frame follows: the event alone. |
+| `input/key` | Tab moves the focus to the next widget of the form and no frame follows: the event alone. |
 | `controls/redeclare` | A settings page of 100 rows of a label, a switch, three radio buttons, a progress bar, a spinner and a closed collapsible section, declared again with only the heading changed. |
 | `controls/hover` | The pointer moves to the next part of a row, then of the next row: a hit test and the repaint of a few nodes. |
 | `controls/interact` | A switch clicked, a radio button clicked, ArrowDown in the radio buttons, Enter on a section header, Tab. |
 | `form/relayout-shaped` | `form/relayout` with real text shaping in place of the monospace measurer. |
 | `combo/navigate` | A combo box opened, three arrow keys, Enter, and a frame after. |
 | `animation/transitions` | 400 cells easing to a colour that changes every twentieth frame. |
+| `animation/transitions-1000`, `animation/transitions-10000` | `animation/transitions` with 1,000 or 10,000 cells. |
 | `table/scroll` | A grid of 1,000,000 rows scrolled ten rows. |
+| `table/jump` | The grid of 1,000,000 rows jumps to a pseudo-random row each frame. |
+| `table/select` | ArrowDown moves the selection to the next row of the grid, and a frame follows. |
+| `table/cell` | The text of one visible cell of the grid changes. |
 | `tree/scroll` | A tree of 100,000 expanded nodes scrolled ten rows. |
+| `tree/toggle` | The first branch of the tree of 100,000 nodes collapsed, then expanded. |
+| `tree/select` | ArrowDown moves the selection to the next node of the tree, and a frame follows. |
 | `editor/type` | A character typed into a 40,000-line document, or erased from it. |
+| `editor/type-10mb` | `editor/type` in a document of 125,000 lines, 10,013,890 bytes. |
+| `editor/cursor` | ArrowDown moves the caret a line down in the 40,000-line document, and Ctrl+Home takes it back to the top after 10,000 lines. |
+| `editor/select` | Shift+ArrowDown extends the selection by a line in the same document, and it starts again at the top after 1,000 lines. |
+| `editor/scroll` | The wheel scrolls the same document down sixteen notches, then back up. |
 | `text/wrap-resize` | 40 wrapped paragraphs in a window dragged narrower and wider, with real shaping. |
 | `list/toggle-child-1000`, `list/toggle-child-10000` | One keyed child added to, then removed from, a list of 1,000 or 10,000 labels in columns of a hundred: reconcile of one node. |
+| `tabs/switch` | A click on the next of ten tabs, each over a page of 100 widgets of its own: that page is declared and the one before it dropped. |
+| `split/resize` | The divider between two panes of 100 widgets each dragged 8 pixels a frame, right and back. |
 | `render-cpu/full` | The CPU renderer painting the whole form at 1200 by 800. |
 | `render-cpu/damage` | The same scene with one row damaged. |
 | `render-cpu/photo-cold` | A 3 MP photo drawn at thumbnail size by a renderer that has not seen it: the filtering on the render thread. |
@@ -87,6 +105,14 @@ To profile an application instead of a scenario, add this profile to the applica
 [profile.profiling]
 inherits = "release"
 debug = "line-tables-only"
+```
+
+## Each step timed alone
+
+`--samples N` times each of N steps on its own, after `--warmup N` steps (32 unless given), and prints one line of `name=value` fields: the mean, p50, p90, p95, p99, p99.9 (with 1,000 samples or more) and maximum of a step, the allocations and bytes a step made, the mean and p95 of each phase, the element counts of the last frame, and the heap the scenario holds after building and after the warm-up. `--raw FILE` also writes every step as a CSV row. `performance/headless.py` runs every scenario this way in fresh processes, in a shuffled order, and compares two builds; [the benchmark methodology](../performance/BENCHMARK_METHODOLOGY.md) says how its numbers are read.
+
+```sh
+target/profiling/profile table/jump --samples 1000
 ```
 
 ## Counting instead of timing
