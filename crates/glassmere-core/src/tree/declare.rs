@@ -50,8 +50,10 @@ impl super::Declaration {
     }
 
     /// Lets go of what the view did not take: it declared fewer text fields
-    /// or check boxes than the reconcile before it replaced.
+    /// or check boxes, or created fewer containers, than the reconcile before
+    /// it replaced.
     pub(super) fn drop_spares(&mut self) {
+        self.vector_spare.get_mut().clear();
         self.text_spare.get_mut().clear();
         self.check_spare.get_mut().clear();
     }
@@ -73,12 +75,32 @@ impl Context {
     }
 
     /// An empty vector for the children of `parent`: the one its children
-    /// were last declared in, when it has been declared before.
+    /// were last declared in, when it has been declared before, else one a
+    /// node that was removed left.
     pub(crate) fn take_spare(&self, parent: Option<NodeId>) -> Vec<Element> {
-        parent
-            .and_then(|id| self.nodes.get(&id))
-            .map(|node| node.spare.take())
-            .unwrap_or_default()
+        match parent.and_then(|id| self.nodes.get(&id)) {
+            Some(node) => node.spare.take(),
+            None => self
+                .declaration
+                .vector_spare
+                .borrow_mut()
+                .pop_front()
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Keeps the vector of a node that is being removed, which `give_spare`
+    /// already let go of if it had room for over four times what it held,
+    /// for a node that is created. The caps are those of the vectors a
+    /// row of a table or a node of a tree has, not of a list's, and a
+    /// declaration lets go of what it did not take.
+    pub(super) fn keep_spare(&mut self, vector: Vec<Element>) {
+        const KEEP: usize = 512;
+        const LARGEST: usize = 64;
+        let spare = self.declaration.vector_spare.get_mut();
+        if vector.capacity() > 0 && vector.capacity() <= LARGEST && spare.len() < KEEP {
+            spare.push_back(vector);
+        }
     }
 
     /// Keeps the emptied vector the children of `parent` were declared in

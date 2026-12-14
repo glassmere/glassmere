@@ -345,6 +345,10 @@ struct Declaration {
     /// replaced, in the order it met them, which is the order the next
     /// declaration writes its own in.
     text_spare: core::cell::RefCell<alloc::collections::VecDeque<(String, String)>>,
+    /// The emptied vectors the children of each node the last reconcile
+    /// removed were declared in, in the order it met them, which is the order
+    /// the next declaration creates containers in.
+    vector_spare: core::cell::RefCell<alloc::collections::VecDeque<Vec<Element>>>,
     /// The boxes of the check boxes the last reconcile replaced.
     check_spare: core::cell::RefCell<Vec<Box<dyn crate::widget_kind::WidgetKind>>>,
     /// The emptied tables of the scopes that told many siblings apart.

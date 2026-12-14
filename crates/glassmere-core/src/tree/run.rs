@@ -1271,6 +1271,7 @@ impl Context {
         }
         self.add_damage(self.painted_area(&node));
         self.forget_transformed(id);
+        self.keep_spare(node.spare.take());
         for child in node.children {
             self.remove(child);
         }
