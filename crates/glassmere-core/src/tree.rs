@@ -233,6 +233,13 @@ struct PaintState {
     /// when nothing else holds it. A node is cached by its `paint_cache` alone;
     /// what is here is not, and is never looked at to tell.
     spare_chunks: crate::collections::FastMap<NodeId, Rc<PaintChunk>>,
+    /// The chunks of the nodes removed since the last paint, for nodes that
+    /// have none of their own to be written over, so that a list that shows
+    /// other rows paints them into what the rows it no longer shows left. A
+    /// node's comes after its children's, so the first taken is a row's,
+    /// which lets go of the chunks of its children for the children of the
+    /// row painted into it.
+    loose_chunks: Vec<Rc<PaintChunk>>,
     pending_damage: Vec<Rect>,
     damage: Vec<Rect>,
     /// Where each node painted with a transform was drawn: its box moved by
@@ -264,6 +271,7 @@ impl Default for PaintState {
             scene: Scene::default(),
             assembly: 1,
             spare_chunks: HashMap::default(),
+            loose_chunks: Vec::new(),
             pending_damage: Vec::new(),
             damage: Vec::new(),
             transformed: HashMap::default(),

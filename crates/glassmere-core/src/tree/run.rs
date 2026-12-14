@@ -480,6 +480,7 @@ impl Context {
         // The chunks that nothing was written over, a removed node's among
         // them, are let go.
         self.paint.spare_chunks.clear();
+        self.paint.loose_chunks.clear();
         let mut over = Scene {
             size,
             primitives: Vec::new(),
@@ -1275,6 +1276,7 @@ impl Context {
         for child in node.children {
             self.remove(child);
         }
+        self.keep_chunk(node.paint_cache);
         self.layout.remove(node.layout_id).expect(TAFFY_NODE);
         if let Some(slot) = node.handler {
             self.dispatch.freed_handlers.push(slot);

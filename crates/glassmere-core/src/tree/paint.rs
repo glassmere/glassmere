@@ -189,6 +189,17 @@ impl Context {
         self.pending |= Dirty::PAINT;
     }
 
+    /// Keeps the chunk of a node that is being removed for a node that is
+    /// painted without one, up to as many as the rows of a long table leave.
+    pub(super) fn keep_chunk(&mut self, chunk: Option<Rc<PaintChunk>>) {
+        const KEEP: usize = 1024;
+        if let Some(chunk) = chunk
+            && self.paint.loose_chunks.len() < KEEP
+        {
+            self.paint.loose_chunks.push(chunk);
+        }
+    }
+
     pub(super) fn paint(&mut self, id: NodeId) -> Rc<PaintChunk> {
         if let Some(chunk) = &self.nodes[&id].paint_cache {
             self.stats.paint_cache_hits += 1;
@@ -200,7 +211,7 @@ impl Context {
         // What the chunk of this node was before its paint was invalidated.
         // The new chunk is written over it when nothing else holds it, which
         // saves the allocations of the chunk, its primitives and its text.
-        let mut spare = self.paint.spare_chunks.remove(&id);
+        let spare = self.paint.spare_chunks.remove(&id);
         // A child of a tab strip is drawn only where the strip shows tabs,
         // which stops short of a pinned panel menu.
         let node = &self.nodes[&id];
@@ -224,6 +235,7 @@ impl Context {
         let frame = self.image_frame(id);
         let crate::animation::Shown { radius, .. } = shown;
         self.note_layer(id, layer);
+        let mut spare = spare.or_else(|| self.paint.loose_chunks.pop());
         let (mut primitives, text) = match spare.as_mut().and_then(Rc::get_mut) {
             Some(old) => old.take_room(),
             None => {
