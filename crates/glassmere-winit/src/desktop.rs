@@ -12,6 +12,7 @@ mod attach;
 mod drag;
 mod hosting;
 mod inspector;
+mod startup_show;
 
 pub(crate) use hosting::run_app;
 
@@ -27,6 +28,7 @@ use drag::{Crossing, PointerNews};
 use glassmere_core::Event;
 use hosting::Hosting;
 use inspector::InspectorLink;
+use startup_show::StartupShow;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 use winit::{
     application::ApplicationHandler,
@@ -239,7 +241,15 @@ impl Desktop {
     ) -> bool {
         options.graphics = self.graphics.clone();
         let owner = owner.filter(|owner| self.windows.contains_key(owner));
-        match self.attach(event_loop, &options, owner) {
+        // What the program that started this one asked of how the first window
+        // is shown; the windows the application opens later are not what it
+        // asked about.
+        let startup = if self.opened {
+            StartupShow::default()
+        } else {
+            StartupShow::requested()
+        };
+        match self.attach(event_loop, &options, owner, startup) {
             Ok(state) => {
                 let mut app = Application::new(
                     options,
@@ -281,6 +291,12 @@ impl Desktop {
                         self.window_failed(event_loop, key, error);
                         return false;
                     }
+                }
+                // Shown by now, with the system's frame or without it.
+                if startup.minimized
+                    && let Some(state) = &app.state
+                {
+                    state.window.set_minimized(true);
                 }
                 self.windows.insert(key, app);
                 if let Some(owner) = owner {
@@ -514,7 +530,7 @@ impl ApplicationHandler<UserEvent> for Desktop {
             .map(|(key, app)| (*key, app.options.clone()))
             .collect();
         for (key, options) in restore {
-            match self.attach(event_loop, &options, None) {
+            match self.attach(event_loop, &options, None, StartupShow::default()) {
                 Ok(state) => self.windows.get_mut(&key).unwrap().state = Some(state),
                 Err(error) => {
                     self.window_failed(event_loop, key, error);
