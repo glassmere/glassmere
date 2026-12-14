@@ -31,8 +31,12 @@ use windows_sys::Win32::{
         Dwm::DwmExtendFrameIntoClientArea,
         Gdi::{COLOR_WINDOW, GetSysColor, ScreenToClient},
     },
-    System::Registry::{
-        HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW, RegSetKeyValueW,
+    System::{
+        Registry::{
+            HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
+            RegSetKeyValueW,
+        },
+        Threading::{GetStartupInfoW, STARTF_USESHOWWINDOW, STARTUPINFOW},
     },
     UI::Controls::MARGINS,
     UI::{
@@ -208,6 +212,24 @@ pub fn text_scale() -> Option<f32> {
         )
     } == ERROR_SUCCESS;
     (read && (100..=225).contains(&percent)).then(|| percent as f32 / 100.0)
+}
+
+/// How the program that started this one asked for its first window to be
+/// shown, as an `SW_*` value (`SW_SHOWMINNOACTIVE` for a shortcut set to run
+/// minimized, say), or `None` when it asked for nothing. A window library
+/// that creates and shows its windows itself does not read it, so the host
+/// does.
+#[must_use]
+pub fn startup_show_command() -> Option<i32> {
+    let mut info = STARTUPINFOW {
+        cb: size_of::<STARTUPINFOW>() as u32,
+        ..STARTUPINFOW::default()
+    };
+    // SAFETY: `GetStartupInfoW` writes one `STARTUPINFOW` through the pointer;
+    // `info` is one, with `cb` set, and outlives the call. The string pointers
+    // it fills in are not read.
+    unsafe { GetStartupInfoW(&raw mut info) };
+    (info.dwFlags & STARTF_USESHOWWINDOW != 0).then(|| i32::from(info.wShowWindow))
 }
 
 /// Lets any process bring its window to the front while this one is in
