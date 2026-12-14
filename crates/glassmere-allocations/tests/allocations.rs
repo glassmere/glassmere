@@ -10,7 +10,7 @@ use glassmere_scene::{Color, Point, Size};
 use glassmere_widgets::UiWidgets;
 use std::time::Duration;
 
-use glassmere_allocations::{Counting, allocations};
+use glassmere_allocations::{Counting, allocated_bytes, allocations, live_bytes};
 
 #[global_allocator]
 static GLOBAL: Counting = Counting;
@@ -1028,4 +1028,78 @@ fn rereading_an_unchanged_rich_editor_allocates_a_fraction_of_the_first_read() {
         third * 2 < first,
         "the first read allocated {first} times and the one after a letter {third}"
     );
+}
+
+/// A container of one row beside a list of `rows` rows: two branches of very
+/// different sizes, so that a vector of elements handed to another container
+/// than the one that filled it shows.
+struct Lopsided {
+    rows: usize,
+}
+
+impl App for Lopsided {
+    type Message = Msg;
+
+    fn update(&mut self, _: Msg, _: &mut Effects<'_, Msg>) {}
+
+    fn view(&self, ui: &mut Ui<'_, Msg>) {
+        ui.keyed("side", |ui| {
+            ui.column(Style::default(), |ui| {
+                ui.row(Style::default(), |ui| {
+                    ui.label("side");
+                });
+            });
+        });
+        ui.keyed("list", |ui| {
+            ui.column(Style::default(), |ui| {
+                for index in 0..self.rows {
+                    ui.keyed(index.to_string(), |ui| {
+                        ui.row(Style::default(), |ui| {
+                            ui.label("name");
+                        });
+                    });
+                }
+            });
+        });
+    }
+}
+
+/// The bytes a declaration of `running` asks for when nothing has changed.
+fn declared_bytes<A: App>(running: &mut Running<A>) -> usize {
+    running.driver.invalidate();
+    let before = allocated_bytes();
+    running.frame();
+    allocated_bytes() - before
+}
+
+// A container declares its children into the vector it filled in the last
+// declaration, however many containers there are. One element is about a
+// kilobyte, so a row whose vector was allocated again would ask for four.
+#[test]
+fn a_row_declared_again_asks_for_the_same_bytes_among_100_rows_and_2000() {
+    const FEW: usize = 100;
+    const MANY: usize = 2000;
+    // The name of a row, the texts of its four labels, the copy of the ids
+    // of its children and its place in the copy of its parent's.
+    const PER_ROW: usize = 128;
+    let bytes = |count| declared_bytes(&mut Running::new(Rows { count, wide: true }));
+    let (few, many) = (bytes(FEW), bytes(MANY));
+    assert!(
+        many - few <= (MANY - FEW) * PER_ROW,
+        "{FEW} rows asked for {few} bytes in a declaration and {MANY} rows for {many}"
+    );
+}
+
+// The vector goes back to the container that filled it, not to another one
+// that would have to grow it: the first declaration after the warm-up asks
+// for what every later one does, and none of them leaves more behind.
+#[test]
+fn a_small_container_beside_a_big_one_does_not_take_its_vector() {
+    let mut running = Running::new(Lopsided { rows: 300 });
+    let live = live_bytes();
+    let first = declared_bytes(&mut running);
+    for _ in 0..8 {
+        assert_eq!(declared_bytes(&mut running), first);
+    }
+    assert_eq!(live_bytes(), live);
 }

@@ -19,25 +19,27 @@ impl Context {
         self.declaration.awaiting.contains(&id)
     }
 
-    /// An empty element vector, reusing one from an earlier frame when
-    /// there is one.
-    pub(crate) fn take_spare(&self) -> Vec<Element> {
-        self.declaration
-            .spare
-            .borrow_mut()
-            .pop()
+    /// An empty vector for the children of `parent`: the one its children
+    /// were last declared in, when it has been declared before.
+    pub(crate) fn take_spare(&self, parent: Option<NodeId>) -> Vec<Element> {
+        parent
+            .and_then(|id| self.nodes.get(&id))
+            .map(|node| node.spare.take())
             .unwrap_or_default()
     }
 
-    /// Keeps an emptied vector for the next declaration. The cap is well
-    /// above any real declaration's depth and breadth, so this holds on to
-    /// nothing that matters.
-    pub(crate) fn give_spare(&self, mut vector: Vec<Element>) {
-        const KEEP: usize = 512;
-        let mut spare = self.declaration.spare.borrow_mut();
-        if spare.len() < KEEP && vector.capacity() > 0 {
+    /// Keeps the emptied vector the children of `parent` were declared in
+    /// for its next declaration, which then allocates none. One with room
+    /// for more than four times what it held is let go: a container that
+    /// was once far larger does not keep that room, and one that fills its
+    /// own vector never has that much to spare.
+    pub(crate) fn give_spare(&self, parent: NodeId, mut vector: Vec<Element>) {
+        if vector.capacity() > 0
+            && vector.capacity() <= 4 * vector.len()
+            && let Some(node) = self.nodes.get(&parent)
+        {
             vector.clear();
-            spare.push(vector);
+            node.spare.set(vector);
         }
     }
 

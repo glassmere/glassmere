@@ -73,7 +73,7 @@ impl Context {
             parent: Some(self.root),
             pending_key: None,
             clicks: &mut clicks,
-            elements: self.take_spare(),
+            elements: self.take_spare(Some(self.root)),
             keys: crate::ui::Keys::default(),
             declared: None,
             sites: crate::ui::Sites::default(),
@@ -610,7 +610,7 @@ impl Context {
                 }
             }
         }
-        self.give_spare(elements);
+        self.give_spare(parent, elements);
         let unmatched = self.unmatched_children(available, &old_children, matched_in_place, total);
         for id in unmatched {
             // A dock panel another parent claimed is no longer a child here.

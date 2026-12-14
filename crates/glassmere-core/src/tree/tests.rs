@@ -1177,6 +1177,46 @@ fn the_lists_kept_for_copying_children_hold_nothing_whatever_the_frames_were() {
     }
 }
 
+// A node keeps the vector its children were declared in, and lets go of one
+// that is mostly empty; a node that is gone takes its vector with it. So a
+// declaration far larger than the ones around it leaves no room behind.
+#[test]
+fn the_vectors_of_a_huge_declaration_are_not_kept_once_a_small_one_follows() {
+    fn rows(ui: &mut Ui<'_>, count: usize) {
+        for at in 0..count {
+            ui.keyed(format!("row{at}"), |ui| {
+                ui.row(Style::default(), |ui| {
+                    ui.label("a label");
+                });
+            });
+        }
+    }
+    /// The elements the kept vectors have room for.
+    fn room(context: &Context) -> usize {
+        let capacity = |node: &Node| {
+            let spare = node.spare.take();
+            let capacity = spare.capacity();
+            assert!(spare.is_empty());
+            node.spare.set(spare);
+            capacity
+        };
+        context.nodes.values().map(capacity).sum()
+    }
+    let mut context = Context::new();
+    frame(&mut context, |ui| rows(ui, 20));
+    frame(&mut context, |ui| rows(ui, 20));
+    let small = room(&context);
+    assert!((40..=4 * 40).contains(&small), "{small}");
+    frame(&mut context, |ui| rows(ui, 2000));
+    assert!(room(&context) >= 4000);
+    // The vector that held 2000 rows is let go by the declaration that puts
+    // 20 in it, and the next one makes its own.
+    frame(&mut context, |ui| rows(ui, 20));
+    assert!(room(&context) < small);
+    frame(&mut context, |ui| rows(ui, 20));
+    assert_eq!(room(&context), small);
+}
+
 #[test]
 fn what_the_side_tables_keep_for_a_node_goes_when_a_declaration_removes_the_node() {
     use crate::collection::{FilterTimer, GridNode, ListAnchor};

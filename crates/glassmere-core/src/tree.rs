@@ -325,10 +325,6 @@ struct Declaration {
     declared_bytes: core::cell::Cell<usize>,
     /// Font families the declaration named, for the host to check.
     families: core::cell::RefCell<alloc::collections::BTreeSet<String>>,
-    /// Element vectors from earlier declarations, waiting to be filled
-    /// again. A declaration is thrown away every frame; the memory it used
-    /// does not have to be.
-    spare: core::cell::RefCell<Vec<Vec<Element>>>,
     /// Emptied lists of node ids, which placing the children of a node copies
     /// them into.
     id_spare: Vec<Vec<NodeId>>,
