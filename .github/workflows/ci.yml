@@ -17,6 +17,11 @@ env:
   # The toolchain of the jobs that run clippy, rustfmt and rustdoc with `-D warnings`, so that
   # a new stable release cannot turn them red on its own. Bump it on purpose.
   RUST_STABLE: 1.100.1
+  # A repository keeps 10 GB of caches, and a run reads those of its own branch, of the branch
+  # its pull request targets and of `main`. What a pull request saves, only its own next run
+  # can read, and it pushes out what every other run reads. So only a run on a branch saves a
+  # cache, and a pull request reads what `main` and the release branches left.
+  SAVE_CACHE: ${{ github.event_name != 'pull_request' }}
   LINUX_DEV_PACKAGES: >-
     libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
     libx11-dev libxcursor-dev libxi-dev libxrandr-dev
@@ -37,11 +42,13 @@ jobs:
         with:
           toolchain: ${{ env.RUST_STABLE }}
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-
+      # Needs no build, so it fails before the cache is restored.
       - name: Formatting
         if: runner.os == 'Linux'
         run: cargo fmt --all -- --check
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ env.SAVE_CACHE }}
 
       # Windowing and fonts. The `platform` feature needs no system library
       # on Linux: dialogs go through the desktop portal, and notifications
@@ -153,6 +160,8 @@ jobs:
         with:
           toolchain: ${{ env.RUST_STABLE }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ env.SAVE_CACHE }}
       - name: Linux packages
         run: |
           sudo apt-get update
@@ -171,6 +180,8 @@ jobs:
           # Must match rust-version in Cargo.toml's [workspace.package].
           toolchain: '1.92'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ env.SAVE_CACHE }}
       - name: Linux packages
         run: |
           sudo apt-get update
@@ -193,6 +204,8 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ env.SAVE_CACHE }}
       - run: cargo test --release -p glassmere-core -p glassmere-widgets -p glassmere-markup -p glassmere-testing -p glassmere-image -p glassmere-devtools --locked
 
   # The GPU tests are ignored because they need an adapter; Mesa's software
@@ -208,6 +221,8 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ env.SAVE_CACHE }}
       - name: Linux packages
         run: |
           sudo apt-get update
@@ -262,6 +277,8 @@ jobs:
           toolchain: ${{ env.RUST_STABLE }}
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ env.SAVE_CACHE }}
       - name: Linux packages
         run: |
           sudo apt-get update
