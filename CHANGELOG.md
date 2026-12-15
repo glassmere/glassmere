@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A widget declared again as it was allocates less: a scope of more than eight widgets reuses its key table, reconciling a container no longer copies its child list, an unchanged text input keeps its value and placeholder strings, a check box reuses its box, and a switch, radio button or collapsible header keeps one copy of its label. An unchanged form row makes 6 allocations instead of 9.
 - `TreeModel::set_expanded` works out only the rows under the item it opens or closes, not the visible order of the whole tree: collapsing a branch of a 100,000-node tree takes 94% fewer instructions.
 - A node keeps whether its text is one line, found when the text is set and only if it differs from the one it had, and the search tests sixteen bytes at a time. Every walk over the nodes used to look through every text for a line break one character after the other: a window of 40 wrapped paragraphs dragged narrower and wider takes 36% fewer instructions a frame, a form of 300 rows declared again 4%.
+- `MonospaceMeasurer` measures a line of ASCII that does not wrap by its length, without splitting it into graphemes: a table jumping to a random row in a headless run takes 7% fewer instructions.
 
 ### Fixed
 
