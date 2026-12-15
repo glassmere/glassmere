@@ -586,10 +586,6 @@ impl Context {
                 }
                 None => {
                     created_here += 1;
-                    let element = core::mem::replace(
-                        element,
-                        Element::new(WidgetKey::Named(String::new()), Kind::Column),
-                    );
                     self.create_node(parent, element, resolved, measurer)
                 }
             };
@@ -798,11 +794,6 @@ impl Context {
                 self.diagnostic.layout_cause.get_or_insert(id);
             }
         }
-        if !style_same {
-            self.pending |= Dirty::STYLE | Dirty::PAINT;
-            // What it cuts is worked out by the bounds walk.
-            self.paint.geometry_dirty |= node.style.unclipped != element.style.unclipped;
-        }
         if node.enabled != element.enabled {
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
         }
@@ -828,11 +819,19 @@ impl Context {
         // are read until then (the children by the anchor's layout style);
         // nothing reads the others again. A None over a None is not written:
         // the move would copy a whole widget or control to leave everything
-        // as it was.
+        // as it was. Nor is a style that is the same, which is half a
+        // kilobyte copied twice for every node of every frame: the one
+        // declared holds nothing the node's does not, so it goes with the
+        // elements and nothing is dropped for the last time there.
         node.text = core::mem::take(&mut element.text);
-        self.census.z_count -= usize::from(node.style.z_index != 0);
-        self.census.z_count += usize::from(element.style.z_index != 0);
-        node.style = core::mem::take(&mut element.style);
+        if !style_same {
+            self.pending |= Dirty::STYLE | Dirty::PAINT;
+            // What it cuts is worked out by the bounds walk.
+            self.paint.geometry_dirty |= node.style.unclipped != element.style.unclipped;
+            self.census.z_count -= usize::from(node.style.z_index != 0);
+            self.census.z_count += usize::from(element.style.z_index != 0);
+            node.style = core::mem::take(&mut element.style);
+        }
         node.resolved = resolved;
         node.tooltip = element.tooltip.take();
         if node.field.is_some() || element.field.is_some() {
@@ -840,7 +839,7 @@ impl Context {
         }
         node.enabled = element.enabled;
         if node.custom.is_some() || element.custom.is_some() {
-            node.custom = element.custom.take();
+            node.hold_custom(element.custom.take());
         }
         if let Control::Collection { offset, .. }
         | Control::TextArea {
@@ -917,7 +916,7 @@ impl Context {
             || !style_same
             || !resolved_same
             || node.enabled != element.enabled
-            || node.custom != element.custom
+            || node.custom.as_deref() != element.custom.as_ref()
             // The error outline is painted from it.
             || !field_same
             || !control_same;
@@ -978,7 +977,7 @@ impl Context {
             }
             self.pending |= Dirty::TEXT | Dirty::PAINT | Dirty::ACCESSIBILITY;
         }
-        if node.custom != element.custom {
+        if node.custom.as_deref() != element.custom.as_ref() {
             if let Some(widget) = &element.custom
                 && self.layout.get_node_context(node.layout_id)
                     != Some(&Measurement::fixed(widget.size))
@@ -1001,17 +1000,19 @@ impl Context {
         (style_same, paint_changed)
     }
 
-    /// Creates the node for an element declared for the first time.
-    /// Returns its identity and the element's children. Only a declaration
-    /// does this: see `Preparing::valid`.
+    /// Creates the node for an element declared for the first time, taking
+    /// out of the element what the node keeps: the element is a kilobyte,
+    /// and is not moved to be taken apart. Returns the node's identity and
+    /// the element's children. Only a declaration does this: see
+    /// `Preparing::valid`.
     fn create_node(
         &mut self,
         parent: NodeId,
-        element: Element,
+        element: &mut Element,
         resolved: ResolvedText,
         measurer: &mut impl TextMeasurer,
     ) -> (NodeId, Vec<Element>) {
-        let layout_id = self.new_leaf(&element, &resolved, measurer);
+        let layout_id = self.new_leaf(element, &resolved, measurer);
         let id = NodeId(self.next_id);
         self.next_id = self
             .next_id
@@ -1028,53 +1029,44 @@ impl Context {
         {
             self.census.reveal_tabs.push(id);
         }
-        let editor = new_editor(&element);
+        let editor = new_editor(element);
         let editable = editor.is_some();
-        self.count_created(&element);
-        self.nodes.insert(
-            id,
-            Node {
-                anim: animation_state::NodeAnim::entering(element.style.enter.as_deref().copied()),
-                observed: core::cell::Cell::new(
-                    element.seq != 0
-                        && self
-                            .declaration
-                            .observed_new
-                            .borrow()
-                            .contains(&element.seq),
-                ),
-                text: element.text,
-                enabled: element.enabled,
-                scroll: ScrollState {
-                    offset: if let Control::Collection { offset, .. } = element.control {
-                        offset
-                    } else {
-                        0.0
-                    },
-                    maximum: 0.0,
-                    ..ScrollState::default()
-                },
-                custom: element.custom,
-                editor,
-                control: element.control,
-                changed_frame: self.frame,
-                scope: matches!(
-                    element.kind,
-                    Kind::FocusScope | Kind::Dialog | Kind::Popover
-                )
-                .then(|| Box::new(ScopeState::default())),
-                tooltip: element.tooltip,
-                field: element.field,
-                ..Node::new(
-                    element.key,
-                    element.kind,
-                    Some(parent),
-                    element.style,
-                    layout_id,
-                    resolved,
-                )
-            },
+        self.count_created(element);
+        let mut node = Node::new(
+            core::mem::replace(&mut element.key, WidgetKey::Named(String::new())),
+            element.kind,
+            Some(parent),
+            core::mem::take(&mut element.style),
+            layout_id,
+            resolved,
         );
+        node.anim = animation_state::NodeAnim::entering(node.style.enter.as_deref().copied());
+        node.observed.set(
+            element.seq != 0
+                && self
+                    .declaration
+                    .observed_new
+                    .borrow()
+                    .contains(&element.seq),
+        );
+        node.text = core::mem::take(&mut element.text);
+        node.enabled = element.enabled;
+        if let Control::Collection { offset, .. } = element.control {
+            node.scroll.offset = offset;
+        }
+        node.custom = element.custom.take().map(Box::new);
+        node.editor = editor;
+        node.control = core::mem::take(&mut element.control);
+        node.changed_frame = self.frame;
+        if matches!(
+            element.kind,
+            Kind::FocusScope | Kind::Dialog | Kind::Popover
+        ) {
+            node.scope = Some(Box::new(ScopeState::default()));
+        }
+        node.tooltip = element.tooltip.take();
+        node.field = element.field.take();
+        self.nodes.insert(id, node);
         if editable {
             self.census.editable.insert(id);
         }
@@ -1097,7 +1089,7 @@ impl Context {
         self.declaration.attach_bound(id, node, element.seq);
         self.stats.created += 1;
         self.pending |= Dirty::all();
-        (id, element.children)
+        (id, core::mem::take(&mut element.children))
     }
 
     /// A leaf in the layout for a new node, measured as its element says.
