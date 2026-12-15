@@ -70,6 +70,10 @@ pub(super) struct Node {
     /// The text this label follows, and the version of it last shown. Set
     /// only by a declaration; `Context::refresh_bound` is what reads it.
     pub(super) bound: Option<Box<Bound>>,
+    /// For a collection's row whose model gave it a revision: the hash of
+    /// everything its last declaration read, which the next one compares its
+    /// own with to leave the row as it is. Zero for any other node.
+    pub(super) row: u64,
     /// The emptied vector this node's children were last declared in. A
     /// declaration is thrown away every frame; the memory it used does not
     /// have to be, and it goes when the node does. A cell because `Ui` only
@@ -119,6 +123,7 @@ impl Node {
             observed: core::cell::Cell::new(false),
             observing: core::cell::Cell::new(false),
             bound: None,
+            row: 0,
             spare: core::cell::Cell::default(),
             control: Control::None,
             editor: None,

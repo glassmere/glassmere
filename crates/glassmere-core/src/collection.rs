@@ -123,6 +123,23 @@ pub trait ListModel {
     fn icon(&self, _index: usize) -> Option<crate::Icon> {
         None
     }
+    /// A number that differs whenever anything this model answers for row
+    /// `index` does: its label, icon, depth and disclosure, and for a
+    /// [`GridModel`] its cells. A counter the model raises with each change
+    /// to the row will do, and so will a hash of what the row shows.
+    ///
+    /// With `Some`, [`Ui::virtual_list`](crate::Ui::virtual_list),
+    /// [`Ui::tree_view`](crate::Ui::tree_view) and
+    /// [`Ui::data_grid`](crate::Ui::data_grid) keep a row they already show
+    /// for as long as the number stays the same, and ask the model about it
+    /// again only when it moves. Selection, the grid's cell cursor, editing,
+    /// the columns and the theme are the widget's own and are followed either
+    /// way. A row whose number stays when its content changes keeps showing
+    /// the old content. `None`, the default, declares every row on every
+    /// frame. [`TreeModel`] answers with a hash of the row.
+    fn row_revision(&self, _index: usize) -> Option<u64> {
+        None
+    }
 }
 
 /// Heights of the rows that are not [`VirtualListOptions::row_height`],
@@ -799,6 +816,23 @@ impl ListModel for TreeModel {
     }
     fn row_heights(&self) -> Option<&RowHeights> {
         (!self.heights.is_empty()).then_some(&self.row_heights)
+    }
+    /// A hash of what the row shows, so a tree built again from the same
+    /// items keeps its rows too.
+    fn row_revision(&self, index: usize) -> Option<u64> {
+        use core::hash::{Hash, Hasher};
+        let node = self.row(index);
+        let mut hasher = crate::collections::StableHasher::new();
+        (&node.item.label, node.depth, self.expanded(index)).hash(&mut hasher);
+        if let Some(icon) = &node.item.icon {
+            let tint = match icon.tint_mode() {
+                crate::ImageTint::None => (0, [0; 4]),
+                crate::ImageTint::Foreground => (1, [0; 4]),
+                crate::ImageTint::Color(color) => (2, [color.0, color.1, color.2, color.3]),
+            };
+            (icon.image().id(), icon.image().is_smooth(), tint).hash(&mut hasher);
+        }
+        Some(hasher.finish())
     }
 }
 

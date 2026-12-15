@@ -19,6 +19,14 @@ impl<Msg: 'static> Ui<'_, Msg> {
     /// Declares the rows of a collection. The caller gives the collection its
     /// handler right after, with `set_handler(rows_handler(..))`, since that
     /// applies to the element declared last.
+    ///
+    /// `seen` answers, for an item and whether it is selected, with a hash of
+    /// everything `row` reads for it apart from the model, the index and the
+    /// selection, or with `None` when that cannot be told, as for a closure
+    /// of the application's. A row with a hash, of a model that gives it a
+    /// [revision](ListModel::row_revision), is not declared again while
+    /// neither moves.
+    #[expect(clippy::too_many_arguments, reason = "one declaration, three callers")]
     pub(super) fn rows<M: ListModel>(
         &mut self,
         key: WidgetKey,
@@ -26,6 +34,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
         state: &ListState,
         options: VirtualListOptions,
         kind: CollectionKind,
+        seen: impl Fn(crate::ItemId, bool) -> Option<u64>,
         row: impl FnMut(&mut Ui<'_, Msg>, &M, usize, bool),
     ) -> Nav {
         let mut options = options;
@@ -131,7 +140,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
             geometry,
             pages,
         };
-        self.rows_body(key, model, window, options, kind, row);
+        self.rows_body(key, model, window, options, kind, seen, row);
         nav
     }
 
@@ -143,6 +152,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
         window: Window<'_>,
         options: VirtualListOptions,
         kind: CollectionKind,
+        seen: impl Fn(crate::ItemId, bool) -> Option<u64>,
         mut row: impl FnMut(&mut Ui<'_, Msg>, &M, usize, bool),
     ) {
         let count = model.len();
@@ -174,12 +184,42 @@ impl<Msg: 'static> Ui<'_, Msg> {
             for index in window.realized.clone() {
                 let item = model.item_id(index);
                 let is_selected = selected == Some(item);
+                let key = WidgetKey::named(ui.context.name_of(format_args!("item-{}", item.0)));
+                let height = window.geometry.height(index);
+                // Everything the row is declared from, or zero when the
+                // model or the caller cannot say. The colours are the
+                // theme's, and a new theme forgets every row's hash.
+                let hash = match (model.row_revision(index), seen(item, is_selected)) {
+                    (Some(revision), Some(seen)) => {
+                        use core::hash::{Hash, Hasher};
+                        let mut hasher = crate::collections::StableHasher::new();
+                        (revision, seen, index, count, is_selected, ui.enabled).hash(&mut hasher);
+                        height.to_bits().hash(&mut hasher);
+                        // Never the zero that stands for no hash.
+                        hasher.finish() | 1
+                    }
+                    _ => 0,
+                };
+                // Input waiting inside the row has to reach the widget that
+                // owns it, as in `Ui::memo`.
+                if hash != 0
+                    && let Some(id) = ui.context.child(ui.parent, &key, Kind::CollectionRow)
+                    && ui.context.row_hash(id) == hash
+                    && !ui.context.awaits_declaration(id)
+                {
+                    ui.push(Element {
+                        control: Control::Memo(hash),
+                        ..Element::new(key, Kind::CollectionRow)
+                    });
+                    ui.context.count_skipped();
+                    continue;
+                }
                 ui.group(
-                    WidgetKey::named(ui.context.name_of(format_args!("item-{}", item.0))),
+                    key,
                     Kind::CollectionRow,
                     Style {
                         width: Length::Percent(1.0),
-                        height: Length::Px(window.geometry.height(index)),
+                        height: Length::Px(height),
                         gap: 0.0,
                         background: Some(if is_selected {
                             selection
@@ -227,6 +267,11 @@ impl<Msg: 'static> Ui<'_, Msg> {
                     depth: model.depth(index),
                     expanded: model.expanded(index),
                 });
+                if hash != 0
+                    && let Some(seq) = ui.declared().map(|element| element.seq)
+                {
+                    ui.context.note_row(seq, hash);
+                }
             }
             ui.spacer_at(
                 "$after",

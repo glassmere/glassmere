@@ -391,6 +391,9 @@ struct Declaration {
     /// Elements declared with a text source this frame, with the version of
     /// it they were declared at, in the order they were declared.
     bound_new: core::cell::RefCell<Vec<DeclaredBound>>,
+    /// The rows declared with a hash of what they read, by sequence number,
+    /// in the order they were declared.
+    rows_new: core::cell::RefCell<Vec<(u32, u64)>>,
     /// The nodes that follow a text source.
     bound_nodes: Vec<NodeId>,
     /// The dock being declared or reconciled, whose panels are found by id

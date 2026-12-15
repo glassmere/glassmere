@@ -111,6 +111,18 @@ impl ColumnPlan {
         }
     }
 
+    /// A hash of everything [`spread`] reads to lay a line `height` high.
+    pub(super) fn line(&self, height: f32) -> u64 {
+        use core::hash::{Hash, Hasher};
+        let mut hasher = crate::collections::StableHasher::new();
+        for (position, column, width) in self.frozen.iter().chain(&self.realized) {
+            (position, column, width.to_bits()).hash(&mut hasher);
+        }
+        (self.frozen.len(), height.to_bits()).hash(&mut hasher);
+        (self.view.to_bits(), self.strip_x.to_bits()).hash(&mut hasher);
+        hasher.finish()
+    }
+
     pub(super) fn bar_height(&self) -> f32 {
         if self.scrolling > self.view { 6.0 } else { 0.0 }
     }

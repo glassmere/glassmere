@@ -90,6 +90,16 @@ impl Context {
         }
     }
 
+    /// The hash the row `id` was last declared with, or zero.
+    pub(crate) fn row_hash(&self, id: NodeId) -> u64 {
+        self.nodes.get(&id).map_or(0, |node| node.row)
+    }
+
+    /// The row just declared as element `seq` read what `hash` covers.
+    pub(crate) fn note_row(&self, seq: u32, hash: u64) {
+        self.declaration.rows_new.borrow_mut().push((seq, hash));
+    }
+
     /// Whether anything in the subtree has input waiting to be applied. Kept
     /// as a set of ancestors so that asking is a lookup, not a walk.
     pub(crate) fn awaits_declaration(&self, id: NodeId) -> bool {

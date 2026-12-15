@@ -72,17 +72,30 @@ impl<Msg: 'static> Ui<'_, Msg> {
         options: VirtualListOptions,
         on: impl Fn(GridMsg) -> Msg + 'static,
     ) {
-        self.virtual_list_with(model, state, options, on, |ui, model, index, _| {
-            ui.label_at(
-                "label",
-                model.label(index),
-                Style {
-                    width: Length::Percent(1.0),
-                    padding: 6.0,
-                    ..Style::default()
-                },
-            );
-        });
+        let key = self.next_key();
+        // The row reads nothing but the model, so one the model says is
+        // unchanged can be kept.
+        let (kind, seen) = (CollectionKind::List, Some(0));
+        self.collection(
+            key,
+            model,
+            state,
+            options,
+            on,
+            kind,
+            seen,
+            |ui, model, index, _| {
+                ui.label_at(
+                    "label",
+                    model.label(index),
+                    Style {
+                        width: Length::Percent(1.0),
+                        padding: 6.0,
+                        ..Style::default()
+                    },
+                );
+            },
+        );
     }
 
     /// [`virtual_list`](Self::virtual_list) with the content of a row
@@ -102,8 +115,36 @@ impl<Msg: 'static> Ui<'_, Msg> {
         row: impl FnMut(&mut Ui<'_, Msg>, &M, usize, bool),
     ) {
         let key = self.next_key();
+        // ponytail: a closure of the application's can read anything, so its
+        // rows are declared every frame; `Ui::memo` inside it is what skips.
+        self.collection(
+            key,
+            model,
+            state,
+            options,
+            on,
+            CollectionKind::List,
+            None,
+            row,
+        );
+    }
+
+    /// A list or a tree: its rows, then its handler. `seen` is what `row`
+    /// reads apart from the model, as [`Ui::rows`] takes it for each row.
+    #[expect(clippy::too_many_arguments, reason = "one declaration, four callers")]
+    fn collection<M: ListModel>(
+        &mut self,
+        key: WidgetKey,
+        model: &M,
+        state: &ListState,
+        options: VirtualListOptions,
+        on: impl Fn(GridMsg) -> Msg + 'static,
+        kind: CollectionKind,
+        seen: Option<u64>,
+        row: impl FnMut(&mut Ui<'_, Msg>, &M, usize, bool),
+    ) {
         let on: Rc<dyn Fn(GridMsg) -> Msg> = Rc::new(on);
-        let nav = self.rows(key, model, state, options, CollectionKind::List, row);
+        let nav = self.rows(key, model, state, options, kind, |_, _| seen, row);
         self.set_handler(rows_handler(on, nav));
     }
 
@@ -122,84 +163,97 @@ impl<Msg: 'static> Ui<'_, Msg> {
         options: VirtualListOptions,
         on: impl Fn(GridMsg) -> Msg + 'static,
     ) {
-        self.tree_view_with(model, state, options, on, |ui, model, index, _| {
-            // A file has no mark, so one at the top level starts where a
-            // folder's mark does rather than under a folder's name.
-            let prefix = match model.expanded(index) {
-                Some(true) => Some("▾"),
-                Some(false) => Some(super::controls::forward_mark(ui.context.direction())),
-                None => None,
-            };
-            let Some(icon) = model.icon(index) else {
-                let label = model.label(index);
-                ui.label_at(
-                    "label",
-                    match prefix {
-                        Some(prefix) => format!("{prefix}  {label}"),
-                        None => label,
-                    },
-                    Style {
-                        width: Length::Percent(1.0),
-                        padding: 6.0,
-                        ..Style::default()
-                    },
-                );
-                return;
-            };
-            // The mark, the picture, then the text, which still names the
-            // row: the picture is left out of the accessibility tree.
-            ui.row_at(
-                "$icon-row",
-                Style {
-                    width: Length::Percent(1.0),
-                    gap: 0.0,
-                    align_items: crate::Align::Center,
-                    ..Style::default()
-                },
-                |ui| {
-                    if let Some(prefix) = prefix {
-                        ui.label_at(
-                            "mark",
-                            format!("{prefix}  "),
-                            Style {
-                                padding: 6.0,
-                                ..Style::default()
-                            },
-                        );
-                    } else {
-                        // The mark's padding: the picture starts where a
-                        // folder's mark is drawn.
-                        ui.spacer_at(
-                            "mark",
-                            Style {
-                                width: Length::Px(6.0),
-                                ..Style::default()
-                            },
-                        );
-                    }
-                    ui.image(
-                        icon.image(),
-                        crate::ImageOptions::default()
-                            .tint(icon.tint_mode())
-                            .style(Style {
-                                width: Length::Px(crate::ui::ICON),
-                                height: Length::Px(crate::ui::ICON),
-                                shrink: 0.0,
-                                ..Style::default()
-                            }),
-                    );
+        let key = self.next_key();
+        // Besides the model the row reads the window's direction, and a
+        // change of that forgets every row's hash.
+        let (kind, seen) = (CollectionKind::Tree, Some(0));
+        self.collection(
+            key,
+            model,
+            state,
+            options,
+            on,
+            kind,
+            seen,
+            |ui, model, index, _| {
+                // A file has no mark, so one at the top level starts where a
+                // folder's mark does rather than under a folder's name.
+                let prefix = match model.expanded(index) {
+                    Some(true) => Some("▾"),
+                    Some(false) => Some(super::controls::forward_mark(ui.context.direction())),
+                    None => None,
+                };
+                let Some(icon) = model.icon(index) else {
+                    let label = model.label(index);
                     ui.label_at(
                         "label",
-                        model.label(index),
+                        match prefix {
+                            Some(prefix) => format!("{prefix}  {label}"),
+                            None => label,
+                        },
                         Style {
-                            grow: 1.0,
+                            width: Length::Percent(1.0),
                             padding: 6.0,
                             ..Style::default()
                         },
                     );
-                },
-            );
-        });
+                    return;
+                };
+                // The mark, the picture, then the text, which still names the
+                // row: the picture is left out of the accessibility tree.
+                ui.row_at(
+                    "$icon-row",
+                    Style {
+                        width: Length::Percent(1.0),
+                        gap: 0.0,
+                        align_items: crate::Align::Center,
+                        ..Style::default()
+                    },
+                    |ui| {
+                        if let Some(prefix) = prefix {
+                            ui.label_at(
+                                "mark",
+                                format!("{prefix}  "),
+                                Style {
+                                    padding: 6.0,
+                                    ..Style::default()
+                                },
+                            );
+                        } else {
+                            // The mark's padding: the picture starts where a
+                            // folder's mark is drawn.
+                            ui.spacer_at(
+                                "mark",
+                                Style {
+                                    width: Length::Px(6.0),
+                                    ..Style::default()
+                                },
+                            );
+                        }
+                        ui.image(
+                            icon.image(),
+                            crate::ImageOptions::default()
+                                .tint(icon.tint_mode())
+                                .style(Style {
+                                    width: Length::Px(crate::ui::ICON),
+                                    height: Length::Px(crate::ui::ICON),
+                                    shrink: 0.0,
+                                    ..Style::default()
+                                }),
+                        );
+                        ui.label_at(
+                            "label",
+                            model.label(index),
+                            Style {
+                                grow: 1.0,
+                                padding: 6.0,
+                                ..Style::default()
+                            },
+                        );
+                    },
+                );
+            },
+        );
     }
 
     /// [`tree_view`](Self::tree_view) with the content of a row
@@ -219,8 +273,15 @@ impl<Msg: 'static> Ui<'_, Msg> {
         row: impl FnMut(&mut Ui<'_, Msg>, &M, usize, bool),
     ) {
         let key = self.next_key();
-        let on: Rc<dyn Fn(GridMsg) -> Msg> = Rc::new(on);
-        let nav = self.rows(key, model, state, options, CollectionKind::Tree, row);
-        self.set_handler(rows_handler(on, nav));
+        self.collection(
+            key,
+            model,
+            state,
+            options,
+            on,
+            CollectionKind::Tree,
+            None,
+            row,
+        );
     }
 }

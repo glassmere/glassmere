@@ -119,6 +119,7 @@ impl Context {
         self.declaration.observed_new.borrow_mut().clear();
         self.declaration.placed.get_mut().clear();
         self.declaration.bound_new.borrow_mut().clear();
+        self.declaration.rows_new.borrow_mut().clear();
         self.refresh_bound(measurer);
         self.stats.skipped = self.declaration.skipped.get();
         self.after_reconcile(focus);
@@ -144,6 +145,7 @@ impl Context {
         self.declaration.observed_new.borrow_mut().clear();
         self.declaration.placed.get_mut().clear();
         self.declaration.bound_new.borrow_mut().clear();
+        self.declaration.rows_new.borrow_mut().clear();
         self.redeclare.view_stale = false;
         self.redeclare.view_stale_handled = false;
         self.redeclare.reading_scroll.set(false);
@@ -589,8 +591,31 @@ impl Context {
                     && matches!(element.control, Control::Memo(hash)
                         if self.memo_hash(id) == Some(hash))
             });
+            // A row whose declaration read what its last one did arrives as
+            // its key and that hash, and its node keeps all it has. The text
+            // style it inherits is the one thing a declaration cannot compare:
+            // a row that is kept under another one is declared in full by
+            // the next frame, which is asked for.
+            let row = element.kind == Kind::CollectionRow;
+            let key_alone = row && matches!(element.control, Control::Memo(_));
+            let same_row = match (&element.control, existing) {
+                (Control::Memo(hash), Some(id)) if row => {
+                    let node = live_mut(&mut self.nodes, id);
+                    if node.row != *hash || node.resolved != resolved {
+                        node.row = 0;
+                        self.host.redraw_requested = true;
+                    }
+                    true
+                }
+                _ => false,
+            };
             let handler = element.handler;
+            let seq = element.seq;
             let (id, grandchildren) = match existing {
+                Some(id) if same_row => {
+                    self.stats.reused += 1;
+                    (id, Vec::new())
+                }
                 Some(id) => {
                     self.stats.reused += 1;
                     (id, self.update_node(id, element, resolved, measurer))
@@ -600,10 +625,21 @@ impl Context {
                     self.create_node(parent, element, resolved, measurer)
                 }
             };
-            if handler.is_some() || self.nodes[&id].handler.is_some() {
+            if row && !same_row {
+                let rows = self.declaration.rows_new.get_mut();
+                // Declared in order, so the sequence numbers only rise.
+                let hash = rows
+                    .binary_search_by_key(&seq, |(seq, _)| *seq)
+                    .map_or(0, |at| rows[at].1);
+                live_mut(&mut self.nodes, id).row = hash;
+                // A key alone always has the node it was compared with; one
+                // that did not would show an empty row until it is declared.
+                self.host.redraw_requested |= key_alone;
+            }
+            if !same_row && (handler.is_some() || self.nodes[&id].handler.is_some()) {
                 self.dispatch.handler_moves.push((id, handler));
             }
-            if !kept {
+            if !kept && !same_row {
                 self.reconcile(id, grandchildren, measurer);
             }
             match &mut children {

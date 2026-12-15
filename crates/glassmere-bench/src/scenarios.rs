@@ -423,6 +423,28 @@ fn applications() -> Vec<Scenario> {
             },
         },
         Scenario {
+            name: "table/scroll-unrevised",
+            about: "table/scroll with a model that gives no row revisions: every row declared",
+            build: || {
+                let mut row = 0;
+                frames(Table::unrevised(), MonospaceMeasurer, move |run| {
+                    row = (row + 10) % (ROWS - 100);
+                    run.frame([TableMsg::Reveal(row)]);
+                })
+            },
+        },
+        Scenario {
+            name: "tree/scroll-unrevised",
+            about: "tree/scroll with a model that gives no row revisions: every row declared",
+            build: || {
+                let mut row = 0;
+                frames(Outline::unrevised(), MonospaceMeasurer, move |run| {
+                    row = (row + 10) % (NODES - 100);
+                    run.frame([OutlineMsg::Reveal(row)]);
+                })
+            },
+        },
+        Scenario {
             name: "editor/type",
             about: "a character typed into a 40,000-line document, or erased from it",
             build: || typing(40_000),

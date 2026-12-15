@@ -298,6 +298,20 @@ impl<Msg: 'static> Ui<'_, Msg> {
         // Set by the editor in its cell, applied after the rows are declared:
         // a choice was picked, or the keyboard left the cell.
         let (mut picked, mut left) = (false, false);
+        // What a row is declared from besides the model: the columns and the
+        // row height for every row, the cell cursor for the selected one. The
+        // row being edited is declared every frame.
+        let (cursor, editing) = (grid.cursor, grid.edit.as_ref().map(|edit| edit.item));
+        let line = plan.line(options.row_height);
+        let seen = move |item, is_selected: bool| {
+            (editing != Some(item)).then(|| {
+                line ^ if is_selected {
+                    (cursor as u64 + 1) << 1 | u64::from(rows_focused)
+                } else {
+                    0
+                }
+            })
+        };
         self.group(
             key,
             Kind::Column,
@@ -350,6 +364,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
                         ..options.clone()
                     },
                     CollectionKind::Grid,
+                    seen,
                     |ui, model, index, is_selected| {
                         let item = model.item_id(index);
                         spread(
