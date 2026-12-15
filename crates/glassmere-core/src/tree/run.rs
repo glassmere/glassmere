@@ -778,20 +778,13 @@ impl Context {
         let text_leaf = element.kind.text_leaf(&element.control);
         let anchors = (!element.children.is_empty() || !node.children.is_empty()) && text_leaf;
         // A text that gains or loses a line break is held to its box or not.
-        // A text that is the same has the same lines, and comparing two texts
-        // costs less than looking through one for a break.
-        let one_line = if node.text == element.text {
-            node.one_line
-        } else {
-            ellipsis::one_line(&element.text)
-        };
-        let lines_changed = text_leaf && one_line != node.one_line;
+        let lines_changed = node.update_one_line(&element.text) && text_leaf;
         if !style_same || anchors || lines_changed || node.resolved.direction != resolved.direction
         {
             let mut layout_style = layout_style(
                 &element.style,
                 element.kind,
-                text_leaf && one_line,
+                text_leaf && node.one_line,
                 resolved.direction,
             );
             if let Some(measurement) = self.layout.get_node_context(node.layout_id) {
@@ -835,7 +828,6 @@ impl Context {
         // declared holds nothing the node's does not, so it goes with the
         // elements and nothing is dropped for the last time there.
         node.text = core::mem::take(&mut element.text);
-        node.one_line = one_line;
         if !style_same {
             self.pending |= Dirty::STYLE | Dirty::PAINT;
             // What it cuts is worked out by the bounds walk.
