@@ -583,11 +583,7 @@ impl Context {
             return;
         }
         self.focus_control(id);
-        if let Some(editor) = self
-            .nodes
-            .get_mut(&id)
-            .and_then(|node| node.editor.as_mut())
-        {
+        if let Some(editor) = self.editor_mut(id) {
             editor.apply(TextEdit::SelectAll);
         }
     }

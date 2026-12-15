@@ -81,7 +81,19 @@ fn fit(
 }
 
 impl Context {
-    pub(super) fn prepare_ellipsis(&mut self, ids: &[NodeId], measurer: &mut impl TextMeasurer) {
+    /// Cuts the lines of `ids` that no longer fit their boxes. With `due`
+    /// false the caller knows that no width, text or style of theirs has
+    /// changed since they were last cut, and none is looked at; a debug build
+    /// looks at them all the same and holds the caller to it.
+    pub(super) fn prepare_ellipsis(
+        &mut self,
+        ids: &[NodeId],
+        measurer: &mut impl TextMeasurer,
+        due: bool,
+    ) {
+        if !due && !cfg!(debug_assertions) {
+            return;
+        }
         for &id in ids {
             let Some(node) = self.nodes.get(&id) else {
                 continue;
@@ -93,6 +105,10 @@ impl Context {
             }) {
                 continue;
             }
+            debug_assert!(
+                due,
+                "a line's room, text or style changed without `ellipses_due`"
+            );
             let shown = fit(&node.text, &style, available, measurer);
             let node = live_mut(&mut self.nodes, id);
             let before = node.ellipsis.as_ref().and_then(|done| done.shown.clone());

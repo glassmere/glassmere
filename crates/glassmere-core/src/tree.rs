@@ -305,6 +305,19 @@ struct Census {
     editable: crate::collections::FastSet<NodeId>,
     /// The nodes `prepare_controls` found last frame, kept for their room.
     preparing: Preparing,
+    /// A box has changed width since `prepare_controls` last ran, so the
+    /// lines cut and the editors shaped to a width are due again. The bounds
+    /// walk sets it; whatever else gives a node a width must too. Short of a
+    /// declaration, nothing but this and the two below has them done again.
+    resized: bool,
+    /// A text leaf's text or widget was changed outside a declaration since
+    /// `prepare_controls` last cut the lines that end with an ellipsis.
+    /// Whatever does that must set it.
+    ellipses_due: bool,
+    /// An editor was changed outside a declaration since `prepare_controls`
+    /// last prepared the editors, or that left one of them with more to do.
+    /// Whatever changes an editor must set it, as `Context::editor_mut` does.
+    editors_due: bool,
     /// Tabs that became selected in this declaration; layout scrolls their
     /// strips to show them.
     reveal_tabs: Vec<NodeId>,

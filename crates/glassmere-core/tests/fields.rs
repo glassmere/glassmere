@@ -3,8 +3,8 @@ mod support;
 use glassmere_core::MonospaceMeasurer;
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Action, Autocomplete, Context, Event, Key, Length, Modifiers, NodeId, NumberOptions, Role,
-    Style, TextEdit, TextInput, TextMove, Ui, suggest,
+    Action, App, AppDriver, Autocomplete, Context, Effects, Event, Key, Length, Modifiers, NodeId,
+    NumberOptions, Role, Style, TextEdit, TextInput, TextMove, Ui, suggest,
 };
 use glassmere_scene::{Point, Primitive, Size, TextMeasurer};
 use std::time::Duration;
@@ -114,6 +114,54 @@ fn typing_commits_on_enter_and_on_blur_and_text_that_is_no_number_reverts() {
     app.state_mut().value = 30.0;
     app.frame();
     assert_eq!((app.state().value, text(&app).as_str()), (30.0, "30"));
+}
+
+/// A number field in an app whose view reads nothing that a message changes,
+/// so input that sends nothing declares nothing.
+struct Steady;
+
+impl App for Steady {
+    type Message = f64;
+
+    fn update(&mut self, _: f64, _: &mut Effects<'_, f64>) {}
+
+    fn view(&self, ui: &mut Ui<'_, f64>) {
+        ui.keyed("amount", |ui| {
+            ui.number_input("Amount", 10.0, NumberOptions::default(), |value| value);
+        });
+    }
+
+    fn view_state(&self) -> Option<u64> {
+        Some(0)
+    }
+}
+
+#[test]
+fn a_draft_that_reverts_without_a_declaration_is_shaped_as_the_number_again() {
+    let (mut driver, mut context) = (AppDriver::new(|| true), Context::new());
+    let mut frame =
+        |context: &mut Context| driver.frame(&mut Steady, context, ROOT, &mut MonospaceMeasurer);
+    frame(&mut context);
+    let field = context.find(&["amount", "$field"]).unwrap();
+    context.action(field, Action::Focus);
+    frame(&mut context);
+    frame(&mut context);
+    let caret = context.ime_cursor_rect().unwrap();
+
+    // A draft far wider than the field scrolls it to keep the caret in view,
+    // and the field has settled by the second frame.
+    retype(&mut context, &"x".repeat(200));
+    frame(&mut context);
+    frame(&mut context);
+    assert_ne!(context.ime_cursor_rect().unwrap(), caret);
+
+    // Nothing is sent, so nothing is declared, and the caret is back at the
+    // end of "10" in a field that no longer scrolls.
+    key(&mut context, Key::Enter);
+    let stats = frame(&mut context);
+    assert!(!stats.declared && stats.messages == 0);
+    assert_eq!(context.node(field).unwrap().value.unwrap(), "10");
+    assert_eq!(context.ime_cursor_rect().unwrap(), caret);
 }
 
 #[test]

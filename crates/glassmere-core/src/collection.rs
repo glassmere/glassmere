@@ -576,7 +576,7 @@ pub struct TreeModel {
     /// Where each item is in `nodes`.
     places: HashMap<ItemId, usize>,
     /// Where each visible row is in `nodes`, first row to last, so ascending.
-    // ponytail: a toggle moves the rows after it, 8 bytes each, which is the
+    // A toggle moves the rows after it, 8 bytes each, which is the
     // one cost left that grows with the tree. A Fenwick tree of visible
     // counts over `nodes` has no such move and makes every row lookup
     // O(log n).

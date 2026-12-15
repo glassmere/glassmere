@@ -473,6 +473,7 @@ impl Context {
         }
         if let Some(editor) = &mut node.editor {
             editor.synchronize(&shown);
+            self.census.editors_due = true;
         }
         self.invalidate_paint(id);
         self.pending |= Dirty::ACCESSIBILITY;
