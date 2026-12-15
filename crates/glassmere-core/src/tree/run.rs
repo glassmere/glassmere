@@ -316,7 +316,7 @@ impl Context {
             && let Some(target) = self
                 .nodes
                 .get(&parent.unwrap_or(self.root))
-                .and_then(|node| node.children_by_key.get(&key))
+                .and_then(|node| node.child_by_key(&self.nodes, &key))
                 .copied()
             && self.nodes[&target].focusable()
         {
@@ -1156,13 +1156,9 @@ impl Context {
         self.layout
             .set_children(self.nodes[&parent].layout_id, &layout_children)
             .expect(TAFFY_NODE);
-        let children_by_key = children
-            .iter()
-            .map(|id| (self.nodes[id].key.clone(), *id))
-            .collect();
         let node = live_mut(&mut self.nodes, parent);
         node.children = children;
-        node.children_by_key = children_by_key;
+        node.children_by_key = core::cell::OnceCell::new();
         self.invalidate_paint(parent);
         self.pending |= Dirty::TREE | Dirty::LAYOUT | Dirty::PAINT | Dirty::ACCESSIBILITY;
     }

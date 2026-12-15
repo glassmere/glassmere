@@ -104,9 +104,18 @@ fn children_are_kept_removed_and_created_as_a_list_of_keys_says() {
                 "round {round}"
             );
             assert_eq!(
-                context.nodes[&context.root].children_by_key[&node.key],
-                now[at]
+                context.nodes[&context.root].child_by_key(&context.nodes, &node.key),
+                Some(&now[at])
             );
+            // Where it is declared is only where to look first.
+            let element = Element::new(node.key.clone(), node.kind);
+            for place in [at, at + 1, 0] {
+                assert_eq!(
+                    context.child_of(Some(context.root), &element, place),
+                    Some(now[at]),
+                    "round {round}"
+                );
+            }
             match declared.iter().position(|old| old == &next[at]) {
                 Some(old) => {
                     assert_eq!(now[at], ids[old], "{key} was made again in round {round}");

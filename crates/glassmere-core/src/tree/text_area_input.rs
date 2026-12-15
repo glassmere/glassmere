@@ -232,8 +232,7 @@ impl Context {
             let node = self.nodes.get(&id)?;
             if node.kind == Kind::CodeEditor {
                 return node
-                    .children_by_key
-                    .get(&WidgetKey::Named("$area".into()))
+                    .child_by_key(&self.nodes, &WidgetKey::Named("$area".into()))
                     .copied();
             }
             next = node.parent;
@@ -571,7 +570,10 @@ impl Context {
             .into_iter()
             .try_fold(self.nodes.get(&area)?.parent?, |id, key| {
                 let key = WidgetKey::Named(key.into());
-                self.nodes.get(&id)?.children_by_key.get(&key).copied()
+                self.nodes
+                    .get(&id)?
+                    .child_by_key(&self.nodes, &key)
+                    .copied()
             })
     }
 

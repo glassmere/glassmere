@@ -256,9 +256,7 @@ impl Context {
     pub fn find(&self, path: &[&str]) -> Option<NodeId> {
         let mut id = self.root;
         for key in path {
-            id = *self.nodes[&id]
-                .children_by_key
-                .get(&WidgetKey::Named((*key).into()))?;
+            id = *self.nodes[&id].child_by_key(&self.nodes, &WidgetKey::Named((*key).into()))?;
         }
         Some(id)
     }

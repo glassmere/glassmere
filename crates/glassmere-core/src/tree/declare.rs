@@ -234,7 +234,7 @@ impl Context {
                 .panels
                 .get(&self.declaration.dock.get()?)?
                 .get(panel)?,
-            _ => *self.nodes.get(&parent?)?.children_by_key.get(key)?,
+            _ => *self.nodes.get(&parent?)?.child_by_key(&self.nodes, key)?,
         })
     }
 
@@ -250,10 +250,30 @@ impl Context {
 
     /// The node that declaring `element` again would keep: [`Context::child`]
     /// for its key and kind, and for a `Kind::Widget` one that holds the same
-    /// type of widget.
-    pub(crate) fn child_of(&self, parent: Option<NodeId>, element: &Element) -> Option<NodeId> {
-        self.child_by_key(parent, &element.key)
-            .filter(|id| self.nodes[id].matches(element))
+    /// type of widget. `place` is where among its siblings the element is
+    /// declared: a child is nearly always where it was last time, and there
+    /// its key is compared and not hashed, and the parent needs no table of
+    /// its children's keys. A panel is where its dock put it, not where it
+    /// is declared.
+    pub(crate) fn child_of(
+        &self,
+        parent: Option<NodeId>,
+        element: &Element,
+        place: usize,
+    ) -> Option<NodeId> {
+        let in_place = parent
+            .filter(|_| !matches!(element.key, WidgetKey::Panel(_)))
+            .and_then(|parent| self.nodes.get(&parent)?.children.get(place))
+            .filter(|id| {
+                self.nodes
+                    .get(*id)
+                    .is_some_and(|node| node.key == element.key)
+            });
+        match in_place {
+            Some(id) => Some(*id),
+            None => self.child_by_key(parent, &element.key),
+        }
+        .filter(|id| self.nodes[id].matches(element))
     }
 
     /// Declares the panels of `dock` to be the ones `child` finds, until
