@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A widget declared again with the style it had no longer copies that style into its node, and a node is 176 bytes smaller: a form declared again as it was takes about 7% fewer instructions, and a 10,000-widget form holds 2.9 MB less.
 - A widget declared again as it was allocates less: a scope of more than eight widgets reuses its key table, reconciling a container no longer copies its child list, an unchanged text input keeps its value and placeholder strings, a check box reuses its box, and a switch, radio button or collapsible header keeps one copy of its label. An unchanged form row makes 6 allocations instead of 9.
 - `TreeModel::set_expanded` works out only the rows under the item it opens or closes, not the visible order of the whole tree: collapsing a branch of a 100,000-node tree takes 94% fewer instructions.
+- A frame that declares a view again leaves a one-line label alone when no declaration changed it and its box is as wide as it was, where it worked out the room of every label and compared its text and style: a form of 300 rows declared again behind `Ui::memo` takes 11% fewer instructions. A label whose text changed is not measured again for its ellipsis when layout's measurement shows that it fits: a form whose 300 rows all change text takes 13% fewer.
 
 ### Fixed
 
