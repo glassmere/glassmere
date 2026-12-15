@@ -31,35 +31,25 @@ env:
     libx11-dev libxcursor-dev libxi-dev libxrandr-dev
 
 jobs:
+  # A push to a stack of pull requests starts this workflow once for each of them, and only
+  # the lowest one runs its jobs: that one merges next. When it has merged, GitHub rebases
+  # the next one onto the branch the stack targets, and the run that starts then has every
+  # job. A job that is skipped counts as passed for the ruleset.
   test:
+    if: &lowest_in_stack >-
+      github.event.pull_request.stack == null
+      || github.event.pull_request.stack.base.ref == github.event.pull_request.base.ref
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
-    env:
-      # A push to a stack of pull requests starts this workflow once for each of them. Two of
-      # them get every job: the lowest one, which merges next, and the top one, which holds
-      # every change. The ones between get this job on Linux, where it checks the most, and the
-      # jobs that take seconds. On Windows and macOS this job then starts, builds nothing and
-      # ends green, because the ruleset requires it by name. When the lowest one merges, GitHub
-      # rebases the next one onto the release branch, and the run that starts then has every job.
-      BUILDS_HERE: >-
-        ${{ matrix.os == 'ubuntu-latest'
-        || github.event.pull_request.stack == null
-        || github.event.pull_request.stack.base.ref == github.event.pull_request.base.ref
-        || github.event.pull_request.stack.position == github.event.pull_request.stack.size }}
     steps:
-      - name: Not built in the middle of a stack
-        if: env.BUILDS_HERE != 'true'
-        run: echo "::notice::Pull request ${{ github.event.pull_request.stack.position }} of ${{ github.event.pull_request.stack.size }} in its stack. Windows and macOS build for the lowest and for the top one."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: env.BUILDS_HERE == 'true'
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
-        if: env.BUILDS_HERE == 'true'
         with:
           toolchain: ${{ env.RUST_STABLE }}
           components: rustfmt, clippy
@@ -68,7 +58,6 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo fmt --all -- --check
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: env.BUILDS_HERE == 'true'
         with:
           save-if: ${{ env.SAVE_CACHE }}
 
@@ -82,7 +71,6 @@ jobs:
           sudo apt-get install -y $LINUX_DEV_PACKAGES fonts-dejavu-core xvfb xauth mesa-vulkan-drivers
 
       - run: cargo test --workspace --all-targets --all-features --locked
-        if: env.BUILDS_HERE == 'true'
       # `--all-targets` leaves the examples in the documentation out.
       - name: Documentation examples
         if: runner.os == 'Linux'
@@ -93,9 +81,7 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo run -p glassmere-bench --example bench --locked
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-        if: env.BUILDS_HERE == 'true'
       - run: cargo check -p glassmere --no-default-features --locked
-        if: env.BUILDS_HERE == 'true'
       # A feature that compiles only next to another one hides a missing
       # `cfg` or a missing `dep:`; the names are read from the manifest.
       - name: Each feature of glassmere alone
@@ -165,20 +151,32 @@ jobs:
       # Bash on Windows too. Git Bash there has no /dev/stderr, so the output
       # is kept in a variable; the step fails when cargo does (bash -e).
       - name: Windowed smoke run
-        if: env.BUILDS_HERE == 'true' && runner.os != 'Linux'
+        if: runner.os != 'Linux'
         shell: bash
         run: |
           out="$(cargo run --example counter --locked -- --smoke)"
           echo "$out"
           grep -q COUNTER_SMOKE_OK <<< "$out"
 
-  # Not for a pull request in the middle of a stack (see `test`). A job that is
-  # skipped counts as passed for the ruleset.
+  # The ruleset requires `test` once for each system, by those three names. A `test` that is
+  # skipped reports one check, named `test` alone, and the three would wait for ever. So above
+  # the lowest pull request of a stack this job reports them in its place: green, on one
+  # system, with nothing built.
+  test-above-lowest:
+    name: test (${{ matrix.os }})
+    if: >-
+      github.event.pull_request.stack != null
+      && github.event.pull_request.stack.base.ref != github.event.pull_request.base.ref
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "::notice::Pull request ${{ github.event.pull_request.stack.position }} of ${{ github.event.pull_request.stack.size }} in its stack. Only the lowest one is built and tested."
+
   docs:
-    if: &lowest_or_top >-
-      github.event.pull_request.stack == null
-      || github.event.pull_request.stack.base.ref == github.event.pull_request.base.ref
-      || github.event.pull_request.stack.position == github.event.pull_request.stack.size
+    if: *lowest_in_stack
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -200,7 +198,7 @@ jobs:
       - run: cargo doc --workspace --all-features --no-deps --locked
 
   msrv:
-    if: *lowest_or_top
+    if: *lowest_in_stack
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -230,7 +228,7 @@ jobs:
   # the release profile is built without optimization: some 210 test binaries
   # take 2 minutes to build this way, and 18 or more at opt-level 1 or 3.
   release-tests:
-    if: *lowest_or_top
+    if: *lowest_in_stack
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -250,7 +248,7 @@ jobs:
   # The GPU tests are ignored because they need an adapter; Mesa's software
   # Vulkan driver (lavapipe) is one. A missing adapter fails them.
   gpu:
-    if: *lowest_or_top
+    if: *lowest_in_stack
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -279,6 +277,7 @@ jobs:
   # dev-dependency that closes a cycle fails here and not on release day.
   # Members with `publish = false` are skipped by the command itself.
   package:
+    if: *lowest_in_stack
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -293,6 +292,7 @@ jobs:
   # What crates.io shows: a README of its own, a usage snippet and the links
   # for every crate that is published.
   metadata:
+    if: *lowest_in_stack
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -306,7 +306,7 @@ jobs:
 
   # `cargo generate` renders templates/app; this builds and tests the result.
   template:
-    if: *lowest_or_top
+    if: *lowest_in_stack
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -329,6 +329,7 @@ jobs:
   # The guide's programs are built and tested with the workspace; this checks
   # that the book itself builds, so that no include points at a missing file.
   book:
+    if: *lowest_in_stack
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -344,6 +345,7 @@ jobs:
   # git sources that are not crates.io. `deny.toml` holds the policy. A new
   # advisory can fail a build that did not change, which is the point.
   deny:
+    if: *lowest_in_stack
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
