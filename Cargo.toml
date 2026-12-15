@@ -30,6 +30,8 @@ members = [
     "book/snippets",
     # The application the desktop performance measurements start.
     "performance/minimal",
+    # Frame times of a scrolling table in a real window.
+    "performance/frames",
 ]
 
 [workspace.package]
