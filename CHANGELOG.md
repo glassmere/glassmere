@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A node keeps whether its text is one line, found when the text is set and only if it differs from the one it had, and the search tests sixteen bytes at a time. Every walk over the nodes used to look through every text for a line break one character after the other: a window of 40 wrapped paragraphs dragged narrower and wider takes 36% fewer instructions a frame, a form of 300 rows declared again 4%.
 - `MonospaceMeasurer` measures a line of ASCII that does not wrap by its length, without splitting it into graphemes: a table jumping to a random row in a headless run takes 7% fewer instructions.
 - A container makes the table of its children's keys when a child is first looked up by key, not whenever its children change, and a widget declared where it was last frame is found by its place: a table jumping to a random row takes 5% fewer instructions, and a form declared again 3% fewer.
+- A line with `TextOverflow::Ellipsis` that layout measured to fit is not measured a second time to find that out: a table jumping to a random row takes 4% fewer instructions, with shaped text too, and two allocations fewer for every cell.
 
 ### Fixed
 

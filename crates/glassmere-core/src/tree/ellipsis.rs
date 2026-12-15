@@ -123,6 +123,22 @@ fn fit(
 }
 
 impl Context {
+    /// Whether what layout keeps for the node is the width `fit` would
+    /// measure first, and it is no wider than `available`. It is not that
+    /// width where the control draws something before the text, shows the
+    /// wider of two texts, or is a custom widget of a size of its own.
+    fn measured_to_fit(&self, node: &Node, available: f32) -> bool {
+        node.lead() == 0.0
+            && node.custom.is_none()
+            && !matches!(node.control, Control::Reveal { .. })
+            && self
+                .layout
+                .get_node_context(node.layout_id)
+                .is_some_and(|measured| {
+                    measured.spans.is_none() && measured.size.width <= available + 0.01
+                })
+    }
+
     /// Cuts the lines of `ids` that no longer fit their boxes. With `due`
     /// false the caller knows that no width, text or style of theirs has
     /// changed since they were last cut, and none is looked at; a debug build
@@ -141,6 +157,13 @@ impl Context {
                 continue;
             };
             let available = self.text_place(node).0.width;
+            // A line that was never cut and that layout measured to fit has
+            // nothing to cut, nothing to undo and nothing worth keeping a
+            // record of. Most lines are that, and a table makes hundreds of
+            // them in a frame.
+            if node.ellipsis.is_none() && self.measured_to_fit(node, available) {
+                continue;
+            }
             let style = node.text_style();
             if node.ellipsis.as_ref().is_some_and(|done| {
                 done.available == available && done.text == node.text && done.style == style
