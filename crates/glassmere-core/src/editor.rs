@@ -191,13 +191,16 @@ pub(crate) struct Editor {
 const BULLET: char = '\u{2022}';
 
 pub(crate) fn single_line(text: &str) -> String {
-    text.chars()
-        .filter_map(|ch| match ch {
-            '\n' | '\r' | '\t' => Some(' '),
-            ch if ch.is_control() => None,
-            ch => Some(ch),
-        })
-        .collect()
+    text.chars().filter_map(single_line_char).collect()
+}
+
+/// What `single_line` makes of one character.
+fn single_line_char(ch: char) -> Option<char> {
+    match ch {
+        '\n' | '\r' | '\t' => Some(' '),
+        ch if ch.is_control() => None,
+        ch => Some(ch),
+    }
 }
 
 /// Whether `single_line(text)` is `text`: it holds no control character,
@@ -206,12 +209,14 @@ fn is_single_line(text: &str) -> bool {
     !text.chars().any(char::is_control)
 }
 
-/// `single_line(text)`, copied whole when there is nothing to strip.
-pub(crate) fn single_line_owned(text: &str) -> String {
+/// Writes `single_line(text)` over what `line` holds, into the room it has,
+/// copied whole when there is nothing to strip.
+pub(crate) fn single_line_into(text: &str, line: &mut String) {
+    line.clear();
     if is_single_line(text) {
-        text.to_owned()
+        line.push_str(text);
     } else {
-        single_line(text)
+        line.extend(text.chars().filter_map(single_line_char));
     }
 }
 

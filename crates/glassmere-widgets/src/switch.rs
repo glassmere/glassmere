@@ -66,7 +66,7 @@ pub(crate) fn switch<'a, M: 'static>(
     let switch = switch.into();
     let key = ui.next_key();
     let response = ui.push(Element {
-        text: switch.label.clone(),
+        text: switch.label,
         style: Style {
             wrap: TextWrap::None,
             ..switch.style.unwrap_or(Style {
@@ -75,30 +75,23 @@ pub(crate) fn switch<'a, M: 'static>(
             })
         },
         enabled: ui.enabled,
-        control: Control::Widget(Box::new(SwitchWidget {
-            label: switch.label,
-            on,
-        })),
+        control: Control::Widget(Box::new(SwitchWidget { on })),
         ..Element::new(key, Kind::Widget)
     });
     ui.set_handler(Handler::Message(on_toggle(!on)));
     response
 }
 
-/// What a declared switch holds between declarations.
+/// What a declared switch holds between declarations. Its name is the text
+/// of its node, which is written beside it.
 #[derive(Clone, Debug, PartialEq)]
 struct SwitchWidget {
-    label: String,
     on: bool,
 }
 
 impl WidgetKind for SwitchWidget {
     fn name(&self) -> &'static str {
         "Switch"
-    }
-
-    fn label(&self) -> Option<&str> {
-        Some(&self.label)
     }
 
     fn role(&self) -> Option<Role> {

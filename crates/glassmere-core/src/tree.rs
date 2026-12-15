@@ -341,6 +341,14 @@ struct Declaration {
     /// Emptied lists of node ids, which placing the children of a node copies
     /// them into.
     id_spare: Vec<Vec<NodeId>>,
+    /// The value and the placeholder of each text field the last reconcile
+    /// replaced, in the order it met them, which is the order the next
+    /// declaration writes its own in.
+    text_spare: core::cell::RefCell<alloc::collections::VecDeque<(String, String)>>,
+    /// The boxes of the check boxes the last reconcile replaced.
+    check_spare: core::cell::RefCell<Vec<Box<dyn crate::widget_kind::WidgetKind>>>,
+    /// The emptied tables of the scopes that told many siblings apart.
+    key_spare: core::cell::RefCell<Vec<crate::ui::KeyIndex>>,
     /// Elements whose hover or focus the view read before their node existed.
     observed_new: core::cell::RefCell<Vec<u32>>,
     /// Elements declared with a text source this frame, with the version of

@@ -4,6 +4,59 @@
 
 use super::*;
 
+impl super::Declaration {
+    /// The children of a node, copied because reconciling one needs the
+    /// tree mutably: into a list from an earlier frame when there is one,
+    /// which `give_ids` takes back. A node with no children takes none.
+    #[inline]
+    pub(super) fn copy_ids(&mut self, children: &[NodeId]) -> Vec<NodeId> {
+        if children.is_empty() {
+            return Vec::new();
+        }
+        let mut copy = self.id_spare.pop().unwrap_or_default();
+        copy.extend_from_slice(children);
+        copy
+    }
+
+    /// Takes out of the control a node is about to let go of what a
+    /// declaration can fill in again: the strings of a text field and the
+    /// box of a check box, neither of which holds anything of the
+    /// application's. The rest stays for the node to drop. A value with room
+    /// for more than four times what it holds was written into the string of
+    /// another, far longer field, and is let go, so that no field keeps that
+    /// room. So is a long one, which the tree would otherwise hold twice
+    /// until the next declaration.
+    #[inline]
+    pub(super) fn recycle(&mut self, old: &mut Control) {
+        const LONGEST: usize = 4096;
+        match old {
+            Control::TextInput {
+                value, placeholder, ..
+            } => {
+                let mut value = core::mem::take(value);
+                if value.capacity() > LONGEST.min(4 * value.len().max(16)) {
+                    value = String::new();
+                }
+                let spare = self.text_spare.get_mut();
+                spare.push_back((value, core::mem::take(placeholder)));
+            }
+            Control::Widget(widget) if crate::widgets::checkbox::recycles(&**widget) => {
+                if let Control::Widget(widget) = core::mem::take(old) {
+                    self.check_spare.get_mut().push(widget);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Lets go of what the view did not take: it declared fewer text fields
+    /// or check boxes than the reconcile before it replaced.
+    pub(super) fn drop_spares(&mut self) {
+        self.text_spare.get_mut().clear();
+        self.check_spare.get_mut().clear();
+    }
+}
+
 impl Context {
     /// The state hash a memoized container was declared from.
     pub(crate) fn memo_hash(&self, id: NodeId) -> Option<u64> {
@@ -46,6 +99,7 @@ impl Context {
     /// Keeps an emptied list for the next copy. The caps are well above a
     /// real tree's depth and breadth, so a one-off container with a great
     /// many children does not leave its room behind.
+    #[inline]
     pub(super) fn give_ids(&mut self, mut ids: Vec<NodeId>) {
         const KEEP: usize = 256;
         const LARGEST: usize = 4096;
@@ -53,6 +107,45 @@ impl Context {
         {
             ids.clear();
             self.declaration.id_spare.push(ids);
+        }
+    }
+
+    /// The strings the text field declared now writes its value and its
+    /// placeholder into: those of the field that was reconciled in its place
+    /// last time, which is the same field while the view declares the same
+    /// ones, and so has the room. Empty ones when none are left.
+    pub(crate) fn take_texts(&self) -> (String, String) {
+        self.declaration
+            .text_spare
+            .borrow_mut()
+            .pop_front()
+            .unwrap_or_default()
+    }
+
+    /// The box a check box was last declared in, to hold the next one.
+    pub(crate) fn take_check(&self) -> Option<Box<dyn crate::widget_kind::WidgetKind>> {
+        self.declaration.check_spare.borrow_mut().pop()
+    }
+
+    /// The emptied table of a scope of many siblings, for the next one.
+    pub(crate) fn take_key_index(&self) -> Option<crate::ui::KeyIndex> {
+        self.declaration.key_spare.borrow_mut().pop()
+    }
+
+    /// Keeps the table a scope that is over told its siblings apart with,
+    /// when it had one, for another. The caps are those of `give_ids`, for
+    /// the same reason; scopes that are open at once are few.
+    pub(crate) fn give_keys(&self, keys: crate::ui::Keys) {
+        const KEEP: usize = 16;
+        const LARGEST: usize = 4096;
+        if let Some(mut index) = keys.into_index()
+            && index.1.capacity() <= LARGEST
+        {
+            let mut spare = self.declaration.key_spare.borrow_mut();
+            if spare.len() < KEEP {
+                index.1.clear();
+                spare.push(index);
+            }
         }
     }
 

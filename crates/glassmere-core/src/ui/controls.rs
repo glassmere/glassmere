@@ -7,7 +7,7 @@ use super::*;
 use crate::{
     Align, Length, MenuItem,
     app::Handler,
-    editor::{single_line, single_line_owned},
+    editor::{single_line, single_line_into},
 };
 use alloc::boxed::Box;
 use alloc::format;
@@ -247,6 +247,10 @@ impl<'a, M: 'static> Ui<'a, M> {
         extra: FieldExtra,
     ) -> Response<'a> {
         style.wrap = glassmere_scene::TextWrap::None;
+        let (mut shown, mut hint) = self.context.take_texts();
+        single_line_into(value, &mut shown);
+        hint.clear();
+        hint.push_str(placeholder);
         self.push(Element {
             handler: None,
             seq: 0,
@@ -266,8 +270,8 @@ impl<'a, M: 'static> Ui<'a, M> {
             }),
             control: Control::TextInput {
                 label,
-                value: single_line_owned(value),
-                placeholder: placeholder.into(),
+                value: shown,
+                placeholder: hint,
                 number: extra.number,
                 suggestions: extra.suggestions,
                 draft: extra.draft,

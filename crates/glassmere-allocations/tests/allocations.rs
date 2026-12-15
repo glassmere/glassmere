@@ -377,6 +377,61 @@ impl App for Scrolling {
     }
 }
 
+/// A widget as `Plain` declares it.
+#[derive(Clone, Copy, Debug)]
+enum Bare {
+    /// A row of one label.
+    Row,
+    /// A text input showing `SHOWN`.
+    Field,
+    CheckBox,
+    Button,
+    Switch,
+    Radio,
+    /// A closed collapsible section.
+    Section,
+}
+
+/// `count` widgets of one kind, told apart by the order they are declared in
+/// and all labelled `label`. With no label, what a declaration of them
+/// allocates is the framework's alone.
+struct Plain {
+    count: usize,
+    bare: Bare,
+    label: &'static str,
+}
+
+impl App for Plain {
+    type Message = Msg;
+
+    fn update(&mut self, _: Msg, _: &mut Effects<'_, Msg>) {}
+
+    fn view(&self, ui: &mut Ui<'_, Msg>) {
+        let label = self.label;
+        for _ in 0..self.count {
+            match self.bare {
+                Bare::Row => ui.row(Style::default(), |ui| ui.label(label)),
+                Bare::Field => {
+                    ui.text_input(label, SHOWN, Msg::Name);
+                }
+                Bare::CheckBox => {
+                    ui.checkbox(label, true, |_| Msg::Increase);
+                }
+                Bare::Button => {
+                    ui.button(Button::new(label).on_click(Msg::Increase));
+                }
+                Bare::Switch => {
+                    ui.switch(label, true, |_| Msg::Increase);
+                }
+                Bare::Radio => {
+                    ui.radio(label, 0, 1, |_| Msg::Increase);
+                }
+                Bare::Section => ui.collapsible(label, false, |_| Msg::Increase, |_| {}),
+            }
+        }
+    }
+}
+
 /// Longer than eight bytes, so that a text built a character at a time
 /// grows more than once.
 const SHOWN: &str = "hello world, 12";
@@ -728,6 +783,55 @@ fn a_frame_that_paints_every_cell_again_allocates_the_same_at_20_and_200_cells()
     );
 }
 
+/// What declaring `count` widgets of `Plain` again, unchanged, allocates. The
+/// declaration before it is the first to find them there, and leaves what
+/// this one fills in.
+fn unchanged_cost(count: usize, bare: Bare, label: &'static str) -> usize {
+    let mut running = Running::new(Plain { count, bare, label });
+    running.driver.invalidate();
+    running.frame();
+    running.allocated_by(|running| running.driver.invalidate())
+}
+
+// A container copies the ids of its children into a list an earlier frame
+// left, and the scope that tells 200 siblings apart takes its table from one.
+#[test]
+fn an_unchanged_row_declares_without_allocating() {
+    assert_eq!(unchanged_cost(200, Bare::Row, ""), 0);
+}
+
+// The value a field shows is written into the string the field's last
+// declaration left.
+#[test]
+fn an_unchanged_text_input_declares_without_allocating() {
+    assert_eq!(unchanged_cost(200, Bare::Field, ""), 0);
+}
+
+// The widget of a check box goes into the box its last declaration left.
+#[test]
+fn an_unchanged_check_box_declares_without_allocating() {
+    assert_eq!(unchanged_cost(200, Bare::CheckBox, ""), 0);
+}
+
+#[test]
+fn an_unchanged_button_declares_without_allocating() {
+    assert_eq!(unchanged_cost(200, Bare::Button, ""), 0);
+}
+
+// The label of each of these is the text of its node, which is also its
+// name: the one string the builder made of it is all a label costs.
+#[test]
+fn a_label_written_beside_its_widget_is_not_copied_for_its_name() {
+    const COUNT: usize = 50;
+    for bare in [Bare::CheckBox, Bare::Switch, Bare::Radio, Bare::Section] {
+        let (named, bare_cost) = (
+            unchanged_cost(COUNT, bare, "Wi-Fi"),
+            unchanged_cost(COUNT, bare, ""),
+        );
+        assert_eq!(named - bare_cost, COUNT, "{bare:?}");
+    }
+}
+
 /// What a declaration of `count` fields showing `text` allocates.
 fn declaration_cost(count: usize, text: &'static str) -> usize {
     Running::new(Fields { count, text }).allocated_by(|running| running.driver.invalidate())
@@ -749,9 +853,10 @@ fn sweep_cost(count: usize, text: &'static str) -> usize {
     allocations() - before
 }
 
-// A field's text is copied once in a declaration: into the element, which
-// owns it. Comparing it with the editor's takes no copy of it, however long
-// it is, and neither does cancelling a composition.
+// A field's text is copied once in the first declaration that finds the
+// field there: into the element, which owns it. Comparing it with the
+// editor's takes no copy of it, however long it is, and neither does
+// cancelling a composition.
 #[test]
 fn a_declared_field_text_costs_one_allocation_per_field() {
     for count in [20, 50, 200] {
@@ -886,30 +991,28 @@ fn the_siblings_of_a_big_scope_are_told_apart_without_copying_their_keys() {
     const SMALL: usize = 100;
     const LARGE: usize = 400;
     const PER_LABEL: usize = 2;
-    // The table of hashes grows by a few steps for the extra labels.
-    const GROWTH: usize = 8;
     let (small, large) = (leaves_cost(SMALL), leaves_cost(LARGE));
-    assert!(
-        large - small <= (LARGE - SMALL) * PER_LABEL + GROWTH,
+    assert_eq!(
+        large - small,
+        (LARGE - SMALL) * PER_LABEL,
         "{SMALL} labels allocated {small} times in a declaration and {LARGE} labels {large}"
     );
 }
 
-// Reconciling a container copies the ids of its children once, and builds no
-// list of its new children while they are the ones it had. A row of four
-// labels, declared again unchanged, costs its name, the texts of its labels
-// and that copy.
+// Reconciling a container copies the ids of its children into a list an
+// earlier frame left, and builds no list of its new children while they are
+// the ones it had. A row of four labels, declared again unchanged, costs its
+// name and the texts of its labels.
 #[test]
-fn a_row_declared_again_allocates_its_texts_and_one_list_of_its_children() {
+fn a_row_declared_again_allocates_its_texts_and_no_list_of_its_children() {
     const FEW: usize = 20;
     const MANY: usize = 100;
-    // The name of a row, the text of each of its four labels, and the copy.
-    const PER_ROW: usize = 6;
-    // What the lists of the outer container grow by.
-    const GROWTH: usize = 8;
+    // The name of a row and the text of each of its four labels.
+    const PER_ROW: usize = 5;
     let (few, many) = (rows_cost(FEW, true), rows_cost(MANY, true));
-    assert!(
-        many - few <= (MANY - FEW) * PER_ROW + GROWTH,
+    assert_eq!(
+        many - few,
+        (MANY - FEW) * PER_ROW,
         "{FEW} rows allocated {few} times in a declaration and {MANY} rows {many}"
     );
 }

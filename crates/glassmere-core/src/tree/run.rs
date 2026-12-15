@@ -98,6 +98,7 @@ impl Context {
             ui.declare_toasts();
         });
         let mut elements = ui.elements;
+        self.give_keys(ui.keys);
         for message in refused {
             self.misuse(None, message);
         }
@@ -113,6 +114,7 @@ impl Context {
         self.apply_outbox(host);
         let size = Size::new(size.width.max(0.0), size.height.max(0.0));
         self.resize_root(size);
+        self.declaration.drop_spares();
         self.reconcile(self.root, elements, measurer);
         self.declaration.observed_new.borrow_mut().clear();
         self.declaration.bound_new.borrow_mut().clear();
@@ -528,8 +530,9 @@ impl Context {
     ) {
         // A dock's panels are found by id while its subtree is reconciled.
         let outer = (self.nodes[&parent].kind == Kind::Dock).then(|| self.enter_dock(Some(parent)));
-        let old_children = self.nodes[&parent].children.clone();
-        let inherited = self.nodes[&parent].resolved.clone();
+        let node = &self.nodes[&parent];
+        let old_children = self.declaration.copy_ids(&node.children);
+        let inherited = node.resolved.clone();
         let total = elements.len();
         // A child is nearly always where it was last time, so it is looked
         // for there first. Only when one is not is a map of the children
@@ -630,6 +633,7 @@ impl Context {
             self.leave_dock(outer);
         }
         self.diagnose_children(parent, created_here, removed_here);
+        self.give_ids(old_children);
     }
 
     /// The old children that nothing declared matched.
@@ -866,6 +870,7 @@ impl Context {
             ) if old != new
         );
         if !(matches!(node.control, Control::None) && matches!(element.control, Control::None)) {
+            self.declaration.recycle(&mut node.control);
             node.control = core::mem::take(&mut element.control);
         }
         if gained_editor {

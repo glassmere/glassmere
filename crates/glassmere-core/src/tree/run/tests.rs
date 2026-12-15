@@ -194,6 +194,28 @@ fn removed_children_leave_ghosts_in_the_order_they_had() {
     }
 }
 
+// A field declared again leaves the strings it had for the next declaration
+// to write into. A long value is let go instead, so that the tree does not
+// hold it twice while nothing is declared.
+#[test]
+fn a_field_declared_again_leaves_its_strings_unless_the_value_is_long() {
+    /// The room of the value the declaration of a field showing `value` left.
+    fn left(context: &mut Context, value: &str) -> Option<usize> {
+        context.run(SIZE, &mut MonospaceMeasurer, |ui: &mut Ui<'_, ()>| {
+            ui.text_input("", value, |_| ());
+        });
+        let spare = context.declaration.text_spare.get_mut();
+        spare.front().map(|(value, _)| value.capacity())
+    }
+    let long = "x".repeat(5000);
+    let mut context = Context::new();
+    // The declaration that makes the field replaces nothing.
+    assert_eq!(left(&mut context, "short"), None);
+    assert!(left(&mut context, &long).is_some_and(|room| room >= "short".len()));
+    // The value replaced here is the long one.
+    assert_eq!(left(&mut context, "short"), Some(0));
+}
+
 // No builder gives a column a custom widget or a control, so these
 // elements are made here. Declared again with any other pair, or with
 // the same, the node holds the pair it was last declared with.

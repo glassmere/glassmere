@@ -149,7 +149,7 @@ fn claim(
     key: &WidgetKey,
     digest: fn(&KeyState, &WidgetKey) -> u64,
 ) -> bool {
-    let free = keys.claim_with(elements, key, digest);
+    let free = keys.claim_with(elements, key, digest, || None);
     if free {
         elements.push(Element::new(key.clone(), Kind::Label));
     }
@@ -356,7 +356,7 @@ fn builds_a_table(elements: usize, retired: usize) -> bool {
         keys.retire(key.clone(), elements);
     }
     assert!(keys.index.is_none());
-    assert!(keys.claim(&scope, &all[elements + retired]));
+    assert!(keys.claim(&scope, &all[elements + retired], || None));
     keys.index.is_some()
 }
 
