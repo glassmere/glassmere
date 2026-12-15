@@ -20,16 +20,16 @@ Text shaping happens inside declare, layout and paint rather than beside them, a
 
 ## What a frame costs
 
-From `cargo run -p glassmere-bench --example bench --release`, which runs a table, a tree, a text file, an animation and an `App`'s idle, hover and click batches headlessly, without a GPU or a font stack, and prints a CSV row for each phase of them (the rows below are its `table,scrolling`, `table,far`, `tree,scrolling`, `tree,collapse`, `text,typing` and `animation,transitions` phases):
+From `cargo run -p glassmere-bench --example bench --release`, which runs a table, a tree, a text file, an animation and an `App`'s idle, hover and click batches headlessly, without a GPU or a font stack, and prints a CSV row for each phase of them (the rows below are its `table,scrolling`, `table,far`, `tree,scrolling`, `tree,collapse`, `text,typing` and `animation,transitions` phases), as the mean frame over four runs on a Ryzen 9 3900X under Windows 11:
 
 | Case | Frame | Declared |
 | --- | --- | --- |
-| A table of 1,000,000 rows, revealing the row ten further on each frame | 1.15 ms | 373 elements, 2.5 kB |
-| The same table, jumping to a random row each frame | 1.40 ms | 373 elements, 2.6 kB |
-| A tree of 100,000 nodes, all expanded, revealing the row ten further on each frame | 0.36 ms | 139 elements, 1.3 kB |
-| The same tree, collapsing and expanding a branch | 6.0 ms | 131 elements, 1.1 kB |
-| A 3.2 MB text file, typing in it | 40 µs | 2 elements |
-| 400 elements, all animating | 0.9 ms | 401 elements, 3.1 kB |
+| A table of 1,000,000 rows, revealing the row ten further on each frame | 0.55 ms | 373 elements, 2.5 kB |
+| The same table, jumping to a random row each frame | 0.97 ms | 373 elements, 2.6 kB |
+| A tree of 100,000 nodes, all expanded, revealing the row ten further on each frame | 0.17 ms | 139 elements, 1.2 kB |
+| The same tree, collapsing and expanding a branch | 0.31 ms | 131 elements, 1.0 kB |
+| A 3.2 MB text file, typing in it | 36 µs | 2 elements |
+| 400 elements, all animating | 45 µs | 401 elements, 3.1 kB |
 
 A frame with no input declares nothing: the example's `still` phases (table, tree and text) and its `app,idle` and `app,hover` phases report 0 elements, and the example stops if one of those frames declares. The `open` phases (table, tree and text) are the opposite: the first frame of the scenario, timed alone as a single sample, so its mean and p95 are the same number; it declares everything for the first time (353 elements for the table, 131 for the tree and 2 for the text file in a run here) and the example stops if it declares nothing. Every other phase times 30 frames (120 for the animation) after one that is thrown away. The Declared column of the first table is the last frame of its phase, beside a mean over all of them: of the animation's 120 frames 6 declare, and the last is one of them, so its p95 is not meaningful; the tree's collapse alternates collapsing and expanding a branch, and the last frame is an expand. The same benchmark on one other machine (four cores at 2.1 GHz, with other builds running beside it), as the mean frame over three runs of each version:
 
@@ -42,13 +42,13 @@ A frame with no input declares nothing: the example's `still` phases (table, tre
 | A 3.2 MB text file, typing in it | 8.0 to 9.2 ms | 25 to 28 µs |
 | The tree, collapsing and expanding a branch | 3.7 to 6.0 ms | 3.7 to 4.2 ms (the application's model, unchanged) |
 
-Two things to read out of that table. First, size costs nothing that is not on screen: a million rows and a hundred thousand nodes declare a few hundred elements, because only the viewport is realized. Second, the one slow case is the tree's collapse, and the work in it is `TreeModel::set_expanded`, which `update` calls and which rebuilds the visible order over the 100,000 nodes, not the declaration of 131 elements.
+Two things to read out of that table. First, size costs nothing that is not on screen: a million rows and a hundred thousand nodes declare a few hundred elements, because only the viewport is realized. Second, the tree's collapse, once the slow case, is not any more: `TreeModel::set_expanded`, which `update` calls, works out only the rows under the branch it opens or closes, not the visible order of all 100,000 nodes.
 
 ### A frame's budget
 
 The time between two frames is 1000 ms divided by the refresh rate: 16.7 ms at 60 Hz, 8.3 ms at 120 Hz and 6.9 ms at 144 Hz. The desktop host presents with `GpuPresentMode::Fifo` by default (`GraphicsOptions::present_mode`), in step with the display, so a frame that takes longer than that interval is shown a refresh late. Everything has to fit in it: `App::update` for the batch (application code, which no phase below includes), then `FrameStats::declare`, `layout` and `paint`, then the renderer. `shaping` is the part of those three spent in the text measurer, so it is not added again. The Frames tab shows the same split per frame, with the render time beside it.
 
-Read against the table above, whose frames are `update` and the kernel's phases with no renderer: the 1.4 ms of the table that jumps to a random row is 8% of a 60 Hz interval and 17% of a 120 Hz one, and the 6.0 ms of the tree's collapse is 36% and 72% of them. The numbers are those of one machine, so take the share from your own run ([profiling](profiling.md)), not from this page. When a frame goes over, the largest of declare, layout, paint and render says which row of the table of phases to read.
+Read against the table above, whose frames are `update` and the kernel's phases with no renderer: the 0.97 ms of the table that jumps to a random row is 6% of a 60 Hz interval and 12% of a 120 Hz one, and the 0.31 ms of the tree's collapse is 2% and 4% of them. The numbers are those of one machine, so take the share from your own run ([profiling](profiling.md)), not from this page. When a frame goes over, the largest of declare, layout, paint and render says which row of the table of phases to read.
 
 ## Startup
 

@@ -78,11 +78,34 @@ median with a bootstrap 95% interval.
   | `text/shape-cold` | 1.007 | [1.001, 1.018] |
   | `render-cpu/photo-cold` | 1.002 | [1.000, 1.003] |
 
-  Not explained yet. More instructions are ruled out, and so is the file path
-  (ten copies). Left are memory (M4a keeps a vector with every node, M4c
-  pools) and code placement. Next: build `profile` at each milestone commit
-  and time `table/jump` and `render-cpu/damage` with ten copies to find the
-  commit, then a callgrind cache simulation of that commit.
+  A bisect ([raw](raw/2026-12-14-bisect)) timed each milestone against the
+  one before it, 30 paired rounds with ten copies, every build made with
+  `cargo install --profile profiling`; the baseline against the whole stack,
+  built the same way, gives 1.063, 1.049, 1.036, 1.009 and 1.002, as above.
+
+  | Step | `table/jump` | `render-cpu/damage` | `render-cpu/full` |
+  | --- | ---: | ---: | ---: |
+  | M4a | 1.110 [1.091, 1.127] | 1.041 [1.036, 1.047] | 1.032 [1.019, 1.041] |
+  | M6 | 1.003 | 0.989 | 1.001 |
+  | M1 | 1.010 [1.002, 1.029] | 0.974 [0.971, 0.977] | 0.970 [0.965, 0.977] |
+  | M3 | 0.981 | 1.000 | 0.997 |
+  | M2 | 0.994 | 1.001 | 0.990 |
+  | M4b | 0.991 | 1.018 [1.015, 1.024] | 1.013 |
+  | M4c | 1.010 | 1.016 [1.012, 1.022] | 1.029 [1.019, 1.037] |
+
+  - `table/jump` is M4a's: every visible row is new each frame, and a new
+    node no longer gets a pooled vector while a removed one frees its own.
+    At M4a its bytes allocated a step go from 587 KB to 1.2 MB, its
+    allocations from 4,084 to 4,315, and its paint phase from 127 to 182 µs.
+    M4d hands removed nodes' vectors to created ones (in progress).
+  - `render-cpu/*` time only the CPU rasterizer: no declare, layout or paint
+    in the timed step, the same instructions and the same allocations at
+    every step. They move by 1.6 to 4% at commits that do not touch the
+    rasterizer, in both directions (M4a +4.1%, M1 -2.6%), so this reads as
+    code or heap placement, not a cost of the changes. Not proven: shifting
+    the heap or the code of one build on purpose would prove it.
+  - `text/shape-cold` and `render-cpu/photo-cold` are within the noise over
+    the whole stack.
 
 ## Blocked or not measured in this pass
 
