@@ -1,6 +1,6 @@
 //! The applications whose frames are measured: a form, a table, an outline,
-//! a source editor, a picker, a list, a wall of animated cells, an article, tabs
-//! and split panes. Each is a small `App`; what is done to it each step is in
+//! a source editor, a picker, a list, a wall of animated cells, an article, tabs,
+//! split panes and a sidebar. Each is a small `App`; what is done to it each step is in
 //! `scenarios`.
 
 use glassmere_core::{
@@ -856,6 +856,48 @@ impl App for Panes {
                 PanesMsg::Ratio,
                 |ui| page(ui, 0, PAGE_ROWS, &PanesMsg::Idle),
                 |ui| page(ui, 1, PAGE_ROWS, &PanesMsg::Idle),
+            );
+        });
+    }
+}
+
+/// Rows of the pane of `Sidebar` that is scrolled.
+const SIDE_ROWS: usize = 50;
+
+/// Rows of the pane beside it, four widgets each.
+const MAIN_ROWS: usize = 250;
+
+/// A pane of 50 rows beside one of 1,000 widgets, each scrolling on its own:
+/// a wheel over the first moves a small part of the window.
+pub struct Sidebar;
+
+impl App for Sidebar {
+    type Message = ();
+
+    fn update(&mut self, (): (), _: &mut Effects<'_, ()>) {}
+
+    fn view(&self, ui: &mut Ui<'_, ()>) {
+        let fill = || {
+            Style::default()
+                .width(Length::Percent(1.0))
+                .height(Length::Percent(1.0))
+        };
+        ui.keyed("split", |ui| {
+            ui.split(
+                0.5,
+                Axis::Horizontal,
+                SplitOptions::default(),
+                |_| (),
+                |ui| {
+                    ui.keyed("side", |ui| {
+                        ui.scroll(fill(), |ui| page(ui, 0, SIDE_ROWS, &()));
+                    });
+                },
+                |ui| {
+                    ui.keyed("main", |ui| {
+                        ui.scroll(fill(), |ui| page(ui, 1, MAIN_ROWS, &()));
+                    });
+                },
             );
         });
     }

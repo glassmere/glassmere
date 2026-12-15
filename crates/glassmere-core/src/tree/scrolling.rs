@@ -98,10 +98,17 @@ impl Context {
         } else {
             self.redeclare.wheel_moved_other = true;
         }
+        // With every node where the last walk put it, only what is inside
+        // this one moves.
+        let placed = !self.paint.geometry_dirty && !self.pending.contains(Dirty::LAYOUT);
         self.invalidate_paint(id);
         self.paint.geometry_dirty = true;
         self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
-        self.refresh_bounds(self.window.size);
+        if placed {
+            self.refresh_bounds_inside(id);
+        } else {
+            self.refresh_bounds(self.window.size);
+        }
         let hovered = self
             .pointer
             .position
