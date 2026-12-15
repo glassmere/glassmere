@@ -3,7 +3,9 @@ name: Book
 on:
   push:
     branches: [main]
-    paths: ['book/**']
+    # The workflow file too: a fix to the deployment has to deploy, or it is
+    # not seen to work until the book changes.
+    paths: ['book/**', '.github/workflows/book.yml']
   workflow_dispatch:
 
 permissions:
