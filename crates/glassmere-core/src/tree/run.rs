@@ -1279,10 +1279,20 @@ impl Context {
         if let Some(slot) = node.handler {
             self.dispatch.freed_handlers.push(slot);
         }
-        self.dispatch.clicks.remove(&id);
-        self.dispatch.updates.remove(&id);
-        self.widget_states.remove(&id);
-        self.dispatch.submitted.remove(&id);
+        // These tables are nearly always empty, and an empty one still hashes
+        // the id it is asked for before it finds that it holds nothing.
+        if !self.dispatch.clicks.is_empty() {
+            self.dispatch.clicks.remove(&id);
+        }
+        if !self.dispatch.updates.is_empty() {
+            self.dispatch.updates.remove(&id);
+        }
+        if !self.widget_states.is_empty() {
+            self.widget_states.remove(&id);
+        }
+        if !self.dispatch.submitted.is_empty() {
+            self.dispatch.submitted.remove(&id);
+        }
         self.stats.removed += 1;
         self.pending |= Dirty::TREE | Dirty::LAYOUT | Dirty::PAINT | Dirty::ACCESSIBILITY;
     }

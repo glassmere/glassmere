@@ -531,6 +531,93 @@ fn grid_realizes_bounded_cells_and_sorting_preserves_selected_identity() {
     assert_eq!(info.columns, Some(2));
 }
 
+/// A hundred thousand rows of two columns, with row 12 selected, brought to
+/// each of `offsets` in turn.
+fn grid_scrolled(offsets: &[f32]) -> Driven<Table> {
+    let column = |label: &str| GridColumn {
+        label: label.into(),
+        width: 150.0,
+        sortable: false,
+        editor: None,
+        filterable: false,
+    };
+    let table = Table {
+        rows: model(100_000),
+        columns: vec![column("ID"), column("Value")],
+        grid: GridState::default(),
+    };
+    let mut driven = Driven::new(ROOT, table, grid_view);
+    driven.state_mut().grid.rows.select(Some(ItemId(12)));
+    driven.frame();
+    let rows = driven.context.find(&["grid", "$rows"]).unwrap();
+    for offset in offsets {
+        driven.context.action(rows, Action::ScrollTo(*offset));
+        driven.frame();
+    }
+    driven
+}
+
+/// The rows a grid scrolled to `offset` has nodes for: the item and its node.
+fn grid_rows(driven: &Driven<Table>, offset: f32) -> Vec<(u64, glassmere_core::NodeId)> {
+    let top = (offset / 30.0) as u64;
+    (top.saturating_sub(10)..top + 30)
+        .filter_map(|item| {
+            let key = format!("item-{item}");
+            Some((item, driven.context.find(&["grid", "$rows", &key])?))
+        })
+        .collect()
+}
+
+// A row that scrolls out goes with the five nodes under it, a row that stays
+// is the node it was, and only the rows that come are made. What is painted
+// then, the fill of the selected row included, is what a grid brought there
+// in one step paints, and the whole of the rows is painted again.
+#[test]
+fn a_grid_scrolled_in_steps_keeps_its_rows_and_paints_what_a_jump_there_paints() {
+    let mut driven = grid_scrolled(&[]);
+    let theme = driven.context.theme().clone();
+    let rows = driven.context.find(&["grid", "$rows"]).unwrap();
+    let mut offset = 0.0;
+    // Three rows, half a row, a jump to where no row stays, three rows
+    // there, and back to where the selected row shows.
+    for next in [90.0, 105.0, 2_400_000.0, 2_400_090.0, 240.0] {
+        let before = grid_rows(&driven, offset);
+        driven.context.action(rows, Action::ScrollTo(next));
+        let stats = driven.frame();
+        let after = grid_rows(&driven, next);
+        let came = after.iter().filter(|row| !before.contains(row)).count();
+        let gone: Vec<_> = before.iter().filter(|row| !after.contains(row)).collect();
+        assert!(came > 0, "at {next}");
+        for (item, node) in &gone {
+            assert!(driven.context.node(*node).is_none(), "row {item} at {next}");
+            assert!(after.iter().all(|(other, _)| other != item), "row {item}");
+        }
+        assert_eq!(
+            (stats.created, stats.removed),
+            (6 * came, 6 * gone.len()),
+            "at {next}"
+        );
+        let jumped = grid_scrolled(&[next]);
+        assert_eq!(driven.context.scene(), jumped.context.scene(), "at {next}");
+        let shown = driven.context.node(rows).unwrap().clip;
+        assert!(
+            driven.context.damage_regions().iter().any(|damage| {
+                damage.x <= shown.x
+                    && damage.y <= shown.y
+                    && damage.x + damage.width >= shown.x + shown.width
+                    && damage.y + damage.height >= shown.y + shown.height
+            }),
+            "at {next}: {:?}",
+            driven.context.damage_regions()
+        );
+        offset = next;
+    }
+    let selected = driven.context.find(&["grid", "$rows", "item-12"]).unwrap();
+    assert_eq!(row_fill(&driven, selected), theme.selection);
+    let beside = driven.context.find(&["grid", "$rows", "item-13"]).unwrap();
+    assert_eq!(row_fill(&driven, beside), theme.row_alternate);
+}
+
 #[test]
 fn stable_selection_outlives_unrealized_nodes_and_reorder_preserves_anchor() {
     let mut driven = Driven::new(ROOT, lists(1000), list_view);
