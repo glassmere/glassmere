@@ -17,6 +17,15 @@ env:
   # The toolchain of the jobs that run clippy, rustfmt and rustdoc with `-D warnings`, so that
   # a new stable release cannot turn them red on its own. Bump it on purpose.
   RUST_STABLE: 1.100.1
+  # A repository keeps 10 GB of caches, and a run reads those of its own branch, of the branch
+  # its pull request targets and of `main`. What a pull request saves, only its own next run
+  # can read, and it pushes out what every other run reads. So only a run on a branch saves a
+  # cache, and a pull request reads what `main` and the release branches left.
+  SAVE_CACHE: ${{ github.event_name != 'pull_request' }}
+  # No job reads debug information, and a failed test names its file and line without it. With
+  # the `debug = 1` of Cargo.toml, a build of every target writes 46 GB on Linux, and 6 GB
+  # without: it is the same information, linked into each of some 350 test and example binaries.
+  CARGO_PROFILE_DEV_DEBUG: 0
   LINUX_DEV_PACKAGES: >-
     libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
     libx11-dev libxcursor-dev libxi-dev libxrandr-dev
@@ -28,7 +37,7 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -37,11 +46,13 @@ jobs:
         with:
           toolchain: ${{ env.RUST_STABLE }}
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-
+      # Needs no build, so it fails before the cache is restored.
       - name: Formatting
         if: runner.os == 'Linux'
         run: cargo fmt --all -- --check
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ env.SAVE_CACHE }}
 
       # Windowing and fonts. The `platform` feature needs no system library
       # on Linux: dialogs go through the desktop portal, and notifications
@@ -153,6 +164,8 @@ jobs:
         with:
           toolchain: ${{ env.RUST_STABLE }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ env.SAVE_CACHE }}
       - name: Linux packages
         run: |
           sudo apt-get update
@@ -171,6 +184,8 @@ jobs:
           # Must match rust-version in Cargo.toml's [workspace.package].
           toolchain: '1.92'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ env.SAVE_CACHE }}
       - name: Linux packages
         run: |
           sudo apt-get update
@@ -182,9 +197,15 @@ jobs:
   # both. glassmere-winit also branches on `debug_assertions` (the inspector is
   # off by default in a release build) and is left out: its release build needs
   # wgpu and the Linux packages, too much for one assertion.
+  #
+  # What is under test is the branch on `debug_assertions`, not the optimizer, so
+  # the release profile is built without optimization: some 210 test binaries
+  # take 2 minutes to build this way, and 18 or more at opt-level 1 or 3.
   release-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
+    env:
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -193,6 +214,8 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ env.SAVE_CACHE }}
       - run: cargo test --release -p glassmere-core -p glassmere-widgets -p glassmere-markup -p glassmere-testing -p glassmere-image -p glassmere-devtools --locked
 
   # The GPU tests are ignored because they need an adapter; Mesa's software
@@ -208,6 +231,8 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ env.SAVE_CACHE }}
       - name: Linux packages
         run: |
           sudo apt-get update
@@ -262,6 +287,8 @@ jobs:
           toolchain: ${{ env.RUST_STABLE }}
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ env.SAVE_CACHE }}
       - name: Linux packages
         run: |
           sudo apt-get update
