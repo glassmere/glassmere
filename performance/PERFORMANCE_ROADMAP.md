@@ -97,7 +97,18 @@ median with a bootstrap 95% interval.
     node no longer gets a pooled vector while a removed one frees its own.
     At M4a its bytes allocated a step go from 587 KB to 1.2 MB, its
     allocations from 4,084 to 4,315, and its paint phase from 127 to 182 µs.
-    M4d hands removed nodes' vectors to created ones (in progress).
+    M4d hands removed nodes' vectors to created ones
+    ([raw](raw/2026-12-14-m4d)): bytes a step 1.2 MB -> 0.58 MB, allocations
+    4,280 -> 4,049, instructions -2.55%, declare 560 -> 531 µs, below the
+    baseline's 554. But `table/jump` as a whole is only 0.981 [0.972, 1.011],
+    because its paint phase stays slow: 127 µs at the baseline, 182 at M4a,
+    191 with M4d, on every step (p95 134 -> 207), with paint's instructions
+    the same as the baseline's under callgrind. The baseline takes no page
+    faults once warm; every build from M4a on takes 1 to 2 a step, with 2 MB
+    less heap held. Turning off M4d's caps changes nothing, since they never
+    apply here. So paint pays for the state of the Windows heap or for where
+    things land in memory, and it needs a sampling profiler on Windows to
+    tell which. Not done: ETW needs an elevated prompt.
   - `render-cpu/*` time only the CPU rasterizer: no declare, layout or paint
     in the timed step, the same instructions and the same allocations at
     every step. They move by 1.6 to 4% at commits that do not touch the

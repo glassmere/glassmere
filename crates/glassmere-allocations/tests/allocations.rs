@@ -1206,3 +1206,64 @@ fn a_small_container_beside_a_big_one_does_not_take_its_vector() {
     }
     assert_eq!(live_bytes(), live);
 }
+
+/// `count` rows of four labels under keys no earlier declaration used, so
+/// that every declaration replaces every row.
+struct Replaced {
+    count: usize,
+    serial: std::cell::Cell<usize>,
+}
+
+impl App for Replaced {
+    type Message = Msg;
+
+    fn update(&mut self, _: Msg, _: &mut Effects<'_, Msg>) {}
+
+    fn view(&self, ui: &mut Ui<'_, Msg>) {
+        let serial = self.serial.get() + 1;
+        self.serial.set(serial);
+        for index in 0..self.count {
+            ui.keyed(format!("row{serial}-{index}"), |ui| {
+                ui.row(Style::default(), |ui| {
+                    ui.label("name");
+                    ui.label("kind");
+                    ui.label("size");
+                    ui.label("date");
+                });
+            });
+        }
+    }
+}
+
+/// What a declaration that replaces all `count` rows asks for, after two
+/// that did: the rows of the first were removed by the second.
+fn replaced_cost(count: usize) -> (usize, usize) {
+    let serial = std::cell::Cell::new(0);
+    let mut running = Running::new(Replaced { count, serial });
+    for _ in 0..2 {
+        running.driver.invalidate();
+        running.frame();
+    }
+    running.driver.invalidate();
+    let (before, bytes) = (allocations(), allocated_bytes());
+    running.frame();
+    (allocations() - before, allocated_bytes() - bytes)
+}
+
+// A row that is removed leaves the vector its children were declared in for
+// the row that takes its place, so a list that shows other rows every frame
+// allocates no vectors once it has been through two. A row of five nodes asks
+// for about 5.5 KB without growing a vector of four elements, which is over
+// 7 KB more.
+#[test]
+fn a_row_replacing_another_declares_its_children_in_the_vector_it_left() {
+    const FEW: usize = 20;
+    const MANY: usize = 100;
+    const PER_ROW: usize = 8 * 1024;
+    let ((few, few_bytes), (many, many_bytes)) = (replaced_cost(FEW), replaced_cost(MANY));
+    assert!(
+        many_bytes - few_bytes <= (MANY - FEW) * PER_ROW,
+        "{FEW} rows replaced asked for {few_bytes} bytes in {few} allocations and {MANY} rows \
+         {many_bytes} in {many}"
+    );
+}

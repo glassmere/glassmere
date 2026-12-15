@@ -1217,6 +1217,35 @@ fn the_vectors_of_a_huge_declaration_are_not_kept_once_a_small_one_follows() {
     assert_eq!(room(&context), small);
 }
 
+// The vector of a node that is removed waits for one that is created, but not
+// more than 512 of them, none with room for over 64 elements, and not past the
+// next declaration.
+#[test]
+fn the_vector_of_a_removed_node_is_kept_for_a_created_one_within_limits() {
+    fn rows(ui: &mut Ui<'_>, name: &str, count: usize, labels: usize) {
+        for at in 0..count {
+            ui.keyed(format!("{name}{at}"), |ui| {
+                ui.row(Style::default(), |ui| {
+                    for _ in 0..labels {
+                        ui.label("a label");
+                    }
+                });
+            });
+        }
+    }
+    let kept = |context: &Context| context.declaration.vector_spare.borrow().len();
+    let mut context = Context::new();
+    frame(&mut context, |ui| rows(ui, "a", 600, 2));
+    frame(&mut context, |ui| rows(ui, "b", 600, 2));
+    assert_eq!(kept(&context), 512);
+    // The declaration that follows takes what it needs and lets go of the rest.
+    frame(&mut context, |ui| rows(ui, "b", 600, 2));
+    assert_eq!(kept(&context), 0);
+    frame(&mut context, |ui| rows(ui, "c", 1, 100));
+    frame(&mut context, |ui| rows(ui, "d", 1, 100));
+    assert_eq!(kept(&context), 0, "a vector for a hundred is too large");
+}
+
 #[test]
 fn what_the_side_tables_keep_for_a_node_goes_when_a_declaration_removes_the_node() {
     use crate::collection::{FilterTimer, GridNode, ListAnchor};
