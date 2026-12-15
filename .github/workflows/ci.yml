@@ -31,14 +31,7 @@ env:
     libx11-dev libxcursor-dev libxi-dev libxrandr-dev
 
 jobs:
-  # A push to a stack of pull requests starts this workflow once for each of them, and only
-  # the lowest one runs its jobs: that one merges next. When it has merged, GitHub rebases
-  # the next one onto the branch the stack targets, and the run that starts then has every
-  # job. A job that is skipped counts as passed for the ruleset.
   test:
-    if: &lowest_in_stack >-
-      github.event.pull_request.stack == null
-      || github.event.pull_request.stack.base.ref == github.event.pull_request.base.ref
     strategy:
       fail-fast: false
       matrix:
@@ -158,25 +151,7 @@ jobs:
           echo "$out"
           grep -q COUNTER_SMOKE_OK <<< "$out"
 
-  # The ruleset requires `test` once for each system, by those three names. A `test` that is
-  # skipped reports one check, named `test` alone, and the three would wait for ever. So above
-  # the lowest pull request of a stack this job reports them in its place: green, on one
-  # system, with nothing built.
-  test-above-lowest:
-    name: test (${{ matrix.os }})
-    if: >-
-      github.event.pull_request.stack != null
-      && github.event.pull_request.stack.base.ref != github.event.pull_request.base.ref
-    strategy:
-      matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - run: echo "::notice::Pull request ${{ github.event.pull_request.stack.position }} of ${{ github.event.pull_request.stack.size }} in its stack. Only the lowest one is built and tested."
-
   docs:
-    if: *lowest_in_stack
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -198,7 +173,6 @@ jobs:
       - run: cargo doc --workspace --all-features --no-deps --locked
 
   msrv:
-    if: *lowest_in_stack
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -228,7 +202,6 @@ jobs:
   # the release profile is built without optimization: some 210 test binaries
   # take 2 minutes to build this way, and 18 or more at opt-level 1 or 3.
   release-tests:
-    if: *lowest_in_stack
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -248,7 +221,6 @@ jobs:
   # The GPU tests are ignored because they need an adapter; Mesa's software
   # Vulkan driver (lavapipe) is one. A missing adapter fails them.
   gpu:
-    if: *lowest_in_stack
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -277,7 +249,6 @@ jobs:
   # dev-dependency that closes a cycle fails here and not on release day.
   # Members with `publish = false` are skipped by the command itself.
   package:
-    if: *lowest_in_stack
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -292,7 +263,6 @@ jobs:
   # What crates.io shows: a README of its own, a usage snippet and the links
   # for every crate that is published.
   metadata:
-    if: *lowest_in_stack
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -306,7 +276,6 @@ jobs:
 
   # `cargo generate` renders templates/app; this builds and tests the result.
   template:
-    if: *lowest_in_stack
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -329,7 +298,6 @@ jobs:
   # The guide's programs are built and tested with the workspace; this checks
   # that the book itself builds, so that no include points at a missing file.
   book:
-    if: *lowest_in_stack
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -345,7 +313,6 @@ jobs:
   # git sources that are not crates.io. `deny.toml` holds the policy. A new
   # advisory can fail a build that did not change, which is the point.
   deny:
-    if: *lowest_in_stack
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

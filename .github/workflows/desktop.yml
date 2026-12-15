@@ -29,13 +29,7 @@ jobs:
   # A workflow file that GitHub cannot parse is not run, and shows no check on
   # a pull request, so this job lives here and not in ci.yml: a broken ci.yml
   # must turn a check red, not make it vanish.
-  #
-  # In a stack of pull requests, both jobs run for the lowest one only, like
-  # every job of ci.yml (see `test` there).
   workflows:
-    if: &lowest_in_stack >-
-      github.event.pull_request.stack == null
-      || github.event.pull_request.stack.base.ref == github.event.pull_request.base.ref
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -45,7 +39,6 @@ jobs:
       - run: python3 scripts/check-workflows.py
 
   windows:
-    if: *lowest_in_stack
     runs-on: windows-latest
     timeout-minutes: 60
     env:

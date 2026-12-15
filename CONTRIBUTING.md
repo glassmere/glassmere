@@ -79,7 +79,6 @@ All changes go through pull requests, including propagation merges.
 - `feature/*` and `fix/*` target their `release/*` branch; `hotfix/*` and a finished `release/*` target `main`.
 - Title: a short description in the imperative, for example `Add a native Windows menu bar`.
 - CI (`.github/workflows/ci.yml`) must pass, and no review comment may be left unresolved.
-- In a [stack of pull requests](https://docs.github.com/en/pull-requests/get-started/about-stacked-prs), CI runs for the lowest pull request only. The ones above it skip every job and show green with nothing built; each is built once it is the lowest, when GitHub rebases it onto the release branch. So merge one layer at a time: a merge of several lands the upper ones before anything has built them, and their first build is the run on the release branch.
 - Squash-merge feature and fix branches. Merge a release into `main`, and `main` into release branches, with a merge commit so history is kept.
 - Every feature updates or adds an example that shows it.
 - A change a user can see adds a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md), and a breaking one an entry in [MIGRATION.md](MIGRATION.md). Before a pull request into a patch release branch, run `cargo semver-checks` as [docs/releasing.md](docs/releasing.md) shows; CI does not.
