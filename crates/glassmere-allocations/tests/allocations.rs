@@ -1267,3 +1267,21 @@ fn a_row_replacing_another_declares_its_children_in_the_vector_it_left() {
          {many_bytes} in {many}"
     );
 }
+
+// A row that is removed leaves the chunks it and its labels were painted into
+// for the row that takes its place, which paints into them instead of
+// allocating a chunk, its primitives and the text of each label: a row of
+// five nodes makes about 27 allocations that way and 41 without, and 31 and
+// 45 in a debug build.
+#[test]
+fn a_row_replacing_another_paints_into_the_chunks_it_left() {
+    // Both fit in the window: a row it does not show is not painted.
+    const FEW: usize = 5;
+    const MANY: usize = 20;
+    const PER_ROW: usize = 36;
+    let ((few, _), (many, _)) = (replaced_cost(FEW), replaced_cost(MANY));
+    assert!(
+        many - few <= (MANY - FEW) * PER_ROW,
+        "{FEW} rows replaced made {few} allocations and {MANY} rows {many}"
+    );
+}

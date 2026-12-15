@@ -1,0 +1,4 @@
+# glassmere-perf-minimal.exe, cargo install --locked --path performance/minimal (release, MSVC, debug info in a separate PDB), rustc 1.99.1
+commit,bytes
+2d35040e,19446272
+b3e222e5,19480576

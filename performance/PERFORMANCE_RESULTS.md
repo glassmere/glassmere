@@ -13,14 +13,24 @@ order of the work in [PERFORMANCE_ROADMAP.md](PERFORMANCE_ROADMAP.md).
   30 paired rounds of 300 steps, each build run from ten copies
   ([raw](raw/2026-12-13-ab-2d35040e-463b3bfc/summary.csv)).
 - Machine, toolchain and what was not measured: as in
-  [PERFORMANCE_BASELINE.md](PERFORMANCE_BASELINE.md). Desktop, binary size,
-  PresentMon and Linux targets are still NOT_MEASURED or
-  BLOCKED_BY_PLATFORM.
+  [PERFORMANCE_BASELINE.md](PERFORMANCE_BASELINE.md). Desktop and Linux
+  targets, and the idle count PresentMon was to give, are still
+  NOT_MEASURED or BLOCKED_BY_PLATFORM.
+- An elevated session on 2026-12-14: PresentMon 2.6.1 over
+  `performance/minimal --stress` for 30 s at 144 Hz, read by
+  `python performance/presentmon.py`
+  ([raw](raw/2026-12-14-elevated/presentmon-stress.csv)), and the size of
+  `performance/minimal` built for release
+  ([raw](raw/2026-12-14-size/sizes.csv)).
 
 Against the baseline, 3 targets changed status: `input.key` (103 to 87 µs
 p95) and `tree.toggle.p95` (5.9 to 0.32 ms) are met, and `tree.toggle.mean`
 (5.5 to 0.31 ms) meets its stretch bound. Of the 54 scenarios, 44 are
 faster, 5 the same and 5 slower; the slower ones are in the roadmap.
+
+The elevated session settles 3 more: `frame.missed` (0 of 4,315 refreshes
+missed) meets its stretch bound, `frame.stalls` (none over 50 ms) is met, and
+`size.gpu` (19.48 MB against 10) is not.
 
 ## Targets
 
@@ -50,8 +60,8 @@ faster, 5 the same and 5 slower; the slower ones are in the roadmap.
 | `frame.typical.cpu` | UI CPU processing p95 of a typical frame | 0.7993 ms | 2 ms | 1 ms | STRETCH_TARGET_MET | medium |
 | `frame.typical.total` | Typical active frame processing p95 at 1440p (CPU + GPU, overlapping) | - | 4 ms | 2 ms | NOT_MEASURED | - |
 | `frame.typical.gpu` | GPU execution p95 of a typical frame at 1440p | - | 2 ms | 1 ms | NOT_MEASURED | - |
-| `frame.missed` | Missed frame deadlines under steady typical load at 144 Hz | - | 0.1 percent | 0.01 percent | NOT_MEASURED | - |
-| `frame.stalls` | Framework frame stalls above 50 ms in steady state | - | 0 count | - | NOT_MEASURED | - |
+| `frame.missed` | Missed frame deadlines under steady typical load at 144 Hz | 0.0 percent | 0.1 percent | 0.01 percent | STRETCH_TARGET_MET | low |
+| `frame.stalls` | Framework frame stalls above 50 ms in steady state | 0 count | 0 count | - | TARGET_MET | low |
 | `input.dispatch` | Pointer event dispatch p95 (no frame) | 4.7 us | 100 us | - | TARGET_MET | medium |
 | `input.hit_test` | Hit test of a pointer move p95 | 4.7 us | 50 us | - | TARGET_MET | low |
 | `input.key` | Keyboard event processing p95 (no frame) | 86.75 us | 100 us | - | TARGET_MET | medium |
@@ -115,9 +125,9 @@ faster, 5 the same and 5 slower; the slower ones are in the roadmap.
 | `windows.docking` | Docking operation UI processing p95 | - | 4 ms | - | NOT_MEASURED | - |
 | `software.local_repaint` | Localized repaint p95 (one row damaged, 1200x800) | 0.1021 ms | 2 ms | - | TARGET_MET | medium |
 | `software.full.1080p` | Full typical software frame p95 at 1920x1080 | - | 16.67 ms | 8.33 ms | NOT_MEASURED | - |
-| `size.gpu` | Stripped release executable, GPU-enabled (default features) | - | 10 MB | 7 MB | NOT_MEASURED | - |
+| `size.gpu` | Stripped release executable, GPU-enabled (default features) | 19.48 MB | 10 MB | 7 MB | TARGET_NOT_MET | high |
 | `size.software` | Stripped release executable, software renderer only | - | 5 MB | 3 MB | NOT_MEASURED | - |
 | `stability.growth` | Post-warm-up live memory growth | - | 1 MiB | - | NOT_MEASURED | - |
 | `stability.headless.growth` | Heap growth over the sampled steps of every headless scenario | 657385385 bytes | 0 bytes | - | TARGET_NOT_MET | medium |
 
-93 targets: BLOCKED_BY_PLATFORM 4, NOT_MEASURED 32, STRETCH_TARGET_MET 2, TARGET_MET 35, TARGET_NOT_MET 20.
+93 targets: BLOCKED_BY_PLATFORM 4, NOT_MEASURED 29, STRETCH_TARGET_MET 3, TARGET_MET 36, TARGET_NOT_MET 21.
