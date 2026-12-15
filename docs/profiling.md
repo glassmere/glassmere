@@ -39,6 +39,7 @@ cargo run -p glassmere-bench --profile profiling --bin profile -- --list
 | `animation/transitions-1000`, `animation/transitions-10000` | `animation/transitions` with 1,000 or 10,000 cells. |
 | `table/scroll` | A grid of 1,000,000 rows scrolled ten rows. |
 | `table/jump` | The grid of 1,000,000 rows jumps to a pseudo-random row each frame. |
+| `table/jump-shaped` | `table/jump` with real text shaping in place of the monospace measurer. |
 | `table/select` | ArrowDown moves the selection to the next row of the grid, and a frame follows. |
 | `table/cell` | The text of one visible cell of the grid changes. |
 | `tree/scroll` | A tree of 100,000 expanded nodes scrolled ten rows. |
