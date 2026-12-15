@@ -79,6 +79,7 @@ impl Context {
             return true;
         }
         node.text = text;
+        node.one_line = super::ellipsis::one_line(&node.text);
         self.census.ellipses_due = true;
         let text_style = node.text_style();
         let measured = Measurement::text(&node.text, text_style, measurer);

@@ -47,6 +47,10 @@ pub(super) struct Node {
     /// Consecutive frames in which all of this node's new children replaced
     /// as many removed ones.
     pub(super) churn: u8,
+    /// Whether `text` is one line, which is looked for where the text is set
+    /// and not each time a walk over the nodes asks: a paragraph is thousands
+    /// of bytes.
+    pub(super) one_line: bool,
     /// Parent-relative layout rectangle; layout animations start from the old one.
     pub(super) layout_rect: Rect,
     /// The slot of what this node sends, in the handler slab of the `App`
@@ -102,6 +106,7 @@ impl Node {
             hint_width: 0.0,
             ellipsis: None,
             churn: 0,
+            one_line: true,
             layout_rect: Rect::default(),
             handler: None,
             observed: core::cell::Cell::new(false),
