@@ -56,6 +56,9 @@ pub(super) struct Node {
     pub(super) one_line: bool,
     /// Parent-relative layout rectangle; layout animations start from the old one.
     pub(super) layout_rect: Rect,
+    /// Whether `layout_rect` is what whoever declared the node worked out,
+    /// and the layout is not asked about it: see `Ui::place`.
+    pub(super) placed: bool,
     /// The slot of what this node sends, in the handler slab of the `App`
     /// driving the context.
     pub(super) handler: Option<u32>,
@@ -111,6 +114,7 @@ impl Node {
             churn: 0,
             one_line: true,
             layout_rect: Rect::default(),
+            placed: false,
             handler: None,
             observed: core::cell::Cell::new(false),
             observing: core::cell::Cell::new(false),

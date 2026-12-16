@@ -332,6 +332,12 @@ impl<Msg: 'static> Ui<'_, Msg> {
                     typed_filter |= grid_filters(ui, &parts);
                 }
                 let header_rows = if filterable { 2.0 } else { 1.0 };
+                // The boxes of a row of cells follow from the column widths
+                // alone, unless the layout would make a cell taller: one
+                // lower than its padding of 6 a side. No column is narrower.
+                // ponytail: left-to-right only; a right-to-left grid goes
+                // by the layout.
+                let fixed = !rtl && options.row_height >= 12.0 && ui.context.placing();
                 let nav = ui.rows(
                     WidgetKey::named("$rows"),
                     model,
@@ -351,6 +357,8 @@ impl<Msg: 'static> Ui<'_, Msg> {
                             "$cells",
                             options.row_height,
                             &plan,
+                            // A row with an editor in it goes by the layout.
+                            fixed && grid.edit.as_ref().is_none_or(|edit| edit.item != item),
                             &mut |ui, position, column, width| {
                                 let cell = Style {
                                     width: Length::Px(width),
@@ -454,7 +462,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
                                 }
                                 let current = is_selected && column == cursor && rows_focused;
                                 ui.label_at(
-                                    column.to_string(),
+                                    ui.context.name_of(format_args!("{column}")),
                                     model.cell(index, column),
                                     Style {
                                         background: current.then_some(cursor_fill),
@@ -591,6 +599,7 @@ fn grid_header<Msg: 'static>(
         "$header",
         parts.row_height,
         parts.plan,
+        false,
         &mut |ui, position, column, width| {
             let descriptor = &columns[column];
             let direction = state
@@ -863,6 +872,7 @@ fn grid_filters<Msg: 'static>(ui: &mut Ui<'_, Msg>, parts: &GridParts<'_, Msg>) 
         "$filters",
         parts.row_height,
         parts.plan,
+        false,
         &mut |ui, _, column, width| {
             let descriptor = &parts.columns[column];
             let field = Style {
@@ -936,6 +946,7 @@ fn grid_footer<Msg: 'static>(
                 &index.to_string(),
                 parts.row_height,
                 parts.plan,
+                false,
                 &mut |ui, position, column, width| {
                     let text = texts.get(column).cloned().unwrap_or_default();
                     ui.label_at(

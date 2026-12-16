@@ -68,6 +68,21 @@ impl Opener {
     }
 }
 
+/// Where `node` is in its parent: where it was placed, or else where the
+/// layout put it.
+fn laid_out(layout: &taffy::TaffyTree<Measurement>, node: &Node) -> Rect {
+    if node.placed {
+        return node.layout_rect;
+    }
+    let layout = layout.layout(node.layout_id).expect(TAFFY_NODE);
+    Rect {
+        x: layout.location.x,
+        y: layout.location.y,
+        width: layout.size.width,
+        height: layout.size.height,
+    }
+}
+
 impl Context {
     pub(super) fn refresh_bounds(&mut self, size: Size) {
         self.paint.has_unclipped = false;
@@ -159,18 +174,11 @@ impl Context {
             anchored = self.popup_anchor(around);
             node = live_mut(&mut self.nodes, id);
         }
-        let layout = self.layout.layout(node.layout_id).expect(TAFFY_NODE);
+        let layout_rect = laid_out(&self.layout, node);
         node.bounds = Rect {
-            x: origin.x + layout.location.x,
-            y: origin.y + layout.location.y,
-            width: layout.size.width,
-            height: layout.size.height,
-        };
-        let layout_rect = Rect {
-            x: layout.location.x,
-            y: layout.location.y,
-            width: layout.size.width,
-            height: layout.size.height,
+            x: origin.x + layout_rect.x,
+            y: origin.y + layout_rect.y,
+            ..layout_rect
         };
         let old_layout_rect = core::mem::replace(&mut node.layout_rect, layout_rect);
         let clip = if floats {
@@ -362,14 +370,14 @@ impl Context {
                 !matches!(child.kind, Kind::Popup | Kind::Popover)
                     && !matches!(child.control, Control::StripScroll { .. })
             })
-            .map(|child| *self.layout.layout(child.layout_id).expect(TAFFY_NODE))
+            .map(|child| laid_out(&self.layout, child))
             .fold(
                 (0.0_f32, 0.0_f32, 0.0_f32),
-                |(left, right, bottom), layout| {
+                |(left, right, bottom), rect| {
                     (
-                        left.min(layout.location.x),
-                        right.max(layout.location.x + layout.size.width),
-                        bottom.max(layout.location.y + layout.size.height),
+                        left.min(rect.x),
+                        right.max(rect.x + rect.width),
+                        bottom.max(rect.y + rect.height),
                     )
                 },
             )

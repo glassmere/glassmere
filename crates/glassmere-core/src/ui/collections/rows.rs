@@ -14,7 +14,6 @@ use crate::{
     collection::{CollectionInput, CollectionKind},
 };
 use alloc::borrow::ToOwned;
-use alloc::format;
 
 impl<Msg: 'static> Ui<'_, Msg> {
     /// Declares the rows of a collection. The caller gives the collection its
@@ -176,7 +175,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
                 let item = model.item_id(index);
                 let is_selected = selected == Some(item);
                 ui.group(
-                    WidgetKey::named(format!("item-{}", item.0)),
+                    WidgetKey::named(ui.context.name_of(format_args!("item-{}", item.0))),
                     Kind::CollectionRow,
                     Style {
                         width: Length::Percent(1.0),
