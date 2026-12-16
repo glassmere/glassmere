@@ -46,8 +46,8 @@ numbers is reverted, and the attempt is recorded below.
 | M7 | GPU startup | adapter request about 278 ms of 491 ms in the old docs; to be re-measured | `startup.gpu.*` | waits for desktop runs |
 | M8 | Idle memory of the GPU renderer | 67 MiB private in the old docs; to be re-measured | `memory.gpu.private_ws`, `memory.window.additional` | waits for desktop runs |
 | M9 | Binary size and a software-only build | 12.3 to 15.8 MB in the old docs; no build without wgpu exists | `size.*` | needs a decision: a new Cargo feature is public API |
-| M10 | Virtualized rows that did not change are not declared again | 44% of `table/scroll`, 39% of `tree/scroll` | `table.*`, `tree.*` | needs a decision: a row memo needs a model revision signal |
-| M11 | Rows that only moved keep their paint | 12% of `table/scroll` | `table.scroll.*`, `paint.local` | needs a decision: node-local paint coordinates change every fingerprint once |
+| M10 | Virtualized rows that did not change are not declared again | 44% of `table/scroll`, 39% of `tree/scroll` | `table.*`, `tree.*` | done: `ListModel::row_revision` (opt-in, `TreeModel` answers it). `table/scroll` -23.0%, `tree/scroll` -16.3%, `table/cell` -60.8%, `table/select` -40.1%, `tree/select` -30.8% instructions; without it `table/scroll` +0.3%, `table/jump` +0.5%, `tree/toggle` +1.4%; fingerprints identical |
+| M11 | Rows that only moved keep their paint | 12% of `table/scroll` | `table.scroll.*`, `paint.local` | done for what is in a collection row (the row, rows, columns, containers, labels, images and grid cells in it): painted from the node's corner, moved as the scene is assembled. With M10 `table/scroll` -32.1%, `tree/scroll` -24.6%, `table/select` -58.8%, `tree/select` -47.8%; without `row_revision` `table/scroll` -9.0%, `tree/scroll` -8.0%. Costs since before M10: `form/scroll` +2.4%, `split/scroll` +3.3%, `table/jump` +1.7%, `tree/toggle` +2.0%. Timed against the head in 30 paired rounds ([raw](raw/2026-12-16-row-reuse)): `table/scroll` 557 to 372 us (509 without `row_revision`), `tree/scroll` 186 to 138 us (171 without), `table/select` 428 to 186 us, `table/cell` 278 to 108 us, `tree/select` 135 to 71 us; `form/scroll` +2.8%, `split/scroll` +3.3%, `table/jump` and `tree/toggle` within noise. Of what is left of `table/scroll`, rows coming into view are 53% and rows leaving 8%. Fingerprints identical: every scenario's positions are sums a float holds exactly |
 
 Order: the narrow, output-neutral milestones first (M1, M3, M4a, M6, then
 M2, M4b, M4c); M5, M9, M10 and M11 after the decisions they need; M7 and M8
@@ -170,5 +170,12 @@ the reason and the date.
 - Refilling `children_by_key` in place in `adopt_children`: -78 k instructions
   there, +74 k in taffy; not kept.
 - Presizing the paint children list: no measurable change.
+- A memo around the grid header (M10): 5.5% of `table/scroll` is the header
+  declared again, but its handlers capture the caller's `on`, which a memo
+  would keep from an earlier frame; not done.
+- Moving a chunk painted at its node's place when the node moves (M11): the
+  sum of the old place and the step is not always the float a repaint
+  gives, so a carried row and a repainted one could differ in the last bit.
+  Painting from the node's corner adds the corner last on both paths.
 - A pool of removed nodes' vectors for created rows (M4a): recovered half of
   the +1% that `table/scroll` pays, for two more caps; not kept.

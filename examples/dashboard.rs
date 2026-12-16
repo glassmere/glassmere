@@ -270,6 +270,11 @@ impl ListModel for Orders {
     fn label(&self, index: usize) -> String {
         format!("Order #{}", self.order(index).id)
     }
+    // An order never changes, so a row that shows one is not declared again
+    // while it stays on screen: one number serves them all.
+    fn row_revision(&self, _index: usize) -> Option<u64> {
+        Some(0)
+    }
 }
 
 impl GridModel for Orders {

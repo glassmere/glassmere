@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `Context::set_misuse_panics` chooses whether a misuse of the API panics or is reported as a `DiagnosticKind::Misuse` diagnostic, so a test can check either outcome whichever way it was built.
+- `ListModel::row_revision` lets a model say when a row changed. With `Some`, `virtual_list`, `tree_view` and `data_grid` leave a row they already show as it is until that number changes, or the row's index, its selection, the cell cursor, an edit, the columns or the theme does; `None`, the default, declares every row on every frame as before. `TreeModel` answers it for its rows. With it, scrolling a 1,000,000-row table ten rows a frame takes 23% fewer instructions, moving the cell cursor 61% and selecting a row 40%; scrolling a 100,000-node tree takes 16% fewer.
 
 ### Changed
 
@@ -17,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A time or date field (`time_input`, `date_input`) sends `on_change` when you press Enter, leave the field or pick from its list, no longer for every prefix you type. Typing `25:99` used to commit 2:00, and `2026-02-30` a day in February; now text that is not a valid time or date sends nothing and reverts. A valid one is rewritten in the locale's form.
 - The check box, radio button and switch have 6 px of padding instead of 4, so the focus ring leaves room between itself and the label. A toggle is 4 px wider.
 - A frame without a declaration, such as a hover or a caret blink, no longer cuts every one-line label to its width and prepares every editor again: only a label or editor whose box, text or style changed is prepared. An idle frame of a 300-row form takes 99% fewer instructions.
+- A row of a list, tree or grid that a scroll only moved keeps its paint. What is in a row is painted from the row's corner and moved to its place as the scene is put together, so the scene is the same either way. Scrolling a table takes 9% fewer instructions and a tree 8%, and with `ListModel::row_revision` 32% and 25% fewer than before both changes (0.56 to 0.37 ms and 0.19 to 0.14 ms a frame on a Ryzen 9 3900X). A scroll area of other widgets takes 2 to 3% more.
 - A wheel scroll places only what is inside the scrolled area, and the bounds walk costs less per node: scrolling a pane beside 1,000 other widgets takes 51% fewer instructions, scrolling a 300-row form 9%.
 - Removing a node no longer hashes its id for four per-node tables that are nearly always empty.
 - A declaration of more than 512 containers no longer allocates its element vectors again every frame: each container keeps the vector its children were declared in. A 10,000-widget form allocates 0.43 MB a frame instead of 23.6 MB, and holds up to 13 MB more between frames.

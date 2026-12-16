@@ -26,6 +26,8 @@ struct Person {
     age: f64,
     salary: f64,
     active: bool,
+    /// How many times a cell of this row was edited.
+    edits: u64,
 }
 
 struct People {
@@ -77,6 +79,7 @@ impl People {
                     age: 22.0 + (id * 13 % 40) as f64,
                     salary: 32_000.0 + (id * 7919 % 900) as f64 * 100.0,
                     active: id % 4 != 0,
+                    edits: 0,
                 })
                 .collect(),
         }
@@ -102,6 +105,10 @@ impl ListModel for People {
     }
     fn label(&self, index: usize) -> String {
         self.person(index).name.clone()
+    }
+    // A row is declared again only after an edit to it, not on every frame.
+    fn row_revision(&self, index: usize) -> Option<u64> {
+        Some(self.person(index).edits)
     }
 }
 
@@ -149,6 +156,7 @@ impl GridModel for People {
             (5, CellValue::Bool(active)) => person.active = active,
             _ => return Err(CoreError::Cell("This cell cannot be edited.".into())),
         }
+        person.edits += 1;
         Ok(())
     }
     fn sort(&mut self, column: usize, direction: SortDirection) -> bool {
