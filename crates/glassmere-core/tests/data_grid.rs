@@ -3,7 +3,7 @@ mod support;
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
     Action, Event, GridColumn, GridColumns, GridModel, GridMsg, GridState, ItemId, Key, ListModel,
-    Modifiers, NodeId, Role, SortDirection, Ui, VirtualListOptions,
+    Modifiers, NodeId, Role, SortDirection, Style, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Size};
 use support::{Driven, act, misuse_reported};
@@ -611,5 +611,49 @@ fn a_grid_with_no_column_or_a_column_without_a_usable_width_is_a_programming_err
             assert!(misuse_reported(&driven.context, TEXT), "{name}");
             assert!(driven.context.find(&["grid"]).is_none(), "{name}: left out");
         }
+    }
+}
+
+#[test]
+fn an_auto_width_grid_shows_its_cells_again_after_it_had_no_rows() {
+    for style in [Style::default(), Style::default().grow(1.0)] {
+        let mut driven = Driven::new(
+            ROOT,
+            Grid {
+                model: People::new(),
+                grid: GridState::default(),
+            },
+            move |state: &Grid, ui: &mut Ui<'_, Message<Grid>>| {
+                let options = VirtualListOptions {
+                    style: style.clone(),
+                    ..VirtualListOptions::default()
+                };
+                ui.keyed("grid", |ui| {
+                    ui.data_grid(&state.model, &state.grid, options, grid_msg);
+                });
+            },
+        );
+        let cell = [
+            "grid",
+            "$rows",
+            "item-0",
+            "$cells",
+            "$scrolling",
+            "$strip",
+            "0",
+        ];
+        for _ in 0..4 {
+            driven.frame();
+        }
+        assert!(driven.context.find(&cell).is_some(), "at the start");
+        let rows = core::mem::take(&mut driven.state_mut().model.rows);
+        for _ in 0..4 {
+            driven.frame();
+        }
+        driven.state_mut().model.rows = rows;
+        for _ in 0..4 {
+            driven.frame();
+        }
+        assert!(driven.context.find(&cell).is_some(), "with rows again");
     }
 }
