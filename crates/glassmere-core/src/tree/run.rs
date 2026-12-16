@@ -527,6 +527,10 @@ impl Context {
         self.stats.paint = paint_started.elapsed();
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one pass over the children: its steps share what is matched so far"
+    )]
     pub(super) fn reconcile(
         &mut self,
         parent: NodeId,

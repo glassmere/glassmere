@@ -1100,6 +1100,7 @@ glassmere-core   fn ListModel::label(&self, index: usize) -> String
 glassmere-core   fn ListModel::len(&self) -> usize
 glassmere-core   fn ListModel::parent(&self, _id: ItemId) -> Option<ItemId> (provided)
 glassmere-core   fn ListModel::row_heights(&self) -> Option<&RowHeights> (provided)
+glassmere-core   fn ListModel::row_revision(&self, _index: usize) -> Option<u64> (provided)
 glassmere-core   fn ListModel::set_expanded(&mut self, _id: ItemId, _expanded: bool) -> bool (provided)
 glassmere-core   fn ListState::reveal(&mut self, id: ItemId)
 glassmere-core   fn ListState::scroll_offset(&self) -> f32 #[must_use]

@@ -145,6 +145,11 @@ impl<Msg: 'static> Ui<'_, Msg> {
     }
 
     /// The rows of a collection, as `window` shows them.
+    #[expect(
+        clippy::too_many_arguments,
+        clippy::too_many_lines,
+        reason = "one declaration: its steps share the window's locals"
+    )]
     fn rows_body<M: ListModel>(
         &mut self,
         key: WidgetKey,
