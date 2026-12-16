@@ -1152,10 +1152,13 @@ impl Context {
     /// Only a declaration does this: see `Preparing::valid`.
     fn adopt_children(&mut self, parent: NodeId, children: Vec<NodeId>) {
         self.paint.clips_valid = false;
-        let layout_children: Vec<_> = children.iter().map(|id| self.nodes[id].layout_id).collect();
+        let mut layout_children = core::mem::take(&mut self.declaration.layout_ids);
+        layout_children.clear();
+        layout_children.extend(children.iter().map(|id| self.nodes[id].layout_id));
         self.layout
             .set_children(self.nodes[&parent].layout_id, &layout_children)
             .expect(TAFFY_NODE);
+        self.declaration.layout_ids = layout_children;
         let node = live_mut(&mut self.nodes, parent);
         node.children = children;
         node.children_by_key = core::cell::OnceCell::new();
