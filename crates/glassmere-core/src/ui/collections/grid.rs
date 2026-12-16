@@ -351,6 +351,8 @@ impl<Msg: 'static> Ui<'_, Msg> {
                     use core::hash::{Hash, Hasher};
                     let mut hasher = crate::collections::StableHasher::new();
                     (line, on, rtl, ui.enabled, ui.context.looks()).hash(&mut hasher);
+                    // Its handlers hold where every column is, and `line`
+                    // has only those in view.
                     let layout = &state.columns;
                     (&layout.order, &layout.hidden, layout.frozen).hash(&mut hasher);
                     for (column, width) in &layout.widths {
@@ -361,7 +363,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
                         .map(|(column, direction)| (column, direction == SortDirection::Ascending))
                         .hash(&mut hasher);
                     for column in &columns {
-                        (&column.label, column.sortable, column.width.to_bits()).hash(&mut hasher);
+                        (&column.label, column.sortable).hash(&mut hasher);
                     }
                     hasher.finish()
                 });

@@ -291,6 +291,34 @@ impl Pair {
         skipped
     }
 
+    /// Drags the header of one column onto that of another, as a hand would.
+    fn drop_header(&mut self, from: &str, onto: &str) {
+        let button = |column| {
+            let lead = ["frame", "grid", "$header", "$scrolling", "$strip", column];
+            [&lead[..], &["$cell", "$drop", "$drag", "$sort"]].concat()
+        };
+        let (from, onto) = (button(from), button(onto));
+        self.step("a header pressed", |d| {
+            d.context
+                .event(Event::pointer_moved(center(&d.context, &from)));
+            d.context.event(Event::pointer_down());
+        });
+        for part in [0.5, 1.0] {
+            self.step("a header dragged", |d| {
+                let (from, onto) = (center(&d.context, &from), center(&d.context, &onto));
+                d.context
+                    .event(Event::pointer_moved(glassmere_scene::Point {
+                        x: from.x + (onto.x - from.x) * part,
+                        y: from.y,
+                    }));
+            });
+        }
+        self.step("a header dropped", |d| {
+            d.context.event(Event::pointer_up());
+        });
+        self.step("the drop's message", |_| {});
+    }
+
     fn same(&self, what: &str) {
         assert_eq!(
             self.kept.context.scene(),
@@ -547,9 +575,29 @@ fn a_grid_keeps_its_header_while_the_columns_stay_and_the_kept_header_still_sort
     pair.step("a column sorts no more", |d| {
         d.state_mut().model.columns[1].sortable = false;
     });
-    pair.step("a default width", |d| {
-        d.state_mut().model.columns[5].width = 151.0;
+
+    // A kept header's handlers hold where every column is, those out of view
+    // too: a header dropped on another leaves the others where they were.
+    pair.step("columns out of view change places", |d| {
+        d.state_mut().grid.columns.order = vec![0, 1, 2, 3, 4, 5, 7, 6];
     });
+    pair.drop_header("0", "1");
+    assert_eq!(
+        pair.kept.state().grid.columns.order,
+        [1, 0, 2, 3, 4, 5, 7, 6]
+    );
+    pair.step("a column out of view hidden", |d| {
+        d.state_mut().grid.columns.hide(8, 4);
+    });
+    pair.drop_header("1", "3");
+    assert_eq!(
+        pair.kept.state().grid.columns.order,
+        [0, 2, 3, 4, 1, 5, 7, 6]
+    );
+    assert_eq!(
+        pair.kept.state().grid.columns,
+        pair.plain.state().grid.columns
+    );
 }
 
 // The text style a row inherits is not the model's and not the widget's: a
