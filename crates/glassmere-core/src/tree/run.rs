@@ -85,6 +85,7 @@ impl Context {
             host: &mut host,
             layers: &mut layers,
             enabled: true,
+            text: 0,
             handlers,
             handler_base: 0,
         };
@@ -600,9 +601,10 @@ impl Context {
             }
             // A row whose declaration read what its last one did arrives as
             // its key and that hash, and its node keeps all it has. The text
-            // style it inherits is the one thing a declaration cannot compare:
-            // a row that is kept under another one is declared in full by
-            // the next frame, which is asked for.
+            // style it inherits is in the hash as `Ui::text` has it, from the
+            // styles declared above the row. Should one be kept under
+            // another all the same, it is declared in full by the next
+            // frame, which is asked for.
             let row = element.kind == Kind::CollectionRow;
             let key_alone = row && matches!(element.control, Control::Memo(_));
             let same_row = match (&element.control, existing) {

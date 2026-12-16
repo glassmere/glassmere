@@ -195,13 +195,15 @@ impl<Msg: 'static> Ui<'_, Msg> {
                 // model or the caller cannot say. The colours are the
                 // theme's, and a new theme forgets every row's hash. Which
                 // model it is is where it is: two can give one identity and
-                // one revision for rows that differ.
+                // one revision for rows that differ. The text style a row
+                // inherits is the one declared above it.
                 let hash = match (model.row_revision(index), seen(item, is_selected)) {
                     (Some(revision), Some(seen)) => {
                         use core::hash::{Hash, Hasher};
                         let mut hasher = crate::collections::StableHasher::new();
                         (revision, seen, index, count, is_selected, ui.enabled).hash(&mut hasher);
                         (core::ptr::from_ref(model).cast::<()>(), kind as u8).hash(&mut hasher);
+                        ui.text.hash(&mut hasher);
                         height.to_bits().hash(&mut hasher);
                         // Never the zero that stands for no hash.
                         hasher.finish() | 1

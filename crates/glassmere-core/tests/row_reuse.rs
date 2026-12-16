@@ -600,16 +600,18 @@ fn a_grid_keeps_its_header_while_the_columns_stay_and_the_kept_header_still_sort
     );
 }
 
-// The text style a row inherits is not the model's and not the widget's: a
-// row kept under a new one is declared again by the frame that follows.
+// The text style a row inherits is not the model's and not the widget's: the
+// frame that declares another one above a collection declares its rows and
+// its header again.
 #[test]
-fn rows_kept_under_a_new_text_style_are_declared_again_on_the_next_frame() {
-    let mut pair = Pair::new(grid_view);
-    for driven in [&mut pair.kept, &mut pair.plain, &mut pair.fresh] {
-        driven.state_mut().ink = Some(Color::rgb(200, 0, 0));
-        driven.frame();
+fn rows_and_a_header_under_a_new_text_style_are_declared_again() {
+    for view in [grid_view, list_view, tree_view] {
+        let mut pair = Pair::new(view);
+        pair.step("another ink", |d| {
+            d.state_mut().ink = Some(Color::rgb(200, 0, 0));
+        });
+        pair.step("the ink it had", |d| d.state_mut().ink = None);
     }
-    pair.step("the frame after", |_| {});
 }
 
 // Two models can give the same identities and the same revisions, as two

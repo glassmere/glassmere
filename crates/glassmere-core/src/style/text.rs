@@ -24,6 +24,37 @@ impl Style {
             base_direction: self.base_direction.or(inherited.base_direction),
         }
     }
+
+    /// A number for the text properties a child inherits through this style,
+    /// made from `above`, the number for what this style inherits itself. It
+    /// is the same while the text properties set on the way down are, and a
+    /// style that sets none, as most do, passes `above` on.
+    #[inline]
+    pub(crate) fn inherited_text(&self, above: u64) -> u64 {
+        use core::hash::{Hash, Hasher};
+        if self.foreground.is_none()
+            && self.font_size.is_none()
+            && self.font_family.is_none()
+            && self.font_weight.is_none()
+            && self.italic.is_none()
+            && self.text_align.is_none()
+            && self.line_height.is_none()
+            && self.letter_spacing.is_none()
+            && self.direction.is_none()
+            && self.base_direction.is_none()
+        {
+            return above;
+        }
+        let bits = |value: Option<f32>| value.map(f32::to_bits);
+        let rtl = |direction: Option<Direction>| direction.map(|d| d == Direction::Rtl);
+        let mut hasher = crate::collections::StableHasher::new();
+        (above, self.foreground.map(|Color(r, g, b, a)| [r, g, b, a])).hash(&mut hasher);
+        (bits(self.font_size), &self.font_family, self.font_weight).hash(&mut hasher);
+        (self.italic, self.text_align, bits(self.line_height)).hash(&mut hasher);
+        (bits(self.letter_spacing), rtl(self.direction)).hash(&mut hasher);
+        rtl(self.base_direction).hash(&mut hasher);
+        hasher.finish()
+    }
 }
 
 /// Concrete text properties after inheritance; what measurement and paint use.

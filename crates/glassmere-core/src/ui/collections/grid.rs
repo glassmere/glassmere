@@ -361,7 +361,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
                 let header = on_type.filter(|_| !ui.context.any_popup()).map(|on| {
                     use core::hash::{Hash, Hasher};
                     let mut hasher = crate::collections::StableHasher::new();
-                    (line, on, rtl, ui.enabled, ui.context.looks()).hash(&mut hasher);
+                    (line, on, rtl, ui.enabled, ui.context.looks(), ui.text).hash(&mut hasher);
                     // Its handlers hold where every column is, and `line`
                     // has only those in view.
                     let layout = &state.columns;

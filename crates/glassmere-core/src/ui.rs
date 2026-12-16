@@ -682,6 +682,10 @@ pub struct Ui<'a, M: 'static = ()> {
     pub(crate) layers: &'a mut Vec<Element>,
     #[doc(hidden)]
     pub enabled: bool,
+    /// A number for the text style the widgets declared here inherit, as
+    /// [`Style::inherited_text`] makes it from the styles declared above
+    /// them. What is kept from an earlier frame is kept under the same one.
+    pub(crate) text: u64,
     /// What the widgets of this declaration send, in the order they were
     /// declared; an element names its own by index.
     pub(crate) handlers: &'a mut Vec<crate::app::Handler<M>>,
@@ -1158,6 +1162,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             host: &mut *self.host,
             layers: &mut *self.layers,
             enabled: self.enabled,
+            text: self.text,
             handlers: &mut handlers,
             handler_base: self.handler_base + self.handlers.len() as u32,
         };
@@ -1195,6 +1200,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             host: self.host,
             layers: self.layers,
             enabled: self.enabled,
+            text: self.text,
             handlers: self.handlers,
             handler_base: self.handler_base,
         }
@@ -1217,7 +1223,9 @@ impl<'a, M: 'static> Ui<'a, M> {
         let parent = self
             .context
             .child_of(self.parent, &element, self.elements.len());
+        let text = element.style.inherited_text(self.text);
         let mut child = self.scope(parent);
+        child.text = text;
         content(&mut child);
         element.children = child.elements;
         if child.keys.index.is_some() {
@@ -1291,7 +1299,9 @@ impl<'a, M: 'static> Ui<'a, M> {
         let parent = self
             .context
             .child_of(self.parent, &element, self.elements.len());
+        let text = element.style.inherited_text(self.text);
         let mut child = self.scope(parent);
+        child.text = text;
         content(&mut child);
         element.children = child.elements;
         if child.keys.index.is_some() {
