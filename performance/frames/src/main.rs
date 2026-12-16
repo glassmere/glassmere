@@ -1,7 +1,8 @@
 //! Frame times of the 1,000,000-row table of `glassmere-bench` in a real
 //! window: a new row is revealed as soon as the last frame is done, and the
 //! duration of every `glassmere.*` tracing span is recorded. `--jump` jumps
-//! about the table instead of scrolling ten rows at a time.
+//! about the table instead of scrolling ten rows at a time, and `--gpu` asks
+//! for the GPU renderer from the start.
 //!
 //! The present mode is `Immediate`, so a frame does not wait for the display
 //! and `glassmere.frame` is the processor's work for one frame: update,
@@ -10,7 +11,9 @@
     clippy::print_stdout,
     reason = "a measurement reports on standard output"
 )]
-use glassmere::{App, AppOptions, Effects, GpuPresentMode, GraphicsOptions, Size, Ui, run};
+use glassmere::{
+    App, AppOptions, Effects, GpuPresentMode, GraphicsBackend, GraphicsOptions, Size, Ui, run,
+};
 use glassmere_bench::{ROWS, Table, TableMsg};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -95,6 +98,13 @@ impl App for Frames {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let jump = std::env::args().any(|argument| argument == "--jump");
+    let mut graphics = GraphicsOptions {
+        present_mode: GpuPresentMode::Immediate,
+        ..GraphicsOptions::default()
+    };
+    if std::env::args().any(|argument| argument == "--gpu") {
+        graphics.backend = GraphicsBackend::Auto;
+    }
     let times = Times::default();
     tracing::subscriber::set_global_default(times.clone())?;
     run(
@@ -102,10 +112,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             title: "Frames".into(),
             size: Size::new(1280.0, 800.0),
             frame_limit: Some((WARMUP + FRAMES) as u64),
-            graphics: GraphicsOptions {
-                present_mode: GpuPresentMode::Immediate,
-                ..GraphicsOptions::default()
-            },
+            graphics,
             ..AppOptions::default()
         },
         Frames {
