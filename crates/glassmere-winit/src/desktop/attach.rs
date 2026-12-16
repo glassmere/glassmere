@@ -279,11 +279,6 @@ impl Desktop {
             &state.window,
             self.proxy.clone(),
         ));
-        // A window with the system's frame waits for its first frame: its
-        // view may place a title bar of its own.
-        if !options.decorations {
-            state.window.set_visible(true);
-        }
         state.window.request_redraw();
         Ok(state)
     }

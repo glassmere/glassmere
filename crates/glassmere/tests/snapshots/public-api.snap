@@ -3734,6 +3734,7 @@ glassmere-win32 fn frame_shadow(window: isize)
 glassmere-win32 fn high_contrast() -> Option<bool> #[must_use]
 glassmere-win32 fn high_contrast_is_light() -> bool #[must_use]
 glassmere-win32 fn register_app_id(app_id: &str, name: &str) -> bool
+glassmere-win32 fn show_filled(window: isize, [red, green, blue]: [u8; 3], show: impl FnOnce())
 glassmere-win32 fn startup_show_command() -> Option<i32> #[must_use]
 glassmere-win32 fn text_scale() -> Option<f32>
 glassmere-win32 impl Drop for Caption

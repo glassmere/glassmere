@@ -291,14 +291,12 @@ impl Desktop {
                 // runs and for tools without keyboard focus.
                 app.inspector_requested =
                     app.options.devtools && std::env::var_os("GLASSMERE_INSPECT").is_some();
-                if app.options.decorations {
-                    app.show_settled(event_loop);
-                    if let Some(error) = app.error.take() {
-                        self.window_failed(event_loop, key, error);
-                        return false;
-                    }
+                app.show_settled(event_loop);
+                if let Some(error) = app.error.take() {
+                    self.window_failed(event_loop, key, error);
+                    return false;
                 }
-                // Shown by now, with the system's frame or without it.
+                // Shown by now.
                 if startup.minimized
                     && let Some(state) = &app.state
                 {
