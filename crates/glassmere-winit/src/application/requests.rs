@@ -168,11 +168,10 @@ impl Application {
         }
     }
 
-    /// Shows a window that was created hidden, because its view may place a
-    /// title bar of its own and the system's must not be seen first: it draws
-    /// the frame its view declares, takes what that asked of the platform,
-    /// which is where the system's frame goes, draws again, and only then
-    /// appears.
+    /// Shows a window, which was created hidden: it draws the frame its view
+    /// declares, takes what that asked of the platform, draws again, and only
+    /// then appears. A view may place a title bar of its own, and the system's
+    /// must not be seen first.
     pub(crate) fn show_settled(&mut self, event_loop: &ActiveEventLoop) {
         for _ in 0..2 {
             if let Err(error) = self.redraw(event_loop) {
@@ -182,9 +181,28 @@ impl Application {
             self.platform_requests();
         }
         if let Some(state) = &self.state {
-            state.window.set_visible(true);
+            self.show(state);
             state.window.request_redraw();
         }
+    }
+
+    /// Makes the window appear. Windows loses what the CPU renderer draws to a
+    /// hidden window, which would appear blank, white or black, so it appears
+    /// in its background colour until the next frame.
+    fn show(&self, state: &crate::window::WindowState) {
+        #[cfg(windows)]
+        if matches!(state.surfaces, crate::window::Surfaces::Cpu { .. })
+            && let Ok(handle) = state.window.window_handle()
+            && let RawWindowHandle::Win32(handle) = handle.as_raw()
+        {
+            let glassmere_scene::Color(red, green, blue, _) =
+                super::redraw::clear_colour(&self.options, &self.context);
+            glassmere_win32::show_filled(isize::from(handle.hwnd), [red, green, blue], || {
+                state.window.set_visible(true);
+            });
+            return;
+        }
+        state.window.set_visible(true);
     }
 
     /// Tells Windows where the application's own maximize button is, and
