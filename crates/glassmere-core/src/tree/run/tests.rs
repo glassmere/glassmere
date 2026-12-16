@@ -746,7 +746,7 @@ fn path(context: &Context, id: NodeId) -> String {
 /// itself are the same in both, through rows deeper than the deepest
 /// indent, rows with pictures, a list as wide as it is told, as its rows or
 /// as what is around it leaves, and a direction of the window, of the list
-/// or of what is around it. A row read from the right keeps its spacer, and
+/// or of what is around it or of a popover's anchor. A row read from the right keeps its spacer, and
 /// so does a row the application builds.
 #[test]
 #[expect(
@@ -808,7 +808,7 @@ fn a_tree_row_stands_in_by_a_margin_as_it_did_by_a_spacer() {
                     200.0 + below(&mut state, 400) as f32,
                 );
             }
-            1 => around = below(&mut state, 9),
+            1 => around = below(&mut state, 11),
             2 => width = below(&mut state, 7),
             3 => fill = !fill,
             4 => row_height = [17.3, 24.0, 30.5][below(&mut state, 3)],
@@ -883,11 +883,11 @@ fn a_tree_row_stands_in_by_a_margin_as_it_did_by_a_spacer() {
                 max_width: Length::Px(350.0),
                 ..Style::default()
             },
-            6 | 7 => Style {
+            6 | 7 | 10 => Style {
                 direction: Some(Direction::Ltr),
                 ..Style::default()
             },
-            8 => Style {
+            8 | 9 => Style {
                 direction: Some(Direction::Rtl),
                 ..Style::default()
             },
@@ -917,6 +917,12 @@ fn a_tree_row_stands_in_by_a_margin_as_it_did_by_a_spacer() {
                         7 | 8 => ui.container_at("around", outer.clone(), |ui| {
                             let options = crate::DialogOptions::new("Tree");
                             ui.dialog("dialog", true, options, |_| (), tree);
+                        }),
+                        // A popover is read as its anchor is.
+                        9 | 10 => ui.container_at("around", Style::default(), |ui| {
+                            ui.row_at("anchor", outer.clone(), |_| ());
+                            let options = crate::PopoverOptions::default();
+                            ui.popover(true, options, |_| (), tree);
                         }),
                         _ => ui.container_at("around", outer.clone(), tree),
                     }
@@ -985,7 +991,7 @@ fn a_tree_row_stands_in_by_a_margin_as_it_did_by_a_spacer() {
         deepest += usize::from(one.nodes.values().any(|node| margin(node) == 1800.0));
         spaced += usize::from(with > 0 && !own);
         let turned = (around == 7) == (direction == Direction::Rtl);
-        layered += usize::from(with + without > 0 && around > 6 && turned);
+        layered += usize::from(with + without > 0 && matches!(around, 7 | 8) && turned);
     }
     assert!(
         margined > 200 && hugging > 60 && pictured > 100 && deepest > 20 && spaced > 60,
