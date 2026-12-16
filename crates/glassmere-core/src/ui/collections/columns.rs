@@ -162,9 +162,12 @@ type SpreadCell<'c, Msg> = dyn FnMut(&mut Ui<'_, Msg>, usize, usize, f32) + 'c;
 
 /// One line of a grid: the frozen cells, then the window onto the scrolling
 /// ones. The header, the filter row and every body row use it, so they line up.
-/// A `placed` line, whose cells are each one element as wide as its column
-/// and as tall as the line, is put where the layout would put it without
-/// asking the layout: a jump in a long table makes hundreds of such cells.
+/// In a `placed` line, whose cells are each one element as wide as its
+/// column and as tall as the line, what is inside the line is put where the
+/// layout would put it without asking the layout: a jump in a long table
+/// makes hundreds of such cells. The line itself stays with the layout, as
+/// wide as its cells make it, since a grid that is as wide as its columns
+/// has its width from there.
 pub(super) fn spread<Msg: 'static>(
     ui: &mut Ui<'_, Msg>,
     key: &str,
@@ -185,9 +188,14 @@ pub(super) fn spread<Msg: 'static>(
             });
         }
     };
+    let mut whole = line.clone();
+    if placed {
+        let frozen = plan.frozen.iter().fold(0.0, |end, column| end + column.2);
+        whole.width = Length::Px(frozen + plan.view);
+    }
     // Each sum adds the widths in the order the layout does.
     let mut end = 0.0;
-    ui.row_at(ui.context.name(key), line.clone(), |ui| {
+    ui.row_at(ui.context.name(key), whole, |ui| {
         for &(position, column, width) in &plan.frozen {
             cell(ui, position, column, width);
             place(ui, end, width);
@@ -213,7 +221,5 @@ pub(super) fn spread<Msg: 'static>(
             },
         );
         place(ui, end, plan.view);
-        end += plan.view;
     });
-    place(ui, 0.0, end);
 }

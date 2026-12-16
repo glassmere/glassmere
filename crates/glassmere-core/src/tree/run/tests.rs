@@ -455,7 +455,9 @@ fn placement(context: &Context) -> Vec<String> {
 /// node, through whatever a table goes through: sizes, widths with
 /// fractions, frozen and hidden columns, both scrolls, low rows, a
 /// right-to-left grid and a cell being edited, each of which the layout
-/// takes back and gives up again.
+/// takes back and gives up again. The grid is as wide as it is told, as its
+/// columns or as what is around it leaves, and what is around it is a row,
+/// a column or a scroll view, padded, limited or of a direction of its own.
 #[test]
 #[expect(
     clippy::too_many_lines,
@@ -475,18 +477,27 @@ fn the_cells_of_a_grid_are_placed_where_the_layout_puts_them() {
     let mut state = 0x9E37_79B9_7F4A_7C15_u64;
     let (mut size, mut row_height) = (Size::new(700.0, 500.0), 24.0);
     let mut direction = Direction::Ltr;
-    // How many steps ended with rows placed, with an editor, and with both.
-    let (mut placed, mut edited, mut both) = (0, 0, 0);
-    for step in 0..400 {
+    // What is around the grid, how wide the grid is, and whether it fills.
+    let (mut around, mut width, mut fill) = (0, 0, false);
+    // How many steps ended with rows placed, with an editor, and with both;
+    // with rows placed in a grid as wide as its columns, and with cells in
+    // one whose direction is not the window's.
+    let (mut placed, mut edited, mut both, mut hugging, mut turned) = (0, 0, 0, 0, 0);
+    for step in 0..700 {
         let rows = contexts[0]
-            .find(&["grid", "$rows"])
-            .map(|rows| contexts[0].nodes[&rows].bounds);
+            .nodes
+            .values()
+            .find(|node| node.key == WidgetKey::named("$rows"))
+            .map(|rows| rows.bounds);
         let over = rows.map(|rows| Point {
             x: rows.x + rows.width / 2.0,
             y: rows.y + rows.height / 2.0,
         });
         let mut events = Vec::new();
-        match below(&mut state, 12) {
+        match below(&mut state, 17) {
+            12 => around = below(&mut state, 7),
+            13 => width = below(&mut state, 7),
+            14 => fill = !fill,
             0 => {
                 size = Size::new(
                     200.0 + below(&mut state, 9000) as f32 / 7.0,
@@ -557,8 +568,49 @@ fn the_cells_of_a_grid_are_placed_where_the_layout_puts_them() {
         let options = crate::VirtualListOptions {
             height: size.height - 40.0,
             row_height,
-            style: Style::default().width(Length::Px(size.width - 60.0)),
+            style: match width {
+                0 => Style::default().width(Length::Px(size.width - 60.0)),
+                1 => Style::default(),
+                2 => Style {
+                    grow: 1.0,
+                    ..Style::default()
+                },
+                3 => Style::default().width(Length::Percent(0.7)),
+                4 => Style {
+                    max_width: Length::Px(300.0),
+                    ..Style::default()
+                },
+                5 => Style {
+                    direction: Some(Direction::Rtl),
+                    ..Style::default().width(Length::Percent(1.0))
+                },
+                _ => Style {
+                    padding: 5.0,
+                    ..Style::default()
+                },
+            },
+            fill,
             ..crate::VirtualListOptions::default()
+        };
+        let outer = match around {
+            2 => Style {
+                direction: Some(Direction::Rtl),
+                ..Style::default().width(Length::Px(600.0))
+            },
+            3 => Style {
+                padding: 7.5,
+                ..Style::default().width(Length::Percent(0.9))
+            },
+            4 => Style::default().height(Length::Px(size.height - 10.0)),
+            5 => Style {
+                max_width: Length::Px(350.0),
+                ..Style::default()
+            },
+            6 => Style {
+                direction: Some(Direction::Ltr),
+                ..Style::default()
+            },
+            _ => Style::default(),
         };
         for context in &mut contexts {
             context.set_direction(direction);
@@ -566,9 +618,16 @@ fn the_cells_of_a_grid_are_placed_where_the_layout_puts_them() {
             // row, which the events and the declarations after it go by.
             for frame in 0..3 {
                 context.run(size, &mut MonospaceMeasurer, |ui| {
-                    ui.keyed("grid", |ui| {
-                        ui.data_grid(&model, &grid, options.clone(), |_| ());
-                    });
+                    let grid = |ui: &mut Ui<'_, ()>| {
+                        ui.keyed("grid", |ui| {
+                            ui.data_grid(&model, &grid, options.clone(), |_| ());
+                        });
+                    };
+                    match around {
+                        1 | 2 | 5 => ui.row_at("around", outer.clone(), grid),
+                        4 => ui.scroll_at("around", outer.clone(), grid),
+                        _ => ui.container_at("around", outer.clone(), grid),
+                    }
                 });
                 for event in events.iter().filter(|_| frame == 0) {
                     context.event(event.clone());
@@ -576,19 +635,34 @@ fn the_cells_of_a_grid_are_placed_where_the_layout_puts_them() {
             }
         }
         let [one, reference] = &contexts;
-        assert_eq!(placement(one), placement(reference), "step {step}");
+        let (placed_at, laid_out_at) = (placement(one), placement(reference));
+        let differs = placed_at
+            .iter()
+            .zip(&laid_out_at)
+            .find(|(one, other)| one != other);
+        assert!(
+            differs.is_none() && placed_at.len() == laid_out_at.len(),
+            "step {step}, around {around}, width {width}, {direction:?}: {differs:?}"
+        );
         assert!(reference.nodes.values().all(|node| !node.placed));
         let has_placed = one.nodes.values().any(|node| node.placed);
         let has_editor = one
             .nodes
             .values()
             .any(|node| node.key == WidgetKey::named("$edit"));
+        let has_cells = one
+            .nodes
+            .values()
+            .any(|node| node.kind == Kind::Label && node.text.starts_with('r'));
         placed += usize::from(has_placed);
         edited += usize::from(has_editor);
         both += usize::from(has_placed && has_editor);
+        hugging += usize::from(has_placed && has_cells && matches!(width, 1 | 2 | 4 | 6));
+        turned +=
+            usize::from(has_cells && direction == Direction::Ltr && (around == 2 || width == 5));
     }
     assert!(
-        placed > 100 && edited > 20 && both > 10,
-        "{placed} {edited} {both}"
+        placed > 100 && edited > 20 && both > 10 && hugging > 40 && turned > 20,
+        "{placed} {edited} {both} {hugging} {turned}"
     );
 }

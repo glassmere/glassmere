@@ -16,10 +16,13 @@ pub(super) struct Bound {
 
 impl Declaration {
     /// Where in its parent element `seq` was declared to be, if it was
-    /// declared with its place: see `Ui::place`.
+    /// declared with its place: see `Ui::place`. A place is counted from the
+    /// left, so one that is laid out from the right has none: a style
+    /// anywhere above it can turn it, which whoever declared it cannot see.
     #[inline]
-    pub(super) fn place_of(&mut self, seq: u32) -> Option<Rect> {
-        self.placed.get_mut().get(seq as usize).copied().flatten()
+    pub(super) fn place_of(&mut self, seq: u32, direction: crate::Direction) -> Option<Rect> {
+        let place = self.placed.get_mut().get(seq as usize).copied().flatten();
+        place.filter(|_| direction == crate::Direction::Ltr)
     }
 
     /// Whether a child of `parent` began or stopped being placed, which is

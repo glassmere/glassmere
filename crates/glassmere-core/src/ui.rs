@@ -943,6 +943,9 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// layout would give it. Everything declared inside a placed element is
     /// placed too, since the layout never reaches it, and none of it has a
     /// `Style::layout_transition`, which eases from where the layout had it.
+    /// The layout gives what it is in no size for it, so that is an element
+    /// with a size of its own. An element laid out right to left goes by the
+    /// layout all the same.
     pub(crate) fn place(&mut self, rect: glassmere_scene::Rect) {
         if let Some(seq) = self.declared().map(|element| element.seq) {
             self.context.place_element(seq, rect);

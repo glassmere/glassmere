@@ -787,7 +787,7 @@ impl Context {
             self.compare_and_remeasure(id, element, &resolved, measurer);
         let node = live_mut(&mut self.nodes, id);
         self.declaration.attach_bound(id, node, element.seq);
-        let placed = self.declaration.place_of(element.seq);
+        let placed = self.declaration.place_of(element.seq, resolved.direction);
         // A placed node has no layout style, so one that is placed no longer
         // is given its own below.
         let unplaced = node.placed && placed.is_none();
@@ -1057,7 +1057,7 @@ impl Context {
         resolved: ResolvedText,
         measurer: &mut impl TextMeasurer,
     ) -> (NodeId, Vec<Element>) {
-        let placed = self.declaration.place_of(element.seq);
+        let placed = self.declaration.place_of(element.seq, resolved.direction);
         debug_assert!(
             placed.is_some() || !self.nodes[&parent].placed,
             "what is inside a placed element is placed"

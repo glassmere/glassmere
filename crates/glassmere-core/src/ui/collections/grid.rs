@@ -337,7 +337,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
                 // lower than its padding of 6 a side. No column is narrower.
                 // ponytail: left-to-right only; a right-to-left grid goes
                 // by the layout.
-                let fixed = !rtl && options.row_height >= 12.0;
+                let fixed = !rtl && options.row_height >= 12.0 && ui.context.placing();
                 let nav = ui.rows(
                     WidgetKey::named("$rows"),
                     model,

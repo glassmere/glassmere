@@ -249,12 +249,18 @@ impl Context {
         count as u32
     }
 
-    /// Element `seq` of the declaration is at `rect` in its parent.
-    pub(crate) fn place_element(&self, seq: u32, rect: Rect) {
+    /// Whether a widget says where its parts are, as `Ui::place` lets it:
+    /// always, but where a test has the layout place every node.
+    pub(crate) fn placing(&self) -> bool {
         #[cfg(test)]
         if self.paint.reference_layout {
-            return;
+            return false;
         }
+        true
+    }
+
+    /// Element `seq` of the declaration is at `rect` in its parent.
+    pub(crate) fn place_element(&self, seq: u32, rect: Rect) {
         let mut placed = self.declaration.placed.borrow_mut();
         let at = seq as usize;
         if placed.len() <= at {
