@@ -349,6 +349,11 @@ struct Declaration {
     /// Emptied lists of node ids, which placing the children of a node copies
     /// them into.
     id_spare: Vec<Vec<NodeId>>,
+    /// The list a node's children are named to Taffy in, kept for its room.
+    layout_ids: Vec<taffy::NodeId>,
+    /// The Taffy nodes of removed nodes, each with no parent and no child,
+    /// for the nodes made next: see `Context::keep_layout`.
+    layout_spare: Vec<taffy::NodeId>,
     /// The value and the placeholder of each text field the last reconcile
     /// replaced, in the order it met them, which is the order the next
     /// declaration writes its own in.

@@ -203,8 +203,7 @@ impl Context {
                 (Queued::Click, Handler::Step(steps)) => {
                     let row = node.parent.and_then(|row| self.nodes.get(&row));
                     let field = row.and_then(|row| {
-                        row.children_by_key
-                            .get(&WidgetKey::named("$field"))
+                        row.child_by_key(&self.nodes, &WidgetKey::named("$field"))
                             .copied()
                     });
                     if let (true, Some(field)) =
@@ -387,7 +386,7 @@ impl Context {
             let Some(node) = self.nodes.get(&group) else {
                 return;
             };
-            if let Some(target) = node.children_by_key.get(&area).copied() {
+            if let Some(target) = node.child_by_key(&self.nodes, &area).copied() {
                 self.focus_control(target);
                 self.note_focus();
                 return;
@@ -406,10 +405,10 @@ impl Context {
             .filter(|node| node.kind == Kind::Button)?;
         let row = node.parent?;
         let group = self.nodes.get(&self.nodes.get(&row)?.parent?)?;
-        if group.children_by_key.get(&WidgetKey::named("$toolbar")) != Some(&row) {
+        if group.child_by_key(&self.nodes, &WidgetKey::named("$toolbar")) != Some(&row) {
             return None;
         }
-        let area = *group.children_by_key.get(&WidgetKey::named("$area"))?;
+        let area = *group.child_by_key(&self.nodes, &WidgetKey::named("$area"))?;
         matches!(self.nodes[&area].control, Control::RichEditor { .. }).then_some(area)
     }
 
@@ -710,9 +709,7 @@ impl Context {
             .map(|(id, _)| *id)
             .collect();
         let held = |id: &NodeId| {
-            let area = self.nodes[id]
-                .children_by_key
-                .get(&WidgetKey::named("$area"));
+            let area = self.nodes[id].child_by_key(&self.nodes, &WidgetKey::named("$area"));
             area.copied()
                 .filter(|area| self.nodes[area].focusable())
                 .or_else(|| self.tab_candidates(*id).first().copied())

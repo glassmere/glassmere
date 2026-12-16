@@ -316,7 +316,7 @@ impl Context {
             && let Some(target) = self
                 .nodes
                 .get(&parent.unwrap_or(self.root))
-                .and_then(|node| node.children_by_key.get(&key))
+                .and_then(|node| node.child_by_key(&self.nodes, &key))
                 .copied()
             && self.nodes[&target].focusable()
         {
@@ -552,6 +552,11 @@ impl Context {
             let found = if in_place {
                 matched_in_place = place + 1;
                 Some(old_children[place])
+            } else if available.is_none() && place >= old_children.len() {
+                // Every old child matched in place, so there is none left to
+                // look among: a new container's children are all met here,
+                // and an empty map would still hash each of their keys.
+                None
             } else {
                 available
                     .get_or_insert_with(|| {
@@ -1120,6 +1125,14 @@ impl Context {
             resolved.direction,
         );
         anchor_minimum(&mut leaf_style, element, measured.size);
+        if let Some(id) = self.declaration.layout_spare.pop() {
+            // Both mark it to be laid out, as a new leaf is.
+            self.layout.set_style(id, leaf_style).expect(TAFFY_NODE);
+            self.layout
+                .set_node_context(id, Some(measured))
+                .expect(TAFFY_NODE);
+            return id;
+        }
         self.layout
             .new_leaf_with_context(leaf_style, measured)
             .expect("Taffy adds a leaf without failing")
@@ -1152,17 +1165,16 @@ impl Context {
     /// Only a declaration does this: see `Preparing::valid`.
     fn adopt_children(&mut self, parent: NodeId, children: Vec<NodeId>) {
         self.paint.clips_valid = false;
-        let layout_children: Vec<_> = children.iter().map(|id| self.nodes[id].layout_id).collect();
+        let mut layout_children = core::mem::take(&mut self.declaration.layout_ids);
+        layout_children.clear();
+        layout_children.extend(children.iter().map(|id| self.nodes[id].layout_id));
         self.layout
             .set_children(self.nodes[&parent].layout_id, &layout_children)
             .expect(TAFFY_NODE);
-        let children_by_key = children
-            .iter()
-            .map(|id| (self.nodes[id].key.clone(), *id))
-            .collect();
+        self.declaration.layout_ids = layout_children;
         let node = live_mut(&mut self.nodes, parent);
         node.children = children;
-        node.children_by_key = children_by_key;
+        node.children_by_key = core::cell::OnceCell::new();
         self.invalidate_paint(parent);
         self.pending |= Dirty::TREE | Dirty::LAYOUT | Dirty::PAINT | Dirty::ACCESSIBILITY;
     }
@@ -1200,6 +1212,32 @@ impl Context {
             .pending_area_events
             .borrow_mut()
             .retain(|id, _| self.dispatch.areas.contains_key(id));
+    }
+
+    /// Keeps the Taffy node of a node that is being removed for one that is
+    /// made later, up to as many as the rows of a long table leave: a table
+    /// that jumps makes as many nodes as it drops, and giving one a style and
+    /// a measurement costs less than dropping it and adding a leaf. It is
+    /// kept with no parent and no child, which is how a new leaf starts.
+    fn keep_layout(&mut self, id: taffy::NodeId) {
+        const KEEP: usize = 1024;
+        if self.declaration.layout_spare.len() >= KEEP {
+            self.layout.remove(id).expect(TAFFY_NODE);
+            return;
+        }
+        if let Some(parent) = self.layout.parent(id) {
+            self.layout.remove_child(parent, id).expect(TAFFY_NODE);
+        }
+        // Its children were removed before it, but for a parked dock panel.
+        if taffy::TraversePartialTree::child_count(&self.layout, id) > 0 {
+            self.layout.set_children(id, &[]).expect(TAFFY_NODE);
+        }
+        // What it measured, which holds a copy of the text, is freed now.
+        if let Some(context) = self.layout.get_node_context_mut(id) {
+            context.wrapped = None;
+            context.spans = None;
+        }
+        self.declaration.layout_spare.push(id);
     }
 
     /// Only a declaration removes nodes: see `Preparing::valid`.
@@ -1277,7 +1315,7 @@ impl Context {
             self.remove(child);
         }
         self.keep_chunk(node.paint_cache);
-        self.layout.remove(node.layout_id).expect(TAFFY_NODE);
+        self.keep_layout(node.layout_id);
         if let Some(slot) = node.handler {
             self.dispatch.freed_handlers.push(slot);
         }
