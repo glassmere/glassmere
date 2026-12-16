@@ -1232,6 +1232,11 @@ impl Context {
         if taffy::TraversePartialTree::child_count(&self.layout, id) > 0 {
             self.layout.set_children(id, &[]).expect(TAFFY_NODE);
         }
+        // What it measured, which holds a copy of the text, is freed now.
+        if let Some(context) = self.layout.get_node_context_mut(id) {
+            context.wrapped = None;
+            context.spans = None;
+        }
         self.declaration.layout_spare.push(id);
     }
 

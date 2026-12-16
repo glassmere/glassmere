@@ -179,6 +179,25 @@ fn a_node_made_after_a_removal_is_laid_out_as_a_new_one_is() {
     );
 }
 
+/// No more Taffy nodes are kept than the limit; the rest are removed from the
+/// layout tree with their nodes.
+#[test]
+fn taffy_nodes_past_the_limit_of_kept_ones_are_removed() {
+    let style = Style::default();
+    let keys =
+        |count: usize| -> Declared { (0..count).map(|n| (alloc::format!("{n}"), false)).collect() };
+    let mut context = Context::new();
+    declare(&mut context, &keys(1100), &style);
+    declare(&mut context, &keys(1), &style);
+    assert_eq!(context.declaration.layout_spare.len(), 1024);
+    let mut fresh = Context::new();
+    declare(&mut fresh, &keys(1), &style);
+    assert_eq!(
+        context.layout.total_node_count(),
+        fresh.layout.total_node_count() + 1024
+    );
+}
+
 /// Which of the children with these `bounds` the ghosts the last frame
 /// painted are of, in the order they are painted.
 fn ghosts_painted(context: &Context, bounds: &[Rect]) -> Vec<usize> {
