@@ -90,15 +90,15 @@ missed) meets its stretch bound, `frame.stalls` (none over 50 ms) is met, and
 | `gpu.1440p` | Typical UI GPU execution p95 at 2560x1440 | - | 2 ms | - | NOT_MEASURED | - |
 | `gpu.4k` | Typical UI GPU execution p95 at 3840x2160 | - | 4 ms | - | BLOCKED_BY_PLATFORM | - |
 | `gpu.unchanged_upload` | Bytes uploaded to the GPU for unchanged paint data | - | 0 bytes | - | NOT_MEASURED | - |
-| `table.scroll.mean` | 1,000,000-row table, steady scrolling, mean | 0.21 ms | 0.5 ms | - | TARGET_MET | medium |
-| `table.scroll.p95` | 1,000,000-row table, steady scrolling, p95 | 0.2182 ms | 1 ms | - | TARGET_MET | medium |
+| `table.scroll.mean` | 1,000,000-row table, steady scrolling, mean | 0.2083 ms | 0.5 ms | - | TARGET_MET | medium |
+| `table.scroll.p95` | 1,000,000-row table, steady scrolling, p95 | 0.2191 ms | 1 ms | - | TARGET_MET | medium |
 | `table.jump.mean` | 1,000,000-row table, random viewport jump, mean | 0.9614 ms | 0.75 ms | - | TARGET_NOT_MET | medium |
 | `table.jump.p95` | 1,000,000-row table, random viewport jump, p95 | 1.007 ms | 1.5 ms | - | TARGET_MET | medium |
 | `table.cell` | Single visible cell update p95 | 0.2881 ms | 0.1 ms | - | TARGET_NOT_MET | medium |
 | `table.select` | Selection change p95 | 0.4263 ms | 0.25 ms | - | TARGET_NOT_MET | medium |
 | `table.realized` | Realized rows proportional to the viewport plus bounded overscan | - | pass | - | NOT_MEASURED | - |
-| `tree.scroll.mean` | 100,000-node tree, steady scrolling, mean | 0.1214 ms | 0.15 ms | - | TARGET_MET | medium |
-| `tree.scroll.p95` | 100,000-node tree, steady scrolling, p95 | 0.1281 ms | 0.5 ms | - | TARGET_MET | medium |
+| `tree.scroll.mean` | 100,000-node tree, steady scrolling, mean | 0.1199 ms | 0.15 ms | - | TARGET_MET | medium |
+| `tree.scroll.p95` | 100,000-node tree, steady scrolling, p95 | 0.1264 ms | 0.5 ms | - | TARGET_MET | medium |
 | `tree.toggle.mean` | Expand/collapse of a branch, mean | 0.3103 ms | 2 ms | 1 ms | STRETCH_TARGET_MET | medium |
 | `tree.toggle.p95` | Expand/collapse of a branch, p95 | 0.3205 ms | 4 ms | - | TARGET_MET | medium |
 | `tree.select` | Selection change p95 | 0.1388 ms | 0.1 ms | - | TARGET_NOT_MET | medium |

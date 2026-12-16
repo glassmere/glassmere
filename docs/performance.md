@@ -24,16 +24,16 @@ From `cargo run -p glassmere-bench --example bench --release`, which runs a tabl
 
 | Case | Frame | Declared |
 | --- | --- | --- |
-| A table of 1,000,000 rows, revealing the row ten further on each frame | 0.23 ms | 128 elements, 0.9 kB |
-| The same scroll, with a model that gives no `row_revision` | 0.34 ms | 335 elements, 2.3 kB |
-| The same table, jumping to a random row each frame | 0.46 ms | 335 elements, 2.4 kB |
+| A table of 1,000,000 rows, revealing the row ten further on each frame | 0.22 ms | 128 elements, 0.9 kB |
+| The same scroll, with a model that gives no `row_revision` | 0.38 ms | 373 elements, 2.5 kB |
+| The same table, jumping to a random row each frame | 0.48 ms | 335 elements, 2.4 kB |
 | A tree of 100,000 nodes, all expanded, revealing the row ten further on each frame | 0.11 ms | 67 elements, 0.6 kB |
 | The same scroll, with a model that gives no `row_revision` | 0.14 ms | 139 elements, 1.2 kB |
 | The same tree, collapsing and expanding a branch | 0.26 ms | 131 elements, 1.0 kB |
 | A 3.2 MB text file, typing in it | 36 µs | 2 elements |
 | 400 elements, all animating | 46 µs | 401 elements, 3.1 kB |
 
-A grid also keeps its header while its columns, their labels and the sort stay, when the handler given to `Ui::data_grid` captures nothing (a function, or a closure such as `Msg::Grid`): a handler that captures a value is one the header would keep from an earlier frame, so with one the header is declared on every frame.
+A grid whose model gives `row_revision` also keeps its header while its columns, their labels and the sort stay, when the handler given to `Ui::data_grid` captures nothing (a function, or a closure such as `Msg::Grid`): a handler that captures a value is one the header would keep from an earlier frame, so with one the header is declared on every frame. A kept header sends the messages the handler made when the header was declared, so such a handler has to make its message from its argument alone.
 
 A frame with no input declares nothing: the example's `still` phases (table, tree and text) and its `app,idle` and `app,hover` phases report 0 elements, and the example stops if one of those frames declares. The `open` phases (table, tree and text) are the opposite: the first frame of the scenario, timed alone as a single sample, so its mean and p95 are the same number; it declares everything for the first time (353 elements for the table, 131 for the tree and 2 for the text file in a run here) and the example stops if it declares nothing. Every other phase times 30 frames (120 for the animation) after one that is thrown away. The Declared column of the first table is the last frame of its phase, beside a mean over all of them: of the animation's 120 frames 6 declare, and the last is one of them, so its p95 is not meaningful; the tree's collapse alternates collapsing and expanding a branch, and the last frame is an expand. The same benchmark on one other machine (four cores at 2.1 GHz, with other builds running beside it), as the mean frame over three runs of each version:
 
