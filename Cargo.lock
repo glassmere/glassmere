@@ -1921,6 +1921,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "glassmere-perf-frames"
+version = "0.2.0"
+dependencies = [
+ "glassmere",
+ "glassmere-bench",
+ "tracing",
+]
+
+[[package]]
 name = "glassmere-perf-minimal"
 version = "0.2.0"
 dependencies = [
