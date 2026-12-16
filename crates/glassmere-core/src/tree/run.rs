@@ -1345,7 +1345,7 @@ impl Context {
         if let Some(parent) = self.layout.parent(id) {
             self.layout.remove_child(parent, id).expect(TAFFY_NODE);
         }
-        // Its children were removed before it, but for a parked dock panel.
+        // Its children are removed after it and a parked dock panel is not.
         if taffy::TraversePartialTree::child_count(&self.layout, id) > 0 {
             self.layout.set_children(id, &[]).expect(TAFFY_NODE);
         }
@@ -1428,11 +1428,14 @@ impl Context {
         self.forget_transformed(id);
         self.keep_spare(node.spare.take());
         self.declaration.keep_name(&mut node.key);
+        // Ahead of its children, which then have no parent to be taken from,
+        // one at a time and each with a walk to the root that marks the
+        // layout stale.
+        self.keep_layout(node.layout_id);
         for child in node.children {
             self.remove(child);
         }
         self.keep_chunk(node.paint_cache);
-        self.keep_layout(node.layout_id);
         if let Some(slot) = node.handler {
             self.dispatch.freed_handlers.push(slot);
         }
