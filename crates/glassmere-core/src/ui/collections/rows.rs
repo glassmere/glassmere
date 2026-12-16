@@ -197,7 +197,8 @@ impl<Msg: 'static> Ui<'_, Msg> {
                 // model it is is where it is: two can give one identity and
                 // one revision for rows that differ. The text style a row
                 // inherits is the one declared above it.
-                let hash = match (model.row_revision(index), seen(item, is_selected)) {
+                let seen = seen(item, is_selected);
+                let hash = match (model.row_revision(index), seen) {
                     (Some(revision), Some(seen)) => {
                         use core::hash::{Hash, Hasher};
                         let mut hasher = crate::collections::StableHasher::new();
@@ -250,16 +251,33 @@ impl<Msg: 'static> Ui<'_, Msg> {
                                     ..Style::default()
                                 },
                                 |ui| {
-                                    ui.spacer_at(
-                                        "$space",
-                                        Style {
-                                            width: Length::Px(
-                                                (model.depth(index).min(100) * 18) as f32,
-                                            ),
-                                            ..Style::default()
-                                        },
-                                    );
+                                    let indent = (model.depth(index).min(100) * 18) as f32;
+                                    // A row the library builds (`seen` says
+                                    // what it reads) is one node, as wide as
+                                    // the row, and read from the left it
+                                    // stands in by its margin where a spacer
+                                    // would put it: a node less to make,
+                                    // place and remove for each row. A row of
+                                    // the application's keeps the spacer, so
+                                    // that its nodes are found where they were.
+                                    let margin =
+                                        seen.is_some() && ui.text & 1 == 0 && ui.context.placing();
+                                    if !margin {
+                                        ui.spacer_at(
+                                            "$space",
+                                            Style {
+                                                width: Length::Px(indent),
+                                                ..Style::default()
+                                            },
+                                        );
+                                    }
                                     row(ui, model, index, is_selected);
+                                    if margin {
+                                        debug_assert_eq!(ui.elements.len(), 1);
+                                        if let Some(node) = ui.elements.last_mut() {
+                                            node.style.margin.left = indent;
+                                        }
+                                    }
                                 },
                             );
                         } else {

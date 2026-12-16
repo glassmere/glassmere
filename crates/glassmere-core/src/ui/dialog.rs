@@ -99,6 +99,8 @@ impl<M: 'static> Ui<'_, M> {
         let index = self.layers.len();
         let enabled = self.enabled;
         let mut child = self.scope(layer);
+        // The layer is a child of the root, whatever it is declared in.
+        child.text = child.context.inherited_at_root();
         let title = options.title.clone();
         child.group(WidgetKey::named("$panel"), Kind::Container, panel, |ui| {
             if !title.is_empty() {

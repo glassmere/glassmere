@@ -28,7 +28,9 @@ impl Style {
     /// A number for the text properties a child inherits through this style,
     /// made from `above`, the number for what this style inherits itself. It
     /// is the same while the text properties set on the way down are, and a
-    /// style that sets none, as most do, passes `above` on.
+    /// style that sets none, as most do, passes `above` on. Its lowest bit
+    /// says whether the child is read from the right, as `resolve_text`
+    /// will find: the number for the root says it of the window.
     #[inline]
     pub(crate) fn inherited_text(&self, above: u64) -> u64 {
         use core::hash::{Hash, Hasher};
@@ -53,7 +55,8 @@ impl Style {
         (self.italic, self.text_align, bits(self.line_height)).hash(&mut hasher);
         (bits(self.letter_spacing), rtl(self.direction)).hash(&mut hasher);
         rtl(self.base_direction).hash(&mut hasher);
-        hasher.finish()
+        let from_right = rtl(self.direction).map_or(above & 1, u64::from);
+        hasher.finish() & !1 | from_right
     }
 }
 
