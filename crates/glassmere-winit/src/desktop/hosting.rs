@@ -4,8 +4,8 @@
 use super::{AppWindow, MAIN, View, run_single};
 use crate::{AppOptions, Declare, Result};
 use glassmere_core::{App, AppDriver, Context, FrameStats, Pacing, TextMeasurer};
-use glassmere_render_wgpu::TextSystem;
 use glassmere_scene::Size;
+use glassmere_text::TextSystem;
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 /// What `update` asked for and the host has not carried out yet.

@@ -2021,6 +2021,7 @@ dependencies = [
  "glassmere-render-cpu",
  "glassmere-render-wgpu",
  "glassmere-scene",
+ "glassmere-text",
  "glassmere-widgets",
  "glassmere-win32",
  "muda",

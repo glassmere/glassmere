@@ -1,5 +1,6 @@
 //! The error `run` returns.
 
+#[cfg(feature = "gpu")]
 use glassmere_render_wgpu::RenderError;
 use std::{error::Error, fmt};
 
@@ -19,6 +20,7 @@ pub enum RunError {
     /// that were; the text says why.
     Graphics(String),
     /// A frame could not be rendered.
+    #[cfg(feature = "gpu")]
     Render(RenderError),
     /// The stylesheet could not be loaded; the text says why.
     Stylesheet(String),
@@ -29,6 +31,7 @@ impl RunError {
         Self::EventLoop(Box::new(error))
     }
 
+    #[cfg(feature = "gpu")]
     pub(crate) fn gpu(error: impl Error + Send + Sync + 'static) -> Self {
         Self::Gpu(Box::new(error))
     }
@@ -41,6 +44,7 @@ impl fmt::Display for RunError {
             Self::Window(error) => write!(f, "window: {error}"),
             Self::Gpu(error) => write!(f, "graphics: {error}"),
             Self::Graphics(text) | Self::Stylesheet(text) => f.write_str(text),
+            #[cfg(feature = "gpu")]
             Self::Render(error) => error.fmt(f),
         }
     }
@@ -50,12 +54,14 @@ impl Error for RunError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::EventLoop(error) | Self::Window(error) | Self::Gpu(error) => Some(error.as_ref()),
+            #[cfg(feature = "gpu")]
             Self::Render(error) => Some(error),
             Self::Graphics(_) | Self::Stylesheet(_) => None,
         }
     }
 }
 
+#[cfg(feature = "gpu")]
 impl From<RenderError> for RunError {
     fn from(error: RenderError) -> Self {
         Self::Render(error)

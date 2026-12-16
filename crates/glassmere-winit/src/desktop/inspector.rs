@@ -7,8 +7,8 @@ use glassmere_core::{App, AppDriver, Context, Effects, FrameStats, Pacing, Ui};
 use glassmere_devtools::{
     ExportStatus, Inspector, InspectorModel, InspectorMsg, InspectorResponse,
 };
-use glassmere_render_wgpu::TextSystem;
 use glassmere_scene::Size;
+use glassmere_text::TextSystem;
 use std::{cell::RefCell, rc::Rc};
 use winit::event_loop::ActiveEventLoop;
 

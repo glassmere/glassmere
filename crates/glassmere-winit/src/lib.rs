@@ -1,11 +1,21 @@
 //! Event-driven desktop host with logical coordinates and a wgpu surface.
+//!
+//! Without the `gpu` feature (on by default) there is no wgpu in the build:
+//! windows are painted by the CPU renderer, and `GpuSetup`, `AppOptions::gpu`
+//! and `RunError::Render` are not there.
 #![warn(missing_docs)]
+// What only the GPU path uses is left over without it. The default build, which
+// has that path, is the one that says what is dead.
+#![cfg_attr(not(feature = "gpu"), allow(dead_code, reason = "used by `gpu.rs`"))]
 mod accessibility;
 mod application;
 mod conversions;
 mod desktop;
 mod diagnostics;
 mod error;
+// Without the `gpu` feature the module of the same names that has no GPU.
+#[cfg_attr(not(feature = "gpu"), path = "gpu_absent.rs")]
+mod gpu;
 mod graphics;
 mod high_contrast;
 pub mod hot;
@@ -26,9 +36,11 @@ mod window_memory;
 pub use error::RunError;
 use glassmere_core::{App, Context, Effects, FrameStats, Theme, Ui, app::Action};
 pub use glassmere_core::{Mailbox, MessageSender};
-pub use glassmere_render_wgpu::Font;
-use glassmere_render_wgpu::{Renderer, TextSystem};
 use glassmere_scene::{Color, Size};
+pub use glassmere_text::Font;
+use glassmere_text::TextSystem;
+#[cfg(feature = "gpu")]
+pub use gpu::GpuSetup;
 pub use graphics::{
     GpuMemoryPolicy, GpuPowerPreference, GpuPresentMode, GraphicsBackend, GraphicsOptions,
 };
@@ -54,47 +66,6 @@ pub(crate) fn report(message: std::fmt::Arguments<'_>) {
         tracing::warn!(target: "glassmere", "{message}");
     } else {
         eprintln!("{message}");
-    }
-}
-
-/// What an application draws itself, registered once the window's renderer
-/// exists. Inside it, `Renderer::set_custom_draw` takes a callback for an id,
-/// and a `Primitive::Custom` with that id in a `CustomWidget` is where it
-/// draws. Nothing runs on a window painted without a graphics adapter.
-///
-/// The closure has to be `Send`. It is called on the event loop's thread,
-/// when a window opens.
-///
-/// ```
-/// use glassmere_winit::{AppOptions, GpuSetup};
-///
-/// let options = AppOptions {
-///     gpu: Some(GpuSetup::new(|renderer| {
-///         renderer.set_custom_draw(7, Some(Box::new(|draw| { /* wgpu here */ })));
-///     })),
-///     ..AppOptions::default()
-/// };
-/// ```
-#[derive(Clone)]
-pub struct GpuSetup(SharedSetup);
-
-type SharedSetup = std::sync::Arc<std::sync::Mutex<dyn FnMut(&mut Renderer) + Send>>;
-
-impl GpuSetup {
-    /// Wraps `setup`, which is called with the GPU renderer each time a window
-    /// opens with these options, to register custom draw callbacks on it.
-    /// Windows share one renderer, so a later window calls it again on the
-    /// renderer the first one made. A window whose graphics were lost calls
-    /// it once more on the new renderer it gets, which has none of the old
-    /// one's callbacks or GPU resources.
-    pub fn new(setup: impl FnMut(&mut Renderer) + Send + 'static) -> Self {
-        Self(std::sync::Arc::new(std::sync::Mutex::new(setup)))
-    }
-}
-
-impl std::fmt::Debug for GpuSetup {
-    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        out.write_str("GpuSetup")
     }
 }
 
@@ -275,6 +246,7 @@ pub struct AppOptions {
     /// replaced by them.
     pub graphics: GraphicsOptions,
     /// Registers the application's own GPU drawing when the window opens.
+    #[cfg(feature = "gpu")]
     pub gpu: Option<GpuSetup>,
     /// Which screen the window opens on. Multiple monitors otherwise need no
     /// care: each window follows the scale factor of the screen it is on.
@@ -436,6 +408,7 @@ impl Default for AppOptions {
             background: None,
             frame_limit: None,
             graphics: GraphicsOptions::default(),
+            #[cfg(feature = "gpu")]
             gpu: None,
             placement: Placement::default(),
             devtools: inspector_by_default(cfg!(debug_assertions)),

@@ -94,7 +94,7 @@
 //! | To size, space and colour them | [`Style`], [`Length`], and [`Theme`] for the colour tokens |
 //! | To ask the framework for something that is not a change to your state | [`Effects`]: jobs, toasts, the clipboard, windows, the theme, localization |
 //! | To split a view up | a function; or a [`Component`] with its own state and messages |
-//! | To start the window | `run` and `AppOptions`, with the `desktop` feature |
+//! | To start the window | `run` and `AppOptions`, with the `desktop` or `desktop-cpu` feature |
 //! | To draw with wgpu yourself | [`Ui::gpu_view`] and [`GpuView`] |
 //! | To test without a window | the `glassmere-testing` crate's `Harness` |
 //! | To localize | with the `fluent` feature the `fluent` module, and with `icu` the `icu` one |
@@ -114,7 +114,10 @@
 //! # Features
 //!
 //! On by default: `desktop` (the winit host and the GPU renderer), `derive`
-//! and `images`. Off by default: `syntax` (highlighting for the code editor),
+//! and `images`. In place of `desktop`, `desktop-cpu` is the same host painted
+//! by the CPU renderer alone, without wgpu and without what takes wgpu's types:
+//! `render`, `GpuSetup`, `AppOptions::gpu` and `RunError::Render`. It makes a
+//! much smaller program. Off by default: `syntax` (highlighting for the code editor),
 //! `fluent` (message catalogs), `regex` (regular expressions in the code
 //! editor's find bar), `icu` (CLDR numbers, dates and times, about a megabyte
 //! of data), `markup` (views read from markup files), `platform` (native file
@@ -161,11 +164,13 @@ pub use glassmere_scene::{
 #[cfg(feature = "syntax")]
 pub use glassmere_syntax as syntax;
 #[cfg(feature = "desktop")]
+pub use glassmere_winit::GpuSetup;
+#[cfg(feature = "desktop-cpu")]
 pub use glassmere_winit::hot;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "desktop-cpu")]
 pub use glassmere_winit::{
     AppOptions, DirectionChoice, Font, GpuMemoryPolicy, GpuPowerPreference, GpuPresentMode,
-    GpuSetup, GraphicsBackend, GraphicsOptions, Placement, RunError, ThemeChoice,
+    GraphicsBackend, GraphicsOptions, Placement, RunError, ThemeChoice,
     follow_system_high_contrast, follow_system_reduced_motion, run, run_with,
 };
 

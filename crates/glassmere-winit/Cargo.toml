@@ -16,6 +16,10 @@ categories = ["gui", "graphics"]
 features = ["diagnostics", "images"]
 
 [features]
+default = ["gpu"]
+# The wgpu renderer, and `GpuSetup` for drawing with wgpu yourself. Without it
+# windows are painted by the CPU renderer and the program holds no wgpu.
+gpu = ["dep:glassmere-render-wgpu", "dep:wgpu"]
 diagnostics = []
 # Native file dialogs, notifications, menu bars and tray icons. Off by
 # default: each is a dependency an application may not want in its binary.
@@ -26,12 +30,13 @@ images = ["dep:glassmere-image", "arboard/image-data"]
 [dependencies]
 glassmere-core = { workspace = true, features = ["std"] }
 glassmere-scene = { workspace = true, features = ["std"] }
-glassmere-render-wgpu.workspace = true
+glassmere-render-wgpu = { workspace = true, optional = true }
 glassmere-render-cpu.workspace = true
+glassmere-text.workspace = true
 glassmere-devtools.workspace = true
 glassmere-image = { workspace = true, optional = true }
 tracing = { workspace = true, features = ["std"] }
-wgpu.workspace = true
+wgpu = { workspace = true, optional = true }
 winit.workspace = true
 # Hands the CPU renderer's pixels to a window when there is no usable adapter.
 softbuffer = "0.4"
@@ -76,6 +81,12 @@ glassmere-win32.workspace = true
 
 [dev-dependencies]
 glassmere-widgets = { workspace = true, features = ["std"] }
+
+# Opens a window, so it runs only when named. See the file.
+[[test]]
+name = "cpu_only_window"
+harness = false
+test = false
 
 [lints]
 workspace = true

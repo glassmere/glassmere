@@ -88,52 +88,52 @@ glassmere use * = glassmere_core::*
 glassmere use * = glassmere_widgets::*
 glassmere use Affine = glassmere_scene::Affine
 glassmere use Affinity = glassmere_scene::Affinity
-glassmere use AppOptions = glassmere_winit::AppOptions #[cfg(feature = "desktop")]
+glassmere use AppOptions = glassmere_winit::AppOptions #[cfg(feature = "desktop-cpu")]
 glassmere use Brush = glassmere_scene::Brush
 glassmere use Cap = glassmere_scene::Cap
 glassmere use Color = glassmere_scene::Color
 glassmere use CpuRenderer = glassmere_render_cpu::CpuRenderer
 glassmere use CpuStats = glassmere_render_cpu::CpuStats
 glassmere use Dash = glassmere_scene::Dash
-glassmere use DirectionChoice = glassmere_winit::DirectionChoice #[cfg(feature = "desktop")]
+glassmere use DirectionChoice = glassmere_winit::DirectionChoice #[cfg(feature = "desktop-cpu")]
 glassmere use Fill = glassmere_scene::Fill
 glassmere use FillRule = glassmere_scene::FillRule
-glassmere use Font = glassmere_winit::Font #[cfg(feature = "desktop")]
-glassmere use GpuMemoryPolicy = glassmere_winit::GpuMemoryPolicy #[cfg(feature = "desktop")]
-glassmere use GpuPowerPreference = glassmere_winit::GpuPowerPreference #[cfg(feature = "desktop")]
-glassmere use GpuPresentMode = glassmere_winit::GpuPresentMode #[cfg(feature = "desktop")]
+glassmere use Font = glassmere_winit::Font #[cfg(feature = "desktop-cpu")]
+glassmere use GpuMemoryPolicy = glassmere_winit::GpuMemoryPolicy #[cfg(feature = "desktop-cpu")]
+glassmere use GpuPowerPreference = glassmere_winit::GpuPowerPreference #[cfg(feature = "desktop-cpu")]
+glassmere use GpuPresentMode = glassmere_winit::GpuPresentMode #[cfg(feature = "desktop-cpu")]
 glassmere use GpuSetup = glassmere_winit::GpuSetup #[cfg(feature = "desktop")]
-glassmere use GraphicsBackend = glassmere_winit::GraphicsBackend #[cfg(feature = "desktop")]
-glassmere use GraphicsOptions = glassmere_winit::GraphicsOptions #[cfg(feature = "desktop")]
+glassmere use GraphicsBackend = glassmere_winit::GraphicsBackend #[cfg(feature = "desktop-cpu")]
+glassmere use GraphicsOptions = glassmere_winit::GraphicsOptions #[cfg(feature = "desktop-cpu")]
 glassmere use Image = glassmere_scene::Image
 glassmere use ImageFrame = glassmere_scene::ImageFrame
 glassmere use Join = glassmere_scene::Join
 glassmere use Path = glassmere_scene::Path
-glassmere use Placement = glassmere_winit::Placement #[cfg(feature = "desktop")]
+glassmere use Placement = glassmere_winit::Placement #[cfg(feature = "desktop-cpu")]
 glassmere use Point = glassmere_scene::Point
 glassmere use Primitive = glassmere_scene::Primitive
 glassmere use Properties = glassmere_derive::Properties #[cfg(feature = "derive")]
 glassmere use PropertyChoice = glassmere_derive::PropertyChoice #[cfg(feature = "derive")]
 glassmere use Rect = glassmere_scene::Rect
-glassmere use RunError = glassmere_winit::RunError #[cfg(feature = "desktop")]
+glassmere use RunError = glassmere_winit::RunError #[cfg(feature = "desktop-cpu")]
 glassmere use Scene = glassmere_scene::Scene
 glassmere use Segment = glassmere_scene::Segment
 glassmere use Size = glassmere_scene::Size
 glassmere use Stroke = glassmere_scene::Stroke
-glassmere use ThemeChoice = glassmere_winit::ThemeChoice #[cfg(feature = "desktop")]
+glassmere use ThemeChoice = glassmere_winit::ThemeChoice #[cfg(feature = "desktop-cpu")]
 glassmere use VectorImage = glassmere_scene::VectorImage
 glassmere use devtools = glassmere_devtools
 glassmere use embedded = glassmere_embedded #[cfg(feature = "embedded")]
 glassmere use fluent = glassmere_fluent #[cfg(feature = "fluent")]
-glassmere use follow_system_high_contrast = glassmere_winit::follow_system_high_contrast #[cfg(feature = "desktop")]
-glassmere use follow_system_reduced_motion = glassmere_winit::follow_system_reduced_motion #[cfg(feature = "desktop")]
-glassmere use hot = glassmere_winit::hot #[cfg(feature = "desktop")]
+glassmere use follow_system_high_contrast = glassmere_winit::follow_system_high_contrast #[cfg(feature = "desktop-cpu")]
+glassmere use follow_system_reduced_motion = glassmere_winit::follow_system_reduced_motion #[cfg(feature = "desktop-cpu")]
+glassmere use hot = glassmere_winit::hot #[cfg(feature = "desktop-cpu")]
 glassmere use icu = glassmere_icu #[cfg(feature = "icu")]
 glassmere use image = glassmere_image #[cfg(feature = "images")]
 glassmere use markup = glassmere_markup #[cfg(feature = "markup")]
 glassmere use render = glassmere_render_wgpu #[cfg(feature = "desktop")]
-glassmere use run = glassmere_winit::run #[cfg(feature = "desktop")]
-glassmere use run_with = glassmere_winit::run_with #[cfg(feature = "desktop")]
+glassmere use run = glassmere_winit::run #[cfg(feature = "desktop-cpu")]
+glassmere use run_with = glassmere_winit::run_with #[cfg(feature = "desktop-cpu")]
 glassmere use style_sheet = glassmere_derive::style_sheet #[cfg(feature = "derive")]
 glassmere use syntax = glassmere_syntax #[cfg(feature = "syntax")]
 glassmere use tr = glassmere_derive::tr #[cfg(feature = "derive")]
@@ -3452,7 +3452,7 @@ glassmere-winit   field AppOptions::direction: DirectionChoice
 glassmere-winit   field AppOptions::follow_system_text_size: bool
 glassmere-winit   field AppOptions::fonts: Vec<Font>
 glassmere-winit   field AppOptions::frame_limit: Option<u64>
-glassmere-winit   field AppOptions::gpu: Option<GpuSetup>
+glassmere-winit   field AppOptions::gpu: Option<GpuSetup> #[cfg(feature = "gpu")]
 glassmere-winit   field AppOptions::graphics: GraphicsOptions
 glassmere-winit   field AppOptions::icon: Option<glassmere_scene::Image>
 glassmere-winit   field AppOptions::max_size: Option<Size>
@@ -3505,7 +3505,7 @@ glassmere-winit   variant Placement::WithOwner
 glassmere-winit   variant RunError::EventLoop(Box<dyn Error + Send + Sync>)
 glassmere-winit   variant RunError::Gpu(Box<dyn Error + Send + Sync>)
 glassmere-winit   variant RunError::Graphics(String)
-glassmere-winit   variant RunError::Render(RenderError)
+glassmere-winit   variant RunError::Render(RenderError) #[cfg(feature = "gpu")]
 glassmere-winit   variant RunError::Stylesheet(String)
 glassmere-winit   variant RunError::Window(Box<dyn Error + Send + Sync>)
 glassmere-winit   variant ThemeChoice::Fixed(Theme)
@@ -3529,7 +3529,7 @@ glassmere-winit fn run_with<S: 'static>(options: AppOptions, state: S, view: imp
 glassmere-winit impl Default for AppOptions
 glassmere-winit impl Default for GraphicsOptions
 glassmere-winit impl Error for RunError
-glassmere-winit impl From<RenderError> for RunError
+glassmere-winit impl From<RenderError> for RunError #[cfg(feature = "gpu")]
 glassmere-winit impl fmt::Display for RunError
 glassmere-winit impl std::fmt::Debug for GpuSetup
 glassmere-winit mod hot
@@ -3537,10 +3537,11 @@ glassmere-winit struct AppOptions #[derive(Clone, Debug)]
 glassmere-winit struct GpuSetup #[derive(Clone)] (private fields)
 glassmere-winit struct GraphicsOptions #[derive(Clone, Debug)]
 glassmere-winit struct hot::SavedWindow #[derive(Clone, Copy, Debug, PartialEq)]
-glassmere-winit use Font = glassmere_render_wgpu::Font
+glassmere-winit use Font = glassmere_text::Font
 glassmere-winit use GpuMemoryPolicy = graphics::GpuMemoryPolicy
 glassmere-winit use GpuPowerPreference = graphics::GpuPowerPreference
 glassmere-winit use GpuPresentMode = graphics::GpuPresentMode
+glassmere-winit use GpuSetup = gpu::GpuSetup #[cfg(feature = "gpu")]
 glassmere-winit use GraphicsBackend = graphics::GraphicsBackend
 glassmere-winit use GraphicsOptions = graphics::GraphicsOptions
 glassmere-winit use Mailbox = glassmere_core::Mailbox

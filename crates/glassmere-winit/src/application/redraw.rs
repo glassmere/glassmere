@@ -5,14 +5,13 @@ use super::Application;
 use crate::{
     Result, accessibility,
     conversions::{cursor_icon, resize_cursor},
-    diagnostics, hot,
+    diagnostics, gpu, hot,
     reduced_motion::follow_system_motion,
     startup::report_startup,
     window::{Frame, Painter, Presented, SharedRenderer, WindowState},
 };
 use glassmere_core::{Context, Event, FrameStats, Role};
 use glassmere_devtools::Recorder;
-use glassmere_render_wgpu::Renderer;
 use glassmere_scene::{Point, Primitive, Scene, Size};
 use std::time::{Duration, Instant};
 use winit::{
@@ -28,7 +27,7 @@ impl Application {
     fn check_families(
         context: &mut Context,
         seen: &mut std::collections::HashSet<String>,
-        fonts: &glassmere_render_wgpu::TextSystem,
+        fonts: &glassmere_text::TextSystem,
     ) {
         let missing: Vec<String> = context
             .requested_families()
@@ -358,7 +357,7 @@ impl Application {
             _ => "frame_6000",
         };
         if let Painter::Gpu(renderer) = renderer {
-            diagnostics::render_statistics(stage, renderer.stats());
+            gpu::render_statistics(stage, renderer);
         }
         diagnostics::checkpoint(stage, state.device());
     }
@@ -371,11 +370,6 @@ impl Application {
         state: &WindowState,
         shared: &mut SharedRenderer,
     ) {
-        let core_frame = recorder
-            .frames()
-            .back()
-            .map_or(0, |record| record.stats.frame);
-        let window = state.window.id();
         match &shared.renderer {
             // Nothing to measure, and the inspector says why rather than
             // showing counters that would all be zero.
@@ -392,70 +386,7 @@ impl Application {
                 }
             }
             Painter::Gpu(renderer) => {
-                let stats = renderer.stats();
-                let routing = &mut shared.gpu;
-                routing.drawn.push_back((stats.frames, window, core_frame));
-                while routing.drawn.len() > 32 {
-                    routing.drawn.pop_front();
-                }
-                // Whatever completed goes to the window that drew it, which may
-                // not be this one.
-                if let Some(profile) = renderer.gpu_profile()
-                    && routing.routed != Some(profile.frame)
-                {
-                    routing.routed = Some(profile.frame);
-                    if let Some((_, owner, frame)) = routing
-                        .drawn
-                        .iter()
-                        .find(|(drawn, ..)| *drawn == profile.frame)
-                    {
-                        let passes = profile
-                            .passes
-                            .iter()
-                            .map(|pass| (pass.label.clone(), pass.duration))
-                            .collect();
-                        // One entry per window that ever drew while an
-                        // inspector was open, overwritten and never pruned; prune
-                        // on window close if apps start opening thousands.
-                        routing
-                            .arrived
-                            .insert(*owner, (*frame, profile.total, passes));
-                    }
-                }
-                if inspected {
-                    let arrived = routing.arrived.remove(&window);
-                    let memory = stats.memory;
-                    let snapshot = glassmere_devtools::GpuSnapshot {
-                        adapter: state.adapter_name(),
-                        software: false,
-                        timestamps: renderer.timestamps_supported(),
-                        passes: match &arrived {
-                            Some((_, _, passes)) => passes.clone(),
-                            None => recorder
-                                .gpu_snapshot()
-                                .map(|last| last.passes.clone())
-                                .unwrap_or_default(),
-                        },
-                        draw_calls: stats.draw_calls as u32,
-                        quads: stats.quads as u32,
-                        text_batches: stats.text_batches as u32,
-                        render_passes: stats.passes as u32,
-                        memory: vec![
-                            ("Vertex and uniform buffers".into(), memory.buffers),
-                            ("Image atlas".into(), memory.image_atlas),
-                            ("Image textures".into(), memory.image_textures),
-                            ("Offscreen layers".into(), memory.layers),
-                            ("Damage canvas".into(), memory.canvas),
-                            ("Profiling".into(), memory.profiling),
-                        ],
-                        memory_peak: memory.peak,
-                        driver: state
-                            .device()
-                            .and_then(Renderer::driver_memory)
-                            .map(|driver| (driver.allocated, driver.reserved)),
-                    };
-                    recorder.gpu(snapshot, arrived.map(|(frame, total, _)| (frame, total)));
-                }
+                gpu::record_profile(recorder, inspected, state, renderer, &mut shared.gpu);
             }
         }
     }

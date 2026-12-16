@@ -1,4 +1,3 @@
-use glassmere_render_wgpu::RenderError;
 use glassmere_winit::RunError;
 use std::error::Error as _;
 
@@ -25,14 +24,20 @@ fn a_run_error_says_where_it_came_from_and_keeps_the_cause() {
     assert_eq!(gpu.to_string(), "graphics: lost");
     assert_eq!(gpu.source().unwrap().to_string(), "lost");
 
+    let sheet = RunError::Stylesheet("app.css: line 3: bad".into());
+    assert_eq!(sheet.to_string(), "app.css: line 3: bad");
+    assert!(sheet.source().is_none());
+}
+
+#[cfg(feature = "gpu")]
+#[test]
+fn a_render_error_keeps_its_cause() {
+    use glassmere_render_wgpu::RenderError;
+
     let render = RunError::from(RenderError::DrawText("removed".into()));
     assert_eq!(render.to_string(), "text not drawn: removed");
     assert_eq!(
         render.source().unwrap().to_string(),
         "text not drawn: removed"
     );
-
-    let sheet = RunError::Stylesheet("app.css: line 3: bad".into());
-    assert_eq!(sheet.to_string(), "app.css: line 3: bad");
-    assert!(sheet.source().is_none());
 }
