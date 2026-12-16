@@ -91,6 +91,7 @@ The template's `Cargo.toml` has a `[profile.release]` that builds with fat LTO, 
 | --- | --- | --- |
 | `desktop` alone, Cargo's release profile | 14.95 MB | 26.96 MB (21.17 MB stripped) |
 | `desktop` alone, the template's profile | 10.02 MB | 13.38 MB |
+| `desktop-cpu` alone (no GPU renderer), the template's profile | 5.73 MB | 9.98 MB |
 | The default features, Cargo's release profile | 19.55 MB | 33.00 MB |
 | The default features, the template's profile | 13.78 MB | 17.10 MB |
 

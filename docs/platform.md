@@ -49,6 +49,8 @@ The wgpu renderer tries one compiled backend at a time (Metal, Direct3D 12, Vulk
 
 `GraphicsBackend::Cpu` or `GLASSMERE_RENDERER=cpu` paints with `CpuRenderer` through softbuffer. The host falls back to it on its own, after printing what failed, when no graphics backend can be started. `GraphicsOptions` other than the backend mean nothing to the CPU path, and a custom GPU draw leaves its rectangle empty.
 
+The `desktop-cpu` feature, in place of `desktop`, builds the same host without wgpu: every window is painted this way, and `AppOptions::gpu`, `GpuSetup`, `glassmere::render` and `RunError::Render` are not there. A `GraphicsOptions::backend` that names a graphics API prints that the build has no GPU renderer and paints on the CPU; `Auto` does so without a word. `platform` and `diagnostics` include `desktop`, and so does any other crate in the program that asks for it. See [shipping](../book/src/shipping.md#without-the-gpu-renderer).
+
 ## Environment variables
 
 | Variable | Effect |
