@@ -552,6 +552,11 @@ impl Context {
             let found = if in_place {
                 matched_in_place = place + 1;
                 Some(old_children[place])
+            } else if available.is_none() && place >= old_children.len() {
+                // Every old child matched in place, so there is none left to
+                // look among: a new container's children are all met here,
+                // and an empty map would still hash each of their keys.
+                None
             } else {
                 available
                     .get_or_insert_with(|| {
