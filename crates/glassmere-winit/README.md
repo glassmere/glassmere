@@ -6,6 +6,8 @@ The event-driven desktop host: windows and logical coordinates, a wgpu surface (
 
 `glassmere::run` is this crate's loop. Depend on it directly only to replace the facade's defaults.
 
+The `gpu` feature, on by default, is the wgpu renderer. Without it there is no wgpu in the build and the CPU renderer paints every window; `glassmere`'s `desktop-cpu` feature asks for that.
+
 Part of [Glassmere](https://github.com/glassmere/glassmere), a native GUI framework for Rust. You write the view as plain function calls every frame, Elm-style (`update` and `view`); underneath, a retained tree keeps widget identity, layout and paint between frames and only redoes what changed.
 
 ## Use it

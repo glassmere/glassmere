@@ -35,7 +35,11 @@ features = ["diagnostics", "embedded", "fluent", "icu", "markup", "regex", "serd
 # release, but not taken out without breaking an application that counted on
 # it, so the ones that only some applications need are opt-in.
 default = ["desktop", "derive", "images"]
-desktop = ["dep:glassmere-winit", "dep:glassmere-render-wgpu"]
+desktop = ["desktop-cpu", "glassmere-winit/gpu", "dep:glassmere-render-wgpu"]
+# The desktop host painted by the CPU renderer alone: the same windows, without
+# wgpu in the program, which makes it much smaller. `desktop` adds the GPU
+# renderer to it, so it takes both away from `default` to get this alone.
+desktop-cpu = ["dep:glassmere-winit"]
 diagnostics = ["desktop", "glassmere-winit/diagnostics"]
 # `glassmere::syntax`: syntect highlighting for the code editor. Not on by
 # default: only an application with a code editor needs it, and it adds about

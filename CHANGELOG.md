@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- The `desktop-cpu` feature of `glassmere` is the desktop host without the GPU renderer: windows are painted on the CPU, and nothing of wgpu is in the program. Use it with `default-features = false` in place of `desktop`, which is unchanged. What takes wgpu's types is not there (`glassmere::render`, `GpuSetup`, `AppOptions::gpu`, `RunError::Render`), and a `GraphicsOptions::backend` that names a graphics API falls back to the CPU renderer with a message. In `glassmere-winit` the GPU renderer is now the default feature `gpu`: if you depend on that crate itself with `default-features = false`, add `features = ["gpu"]` to keep it.
 - `Context::set_misuse_panics` chooses whether a misuse of the API panics or is reported as a `DiagnosticKind::Misuse` diagnostic, so a test can check either outcome whichever way it was built.
 
 ### Changed

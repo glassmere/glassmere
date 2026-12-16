@@ -3,10 +3,8 @@
 
 use super::{AppOptions, Desktop, StartupShow, WindowKey};
 use crate::{
-    Placement, Result, RunError, diagnostics,
-    graphics::{self, LossLadder},
-    hot, placement,
-    window::{Painter, Surfaces, WindowState},
+    Placement, Result, RunError, diagnostics, gpu, hot, placement,
+    window::{Surfaces, WindowState},
 };
 use std::sync::Arc;
 use winit::{
@@ -25,77 +23,15 @@ fn window_icon(image: &glassmere_scene::Image) -> Option<winit::window::Icon> {
 
 impl WindowState {
     fn sharing(window: Arc<Window>, source: &Self) -> Result<Self> {
-        let Surfaces::Gpu {
-            instance,
-            adapter,
-            device,
-            queue,
-            config,
-            lost,
-            ..
-        } = &source.surfaces
-        else {
-            let Surfaces::Cpu { context, .. } = &source.surfaces else {
-                unreachable!()
-            };
-            return Self::cpu(window, context.clone(), Some(source.renderer.clone()));
-        };
-        let surface = instance
-            .create_surface(window.clone())
-            .map_err(RunError::gpu)?;
-        let capabilities = surface.get_capabilities(adapter);
-        if !capabilities.formats.contains(&config.format) {
-            return Err(RunError::Graphics(
-                "new window cannot present using the shared graphics device and format".into(),
-            ));
+        match &source.surfaces {
+            Surfaces::Gpu(gpu) => {
+                let surfaces = Surfaces::Gpu(gpu.share(&window)?);
+                Ok(Self::of(window, surfaces, source.renderer.clone()))
+            }
+            Surfaces::Cpu { context, .. } => {
+                Self::cpu(window, context.clone(), Some(source.renderer.clone()))
+            }
         }
-        let size = window.inner_size();
-        let [width, height] = graphics::surface_extent(
-            [size.width, size.height],
-            device.limits().max_texture_dimension_2d,
-        );
-        let config = wgpu::SurfaceConfiguration {
-            width,
-            height,
-            present_mode: graphics::offered_or_fifo(
-                config.present_mode,
-                &capabilities.present_modes,
-            ),
-            ..config.clone()
-        };
-        // A refused surface is found lost at the first frame, which recovers.
-        let configured = graphics::configure(&surface, device, &config)
-            .inspect_err(|error| tracing::warn!("{error}"))
-            .is_ok();
-        #[cfg(feature = "diagnostics")]
-        #[expect(
-            clippy::print_stderr,
-            reason = "diagnostics output, read by hand when measuring"
-        )]
-        {
-            eprintln!("GPU_SHARED_DEVICE window={:?}", window.id());
-        }
-        Ok(Self {
-            surfaces: Surfaces::Gpu {
-                instance: instance.clone(),
-                adapter: adapter.clone(),
-                device: device.clone(),
-                queue: queue.clone(),
-                surface,
-                config,
-                configured,
-                lost: lost.clone(),
-            },
-            renderer: source.renderer.clone(),
-            pending_scene: true,
-            accessibility: None,
-            window,
-            ime_target: None,
-            ime_enabled: false,
-            zoom: 1.0,
-            text_scale: 1.0,
-            gpu_loss: LossLadder::default(),
-        })
     }
 }
 
@@ -265,12 +201,7 @@ impl Desktop {
         let mut state = self.window_state(window, event_loop, options)?;
         // What the application draws itself, now that there is a renderer to
         // register it with. A window without an adapter has none.
-        if let Some(setup) = &options.gpu
-            && let Painter::Gpu(renderer) = &mut state.renderer.borrow_mut().renderer
-            && let Ok(mut setup) = setup.0.lock()
-        {
-            setup(renderer);
-        }
+        gpu::set_up(options, &mut state.renderer.borrow_mut().renderer);
         state.accessibility = Some(accesskit_winit::Adapter::with_event_loop_proxy(
             event_loop,
             &state.window,

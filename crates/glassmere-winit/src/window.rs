@@ -3,22 +3,17 @@
 //! frame. `Application` decides what a frame holds; this puts it on screen.
 
 use crate::{
-    Result, RunError, diagnostics,
-    graphics::{self, GraphicsOptions, LossLadder, Recovery},
-    startup::startup_stage,
+    Result, RunError, gpu,
+    graphics::{GraphicsOptions, LossLadder, Recovery},
     wakeup::WakeHandle,
 };
 use glassmere_render_cpu::CpuRenderer;
-use glassmere_render_wgpu::{RenderFrame, Renderer};
 use glassmere_scene::{Color, Scene};
 use std::{
     cell::RefCell,
     num::NonZeroU32,
     rc::Rc,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::Arc,
     time::{Duration, Instant},
 };
 use winit::{
@@ -60,20 +55,7 @@ type CpuSurface = softbuffer::Surface<winit::event_loop::OwnedDisplayHandle, Arc
 
 /// How a window's pixels reach the screen.
 pub(crate) enum Surfaces {
-    Gpu {
-        instance: wgpu::Instance,
-        adapter: wgpu::Adapter,
-        device: wgpu::Device,
-        queue: wgpu::Queue,
-        surface: wgpu::Surface<'static>,
-        config: wgpu::SurfaceConfiguration,
-        /// Whether wgpu took `config` the last time it was given. A surface
-        /// it refused cannot be drawn to: the window is lost.
-        configured: bool,
-        /// Raised by the device when it is lost; shared by the windows that
-        /// share the device.
-        lost: Arc<AtomicBool>,
-    },
+    Gpu(Box<gpu::Surface>),
     Cpu {
         context: CpuContext,
         surface: CpuSurface,
@@ -85,19 +67,19 @@ pub(crate) enum Surfaces {
 pub(crate) struct SharedRenderer {
     pub(crate) renderer: Painter,
     pub(crate) window: Option<WindowId>,
-    pub(crate) gpu: GpuRouting,
+    pub(crate) gpu: gpu::Routing,
 }
 
 /// The renderer the windows of one display share.
 /// Boxed: both are a few kilobytes, and this lives behind an `Rc` anyway.
 pub(crate) enum Painter {
-    Gpu(Box<Renderer>),
+    Gpu(Box<gpu::Renderer>),
     Cpu(Box<CpuRenderer>),
 }
 
 impl Painter {
     /// Both renderers lay text out with the system they will draw it with.
-    pub(crate) fn text_system(&mut self) -> &mut glassmere_render_wgpu::TextSystem {
+    pub(crate) fn text_system(&mut self) -> &mut glassmere_text::TextSystem {
         match self {
             Self::Gpu(renderer) => renderer.text_system(),
             Self::Cpu(renderer) => renderer.text_system(),
@@ -131,21 +113,6 @@ pub(crate) struct Frame<'a> {
     pub(crate) first: bool,
 }
 
-/// GPU times come back a few frames late and the renderer is shared, so the
-/// time of a frame may complete while another window is drawing. This
-/// remembers who drew which frame and holds a result until its window asks.
-#[derive(Default)]
-pub(crate) struct GpuRouting {
-    /// Renderer frame, the window that drew it and that window's frame number.
-    pub(crate) drawn: std::collections::VecDeque<(u64, WindowId, u64)>,
-    /// The renderer frame whose profile was routed last.
-    pub(crate) routed: Option<u64>,
-    pub(crate) arrived: std::collections::HashMap<WindowId, GpuTimes>,
-}
-
-/// A window's frame number, its GPU time and the passes it was made of.
-type GpuTimes = (u64, Duration, Vec<(String, Duration)>);
-
 impl WindowState {
     pub(crate) async fn new(
         window: Arc<Window>,
@@ -157,20 +124,12 @@ impl WindowState {
         if options.wants_cpu(renderer.as_deref()) {
             return Self::cpu(window, Self::display(event_loop)?, None);
         }
-        // Initializing every compiled backend loads unused driver stacks and
-        // enumerates their adapters. Try one backend, dropping failed attempts
-        // before opening the next. WGPU_BACKEND restricts the candidate set.
-        let environment = std::env::var("WGPU_BACKEND").ok();
-        let candidates = options.candidates(
-            wgpu::Instance::enabled_backend_features(),
-            environment.as_deref(),
-        );
-        match graphics::first_available(candidates, |backend| {
-            Self::with_backend(window.clone(), event_loop, backend, options, wake)
-        })
-        .await
-        {
-            Ok(state) => Ok(state),
+        match gpu::open(&window, event_loop, options, wake).await {
+            Ok((surface, renderer)) => Ok(Self::of(
+                window,
+                Surfaces::Gpu(surface),
+                Self::sole(Painter::Gpu(renderer)),
+            )),
             // Painting without an adapter is slower, and it is how the
             // application runs at all on a machine whose drivers cannot.
             Err(error) => {
@@ -197,130 +156,34 @@ impl WindowState {
     ) -> Result<Self> {
         let surface = softbuffer::Surface::new(&context, window.clone())
             .map_err(|error| RunError::Graphics(format!("no software presentation: {error}")))?;
-        Ok(Self {
-            surfaces: Surfaces::Cpu {
-                context,
-                surface,
-                size: [0; 2],
-            },
-            renderer: renderer.unwrap_or_else(|| {
-                Rc::new(RefCell::new(SharedRenderer {
-                    renderer: Painter::Cpu(Box::new(CpuRenderer::new())),
-                    window: None,
-                    gpu: GpuRouting::default(),
-                }))
-            }),
-            pending_scene: true,
-            accessibility: None,
-            window,
-            ime_target: None,
-            ime_enabled: false,
-            zoom: 1.0,
-            text_scale: 1.0,
-            gpu_loss: LossLadder::default(),
-        })
+        let renderer =
+            renderer.unwrap_or_else(|| Self::sole(Painter::Cpu(Box::new(CpuRenderer::new()))));
+        let surfaces = Surfaces::Cpu {
+            context,
+            surface,
+            size: [0; 2],
+        };
+        Ok(Self::of(window, surfaces, renderer))
     }
 
-    async fn with_backend(
+    /// A renderer of its own, for the first window of a display.
+    fn sole(renderer: Painter) -> Rc<RefCell<SharedRenderer>> {
+        Rc::new(RefCell::new(SharedRenderer {
+            renderer,
+            window: None,
+            gpu: gpu::Routing::default(),
+        }))
+    }
+
+    /// A window that has shown nothing yet.
+    pub(crate) fn of(
         window: Arc<Window>,
-        event_loop: &ActiveEventLoop,
-        backend: wgpu::Backends,
-        options: &GraphicsOptions,
-        wake: &WakeHandle,
-    ) -> Result<Self> {
-        let mut descriptor = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(
-            event_loop.owned_display_handle(),
-        ));
-        descriptor.backends = backend;
-        let instance = wgpu::Instance::new(descriptor);
-        startup_stage("gpu_instance");
-        diagnostics::checkpoint("gpu_instance", None);
-        let surface = instance
-            .create_surface(window.clone())
-            .map_err(RunError::gpu)?;
-        startup_stage("surface_created");
-        diagnostics::checkpoint("surface_created", None);
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                compatible_surface: Some(&surface),
-                power_preference: options.power_preference.preference(),
-                ..Default::default()
-            })
-            .await
-            .map_err(RunError::gpu)?;
-        #[cfg(feature = "diagnostics")]
-        #[expect(
-            clippy::print_stderr,
-            reason = "diagnostics output, read by hand when measuring"
-        )]
-        {
-            eprintln!("GPU_ADAPTER {:?}", adapter.get_info());
-        }
-        startup_stage("adapter_detected");
-        diagnostics::checkpoint("adapter_detected", None);
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("glassmere device"),
-                // Lets the inspector time render passes on the GPU's own
-                // clock where the adapter can; nothing is measured until an
-                // inspector is open.
-                required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY,
-                memory_hints: options.memory_policy.hints(),
-                required_limits: options.limits(&adapter.limits()),
-                ..Default::default()
-            })
-            .await
-            .map_err(RunError::gpu)?;
-        startup_stage("gpu_device");
-        diagnostics::checkpoint("gpu_device", Some(&device));
-        // Every window is woken: those that share this device are lost with
-        // it, and an idle one would show a dead frame until its next event.
-        let lost = graphics::watch(&device, {
-            let wake = wake.clone();
-            move || {
-                wake.wake();
-            }
-        });
-        let size = window.inner_size();
-        let [width, height] = graphics::surface_extent(
-            [size.width, size.height],
-            device.limits().max_texture_dimension_2d,
-        );
-        let mut config = surface
-            .get_default_config(&adapter, width, height)
-            .ok_or_else(|| RunError::Graphics("No compatible surface configuration".into()))?;
-        let capabilities = surface.get_capabilities(&adapter);
-        config.format = capabilities
-            .formats
-            .into_iter()
-            .find(wgpu::TextureFormat::is_srgb)
-            .ok_or_else(|| RunError::Graphics("No sRGB surface format".into()))?;
-        config.present_mode = options.present_mode.among(&capabilities.present_modes);
-        config.desired_maximum_frame_latency = options.maximum_frame_latency.max(1);
-        // A surface this adapter cannot present to fails the backend, so the
-        // next one, and at last the CPU renderer, is tried.
-        graphics::configure(&surface, &device, &config).map_err(RunError::Graphics)?;
-        startup_stage("presentation_buffers");
-        diagnostics::checkpoint("presentation_buffers", Some(&device));
-        let renderer = Renderer::new(&device, &queue, config.format);
-        startup_stage("renderer_and_fonts");
-        diagnostics::checkpoint("renderer_and_fonts", Some(&device));
-        Ok(Self {
-            surfaces: Surfaces::Gpu {
-                instance,
-                adapter,
-                device,
-                queue,
-                surface,
-                config,
-                configured: true,
-                lost,
-            },
-            renderer: Rc::new(RefCell::new(SharedRenderer {
-                renderer: Painter::Gpu(Box::new(renderer)),
-                window: None,
-                gpu: GpuRouting::default(),
-            })),
+        surfaces: Surfaces,
+        renderer: Rc<RefCell<SharedRenderer>>,
+    ) -> Self {
+        Self {
+            surfaces,
+            renderer,
             pending_scene: true,
             accessibility: None,
             window,
@@ -329,7 +192,7 @@ impl WindowState {
             zoom: 1.0,
             text_scale: 1.0,
             gpu_loss: LossLadder::default(),
-        })
+        }
     }
 
     pub(crate) fn resize(&mut self) {
@@ -338,41 +201,23 @@ impl WindowState {
             return;
         }
         match &mut self.surfaces {
-            Surfaces::Gpu {
-                device,
-                surface,
-                config,
-                configured,
-                ..
-            } => {
-                [config.width, config.height] = graphics::surface_extent(
-                    [size.width, size.height],
-                    device.limits().max_texture_dimension_2d,
-                );
-                // The next frame finds a refused surface lost and recovers.
-                *configured = graphics::configure(surface, device, config)
-                    .inspect_err(|error| tracing::warn!("{error}"))
-                    .is_ok();
-            }
+            Surfaces::Gpu(gpu) => gpu.resize(size),
             // A software surface is sized by the frame that is about to use it.
             Surfaces::Cpu { size, .. } => *size = [0; 2],
         }
     }
 
     /// The graphics device, for the startup and memory diagnostics.
-    pub(crate) fn device(&self) -> Option<&wgpu::Device> {
+    pub(crate) fn device(&self) -> Option<&gpu::Device> {
         match &self.surfaces {
-            Surfaces::Gpu { device, .. } => Some(device),
+            Surfaces::Gpu(gpu) => Some(gpu.device()),
             Surfaces::Cpu { .. } => None,
         }
     }
 
     pub(crate) fn adapter_name(&self) -> String {
         match &self.surfaces {
-            Surfaces::Gpu { adapter, .. } => {
-                let info = adapter.get_info();
-                format!("{} ({:?})", info.name, info.backend)
-            }
+            Surfaces::Gpu(gpu) => gpu.adapter_name(),
             Surfaces::Cpu { .. } => "CPU renderer, no graphics adapter".to_owned(),
         }
     }
@@ -380,8 +225,7 @@ impl WindowState {
     /// Whether the device has been lost, or has run out of memory, or the
     /// window's surface was refused.
     pub(crate) fn gpu_lost(&self) -> bool {
-        matches!(&self.surfaces, Surfaces::Gpu { lost, configured, .. }
-            if !configured || lost.load(Ordering::Acquire))
+        matches!(&self.surfaces, Surfaces::Gpu(gpu) if gpu.lost())
     }
 
     /// Makes this window's graphics again after `present_gpu` found them lost:
@@ -396,14 +240,9 @@ impl WindowState {
         options: &GraphicsOptions,
         wake: &WakeHandle,
     ) -> Result<()> {
-        // A window takes one swapchain at a time: let the lost surface go, for
-        // one that was never configured, before a new one is made.
-        if let Surfaces::Gpu {
-            instance, surface, ..
-        } = &mut self.surfaces
-            && let Ok(blank) = instance.create_surface(self.window.clone())
-        {
-            *surface = blank;
+        // Let the lost surface go before a new one is made.
+        if let Surfaces::Gpu(gpu) = &mut self.surfaces {
+            gpu.release(&self.window);
         }
         let fresh = match self.gpu_loss.lost() {
             Recovery::Recreate => {
@@ -422,86 +261,6 @@ impl WindowState {
         self.surfaces = fresh.surfaces;
         self.renderer = fresh.renderer;
         Ok(())
-    }
-
-    pub(crate) fn present_gpu(
-        &mut self,
-        renderer: &mut Renderer,
-        frame: Frame<'_>,
-    ) -> Result<Presented> {
-        if self.gpu_lost() {
-            return Ok(Presented::GpuLost);
-        }
-        let Surfaces::Gpu {
-            device,
-            queue,
-            surface,
-            ..
-        } = &self.surfaces
-        else {
-            return Ok(Presented::Skipped);
-        };
-        // Cheap handle clones, so that a lost surface can be replaced below.
-        let (device, queue) = (device.clone(), queue.clone());
-        let (texture, suboptimal) = match surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(texture) => (texture, false),
-            wgpu::CurrentSurfaceTexture::Suboptimal(texture) => (texture, true),
-            wgpu::CurrentSurfaceTexture::Occluded => return Ok(Presented::Skipped),
-            wgpu::CurrentSurfaceTexture::Timeout => return Ok(Presented::Retry),
-            wgpu::CurrentSurfaceTexture::Outdated => {
-                // Reconfiguring answers it, unless it keeps coming back.
-                if self.gpu_loss.outdated() {
-                    return Ok(Presented::GpuLost);
-                }
-                self.resize();
-                self.window.request_redraw();
-                return Ok(Presented::Skipped);
-            }
-            // The surface or the device is gone, or the configuration was
-            // refused: only new graphics help.
-            wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Validation => {
-                return Ok(Presented::GpuLost);
-            }
-        };
-        let target = texture
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        // What the surface holds, which is the window's size unless that is
-        // past what the device can make.
-        let size = [texture.texture.width(), texture.texture.height()];
-        let scale = self.scale() as f32;
-        let started = Instant::now();
-        {
-            let _render_span = tracing::trace_span!("glassmere.render").entered();
-            let mut input = RenderFrame::new(
-                &device,
-                &queue,
-                &target,
-                size,
-                scale,
-                frame.scene,
-                frame.clear,
-            );
-            input.scene_changed = frame.changed;
-            input.damage = frame.damage;
-            renderer.render_cached(input)?;
-        }
-        if frame.first {
-            diagnostics::checkpoint("first_render", Some(&device));
-        }
-        self.window.pre_present_notify();
-        queue.present(texture);
-        let render = started.elapsed();
-        if frame.first {
-            diagnostics::checkpoint("first_present", Some(&device));
-        }
-        if suboptimal {
-            self.resize();
-        }
-        if !self.gpu_lost() {
-            self.gpu_loss.presented();
-        }
-        Ok(Presented::Drawn(render))
     }
 
     pub(crate) fn present_cpu(

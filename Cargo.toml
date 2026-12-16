@@ -53,7 +53,7 @@ glassmere-text = { path = "crates/glassmere-text", version = "0.2.0" }
 glassmere-render-cpu = { path = "crates/glassmere-render-cpu", version = "0.2.0" }
 glassmere-embedded = { path = "crates/glassmere-embedded", version = "0.2.0" }
 glassmere-render-wgpu = { path = "crates/glassmere-render-wgpu", version = "0.2.0" }
-glassmere-winit = { path = "crates/glassmere-winit", version = "0.2.0" }
+glassmere-winit = { path = "crates/glassmere-winit", version = "0.2.0", default-features = false }
 glassmere-testing = { path = "crates/glassmere-testing", version = "0.2.0" }
 glassmere-devtools = { path = "crates/glassmere-devtools", version = "0.2.0" }
 glassmere-syntax = { path = "crates/glassmere-syntax", version = "0.2.0" }

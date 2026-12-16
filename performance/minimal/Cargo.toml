@@ -8,8 +8,15 @@ publish = false
 license.workspace = true
 
 [dependencies]
+glassmere = { path = "../../crates/glassmere", default-features = false }
+
+[features]
 # The default features, as an application made from templates/app has them.
-glassmere = { path = "../../crates/glassmere" }
+default = ["glassmere/default"]
+# The two builds whose program sizes are compared, each with
+# `--no-default-features`: the desktop with and without the GPU renderer.
+desktop = ["glassmere/desktop"]
+desktop-cpu = ["glassmere/desktop-cpu"]
 
 [lints]
 workspace = true

@@ -34,6 +34,17 @@ A program made from the template has this, and a list of `[profile.release.packa
 
 The default features include `images`, which is nearly all of the size difference between the default build and `default-features = false, features = ["desktop"]` (25.1 MB and 20.5 MB stripped on Linux). A program that shows no image files can leave it out. The inspector is off in a release build already; `AppOptions::devtools` keeps it.
 
+### Without the GPU renderer
+
+The `desktop-cpu` feature in place of `desktop` paints every window on the CPU and leaves wgpu out of the program:
+
+```toml
+[dependencies]
+glassmere = { version = "0.2.1", default-features = false, features = ["desktop-cpu", "derive", "images"] }
+```
+
+With the template's profile and without `derive` and `images`, the minimal program is then 5.73 MB on Windows instead of 10.02 MB, and 9.47 MB on Linux instead of 12.87 MB. The windows and widgets are the same, and `glassmere::render`, `GpuSetup`, `AppOptions::gpu` and `RunError::Render` are not there. What it costs is the processor time of painting, which grows with the size of the window and how much of it changes. `platform`, `diagnostics` and any dependency that asks for `desktop` bring wgpu back; `cargo tree -i wgpu` says who does. Delete the profile entries Cargo then warns about.
+
 On Windows a program with a window should not open a console as well. Put this at the top of `main.rs`:
 
 ```rust,ignore

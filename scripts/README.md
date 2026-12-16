@@ -7,6 +7,7 @@ Run them from the repository root.
 | Script | What it does |
 | --- | --- |
 | `check.sh` | The checks of `ci.yml` that need only the stable toolchain, in one command: the two Python checks below, `cargo fmt`, clippy, the tests and doc tests, and rustdoc. Run it before you push. |
+| `check-desktop-cpu.sh` | The desktop without the GPU renderer (`desktop-cpu`): clippy, the host's tests, and that no wgpu is in its dependency tree. `check.sh` runs it. |
 | `check-workflows.py` | Fails when a file under `.github` is not valid YAML. Needs PyYAML. The `desktop.yml` workflow runs it, so that a broken `ci.yml` turns a check red instead of removing it. |
 | `check-crate-metadata.py` | Fails when a published crate would show an empty page on crates.io, when the lint list of a crate with its own table differs from the workspace's, and when `dependabot.yml` targets a branch that does not exist. |
 | `check-template.sh` | Renders `templates/app` as `cargo generate` would, points it at this checkout, and builds, tests and lints the result. |

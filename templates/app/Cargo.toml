@@ -7,6 +7,10 @@ description = "{{description}}"
 publish = false
 
 [dependencies]
+# For a much smaller program without the GPU renderer, whose windows are painted
+# on the CPU (from 0.2.1), use this line instead, and take out of the profile
+# below the packages that Cargo then warns are not there:
+# glassmere = { version = "0.2.1", default-features = false, features = ["desktop-cpu", "derive", "images"] }
 glassmere = "0.2"
 
 [dev-dependencies]

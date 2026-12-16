@@ -50,7 +50,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 In a debug build, press **F12** in the running window for the inspector.
 
-Features: `desktop` (the winit host and the GPU renderer), `derive` and `images` are on by default. `syntax` (highlighting for the code editor), `fluent` (message catalogs), `regex` (regular expressions in the code editor's find bar), `icu` (CLDR numbers and dates), `markup`, `platform` (file dialogs, notifications, tray, menus), `embedded`, `serde` and `diagnostics` are opt-in.
+Features: `desktop` (the winit host and the GPU renderer), `derive` and `images` are on by default. `desktop-cpu` in place of `desktop` is the host with the CPU renderer alone, for a much smaller program. `syntax` (highlighting for the code editor), `fluent` (message catalogs), `regex` (regular expressions in the code editor's find bar), `icu` (CLDR numbers and dates), `markup`, `platform` (file dialogs, notifications, tray, menus), `embedded`, `serde` and `diagnostics` are opt-in.
 
 ## More
 

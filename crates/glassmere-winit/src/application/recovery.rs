@@ -2,10 +2,7 @@
 //! renderer what the application had given the old one.
 
 use super::Application;
-use crate::{
-    AppOptions, Result,
-    window::{Painter, WindowState},
-};
+use crate::{AppOptions, Result, gpu, window::WindowState};
 use winit::event_loop::ActiveEventLoop;
 
 impl Application {
@@ -29,10 +26,5 @@ fn equip(state: &WindowState, options: &AppOptions) {
     for font in &options.fonts {
         shared.renderer.text_system().add_font(font);
     }
-    if let Some(setup) = &options.gpu
-        && let Painter::Gpu(renderer) = &mut shared.renderer
-        && let Ok(mut setup) = setup.0.lock()
-    {
-        setup(renderer);
-    }
+    gpu::set_up(options, &mut shared.renderer);
 }
