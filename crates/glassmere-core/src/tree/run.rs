@@ -85,7 +85,7 @@ impl Context {
             host: &mut host,
             layers: &mut layers,
             enabled: true,
-            text: 0,
+            text: self.inherited_at_root(),
             handlers,
             handler_base: 0,
         };

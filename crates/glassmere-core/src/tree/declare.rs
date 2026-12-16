@@ -264,6 +264,12 @@ impl Context {
         count as u32
     }
 
+    /// The number for the text style a child of the root inherits, which
+    /// `Style::inherited_text` makes the others from: the window's direction.
+    pub(crate) fn inherited_at_root(&self) -> u64 {
+        u64::from(self.config.direction == crate::Direction::Rtl)
+    }
+
     /// Whether a widget says where its parts are, as `Ui::place` lets it:
     /// always, but where a test has the layout place every node.
     pub(crate) fn placing(&self) -> bool {

@@ -694,3 +694,308 @@ fn the_cells_of_a_grid_are_placed_where_the_layout_puts_them() {
     );
     assert!(kept_rows > 400, "{kept_rows} {declared_rows}");
 }
+
+/// What a context shows apart from the `$space` nodes, each node by its
+/// keys from the root: what `Context::snapshots` gives of it, where the
+/// focus and the pointer are, and the scene.
+fn shown(context: &Context) -> Vec<String> {
+    let space = WidgetKey::named("$space");
+    let mut all: Vec<String> = context
+        .snapshots()
+        .into_iter()
+        .filter(|node| context.nodes[&node.id].key != space)
+        .map(|mut node| {
+            let at = path(context, node.id);
+            let children: Vec<String> = node
+                .children
+                .iter()
+                .filter(|id| context.nodes[*id].key != space)
+                .map(|id| path(context, *id))
+                .collect();
+            let bits = [node.bounds, node.clip]
+                .map(|rect| [rect.x, rect.y, rect.width, rect.height].map(f32::to_bits));
+            let active = node.active_descendant.take();
+            let active = active.map(|id| path(context, id));
+            (node.id, node.parent, node.children) = (NodeId(0), None, Vec::new());
+            format!("{at} {children:?} {active:?} {bits:?} {node:?}")
+        })
+        .collect();
+    let (focused, hovered) = (context.focused(), context.hovered());
+    all.push(format!(
+        "{:?} {:?}",
+        focused.map(|id| path(context, id)),
+        hovered.map(|id| path(context, id))
+    ));
+    all.push(format!("{:?}", context.scene()));
+    all
+}
+
+/// The keys of node `id` and of what it is in, from the root.
+fn path(context: &Context, id: NodeId) -> String {
+    let mut keys: Vec<String> = core::iter::successors(Some(id), |id| context.nodes[id].parent)
+        .map(|id| format!("{:?}", context.nodes[&id].key))
+        .collect();
+    keys.reverse();
+    keys.join("/")
+}
+
+/// A row the library builds for a tree stands in from the left by the margin
+/// of its one node, and so has a spacer less for the layout to place. One
+/// context declares that and the other a spacer for every row, as rows
+/// were: what is painted, what a point hits and what each node says of
+/// itself are the same in both, through rows deeper than the deepest
+/// indent, rows with pictures, a list as wide as it is told, as its rows or
+/// as what is around it leaves, and a direction of the window, of the list
+/// or of what is around it or of a popover's anchor. A row read from the right keeps its spacer, and
+/// so does a row the application builds.
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one random walk: its steps share the two contexts and the counts"
+)]
+fn a_tree_row_stands_in_by_a_margin_as_it_did_by_a_spacer() {
+    use crate::{Direction, Event, ItemId, ListModel as _, ListState, TreeItem, TreeModel};
+    let picture = glassmere_scene::Image::from_rgba8(2, 2, [255, 0, 0, 255].repeat(4)).unwrap();
+    // A chain deeper than the deepest indent, then rows under its start.
+    let items = (0..600_u64)
+        .map(|id| {
+            let mut item = TreeItem::new(ItemId(id), format!("item {id}"));
+            if id % 5 == 0 {
+                item = item.icon(crate::Icon::new(picture.clone()));
+            }
+            match id {
+                0 => item,
+                1..=130 => item.parent(ItemId(id - 1)),
+                _ if id % 11 == 0 => item,
+                _ => item.parent(ItemId((id - 1) / 3)),
+            }
+        })
+        .collect();
+    let mut model = TreeModel::new(items).unwrap();
+    model.expand_many((0..600).map(ItemId));
+    let mut list = ListState::default();
+    let mut contexts = [Context::new(), Context::new()];
+    contexts[1].paint.reference_layout = true;
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    let (mut size, mut row_height) = (Size::new(700.0, 500.0), 24.0);
+    let mut direction = Direction::Ltr;
+    // What is around the tree, how wide the tree is, whether it fills and
+    // whether the application builds its rows.
+    let (mut around, mut width, mut fill, mut own) = (0, 0, false, false);
+    // How many steps ended with rows that stand in by a margin; with such
+    // rows in a tree as wide as they are, with a picture and at the deepest
+    // indent; with rows of the library's that kept their spacers; and with
+    // rows in a dialog declared where the direction is not the window's.
+    let (mut margined, mut hugging, mut pictured, mut deepest, mut spaced) = (0, 0, 0, 0, 0);
+    let mut layered = 0;
+    for step in 0..700 {
+        let rows = contexts[0]
+            .nodes
+            .values()
+            .find(|node| node.key == WidgetKey::named("tree"))
+            .map(|rows| rows.bounds);
+        let mut events = Vec::new();
+        let over = |state: &mut u64| {
+            rows.map(|rows| Point {
+                x: rows.x + below(state, 4000) as f32 / 4000.0 * rows.width,
+                y: rows.y + below(state, 4000) as f32 / 4000.0 * rows.height,
+            })
+        };
+        match below(&mut state, 16) {
+            0 => {
+                size = Size::new(
+                    200.0 + below(&mut state, 9000) as f32 / 7.0,
+                    200.0 + below(&mut state, 400) as f32,
+                );
+            }
+            1 => around = below(&mut state, 11),
+            2 => width = below(&mut state, 7),
+            3 => fill = !fill,
+            4 => row_height = [17.3, 24.0, 30.5][below(&mut state, 3)],
+            5 => {
+                direction = if below(&mut state, 4) == 0 {
+                    Direction::Rtl
+                } else {
+                    Direction::Ltr
+                };
+            }
+            6 => own = below(&mut state, 4) == 0,
+            7 => {
+                let id = ItemId(below(&mut state, 600) as u64);
+                model.set_expanded(id, below(&mut state, 3) != 0);
+            }
+            // The chain is open again down to its end.
+            8 => drop(model.expand_many((0..131).map(ItemId))),
+            // Half of the time to where the chain is.
+            9 => list.scroll_to(below(&mut state, 12_000) as f32 / 3.0),
+            10 => list.scroll_to(below(&mut state, 40_000) as f32 / 3.0),
+            11 => list.select(Some(ItemId(below(&mut state, 600) as u64))),
+            12 => events.extend(over(&mut state).into_iter().flat_map(|over| {
+                let down = below(&mut state, 600) as f32 - 300.0;
+                [Event::pointer_moved(over), Event::scroll(0.0, down)]
+            })),
+            _ => events.extend(over(&mut state).into_iter().flat_map(|over| {
+                [
+                    Event::pointer_moved(over),
+                    Event::pointer_down(),
+                    Event::pointer_up(),
+                ]
+            })),
+        }
+        let options = crate::VirtualListOptions {
+            height: size.height - 40.0,
+            row_height,
+            style: match width {
+                0 => Style::default().width(Length::Px(size.width - 60.0)),
+                1 => Style::default(),
+                2 => Style {
+                    grow: 1.0,
+                    ..Style::default()
+                },
+                3 => Style::default().width(Length::Percent(0.7)),
+                4 => Style {
+                    max_width: Length::Px(300.0),
+                    ..Style::default()
+                },
+                5 => Style {
+                    direction: Some(Direction::Rtl),
+                    ..Style::default().width(Length::Percent(1.0))
+                },
+                _ => Style {
+                    direction: Some(Direction::Ltr),
+                    ..Style::default().width(Length::Percent(1.0))
+                },
+            },
+            fill,
+            ..crate::VirtualListOptions::default()
+        };
+        let outer = match around {
+            2 => Style {
+                direction: Some(Direction::Rtl),
+                ..Style::default().width(Length::Px(600.0))
+            },
+            3 => Style {
+                padding: 7.5,
+                ..Style::default().width(Length::Percent(0.9))
+            },
+            4 => Style::default().height(Length::Px(size.height - 10.0)),
+            5 => Style {
+                max_width: Length::Px(350.0),
+                ..Style::default()
+            },
+            6 | 7 | 10 => Style {
+                direction: Some(Direction::Ltr),
+                ..Style::default()
+            },
+            8 | 9 => Style {
+                direction: Some(Direction::Rtl),
+                ..Style::default()
+            },
+            _ => Style::default(),
+        };
+        for context in &mut contexts {
+            context.set_direction(direction);
+            for frame in 0..3 {
+                context.run(size, &mut MonospaceMeasurer, |ui| {
+                    let tree = |ui: &mut Ui<'_, ()>| {
+                        ui.keyed("tree", |ui| {
+                            if own {
+                                let row = |ui: &mut Ui<'_, ()>, model: &TreeModel, index, _| {
+                                    ui.label(model.label(index));
+                                    ui.button("Open");
+                                };
+                                ui.tree_view_with(&model, &list, options.clone(), |_| (), row);
+                            } else {
+                                ui.tree_view(&model, &list, options.clone(), |_| ());
+                            }
+                        });
+                    };
+                    match around {
+                        1 | 2 | 5 => ui.row_at("around", outer.clone(), tree),
+                        4 => ui.scroll_at("around", outer.clone(), tree),
+                        // A dialog is in the window, wherever it is declared.
+                        7 | 8 => ui.container_at("around", outer.clone(), |ui| {
+                            let options = crate::DialogOptions::new("Tree");
+                            ui.dialog("dialog", true, options, |_| (), tree);
+                        }),
+                        // A popover is read as its anchor is.
+                        9 | 10 => ui.container_at("around", Style::default(), |ui| {
+                            ui.row_at("anchor", outer.clone(), |_| ());
+                            let options = crate::PopoverOptions::default();
+                            ui.popover(true, options, |_| (), tree);
+                        }),
+                        _ => ui.container_at("around", outer.clone(), tree),
+                    }
+                });
+                for event in events.iter().filter(|_| frame == 0) {
+                    context.event(event.clone());
+                }
+            }
+        }
+        let [one, reference] = &contexts;
+        let (now, before) = (shown(one), shown(reference));
+        // Where the two first differ, and what each has from there.
+        let differs = now.iter().zip(&before).find_map(|(one, other)| {
+            let at = one.bytes().zip(other.bytes()).position(|(a, b)| a != b)?;
+            let from = at.saturating_sub(200);
+            let cut =
+                |text: &String| String::from_utf8_lossy(&text.as_bytes()[from..]).into_owned();
+            Some((cut(one), cut(other)))
+        });
+        assert!(
+            differs.is_none() && now.len() == before.len(),
+            "step {step}, around {around}, width {width}, {direction:?}: {differs:?}"
+        );
+        // Points anywhere, and points on the line between two rows where
+        // the indent is, which is where a spacer was.
+        let edges: Vec<f32> = reference
+            .nodes
+            .values()
+            .filter(|node| node.kind == Kind::CollectionRow)
+            .map(|row| row.bounds.y)
+            .collect();
+        for at in 0..24 {
+            let mut point = Point {
+                x: below(&mut state, 8000) as f32 / 8000.0 * size.width,
+                y: below(&mut state, 8000) as f32 / 8000.0 * size.height,
+            };
+            if at % 2 == 0 && !edges.is_empty() {
+                point.y = edges[below(&mut state, edges.len())];
+            }
+            let hit = |context: &Context| context.hit_test(point).map(|id| path(context, id));
+            assert_eq!(hit(one), hit(reference), "step {step}, {point:?}");
+        }
+        // A row keeps its spacer where it is read from the right, and
+        // where the application builds it.
+        let named = |node: &Node, name: &str| node.key == WidgetKey::named(name);
+        let (mut with, mut without) = (0, 0);
+        for indent in one.nodes.values().filter(|node| named(node, "$indent")) {
+            let space = named(&one.nodes[&indent.children[0]], "$space");
+            assert_eq!(space, own || indent.resolved.rtl(), "step {step}");
+            with += usize::from(space);
+            without += usize::from(!space);
+        }
+        let spaces = |context: &Context| {
+            let spaces = context.nodes.values().filter(|node| named(node, "$space"));
+            spaces.count()
+        };
+        assert_eq!(spaces(reference), with + without, "step {step}");
+        let margin = |node: &Node| node.style.margin.left;
+        margined += usize::from(without > 0);
+        hugging += usize::from(without > 0 && matches!(width, 1 | 2 | 4));
+        pictured += usize::from(
+            one.nodes
+                .values()
+                .any(|node| named(node, "$icon-row") && margin(node) > 0.0),
+        );
+        deepest += usize::from(one.nodes.values().any(|node| margin(node) == 1800.0));
+        spaced += usize::from(with > 0 && !own);
+        let turned = (around == 7) == (direction == Direction::Rtl);
+        layered += usize::from(with + without > 0 && matches!(around, 7 | 8) && turned);
+    }
+    assert!(
+        margined > 200 && hugging > 60 && pictured > 100 && deepest > 20 && spaced > 60,
+        "{margined} {hugging} {pictured} {deepest} {spaced}"
+    );
+    assert!(layered > 15, "{layered}");
+}
