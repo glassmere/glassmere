@@ -7,9 +7,11 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
-/// Automatic selection probes one platform-compatible backend at a time. An
+/// `Auto`, the default, probes one platform-compatible backend at a time.
+/// `Adaptive` paints with the CPU renderer until something needs the GPU. An
 /// explicit backend is the only one tried and overrides `WGPU_BACKEND`. When
 /// every backend tried fails to start, or there is none to try (the one asked
 /// for is not compiled in), the window prints what failed and falls back to
@@ -38,6 +40,19 @@ pub enum GraphicsBackend {
     /// to the window system through softbuffer. This is also where the other
     /// variants end up when they find no backend that starts.
     Cpu,
+    /// The CPU renderer first, and a graphics device only once one is needed,
+    /// so that a window opens sooner, holds less memory and has no driver
+    /// threads waking it. It is needed from the first frame by an application
+    /// that set `AppOptions::gpu`, whose drawing the CPU renderer leaves out,
+    /// and otherwise by frames that are slow to paint: six of the last twelve
+    /// that each take the CPU renderer more than 4 ms, or more than two fifths
+    /// of the display's refresh interval where that is less. The device is
+    /// then made off the event loop's thread while the windows go on painting,
+    /// and they all move to it, as `Auto` would have chosen it. A window never
+    /// moves back. Where no backend starts, the windows stay on the CPU
+    /// renderer and no second attempt is made. With `WGPU_BACKEND` set this is
+    /// `Auto`.
+    Adaptive,
 }
 
 /// How wgpu is hinted to allocate device memory. Each variant is a wgpu
@@ -168,8 +183,8 @@ impl Default for GraphicsOptions {
 
 impl GraphicsOptions {
     /// The backends to try, in order: those asked for (by the option, or by
-    /// `environment`, the value of `WGPU_BACKEND`, when the option is `Auto`)
-    /// that are also in `compiled`.
+    /// `environment`, the value of `WGPU_BACKEND`, when the option is `Auto`
+    /// or `Adaptive`) that are also in `compiled`.
     pub(crate) fn candidates(
         &self,
         compiled: wgpu::Backends,
@@ -177,7 +192,9 @@ impl GraphicsOptions {
     ) -> Vec<wgpu::Backends> {
         use wgpu::Backends as B;
         let requested = match self.backend {
-            GraphicsBackend::Auto => environment.map_or_else(B::all, B::from_comma_list),
+            GraphicsBackend::Auto | GraphicsBackend::Adaptive => {
+                environment.map_or_else(B::all, B::from_comma_list)
+            }
             GraphicsBackend::Direct3D12 => B::DX12,
             GraphicsBackend::Vulkan => B::VULKAN,
             GraphicsBackend::Metal => B::METAL,
@@ -197,6 +214,13 @@ impl GraphicsOptions {
     pub(crate) fn wants_cpu(&self, environment: Option<&str>) -> bool {
         self.backend == GraphicsBackend::Cpu
             || environment.is_some_and(|value| value.eq_ignore_ascii_case("cpu"))
+    }
+
+    /// Whether windows start on the CPU renderer and ask for a device when
+    /// they need one: `Adaptive`, unless `environment`, the value of
+    /// `WGPU_BACKEND`, chooses a backend.
+    pub(crate) fn starts_on_cpu(&self, environment: Option<&str>) -> bool {
+        self.backend == GraphicsBackend::Adaptive && environment.is_none()
     }
 
     /// The limits to ask the device for, given what `adapter` offers. The
@@ -237,15 +261,73 @@ pub(crate) fn configure(
     refused(pollster::block_on(scope.pop()))
 }
 
+/// What `make` builds on `device`, or what wgpu refused of it. For a device
+/// that `watch` does not have yet: wgpu panics on an error nobody takes.
+pub(crate) async fn checked<T>(
+    device: &wgpu::Device,
+    make: impl FnOnce() -> T,
+) -> Result<T, String> {
+    let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let made = make();
+    // Popped innermost first, all before the first wait.
+    for error in [validation.pop(), internal.pop(), memory.pop()] {
+        if let Some(error) = error.await {
+            return Err(one_line(&error));
+        }
+    }
+    Ok(made)
+}
+
+fn one_line(error: &wgpu::Error) -> String {
+    let text = error.to_string();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// The error a configuration scope caught, on one line for `report`.
 fn refused(error: Option<wgpu::Error>) -> Result<(), String> {
     error.map_or(Ok(()), |error| {
-        let text = error.to_string();
         Err(format!(
             "the window's surface cannot be shown: {}",
-            text.split_whitespace().collect::<Vec<_>>().join(" ")
+            one_line(&error)
         ))
     })
+}
+
+/// The most the CPU renderer may spend on one frame. Full repaints of the
+/// examples measured 2 to 6 ms in windows up to 1700 by 1075 and 10 to 19 ms
+/// at 2560 by 1440, damaged ones 1 to 2 ms and 4 to 6 ms.
+const FRAME_BUDGET: Duration = Duration::from_millis(4);
+
+/// How many of the last twelve frames over the budget ask for the GPU: enough
+/// that a first frame, a maximize or a change of theme does not, and not in a
+/// row, so that one quick frame among slow ones does not start the count again.
+const SLOW_FRAMES: u32 = 6;
+
+/// What the frames of an `Adaptive` window painted on the CPU say about its
+/// need for a graphics device.
+#[derive(Default)]
+pub(crate) struct Demand {
+    /// One bit for each of the last twelve frames, set where it was slow.
+    recent: u16,
+    wanted: bool,
+}
+
+impl Demand {
+    /// A frame that took the CPU renderer `took` on a display that shows one
+    /// every `refresh`. `custom_draws`: the application registers drawing of
+    /// its own, which only the GPU does.
+    pub(crate) fn frame(&mut self, took: Duration, refresh: Duration, custom_draws: bool) {
+        let budget = FRAME_BUDGET.min(refresh * 2 / 5);
+        self.recent = (self.recent << 1 | u16::from(took > budget)) & 0x0fff;
+        self.wanted |= custom_draws || self.recent.count_ones() >= SLOW_FRAMES;
+    }
+
+    /// Whether the GPU is needed. It stays so once it was.
+    pub(crate) fn wanted(&self) -> bool {
+        self.wanted
+    }
 }
 
 /// What a window does when its graphics device or surface is lost.
@@ -393,6 +475,78 @@ mod tests {
         let auto = GraphicsOptions::default();
         assert!(!auto.wants_cpu(None) && !auto.wants_cpu(Some("vulkan")));
         assert!(auto.wants_cpu(Some("CPU")));
+    }
+
+    #[test]
+    fn only_adaptive_starts_on_the_cpu_and_a_chosen_backend_stops_it() {
+        assert_eq!(GraphicsOptions::default().backend, GraphicsBackend::Auto);
+        let adaptive = GraphicsOptions {
+            backend: GraphicsBackend::Adaptive,
+            ..Default::default()
+        };
+        assert!(adaptive.starts_on_cpu(None));
+        assert!(!adaptive.starts_on_cpu(Some("dx12")));
+        // What it moves to is what `Auto` tries.
+        assert_eq!(
+            adaptive.candidates(B::VULKAN | B::DX12, None),
+            vec![B::DX12, B::VULKAN]
+        );
+        for backend in [GraphicsBackend::Auto, GraphicsBackend::Cpu] {
+            let options = GraphicsOptions {
+                backend,
+                ..Default::default()
+            };
+            assert!(!options.starts_on_cpu(None));
+        }
+    }
+
+    const AT_60_HZ: Duration = Duration::from_micros(16_667);
+
+    #[test]
+    fn six_slow_frames_of_the_last_twelve_want_the_gpu() {
+        let (slow, fast) = (FRAME_BUDGET + Duration::from_millis(1), FRAME_BUDGET);
+        // Three frames in four are slow, never five in a row.
+        let mut demand = Demand::default();
+        for frame in 0..8 {
+            let took = if frame % 4 == 3 { fast } else { slow };
+            demand.frame(took, AT_60_HZ, false);
+        }
+        assert!(demand.wanted());
+
+        // Five alone, as a maximize or a change of theme may take, do not, and
+        // are forgotten after twelve in time.
+        let mut demand = Demand::default();
+        for took in [[slow; 5].as_slice(), &[fast; 12], &[slow; 5]].concat() {
+            demand.frame(took, AT_60_HZ, false);
+        }
+        assert!(!demand.wanted());
+        demand.frame(slow, AT_60_HZ, false);
+        assert!(demand.wanted());
+        // It is not taken back while the device is being made.
+        demand.frame(fast, AT_60_HZ, false);
+        assert!(demand.wanted());
+    }
+
+    #[test]
+    fn a_faster_display_leaves_the_cpu_renderer_less_time() {
+        // Two fifths of a frame at 170 Hz are 2.35 ms.
+        for (hertz, wants) in [(60, false), (170, true)] {
+            let mut demand = Demand::default();
+            for _ in 0..12 {
+                let refresh = Duration::from_secs(1) / hertz;
+                demand.frame(Duration::from_millis(3), refresh, false);
+            }
+            assert_eq!(demand.wanted(), wants, "{hertz} Hz");
+        }
+    }
+
+    #[test]
+    fn an_application_that_draws_its_own_wants_the_gpu_from_its_first_frame() {
+        let mut demand = Demand::default();
+        demand.frame(Duration::ZERO, AT_60_HZ, false);
+        assert!(!demand.wanted());
+        demand.frame(Duration::ZERO, AT_60_HZ, true);
+        assert!(demand.wanted());
     }
 
     #[test]
@@ -557,6 +711,35 @@ mod tests {
             device.destroy();
             device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
             assert!(lost.load(Ordering::Acquire));
+        });
+    }
+
+    /// Requires a graphics adapter; see the test above.
+    #[test]
+    #[ignore = "requires a graphics adapter"]
+    fn a_pipeline_wgpu_refuses_is_an_error_and_not_a_panic() {
+        pollster::block_on(async {
+            let instance = wgpu::Instance::new(
+                wgpu::InstanceDescriptor::new_without_display_handle_from_env(),
+            );
+            let adapter = instance
+                .request_adapter(&wgpu::RequestAdapterOptions::default())
+                .await
+                .expect("graphics adapter");
+            // No handler is installed, as on the thread that makes a device.
+            let (device, _queue) = adapter
+                .request_device(&wgpu::DeviceDescriptor::default())
+                .await
+                .unwrap();
+            let device = &device;
+            let compile = move |format| {
+                checked(device, move || {
+                    glassmere_render_wgpu::Pipelines::new(device, format)
+                })
+            };
+            assert!(compile(wgpu::TextureFormat::Bgra8UnormSrgb).await.is_ok());
+            // A depth format is no colour target.
+            assert!(compile(wgpu::TextureFormat::Depth32Float).await.is_err());
         });
     }
 

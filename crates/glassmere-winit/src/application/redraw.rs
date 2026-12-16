@@ -8,7 +8,7 @@ use crate::{
     diagnostics, hot,
     reduced_motion::follow_system_motion,
     startup::report_startup,
-    window::{Frame, Painter, Presented, SharedRenderer, WindowState},
+    window::{Frame, Painter, Presented, SharedRenderer, WindowState, refresh_interval},
 };
 use glassmere_core::{Context, Event, FrameStats, Role};
 use glassmere_devtools::Recorder;
@@ -266,6 +266,7 @@ impl Application {
         // Fifo presentation paces a GPU window to the display while anything
         // animates; nothing paces the CPU renderer's presentation, so its
         // next frame waits for the display's next refresh by the clock.
+        state.weigh_frame(render, self.options.gpu.is_some());
         let interval = match shared.renderer {
             Painter::Gpu(_) => None,
             Painter::Cpu(_) => Some(refresh_interval(&state.window)),
@@ -498,17 +499,6 @@ fn next_frame(animating: bool, interval: Option<Duration>, last: Instant) -> Nex
         (true, None) => NextFrame::Now,
         (true, Some(interval)) => NextFrame::At(last + interval),
     }
-}
-
-/// How long the window's display shows each frame: from its refresh rate
-/// where the platform says it, else 60 Hz.
-fn refresh_interval(window: &winit::window::Window) -> Duration {
-    let millihertz = window
-        .current_monitor()
-        .and_then(|monitor| monitor.refresh_rate_millihertz())
-        .filter(|&rate| rate > 0)
-        .unwrap_or(60_000);
-    Duration::from_secs(1000) / millihertz
 }
 
 #[cfg(test)]

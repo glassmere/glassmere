@@ -17,7 +17,8 @@ param(
     [ValidateSet('env', 'startup', 'idle', 'windows')] [string]$Mode = 'startup',
     [string]$Executable = 'target\release\glassmere-perf-minimal.exe',
     [Parameter(Mandatory = $true)] [string]$Out,
-    [ValidateSet('gpu', 'cpu')] [string]$Renderer = 'gpu',
+    # adaptive: what an app gets by default. gpu: a Direct3D 12 device from the start.
+    [ValidateSet('adaptive', 'gpu', 'cpu')] [string]$Renderer = 'adaptive',
     [ValidateRange(1, 1000)] [int]$Runs = 30,
     [ValidateRange(0, 600)] [int]$SettleSeconds = 10,
     [ValidateRange(1, 3600)] [int]$IdleSeconds = 60,
@@ -212,7 +213,7 @@ $MiB = 1MB
 
 function Set-Renderer {
     if ($Renderer -eq 'cpu') { $env:GLASSMERE_RENDERER = 'cpu' } else { Remove-Item Env:GLASSMERE_RENDERER -ErrorAction SilentlyContinue }
-    Remove-Item Env:WGPU_BACKEND -ErrorAction SilentlyContinue
+    if ($Renderer -eq 'gpu') { $env:WGPU_BACKEND = 'dx12' } else { Remove-Item Env:WGPU_BACKEND -ErrorAction SilentlyContinue }
     Remove-Item Env:GLASSMERE_MEMORY_TRACE -ErrorAction SilentlyContinue
 }
 

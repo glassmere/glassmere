@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `glassmere_win32::show_filled` shows a window already filled with a colour.
 - `Context::set_misuse_panics` chooses whether a misuse of the API panics or is reported as a `DiagnosticKind::Misuse` diagnostic, so a test can check either outcome whichever way it was built.
+- `GraphicsBackend::Adaptive` in `GraphicsOptions::backend` starts desktop windows on the CPU renderer and gets a graphics device only once one is needed: at the first frame for an application that set `AppOptions::gpu`, otherwise after six of the last twelve frames take the CPU renderer over 4 ms (less on a display faster than 100 Hz). The device is made off the event loop's thread, every window moves to it, and none moves back. The minimal app then shows its first frame after about 60 ms instead of 500, holds 10 MiB private instead of 54 and is not woken while idle. `AppOptions::gpu` is then called when the device is made rather than when the window opens. The default stays `Auto`.
+- `glassmere_render_wgpu::Pipelines` with `Renderer::with_pipelines`, which compile a renderer's pipelines on another thread.
 - `ListModel::row_revision` lets a model say when a row changed. With `Some`, `virtual_list`, `tree_view` and `data_grid` leave a row they already show as it is until that number changes, or the row's index, its selection, the cell cursor, an edit, the columns or the theme does; `None`, the default, declares every row on every frame as before. `TreeModel` answers it for its rows. With it, scrolling a 1,000,000-row table ten rows a frame takes 23% fewer instructions, moving the cell cursor 61% and selecting a row 40%; scrolling a 100,000-node tree takes 16% fewer.
 
 ### Changed

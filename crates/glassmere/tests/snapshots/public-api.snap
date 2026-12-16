@@ -3389,6 +3389,7 @@ glassmere-render-wgpu   field RenderStats::redrawn: u64
 glassmere-render-wgpu   field RenderStats::shadows: usize
 glassmere-render-wgpu   field RenderStats::text_batches: usize
 glassmere-render-wgpu   field RenderStats::text_renderer_allocations: u64
+glassmere-render-wgpu   fn Pipelines::new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self #[must_use]
 glassmere-render-wgpu   fn RenderFrame::new(device: &'a wgpu::Device, queue: &'a wgpu::Queue, target: &'a wgpu::TextureView, physical_size: [u32; 2], scale: f32, scene: &'a Scene, clear: Color) -> Self #[must_use] [impl<'a> RenderFrame<'a>]
 glassmere-render-wgpu   fn Renderer::driver_memory(device: &wgpu::Device) -> Option<DriverMemory> #[must_use]
 glassmere-render-wgpu   fn Renderer::gpu_profile(&self) -> Option<&GpuProfile>
@@ -3403,6 +3404,7 @@ glassmere-render-wgpu   fn Renderer::set_profiling(&mut self, enabled: bool)
 glassmere-render-wgpu   fn Renderer::stats(&self) -> RenderStats
 glassmere-render-wgpu   fn Renderer::text_system(&mut self) -> &mut TextSystem
 glassmere-render-wgpu   fn Renderer::timestamps_supported(&self) -> bool
+glassmere-render-wgpu   fn Renderer::with_pipelines(device: &wgpu::Device, queue: &wgpu::Queue, pipelines: Pipelines, text_system: TextSystem) -> Self #[must_use]
 glassmere-render-wgpu   fn Renderer::with_text_system(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat, text_system: TextSystem) -> Self
 glassmere-render-wgpu   variant RenderError::DrawText(Box<dyn Error + Send + Sync>)
 glassmere-render-wgpu   variant RenderError::PrepareText(Box<dyn Error + Send + Sync>)
@@ -3415,6 +3417,7 @@ glassmere-render-wgpu struct DriverMemory #[derive(Clone, Copy, Debug, Default, 
 glassmere-render-wgpu struct GpuPassTime #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-render-wgpu struct GpuProfile #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-render-wgpu struct MemoryStats #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
+glassmere-render-wgpu struct Pipelines (private fields)
 glassmere-render-wgpu struct RenderFrame<'a> #[non_exhaustive]
 glassmere-render-wgpu struct RenderStats #[derive(Clone, Copy, Debug, Default)] #[non_exhaustive]
 glassmere-render-wgpu struct Renderer (private fields)
@@ -3427,6 +3430,7 @@ glassmere-render-wgpu use GpuProfile = profile::GpuProfile
 glassmere-render-wgpu use MAX_GRADIENT_STOPS = glassmere_scene::MAX_GRADIENT_STOPS
 glassmere-render-wgpu use MAX_TIMED_PASSES = profile::MAX_TIMED_PASSES
 glassmere-render-wgpu use MemoryStats = profile::MemoryStats
+glassmere-render-wgpu use Pipelines = renderer::Pipelines
 glassmere-render-wgpu use TextSystem = glassmere_text::TextSystem
 glassmere-render-wgpu use wgpu = wgpu
 glassmere-render-cpu   field CpuStats::frames: u64
@@ -3493,6 +3497,7 @@ glassmere-winit   variant GpuPowerPreference::LowPower
 glassmere-winit   variant GpuPresentMode::Fifo
 glassmere-winit   variant GpuPresentMode::Immediate
 glassmere-winit   variant GpuPresentMode::Mailbox
+glassmere-winit   variant GraphicsBackend::Adaptive
 glassmere-winit   variant GraphicsBackend::Auto
 glassmere-winit   variant GraphicsBackend::Cpu
 glassmere-winit   variant GraphicsBackend::Direct3D12

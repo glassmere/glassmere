@@ -24,11 +24,21 @@ impl Application {
 /// The application's fonts and its own GPU drawing, which `Desktop::attach`
 /// gives the renderer of the first window and a recovered window needs again
 /// on its new one.
-fn equip(state: &WindowState, options: &AppOptions) {
-    let mut shared = state.renderer.borrow_mut();
+pub(crate) fn equip(state: &WindowState, options: &AppOptions) {
     for font in &options.fonts {
-        shared.renderer.text_system().add_font(font);
+        state
+            .renderer
+            .borrow_mut()
+            .renderer
+            .text_system()
+            .add_font(font);
     }
+    set_up_gpu(state, options);
+}
+
+/// The drawing alone, for a window that takes a renderer that has the fonts.
+pub(crate) fn set_up_gpu(state: &WindowState, options: &AppOptions) {
+    let mut shared = state.renderer.borrow_mut();
     if let Some(setup) = &options.gpu
         && let Painter::Gpu(renderer) = &mut shared.renderer
         && let Ok(mut setup) = setup.0.lock()

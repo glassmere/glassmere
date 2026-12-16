@@ -6,13 +6,15 @@
 //!
 //! The submodules hold what each of those is made of: `hosting` the application
 //! run with `run`, `inspector` the inspector's window, `drag` a drag carried
-//! between windows and `attach` the making of a window.
+//! between windows, `attach` the making of a window and `upgrade` the move of
+//! an adaptive application to the GPU.
 
 mod attach;
 mod drag;
 mod hosting;
 mod inspector;
 mod startup_show;
+mod upgrade;
 
 pub(crate) use hosting::run_app;
 
@@ -30,6 +32,7 @@ use hosting::Hosting;
 use inspector::InspectorLink;
 use startup_show::StartupShow;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
+use upgrade::Upgrade;
 use winit::{
     application::ApplicationHandler,
     event::{StartCause, WindowEvent},
@@ -186,6 +189,8 @@ struct Desktop {
     wake: WakeHandle,
     next: Arc<AtomicU64>,
     graphics: GraphicsOptions,
+    /// An adaptive application's device, see `upgrade`.
+    upgrade: Upgrade,
     /// A drag being carried from the window it started in to another of this
     /// application's windows.
     crossing: Option<Crossing>,
@@ -218,6 +223,7 @@ impl Desktop {
             wake,
             next,
             graphics,
+            upgrade: Upgrade::Unneeded,
             crossing: None,
             focused: None,
             clipboard: Rc::new(RefCell::new(input::HostClipboard::default())),
@@ -358,6 +364,7 @@ impl Desktop {
         // The app's answer to a window it was told is gone.
         self.apply_app_requests(event_loop);
         self.sync_inspectors(event_loop);
+        self.follow_upgrade(event_loop);
         // An application stops when its first window closes.
         let main_closed = self.hosting.is_some() && !self.app_windows.contains_key(&MAIN);
         if self.opened && (self.windows.is_empty() || main_closed) {
@@ -387,7 +394,7 @@ impl Desktop {
     /// A later start handed itself over: the main window comes to the front,
     /// out of the taskbar if it was minimized, and the application is told.
     fn launched_again(&mut self, arrival: crate::instance::Arrival) {
-        let main = self.app_windows.get(&MAIN).copied().unwrap_or(MAIN_KEY);
+        let main = self.main_key();
         if let Some(state) = self.windows.get(&main).and_then(|app| app.state.as_ref()) {
             state.window.set_minimized(false);
             state.window.focus_window();
@@ -691,6 +698,9 @@ impl ApplicationHandler<UserEvent> for Desktop {
         // by closing it, such as an error in another window.
         for app in self.windows.values() {
             app.remember_window();
+        }
+        if let Upgrade::Making(making) = std::mem::replace(&mut self.upgrade, Upgrade::Over) {
+            making.wait();
         }
         // The application's own end comes after its last window.
         self.windows.clear();

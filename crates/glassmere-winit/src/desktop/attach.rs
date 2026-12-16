@@ -4,7 +4,7 @@
 use super::{AppOptions, Desktop, StartupShow, WindowKey};
 use crate::{
     Placement, Result, RunError, diagnostics,
-    graphics::{self, LossLadder},
+    graphics::{self, Demand, LossLadder},
     hot, placement,
     window::{Painter, Surfaces, WindowState},
 };
@@ -24,7 +24,7 @@ fn window_icon(image: &glassmere_scene::Image) -> Option<winit::window::Icon> {
 }
 
 impl WindowState {
-    fn sharing(window: Arc<Window>, source: &Self) -> Result<Self> {
+    pub(super) fn sharing(window: Arc<Window>, source: &Self) -> Result<Self> {
         let Surfaces::Gpu {
             instance,
             adapter,
@@ -38,7 +38,9 @@ impl WindowState {
             let Surfaces::Cpu { context, .. } = &source.surfaces else {
                 unreachable!()
             };
-            return Self::cpu(window, context.clone(), Some(source.renderer.clone()));
+            let mut state = Self::cpu(window, context.clone(), Some(source.renderer.clone()))?;
+            state.demand = source.demand.as_ref().map(|_| Demand::default());
+            return Ok(state);
         };
         let surface = instance
             .create_surface(window.clone())
@@ -95,6 +97,7 @@ impl WindowState {
             zoom: 1.0,
             text_scale: 1.0,
             gpu_loss: LossLadder::default(),
+            demand: None,
         })
     }
 }
@@ -346,11 +349,14 @@ impl Desktop {
         event_loop: &ActiveEventLoop,
         options: &AppOptions,
     ) -> Result<WindowState> {
-        // A device that was lost is not shared: the window makes its own.
+        // A device that was lost is not shared: the window makes its own. Of
+        // the others, one that has the GPU comes first: a window can have
+        // stayed on the CPU renderer when the rest took the device.
         if let Some(source) = self
             .windows
             .values()
-            .find_map(|app| app.state.as_ref().filter(|state| !state.gpu_lost()))
+            .filter_map(|app| app.state.as_ref().filter(|state| !state.gpu_lost()))
+            .min_by_key(|state| matches!(state.surfaces, Surfaces::Cpu { .. }))
         {
             WindowState::sharing(window, source)
         } else {

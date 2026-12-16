@@ -40,7 +40,7 @@ body:
   - type: dropdown
     attributes:
       label: Renderer
-      description: The GPU renderer is the default; the CPU renderer is what `GLASSMERE_RENDERER=cpu` chooses, and what the host falls back to when no adapter works.
+      description: A window starts on the CPU renderer and moves to the GPU when it needs it. `GLASSMERE_RENDERER=cpu` keeps it on the CPU, `WGPU_BACKEND` gives it the GPU from the start, and the host stays on the CPU when no adapter works.
       options:
         - GPU (wgpu)
         - CPU

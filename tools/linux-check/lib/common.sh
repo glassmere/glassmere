@@ -53,6 +53,9 @@ launch() {
     else
         session=(-u WAYLAND_DISPLAY DISPLAY="$X_DISPLAY")
     fi
+    # An adaptive window starts on the CPU renderer. The checks are of the GPU
+    # one unless they ask for the CPU's with GLASSMERE_RENDERER.
+    session+=(WGPU_BACKEND="${WGPU_BACKEND:-vulkan,gl}")
     # bash starts background jobs with SIGINT ignored; --default-signal gives
     # the example the dispositions it has when started from a terminal.
     (cd "$ROOT/examples" && exec env --default-signal "${session[@]}" GLASSMERE_CHECK_RUN="$RUN_ID" \
