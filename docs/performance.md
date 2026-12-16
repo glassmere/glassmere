@@ -24,12 +24,12 @@ From `cargo run -p glassmere-bench --example bench --release`, which runs a tabl
 
 | Case | Frame | Declared |
 | --- | --- | --- |
-| A table of 1,000,000 rows, revealing the row ten further on each frame | 0.28 ms | 128 elements, 0.9 kB |
-| The same scroll, with a model that gives no `row_revision` | 0.40 ms | 335 elements, 2.3 kB |
-| The same table, jumping to a random row each frame | 0.68 ms | 335 elements, 2.4 kB |
+| A table of 1,000,000 rows, revealing the row ten further on each frame | 0.23 ms | 128 elements, 0.9 kB |
+| The same scroll, with a model that gives no `row_revision` | 0.34 ms | 335 elements, 2.3 kB |
+| The same table, jumping to a random row each frame | 0.46 ms | 335 elements, 2.4 kB |
 | A tree of 100,000 nodes, all expanded, revealing the row ten further on each frame | 0.11 ms | 67 elements, 0.6 kB |
-| The same scroll, with a model that gives no `row_revision` | 0.15 ms | 139 elements, 1.2 kB |
-| The same tree, collapsing and expanding a branch | 0.28 ms | 131 elements, 1.0 kB |
+| The same scroll, with a model that gives no `row_revision` | 0.14 ms | 139 elements, 1.2 kB |
+| The same tree, collapsing and expanding a branch | 0.26 ms | 131 elements, 1.0 kB |
 | A 3.2 MB text file, typing in it | 36 µs | 2 elements |
 | 400 elements, all animating | 46 µs | 401 elements, 3.1 kB |
 
