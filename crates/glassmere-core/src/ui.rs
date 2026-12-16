@@ -48,6 +48,7 @@ pub use form::FormField;
 mod basic;
 pub use areas::{AreaBuilder, DragSourceBuilder, DropTargetBuilder, GestureBuilder};
 mod collections;
+pub(crate) use collections::is_grid_cell;
 mod dialog;
 mod rich_editor;
 mod rich_text;

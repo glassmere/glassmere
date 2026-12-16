@@ -30,6 +30,7 @@ mod rows;
 
 use columns::*;
 use editing::*;
+pub(crate) use grid::is_grid_cell;
 use navigation::*;
 pub(crate) use rows::realized_rows;
 

@@ -264,6 +264,12 @@ struct PaintState {
     /// with.
     #[cfg(test)]
     reference_layout: bool,
+    /// Whether the node being painted is in a row of a list, tree or grid.
+    in_row: bool,
+    /// Whether every node is painted where it is, which the tests compare
+    /// painting from a node's corner with.
+    #[cfg(test)]
+    in_place: bool,
     /// Whether every clip was cut from its parent's by the last
     /// `refresh_bounds` and no node has been given another parent since.
     clips_valid: bool,
@@ -287,6 +293,9 @@ impl Default for PaintState {
             reference_walk: false,
             #[cfg(test)]
             reference_layout: false,
+            in_row: false,
+            #[cfg(test)]
+            in_place: false,
             clips_valid: false,
         }
     }

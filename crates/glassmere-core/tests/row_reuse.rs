@@ -151,8 +151,10 @@ fn framed(
     ui: &mut Ui<'_, Message<Table>>,
     content: impl FnOnce(&mut Ui<'_, Message<Table>>),
 ) {
+    // Off the whole pixels, so that a sum of two places is not exact.
     let style = Style {
         foreground: state.ink,
+        padding: 3.3,
         ..Style::default()
     };
     ui.keyed("frame", |ui| {
@@ -215,11 +217,14 @@ impl ListModel for Unrevised<'_> {
     }
 }
 
-/// The same application twice: `kept` with a model that gives revisions,
-/// `plain` with one that does not.
+/// The same application three times: `kept` with a model that gives
+/// revisions, `plain` with one that does not, and `fresh`, which is `kept`
+/// with every node painted again on every frame, so that a row that moved
+/// with its paint is held to what painting it there gives.
 struct Pair {
     kept: Driven<Table>,
     plain: Driven<Table>,
+    fresh: Driven<Table>,
 }
 
 impl Pair {
@@ -227,6 +232,7 @@ impl Pair {
         let mut pair = Self {
             kept: Driven::new(ROOT, table(true), view),
             plain: Driven::new(ROOT, table(false), view),
+            fresh: Driven::new(ROOT, table(true), view),
         };
         pair.same("at first");
         // A grid knows how wide it is from its second frame on.
@@ -239,6 +245,11 @@ impl Pair {
     fn step(&mut self, what: &str, change: impl Fn(&mut Driven<Table>)) -> usize {
         change(&mut self.kept);
         change(&mut self.plain);
+        change(&mut self.fresh);
+        // There and back leaves the look as it was and every node to paint.
+        self.fresh.context.set_high_contrast(true);
+        self.fresh.context.set_high_contrast(false);
+        self.fresh.frame();
         let skipped = self.kept.frame().skipped;
         assert_eq!(
             self.plain.frame().skipped,
@@ -254,6 +265,11 @@ impl Pair {
             self.kept.context.scene(),
             self.plain.context.scene(),
             "{what}"
+        );
+        assert_eq!(
+            self.kept.context.scene(),
+            self.fresh.context.scene(),
+            "{what}: painted again"
         );
         assert_eq!(
             format!("{:?}", self.kept.context.snapshots()),
@@ -302,7 +318,7 @@ fn a_grid_keeps_the_rows_its_model_says_are_unchanged_and_follows_everything_els
             > 0
     );
     pair.step("selected another", |d| {
-        d.state_mut().grid.rows.select(Some(ItemId(7)))
+        d.state_mut().grid.rows.select(Some(ItemId(7)));
     });
     pair.step("focused", |d| {
         let rows = d.context.find(GRID).unwrap();
@@ -345,17 +361,17 @@ fn a_grid_keeps_the_rows_its_model_says_are_unchanged_and_follows_everything_els
 
     // The model changes a row and raises its revision.
     pair.step("model changed", |d| {
-        d.state_mut().model.rows[6] = ("Ada".into(), 1)
+        d.state_mut().model.rows[6] = ("Ada".into(), 1);
     });
     assert!(support::shows(&pair.kept.context, "Ada"));
 
     // The columns: resized, hidden, moved, frozen, scrolled sideways.
     // First with the same columns in view, then with one more.
     pair.step("resized", |d| {
-        d.state_mut().grid.columns.set_width(1, 140.0)
+        d.state_mut().grid.columns.set_width(1, 140.0);
     });
     pair.step("resized more", |d| {
-        d.state_mut().grid.columns.set_width(1, 90.0)
+        d.state_mut().grid.columns.set_width(1, 90.0);
     });
     assert!(support::shows(&pair.kept.context, "6:2"));
     pair.step("hidden", |d| {
@@ -363,7 +379,7 @@ fn a_grid_keeps_the_rows_its_model_says_are_unchanged_and_follows_everything_els
     });
     assert!(!support::shows(&pair.kept.context, "6:2"));
     pair.step("moved", |d| {
-        d.state_mut().grid.columns.move_before(8, 4, Some(1))
+        d.state_mut().grid.columns.move_before(8, 4, Some(1));
     });
     pair.step("frozen", |d| d.state_mut().grid.columns.frozen = 1);
     for by in [20.0, 200.0] {
@@ -400,7 +416,7 @@ fn a_list_and_a_tree_keep_their_rows_and_follow_selection_disclosure_and_the_poi
         assert!(pair.step("scrolled", scroll_to(path, 60.0)) >= 8);
         assert!(pair.step("selected", |d| d.state_mut().list.select(Some(ItemId(8)))) > 0);
         pair.step("selected another", |d| {
-            d.state_mut().list.select(Some(ItemId(4)))
+            d.state_mut().list.select(Some(ItemId(4)));
         });
         pair.step("hovered", |d| {
             let over = center(&d.context, &[path[0], path[1], item]);
@@ -418,7 +434,7 @@ fn a_list_and_a_tree_keep_their_rows_and_follow_selection_disclosure_and_the_poi
             d.state_mut().tree.set_expanded(ItemId(4), true);
         });
         pair.step("renamed", |d| {
-            d.state_mut().model.rows[5] = ("Ada".into(), 1)
+            d.state_mut().model.rows[5] = ("Ada".into(), 1);
         });
         pair.step("light", |d| d.context.set_theme(Theme::light()));
         pair.step("right to left", |d| d.context.set_direction(Direction::Rtl));
@@ -433,7 +449,7 @@ fn a_list_and_a_tree_keep_their_rows_and_follow_selection_disclosure_and_the_poi
 #[test]
 fn rows_kept_under_a_new_text_style_are_declared_again_on_the_next_frame() {
     let mut pair = Pair::new(grid_view);
-    for driven in [&mut pair.kept, &mut pair.plain] {
+    for driven in [&mut pair.kept, &mut pair.plain, &mut pair.fresh] {
         driven.state_mut().ink = Some(Color::rgb(200, 0, 0));
         driven.frame();
     }

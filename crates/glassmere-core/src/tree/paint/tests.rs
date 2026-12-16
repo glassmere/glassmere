@@ -14,6 +14,10 @@ impl Context {
     /// The bounds walk written the plain way, which the walk the context
     /// runs by must give the same results as: it works out everything for
     /// every node and copies the children of each.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the walk in one piece, to be read beside the one it checks"
+    )]
     pub(crate) fn update_bounds_reference(&mut self, id: NodeId, origin: Point, clip: Rect) {
         let viewport = self.nodes[&self.root].bounds;
         let node = &self.nodes[&id];
@@ -104,7 +108,36 @@ impl Context {
                 .shadow_of(&self.nodes[&id])
                 .map_or(0.0, |shadow| super::shadow_reach(&shadow));
             self.add_damage(super::grown(old_clip, reach));
-            self.invalidate_paint(id);
+            // A node painted from its corner that only moved, and that shows
+            // or does not as before, keeps its paint, and every chunk it is
+            // in is put into the scene again.
+            let node = &self.nodes[&id];
+            let (bounds, clip) = (node.bounds, node.clip);
+            let empty = |clip: Rect| clip.width <= 0.0 || clip.height <= 0.0;
+            let carried = node.paint_cache.clone().filter(|chunk| {
+                chunk.corner.get().is_some()
+                    && (old_bounds.width, old_bounds.height) == (bounds.width, bounds.height)
+                    && empty(old_clip) == empty(clip)
+            });
+            match carried {
+                Some(chunk) => {
+                    let (painted, mut above) = (self.painted_area(node), node.parent);
+                    self.add_damage(painted);
+                    chunk.carry(Point {
+                        x: bounds.x,
+                        y: bounds.y,
+                    });
+                    while let Some(id) = above {
+                        let node = &self.nodes[&id];
+                        if let Some(chunk) = &node.paint_cache {
+                            chunk.placed.set((0, 0));
+                        }
+                        above = node.parent;
+                    }
+                    self.pending |= Dirty::PAINT;
+                }
+                None => self.invalidate_paint(id),
+            }
         }
         self.note_layout_change(id, old_layout_rect, layout_rect);
         self.update_children_reference(id, &children, origin, clip);
@@ -1131,4 +1164,322 @@ fn a_line_is_kept_in_its_box_as_clamp_would() {
         assert_eq!(within_box(top, y, extent, height), expected);
         assert_eq!(top.clamp(y, y + extent - height), expected);
     }
+}
+
+/// A grid of two columns over `Rows`.
+struct Sheet(Rows, [crate::GridColumn; 2]);
+
+impl ListModel for Sheet {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+    fn item_id(&self, index: usize) -> ItemId {
+        self.0.item_id(index)
+    }
+    fn index_of(&self, id: ItemId) -> Option<usize> {
+        self.0.index_of(id)
+    }
+    fn label(&self, index: usize) -> String {
+        self.0.label(index)
+    }
+}
+
+impl crate::GridModel for Sheet {
+    fn columns(&self) -> &[crate::GridColumn] {
+        &self.1
+    }
+    fn cell(&self, row: usize, column: usize) -> String {
+        format!("{row}:{column}")
+    }
+    fn sort(&mut self, _column: usize, _direction: crate::SortDirection) -> bool {
+        false
+    }
+}
+
+/// A widget that fills the box of the node it is in, which is not its own.
+#[derive(Clone, Debug, PartialEq)]
+struct Around;
+
+impl crate::widget_kind::WidgetKind for Around {
+    fn paint(&self, cx: &PaintCx<'_>, scene: &mut Scene) {
+        scene.primitives.push(Primitive::Quad {
+            rect: cx.this().parent().unwrap().bounds(),
+            color: Color::rgb(9, 9, 9),
+            radius: 0.0,
+        });
+    }
+}
+
+/// A list, a tree with a picture on every row and a grid, with `selected`
+/// selected in each, at places and with rows that are not whole pixels, and
+/// a list whose rows hold two labels `gap` apart, text to select and an
+/// unclipped box, and what is not painted from its corner: a label in a
+/// layer, a text field and a widget that reads where another node is.
+fn collections(ui: &mut Ui<'_>, tree: &crate::TreeModel, selected: Option<ItemId>, gap: f32) {
+    let options = || VirtualListOptions {
+        height: 100.0,
+        row_height: 23.7,
+        ..VirtualListOptions::default()
+    };
+    let mut state = ListState::default();
+    state.select(selected);
+    let style = Style {
+        padding: 3.3,
+        ..Style::default()
+    };
+    ui.keyed("page", |ui| {
+        ui.column(style, |ui| {
+            ui.keyed("list", |ui| {
+                ui.virtual_list(&Rows(60), &state, options(), |_| ());
+            });
+            ui.keyed("tree", |ui| ui.tree_view(tree, &state, options(), |_| ()));
+            ui.keyed("grid", |ui| {
+                let columns = ["Name", "Place"].map(|name| crate::GridColumn::new(name, 90.5));
+                let grid = crate::GridState::default();
+                ui.data_grid(&Sheet(Rows(60), columns), &grid, options(), |_| ());
+            });
+            ui.keyed("pairs", |ui| {
+                ui.virtual_list_with(
+                    &Rows(60),
+                    &state,
+                    options(),
+                    |_| (),
+                    |ui, model, index, _| {
+                        ui.row(Style::default().gap(gap), |ui| {
+                            ui.label("Row");
+                            ui.label(model.label(index));
+                            let turned = crate::Transform::rotate(10.0);
+                            ui.label(Label::new("Lit").style(Style {
+                                opacity: 0.5,
+                                transform: turned,
+                                ..Style::default()
+                            }));
+                            ui.label(Label::new("Pick").selectable());
+                            ui.text_input(crate::TextInput::new("Name"), "Ada", |_| ());
+                            let open = Style {
+                                unclipped: true,
+                                ..Style::default()
+                            };
+                            ui.container(open, |ui| ui.label("Out"));
+                            ui.control(
+                                WidgetKey::named("around"),
+                                Kind::Container,
+                                String::new(),
+                                Style::default().width(Length::Px(4.0)),
+                                Control::Widget(Box::new(Around)),
+                            );
+                        });
+                    },
+                );
+            });
+        });
+    });
+}
+
+/// Whether two scenes say the same but for numbers within a thousandth of
+/// each other: the sum of a corner and a place in the node, and the sum the
+/// node's own painting makes of them, can differ in their last bit.
+fn near(one: &Scene, other: &Scene) -> bool {
+    const CUTS: [char; 4] = [' ', ',', '(', ')'];
+    let (one, other) = (format!("{one:?}"), format!("{other:?}"));
+    one.split(CUTS).count() == other.split(CUTS).count()
+        && one.split(CUTS).zip(other.split(CUTS)).all(|(one, other)| {
+            one == other
+                || matches!((one.parse::<f32>(), other.parse::<f32>()),
+                    (Ok(one), Ok(other)) if (one - other).abs() <= 1e-3)
+        })
+}
+
+// A row and what is in it are painted with the node's corner at the origin and
+// moved to where the node is as the scene is put together, so that a row a
+// scroll moved keeps its paint. Painting each node where it is must give the
+// same picture, and a row that moved must be what painting it there gives.
+#[test]
+fn what_is_in_a_row_is_painted_from_its_corner_and_is_what_painting_it_in_place_gives() {
+    let icon =
+        crate::Icon::new(glassmere_scene::Image::from_rgba8(1, 1, alloc::vec![255; 4]).unwrap());
+    let items = (0..40u64)
+        .map(|id| crate::TreeItem::new(ItemId(id), format!("Node {id}")).icon(icon.clone()))
+        .collect();
+    let tree = crate::TreeModel::new(items).unwrap();
+    // `carried` keeps what it painted, `painted` paints every node on every
+    // frame, and `placed` paints every node where it is.
+    let mut contexts = [Context::new(), Context::new(), Context::new()];
+    contexts[2].paint.in_place = true;
+    let mut carried_nodes = 0;
+    // How far each is scrolled, the row selected, and whether the window
+    // reads from the right. From the fourth on the tree has the keyboard.
+    let steps: [(f32, Option<ItemId>, bool); 9] = [
+        (0.0, None, false),
+        (0.0, None, false),
+        (37.3, None, false),
+        (81.9, Some(ItemId(4)), false),
+        (81.9, Some(ItemId(5)), false),
+        (12.25, Some(ItemId(5)), false),
+        (12.25, Some(ItemId(5)), true),
+        (140.6, Some(ItemId(5)), true),
+        (2.5, None, false),
+    ];
+    for (step, (offset, selected, rtl)) in steps.into_iter().enumerate() {
+        for (index, context) in contexts.iter_mut().enumerate() {
+            context.set_direction(if rtl { Direction::Rtl } else { Direction::Ltr });
+            // Over a row of the list, which is lit.
+            context.event(Event::pointer_moved(Point { x: 40.0, y: 40.0 }));
+            if step == 3 {
+                let tree = context.find(&["page", "tree"]).unwrap();
+                context.action(tree, Action::Focus);
+                context.event(Event::KeyDown {
+                    key: Key::ArrowDown,
+                    modifiers: Modifiers::default(),
+                    repeat: false,
+                });
+            }
+            for path in [
+                &["page", "list"][..],
+                &["page", "tree"],
+                &["page", "grid", "$rows"],
+                &["page", "pairs"],
+            ] {
+                if let Some(rows) = context.find(path) {
+                    context.action(rows, Action::ScrollTo(offset));
+                }
+            }
+            if index == 1 {
+                for node in context.nodes.values_mut() {
+                    node.paint_cache = None;
+                }
+            }
+            let stats = context.run(BIG, &mut MonospaceMeasurer, |ui| {
+                // The second label of a pair moves in a row that does not.
+                collections(ui, &tree, selected, if step == 5 { 9.5 } else { 4.0 });
+            });
+            if index == 0 {
+                carried_nodes += stats.paint_cache_hits;
+            }
+        }
+        let [carried, painted, placed] = &contexts;
+        assert_eq!(carried.scene(), painted.scene(), "scrolled to {offset}");
+        assert!(
+            near(carried.scene(), placed.scene()),
+            "scrolled to {offset}: {:?}\n{:?}",
+            carried.scene(),
+            placed.scene()
+        );
+        // Nor does what a frame damages depend on which way a row is painted.
+        assert_eq!(
+            carried.damage_regions(),
+            placed.damage_regions(),
+            "scrolled to {offset}"
+        );
+    }
+    let from_corner = |context: &Context| {
+        context
+            .nodes
+            .values()
+            .filter_map(|node| node.paint_cache.as_ref())
+            .filter(|chunk| chunk.corner.get().is_some())
+            .count()
+    };
+    assert!(from_corner(&contexts[0]) > 30);
+    assert_eq!(from_corner(&contexts[2]), 0);
+    assert!(carried_nodes > 30, "{carried_nodes} nodes kept their paint");
+}
+
+// A chunk that is in the scene stands for every chunk under it, so when one
+// is carried, the chunks it is in are put into the scene again even if nothing
+// else has them painted.
+#[test]
+fn a_carried_chunk_has_the_chunks_it_is_in_placed_again() {
+    let mut context = Context::new();
+    context.run(BIG, &mut MonospaceMeasurer, |ui| {
+        let state = ListState::default();
+        ui.virtual_list(&Rows(60), &state, VirtualListOptions::default(), |_| ());
+    });
+    let (row, list) = context
+        .nodes
+        .iter()
+        .find(|(_, node)| node.kind == Kind::CollectionRow && node.bounds.y > 0.0)
+        .map(|(id, node)| (*id, node.parent.unwrap()))
+        .unwrap();
+    let placed = |context: &Context, id| {
+        let chunk = context.nodes[&id].paint_cache.as_ref().unwrap();
+        (
+            chunk.placed.get(),
+            chunk.corner.get().map(|corner| corner.y),
+        )
+    };
+    let (before, was) = placed(&context, row);
+    assert_ne!(before, (0, 0));
+    assert_ne!(placed(&context, list).0, (0, 0));
+    // The row moves and the list it is in is not looked at.
+    context.nodes.get_mut(&list).unwrap().scroll.offset += 3.0;
+    context.refresh_bounds_inside(row);
+    assert_eq!(
+        placed(&context, row),
+        ((0, 0), was.map(|y| y - 3.0)),
+        "the row was carried"
+    );
+    assert_eq!(placed(&context, list).0, (0, 0));
+    assert_eq!(placed(&context, context.root).0, (0, 0));
+}
+
+// A primitive moved in place is the primitive `translated` gives.
+#[test]
+fn a_primitive_moved_in_its_slot_is_the_one_translated() {
+    let by = Point { x: 3.3, y: -7.1 };
+    let rect = Rect {
+        x: 1.5,
+        y: 2.25,
+        width: 10.0,
+        height: 4.0,
+    };
+    let chunk = PaintChunk::new(
+        alloc::vec![
+            Primitive::PushClip(rect),
+            Primitive::Quad {
+                rect,
+                color: Color::rgb(1, 2, 3),
+                radius: 2.0,
+            },
+            Primitive::Text {
+                rect,
+                text: "text".into(),
+                font_size: 12.0,
+                color: Color::rgb(1, 2, 3),
+            },
+            Primitive::StyledText {
+                rect,
+                text: "styled".into(),
+                style: TextStyle::default(),
+                color: Color::rgb(1, 2, 3),
+            },
+            Primitive::Shadow {
+                rect,
+                radius: 1.0,
+                color: Color::rgb(1, 2, 3),
+                blur: 2.0,
+                spread: 1.0,
+                offset: Point { x: 1.0, y: 1.0 },
+                inset: false,
+            },
+            Primitive::PopClip,
+        ],
+        3,
+        Vec::new(),
+        None,
+    );
+    let translated: Vec<Primitive> = chunk
+        .primitives
+        .iter()
+        .map(|primitive| primitive.translated(by))
+        .collect();
+    chunk.carry(by);
+    let mut appended = Vec::new();
+    chunk.append_to(&mut appended);
+    assert_eq!(appended, translated);
+    // Over a scene that holds other primitives, and past its end.
+    let mut scene = alloc::vec![Primitive::PopClip; 4];
+    let mut at = 0;
+    chunk.place(&mut scene, &mut at, 2);
+    assert_eq!((at, &scene), (6, &translated));
 }

@@ -58,7 +58,7 @@ fn chunk(
     let split = before.len();
     let mut primitives = before;
     primitives.extend(after);
-    Rc::new(PaintChunk::new(primitives, split, children))
+    Rc::new(PaintChunk::new(primitives, split, children, None))
 }
 
 /// The scene `chunks` flatten to.
@@ -893,7 +893,7 @@ fn a_chunk_nothing_else_holds_is_written_over_whole() {
     assert_eq!(spare.total, 4);
     let at = Rc::as_ptr(&spare);
 
-    let written = PaintChunk::new(vec![quad(5.0)], 1, vec![]).put_in(Some(spare));
+    let written = PaintChunk::new(vec![quad(5.0)], 1, vec![], None).put_in(Some(spare));
     // The same allocation holds a chunk that has nothing of the old one:
     // not its primitives, its children, its total or where it was placed.
     assert_eq!(Rc::as_ptr(&written), at);
@@ -911,7 +911,7 @@ fn a_chunk_that_something_else_holds_is_left_as_it_is() {
     assemble(&mut scene, core::slice::from_ref(&spare), 2);
     let at = Rc::as_ptr(&spare);
 
-    let written = PaintChunk::new(vec![quad(5.0)], 1, vec![]).put_in(Some(spare));
+    let written = PaintChunk::new(vec![quad(5.0)], 1, vec![], None).put_in(Some(spare));
     assert_ne!(Rc::as_ptr(&written), at);
     assert_eq!(written.primitives, [quad(5.0)]);
     assert_eq!(written.placed.get(), (0, 0));
@@ -919,7 +919,7 @@ fn a_chunk_that_something_else_holds_is_left_as_it_is() {
     assert_eq!((held.split, held.total), (1, 2));
     assert_eq!(held.placed.get(), (2, 0));
 
-    let alone = PaintChunk::new(vec![quad(6.0)], 0, vec![]).put_in(None);
+    let alone = PaintChunk::new(vec![quad(6.0)], 0, vec![], None).put_in(None);
     assert_eq!(alone.primitives, [quad(6.0)]);
 }
 

@@ -1030,6 +1030,11 @@ struct GridCell {
     sort: Option<SortDirection>,
 }
 
+/// Whether `widget` is the grid's own cell, which paints nothing itself.
+pub(crate) fn is_grid_cell(widget: &dyn WidgetKind) -> bool {
+    (widget as &dyn core::any::Any).is::<GridCell>()
+}
+
 impl WidgetKind for GridCell {
     fn role(&self) -> Option<Role> {
         Some(if self.header {
