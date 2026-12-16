@@ -695,7 +695,10 @@ impl Context {
         let vertical = y != 0.0 && self.scroll_at_pointer(y);
         let horizontal = x != 0.0 && self.scroll_x_at_pointer(x);
         self.pointer.position = mouse;
-        self.pointer.hovered = mouse.and_then(|position| self.hit_test(position));
+        // The rows went by under the mouse: the one it was over and the one
+        // it is over now are painted again, which a row that only moved is
+        // not.
+        self.update_hover();
         // A list declares its rows by its offset: without a declaration a
         // fling would run past the rows there are.
         if !self.take_plain_scroll() && (vertical || horizontal) {
