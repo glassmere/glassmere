@@ -635,6 +635,18 @@ mod tests {
     }
 
     #[test]
+    fn a_line_that_fitted_when_it_was_made_is_cut_in_a_narrower_window() {
+        let mut context = Context::new();
+        declare(&mut context, WIDE);
+        assert_eq!(shown(&context, "label"), LONG);
+        context.refresh(NARROW, &mut MonospaceMeasurer);
+        let narrow = shown(&context, "label");
+        assert!(narrow.ends_with('\u{2026}'), "{narrow}");
+        context.refresh(WIDE, &mut MonospaceMeasurer);
+        assert_eq!(shown(&context, "label"), LONG);
+    }
+
+    #[test]
     fn a_frame_without_a_declaration_keeps_the_caret_in_view_in_a_window_of_another_width() {
         let mut context = Context::new();
         declare(&mut context, WINDOW);

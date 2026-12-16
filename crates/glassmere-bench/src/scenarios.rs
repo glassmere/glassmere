@@ -6,7 +6,7 @@ use crate::apps::{
     OutlineMsg, Panes, Picker, ROWS, SHOWN, Sidebar, Source, SourceMsg, TABS, Tabbed, Table,
     TableMsg, Wall, WallMsg, controls_part, part,
 };
-use crate::harness::{Step, WINDOW, frames, text_system};
+use crate::harness::{Measure, Step, WINDOW, frames, text_system};
 use crate::steps::{Paint, Paints, Photo, Shapes, Visit};
 use glassmere_core::{Action, App, Context, Event, ItemId, Key, Modifiers, TextEdit, TextMove};
 use glassmere_scene::{MonospaceMeasurer, Point, Rect, Size};
@@ -38,6 +38,19 @@ fn wall(cells: usize) -> Box<dyn Step> {
         } else {
             run.frame([]);
         }
+    })
+}
+
+/// The table, taken to a pseudo-random row each frame, so that every row it
+/// shows is new.
+fn jump(measurer: impl Measure + 'static) -> Box<dyn Step> {
+    // xorshift64 from a fixed seed.
+    let mut random = 0x2545_f491_4f6c_dd1d_u64;
+    frames(Table::new(), measurer, move |run| {
+        random ^= random << 13;
+        random ^= random >> 7;
+        random ^= random << 17;
+        run.frame([TableMsg::Reveal((random % ROWS as u64) as usize)]);
     })
 }
 
@@ -439,16 +452,12 @@ fn collections() -> Vec<Scenario> {
         Scenario {
             name: "table/jump",
             about: "a grid of 1,000,000 rows jumps to a pseudo-random row each frame",
-            build: || {
-                // xorshift64 from a fixed seed.
-                let mut random = 0x2545_f491_4f6c_dd1d_u64;
-                frames(Table::new(), MonospaceMeasurer, move |run| {
-                    random ^= random << 13;
-                    random ^= random >> 7;
-                    random ^= random << 17;
-                    run.frame([TableMsg::Reveal((random % ROWS as u64) as usize)]);
-                })
-            },
+            build: || jump(MonospaceMeasurer),
+        },
+        Scenario {
+            name: "table/jump-shaped",
+            about: "table/jump with real text shaping in place of the monospace measurer",
+            build: || jump(text_system()),
         },
         Scenario {
             name: "table/select",

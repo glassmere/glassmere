@@ -1298,6 +1298,21 @@ fn what_the_side_tables_keep_for_a_node_goes_when_a_declaration_removes_the_node
     assert_eq!(held(kept), [true; 6]);
 }
 
+#[test]
+fn grid_filters_that_are_due_together_are_sent_in_the_same_order_in_every_context() {
+    let mut context = Context::new();
+    let ids: Vec<NodeId> = (1..=16).map(NodeId).collect();
+    for id in &ids {
+        let timer = crate::collection::FilterTimer {
+            due: Duration::ZERO,
+            filters: Vec::new(),
+            fired: false,
+        };
+        context.collections.grid_timers.insert(*id, timer);
+    }
+    assert_eq!(context.due_grid_filters(), ids);
+}
+
 /// A node is kept for every widget there is and an element is copied for
 /// every widget of every frame, so their sizes are memory and time. A node
 /// was 1,352 bytes before the custom widget few have went behind a `Box`.

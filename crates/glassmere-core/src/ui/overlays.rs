@@ -295,11 +295,14 @@ impl<M: 'static> Ui<'_, M> {
         content: impl FnOnce(&mut Ui<'_, M>),
     ) {
         let key = self.next_key();
-        let Some(anchor) = self.declared.and_then(|index| self.elements.get(index)) else {
+        let Some((place, anchor)) = self
+            .declared
+            .and_then(|index| Some((index, self.elements.get(index)?)))
+        else {
             self.misuse("popover needs a preceding anchor widget in the same parent".to_owned());
             return;
         };
-        let anchor_id = self.context.child_of(self.parent, anchor);
+        let anchor_id = self.context.child_of(self.parent, anchor, place);
         let popover_id = anchor_id.and_then(|id| self.context.child(Some(id), &key, Kind::Popover));
         if !open {
             return;

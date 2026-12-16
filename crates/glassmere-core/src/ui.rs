@@ -880,7 +880,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                     WidgetKey::Site(..) => 0,
                 },
         );
-        let existing = self.context.child_of(self.parent, element);
+        let existing = self.context.child_of(self.parent, element, index);
         let context: &'a Context = self.context;
         let response = match existing {
             Some(id) => Response {
@@ -1199,7 +1199,9 @@ impl<'a, M: 'static> Ui<'a, M> {
         // for every level of nesting in a build that does not optimise.
         let mut element = Element::new(key, kind);
         element.style = style;
-        let parent = self.context.child_of(self.parent, &element);
+        let parent = self
+            .context
+            .child_of(self.parent, &element, self.elements.len());
         let mut child = self.scope(parent);
         content(&mut child);
         element.children = child.elements;
@@ -1271,7 +1273,9 @@ impl<'a, M: 'static> Ui<'a, M> {
         mut element: Element,
         content: impl FnOnce(&mut Ui<'_, M>),
     ) -> Response<'a> {
-        let parent = self.context.child_of(self.parent, &element);
+        let parent = self
+            .context
+            .child_of(self.parent, &element, self.elements.len());
         let mut child = self.scope(parent);
         content(&mut child);
         element.children = child.elements;

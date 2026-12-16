@@ -149,8 +149,7 @@ impl Context {
         let strip = node.kind == Kind::TabList;
         let pinned = (node.kind == Kind::TabList && node.scroll.maximum_x > 0.0)
             .then(|| {
-                node.children_by_key
-                    .get(&WidgetKey::named(STRIP_MENU))
+                node.child_by_key(&self.nodes, &WidgetKey::named(STRIP_MENU))
                     .copied()
             })
             .flatten()

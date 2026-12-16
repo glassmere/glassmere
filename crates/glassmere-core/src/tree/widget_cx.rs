@@ -38,7 +38,9 @@ impl<'a> NodeRef<'a> {
     /// The child declared under the key `name`, such as `"$grid"`.
     #[must_use]
     pub fn child(&self, name: &str) -> Option<NodeRef<'a>> {
-        let id = *self.node.children_by_key.get(&WidgetKey::named(name))?;
+        let id = *self
+            .node
+            .child_by_key(&self.context.nodes, &WidgetKey::named(name))?;
         Self::new(self.context, id)
     }
 

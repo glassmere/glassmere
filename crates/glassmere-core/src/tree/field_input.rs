@@ -299,8 +299,7 @@ impl Context {
         }
         self.nodes
             .get(&node.parent?)?
-            .children_by_key
-            .get(&WidgetKey::named("$field"))
+            .child_by_key(&self.nodes, &WidgetKey::named("$field"))
             .copied()
     }
 
