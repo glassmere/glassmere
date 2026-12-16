@@ -30,7 +30,24 @@ faster, 5 the same and 5 slower; the slower ones are in the roadmap.
 
 The elevated session settles 3 more: `frame.missed` (0 of 4,315 refreshes
 missed) meets its stretch bound, `frame.stalls` (none over 50 ms) is met, and
-`size.gpu` (19.48 MB against 10) is not.
+`size.gpu` (19.48 MB against 10) is not (13.78 MB since the dist profile of 2026-12-16).
+
+## Frame times in a real window (2026-12-16)
+
+`performance/frames`, 1280x800, present mode `Immediate`, 2,000 frames after a
+warm-up of 200, medians of three runs, Windows 11, Ryzen 9 3900X, RTX 3070,
+Direct3D 12. A frame is the processor's work from the update to the present; GPU
+execution and the wait for the display are not in it.
+
+| Build | Renderer | Scrolling p50 / p99 | Jumping p50 / p99 |
+|---|---|---|---|
+| release/v0.2.1 | GPU | 1.80 / 2.71 ms | 1.96 / 2.87 ms |
+| release/v0.2.1 | CPU | 3.64 / 4.85 ms | 3.83 / 5.19 ms |
+| with #406, #414 and #415 | GPU (`--gpu`) | 1.55 / 2.41 ms | 1.92 / 2.92 ms |
+| with #406, #414 and #415 | adaptive, which stayed on the CPU | 3.30 / 4.55 ms | 3.77 / 5.12 ms |
+
+The goal of 6.94 ms at p99 is met by every row. The ambitious 4.17 ms is met on
+the GPU and missed on the CPU.
 
 ## Targets
 
@@ -125,7 +142,7 @@ missed) meets its stretch bound, `frame.stalls` (none over 50 ms) is met, and
 | `windows.docking` | Docking operation UI processing p95 | - | 4 ms | - | NOT_MEASURED | - |
 | `software.local_repaint` | Localized repaint p95 (one row damaged, 1200x800) | 0.1021 ms | 2 ms | - | TARGET_MET | medium |
 | `software.full.1080p` | Full typical software frame p95 at 1920x1080 | - | 16.67 ms | 8.33 ms | NOT_MEASURED | - |
-| `size.gpu` | Stripped release executable, GPU-enabled (default features) | 19.48 MB | 10 MB | 7 MB | TARGET_NOT_MET | high |
+| `size.gpu` | Stripped release executable, GPU-enabled (default features) | 13.78 MB | 10 MB | 7 MB | TARGET_NOT_MET | high |
 | `size.software` | Stripped release executable, software renderer only | - | 5 MB | 3 MB | NOT_MEASURED | - |
 | `stability.growth` | Post-warm-up live memory growth | - | 1 MiB | - | NOT_MEASURED | - |
 | `stability.headless.growth` | Heap growth over the sampled steps of every headless scenario | 657385385 bytes | 0 bytes | - | TARGET_NOT_MET | medium |

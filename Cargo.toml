@@ -30,6 +30,8 @@ members = [
     "book/snippets",
     # The application the desktop performance measurements start.
     "performance/minimal",
+    # Frame times of a scrolling table in a real window.
+    "performance/frames",
 ]
 
 [workspace.package]
@@ -119,6 +121,83 @@ too_many_lines = "warn"
 
 [profile.dev]
 debug = 1
+
+# The release profile templates/app ships, to measure it here: `cargo build
+# --profile dist -p glassmere-perf-minimal`. Keep the two the same.
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+strip = true
+
+[profile.dist.package]
+accesskit_consumer.opt-level = "z"
+accesskit_unix.opt-level = "z"
+accesskit_windows.opt-level = "z"
+accesskit_winit.opt-level = "z"
+ash.opt-level = "z"
+codespan-reporting.opt-level = "z"
+drag.opt-level = "z"
+fontdb.opt-level = "z"
+glassmere-devtools.opt-level = "z"
+glassmere-winit.opt-level = "z"
+glow.opt-level = "z"
+gpu-allocator.opt-level = "z"
+naga.opt-level = "z"
+softbuffer.opt-level = "z"
+wgpu.opt-level = "z"
+wgpu-core.opt-level = "z"
+wgpu-hal.opt-level = "z"
+wgpu-types.opt-level = "z"
+windows.opt-level = "z"
+winit.opt-level = "z"
+zbus.opt-level = "z"
+zvariant.opt-level = "z"
+ab_glyph.opt-level = "z"
+ab_glyph_rasterizer.opt-level = "z"
+accesskit_atspi_common.opt-level = "z"
+arboard.opt-level = "z"
+async-channel.opt-level = "z"
+async-executor.opt-level = "z"
+async-io.opt-level = "z"
+async-process.opt-level = "z"
+atspi.opt-level = "z"
+atspi-common.opt-level = "z"
+atspi-proxies.opt-level = "z"
+calloop.opt-level = "z"
+calloop-wayland-source.opt-level = "z"
+fontconfig-parser.opt-level = "z"
+nom.opt-level = "z"
+os_pipe.opt-level = "z"
+owned_ttf_parser.opt-level = "z"
+petgraph.opt-level = "z"
+polling.opt-level = "z"
+quick-xml.opt-level = "z"
+sctk-adwaita.opt-level = "z"
+smithay-client-toolkit.opt-level = "z"
+tree_magic_mini.opt-level = "z"
+ttf-parser.opt-level = "z"
+wayland-backend.opt-level = "z"
+wayland-client.opt-level = "z"
+wayland-csd-frame.opt-level = "z"
+wayland-cursor.opt-level = "z"
+wayland-protocols.opt-level = "z"
+wayland-protocols-plasma.opt-level = "z"
+wayland-protocols-wlr.opt-level = "z"
+wl-clipboard-rs.opt-level = "z"
+x11-dl.opt-level = "z"
+x11rb.opt-level = "z"
+x11rb-protocol.opt-level = "z"
+xcursor.opt-level = "z"
+xkbcommon-dl.opt-level = "z"
+zbus_names.opt-level = "z"
+zbus_xml.opt-level = "z"
+cosmic-text.opt-level = "s"
+harfrust.opt-level = "s"
+read-fonts.opt-level = "s"
+skrifa.opt-level = "s"
+swash.opt-level = "s"
+zeno.opt-level = "s"
 
 # An optimized build that can be profiled without replacing a running release app.
 [profile.profiling]

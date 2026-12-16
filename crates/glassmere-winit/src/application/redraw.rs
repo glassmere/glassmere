@@ -3,7 +3,7 @@
 
 use super::Application;
 use crate::{
-    Result, accessibility,
+    AppOptions, Result, accessibility,
     conversions::{cursor_icon, resize_cursor},
     diagnostics, hot,
     reduced_motion::follow_system_motion,
@@ -13,7 +13,7 @@ use crate::{
 use glassmere_core::{Context, Event, FrameStats, Role};
 use glassmere_devtools::Recorder;
 use glassmere_render_wgpu::Renderer;
-use glassmere_scene::{Point, Primitive, Scene, Size};
+use glassmere_scene::{Color, Point, Primitive, Scene, Size};
 use std::time::{Duration, Instant};
 use winit::{
     dpi::{PhysicalPosition, PhysicalSize},
@@ -234,11 +234,7 @@ impl Application {
         };
         let frame = Frame {
             scene,
-            clear: self
-                .options
-                .background
-                .filter(|_| !self.context.high_contrast())
-                .unwrap_or(self.context.theme().window),
+            clear: clear_colour(&self.options, &self.context),
             changed: state.pending_scene || window_changed || self.overlay_dirty,
             // Only a frame that was declared knows what changed in it, and
             // only this window's own last frame is there to keep.
@@ -465,6 +461,14 @@ impl Application {
 /// change that an earlier frame did not draw (`carried`: that frame was
 /// skipped or has to be retried) is in no declaration's damage, and the
 /// renderer's canvas does not hold it: that frame redraws everything.
+/// What a frame of this window is cleared to.
+pub(super) fn clear_colour(options: &AppOptions, context: &Context) -> Color {
+    options
+        .background
+        .filter(|_| !context.high_contrast())
+        .unwrap_or(context.theme().window)
+}
+
 fn partial_redraw(
     scene_changed: bool,
     carried: bool,

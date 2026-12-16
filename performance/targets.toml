@@ -1057,14 +1057,15 @@ stretch = 8.33
 id = "size.gpu"
 section = "19"
 metric = "Stripped release executable, GPU-enabled (default features)"
-workload = "performance/minimal, cargo build --release"
+workload = "performance/minimal, cargo build --profile dist"
 platform = "win-d3d12"
 unit = "MB"
 target = 10
 stretch = 7
-measured = 19.48
+measured = 13.78
 confidence = "high"
-source = "performance/raw/2026-12-14-size/sizes.csv (19,480,576 bytes at b3e222e5)"
+source = "performance/raw/2026-12-16-size/sizes.csv (13,782,528 bytes at b01555b2)"
+notes = "19.55 MB under cargo build --release; with the desktop feature alone 10.02 MB on Windows and 12.87 MB on Linux"
 
 [[target]]
 id = "size.software"
