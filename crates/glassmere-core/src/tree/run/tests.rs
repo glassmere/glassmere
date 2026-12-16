@@ -658,9 +658,11 @@ fn the_cells_of_a_grid_are_placed_where_the_layout_puts_them() {
             stale.is_none() && placed_at.len() == kept_at.len(),
             "step {step}, around {around}, width {width}, {direction:?}, kept: {stale:?}"
         );
-        // The header is kept in all three, and only rows besides it here.
-        kept_rows += usize::from(kept.stats.skipped > one.stats.skipped);
-        declared_rows += usize::from(kept.stats.skipped == one.stats.skipped);
+        // Only a model that gives revisions has anything kept: its header
+        // is at most one of them.
+        assert_eq!(one.stats.skipped, 0);
+        kept_rows += usize::from(kept.stats.skipped > 1);
+        declared_rows += usize::from(kept.stats.skipped <= 1);
         let differs = placed_at
             .iter()
             .zip(&laid_out_at)

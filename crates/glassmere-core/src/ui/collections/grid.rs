@@ -47,6 +47,12 @@ impl<Msg: 'static> Ui<'_, Msg> {
     /// Messages that follow a commit (the edit itself, the move to the next
     /// row) are sent one batch later.
     ///
+    /// With a model that answers [`ListModel::row_revision`](crate::ListModel::row_revision)
+    /// the header is kept as well while the columns, their layout and the
+    /// sort stay, if `on` captures nothing. A kept header sends the messages
+    /// `on` made when the header was last declared, so `on` must then make
+    /// its message from its argument alone, not from a global that changes.
+    ///
     /// # Panics
     ///
     /// In a debug build, if the model has no columns or a column's width is
@@ -101,8 +107,13 @@ impl<Msg: 'static> Ui<'_, Msg> {
         on: impl Fn(GridMsg) -> Msg + 'static,
     ) {
         // The header's handlers hold `on`. One that holds nothing is the
-        // same on every frame, so only then can a header be kept.
-        let on_type = (core::mem::size_of_val(&on) == 0).then(|| core::any::Any::type_id(&on));
+        // same on every frame, so only then can a header be kept, and only
+        // for a model that gives revisions, which is how an application
+        // asks for what was declared to be kept.
+        let on_type = (core::mem::size_of_val(&on) == 0
+            && !model.is_empty()
+            && model.row_revision(0).is_some())
+        .then(|| core::any::Any::type_id(&on));
         let on: Rc<dyn Fn(GridMsg) -> Msg> = Rc::new(on);
         let key = self.next_key();
         let columns = model.columns().to_vec();

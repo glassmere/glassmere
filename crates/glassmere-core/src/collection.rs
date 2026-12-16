@@ -126,7 +126,9 @@ pub trait ListModel {
     /// A number that differs whenever anything this model answers for row
     /// `index` does: its label, icon, depth and disclosure, and for a
     /// [`GridModel`] its cells. A counter the model raises with each change
-    /// to the row will do, and so will a hash of what the row shows.
+    /// to the row will do, and so will a hash of what the row shows. It has
+    /// to differ after the model is loaded again or replaced by another one
+    /// in the same place too, so a counter must not start over then.
     ///
     /// With `Some`, [`Ui::virtual_list`](crate::Ui::virtual_list),
     /// [`Ui::tree_view`](crate::Ui::tree_view) and
@@ -135,8 +137,9 @@ pub trait ListModel {
     /// again only when it moves. Selection, the grid's cell cursor, editing,
     /// the columns and the theme are the widget's own and are followed either
     /// way. A row whose number stays when its content changes keeps showing
-    /// the old content. `None`, the default, declares every row on every
-    /// frame. [`TreeModel`] answers with a hash of the row.
+    /// the old content. A model at another address is another model, whose
+    /// rows are all declared. `None`, the default, declares every row on
+    /// every frame. [`TreeModel`] answers with a hash of the row.
     fn row_revision(&self, _index: usize) -> Option<u64> {
         None
     }

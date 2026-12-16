@@ -169,11 +169,7 @@ fn framed(
 fn grid_view(state: &Table, ui: &mut Ui<'_, Message<Table>>) {
     framed(state, ui, |ui| {
         ui.keyed("grid", |ui| {
-            if state.model.revised {
-                ui.data_grid(&state.model, &state.grid, options(), grid_msg);
-            } else {
-                held_grid(state, ui);
-            }
+            ui.data_grid(&state.model, &state.grid, options(), grid_msg);
         });
     });
 }
@@ -259,15 +255,19 @@ struct Pair {
 }
 
 impl Pair {
-    fn new(view: fn(&Table, &mut Ui<'_, Message<Table>>)) -> Self {
-        let mut pair = Self {
+    /// In a box, as a model that moves is another model to its rows.
+    fn new(view: fn(&Table, &mut Ui<'_, Message<Table>>)) -> Box<Self> {
+        let mut pair = Box::new(Self {
             kept: Driven::new(ROOT, table(true), view),
             plain: Driven::new(ROOT, table(false), view),
             fresh: Driven::new(ROOT, table(true), view),
-        };
+        });
         pair.same("at first");
-        // A grid knows how wide it is from its second frame on.
-        pair.step("laid out", |_| {});
+        // A grid knows how wide it is from its second frame on, and the
+        // rows are declared from the models where the box holds them.
+        pair.step("laid out", |d| {
+            d.state_mut();
+        });
         pair
     }
 
@@ -610,6 +610,55 @@ fn rows_kept_under_a_new_text_style_are_declared_again_on_the_next_frame() {
         driven.frame();
     }
     pair.step("the frame after", |_| {});
+}
+
+// Two models can give the same identities and the same revisions, as two
+// tables that both count their changes from zero do.
+#[test]
+fn rows_are_not_kept_for_another_model() {
+    type Two = (People, People, bool);
+    let mut other = table(true).model;
+    other.rows[1].0 = "Beta".into();
+    let mut driven = Driven::new(
+        ROOT,
+        (table(true).model, other, false),
+        |state: &Two, ui| {
+            let model = if state.2 { &state.1 } else { &state.0 };
+            ui.data_grid(model, &GridState::default(), options(), |_| {
+                act(|_: &mut Two| {})
+            });
+        },
+    );
+    driven.frame();
+    assert!(!support::shows(&driven.context, "Beta"));
+    driven.state_mut().2 = true;
+    driven.frame();
+    assert!(support::shows(&driven.context, "Beta"));
+}
+
+// A list and a tree declare a row of the same model differently.
+#[test]
+fn rows_a_list_declared_are_not_kept_for_a_tree() {
+    let view = |state: &Table, ui: &mut Ui<'_, Message<Table>>| {
+        ui.keyed("rows", |ui| {
+            if state.enabled {
+                ui.tree_view(&state.tree, &state.list, options(), list_msg);
+            } else {
+                ui.virtual_list(&state.tree, &state.list, options(), list_msg);
+            }
+        });
+    };
+    let mut list = table(true);
+    list.enabled = false;
+    let (mut was_list, mut tree) = (
+        Driven::new(ROOT, list, view),
+        Driven::new(ROOT, table(true), view),
+    );
+    was_list.state_mut().enabled = true;
+    tree.state_mut();
+    was_list.frame();
+    tree.frame();
+    assert_eq!(was_list.context.scene(), tree.context.scene());
 }
 
 // A row of the application's own closure can read anything, so it is declared
