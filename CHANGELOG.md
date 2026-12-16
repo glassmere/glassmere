@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- A program made from the template has a release profile that makes it much smaller: a minimal Windows program is 10.0 MB instead of 15.0 MB, and a Linux one 13.4 MB instead of 27.0 MB ([performance](docs/performance.md#footprint)). The link takes longer. An existing program gets it by copying `[profile.release]` and `[profile.release.package]` from `templates/app/Cargo.toml`.
+- A program made from the template has a release profile that makes it much smaller: a minimal Windows program is 10.0 MB instead of 15.0 MB, and a Linux one 12.9 MB instead of 27.0 MB ([performance](docs/performance.md#footprint)). The link takes longer. An existing program gets it by copying `[profile.release]` and `[profile.release.package]` from `templates/app/Cargo.toml`.
 - `TextOverflow::default()` is `Ellipsis`, the text overflow `Style::default()` already has; it was `Clip`.
 
 - A time or date field (`time_input`, `date_input`) sends `on_change` when you press Enter, leave the field or pick from its list, no longer for every prefix you type. Typing `25:99` used to commit 2:00, and `2026-02-30` a day in February; now text that is not a valid time or date sends nothing and reverts. A valid one is rewritten in the locale's form.
