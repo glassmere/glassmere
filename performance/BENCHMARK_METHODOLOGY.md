@@ -124,7 +124,7 @@ performance counters through WMI, because counter paths are localized.
 ## Binary size
 
 The stripped release executable of `performance/minimal`, built with
-`cargo build --release -p glassmere-perf-minimal --locked`. The size is read
+`cargo build --profile dist -p glassmere-perf-minimal --locked`. The size is read
 by the person running the measurement (`target/` is not read by agents).
 
 ## Recording a run

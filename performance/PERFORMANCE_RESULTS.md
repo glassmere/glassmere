@@ -30,7 +30,7 @@ faster, 5 the same and 5 slower; the slower ones are in the roadmap.
 
 The elevated session settles 3 more: `frame.missed` (0 of 4,315 refreshes
 missed) meets its stretch bound, `frame.stalls` (none over 50 ms) is met, and
-`size.gpu` (19.48 MB against 10) is not.
+`size.gpu` (19.48 MB against 10) is not (13.78 MB since the dist profile of 2026-12-16).
 
 ## Targets
 
@@ -125,7 +125,7 @@ missed) meets its stretch bound, `frame.stalls` (none over 50 ms) is met, and
 | `windows.docking` | Docking operation UI processing p95 | - | 4 ms | - | NOT_MEASURED | - |
 | `software.local_repaint` | Localized repaint p95 (one row damaged, 1200x800) | 0.1021 ms | 2 ms | - | TARGET_MET | medium |
 | `software.full.1080p` | Full typical software frame p95 at 1920x1080 | - | 16.67 ms | 8.33 ms | NOT_MEASURED | - |
-| `size.gpu` | Stripped release executable, GPU-enabled (default features) | 19.48 MB | 10 MB | 7 MB | TARGET_NOT_MET | high |
+| `size.gpu` | Stripped release executable, GPU-enabled (default features) | 13.78 MB | 10 MB | 7 MB | TARGET_NOT_MET | high |
 | `size.software` | Stripped release executable, software renderer only | - | 5 MB | 3 MB | NOT_MEASURED | - |
 | `stability.growth` | Post-warm-up live memory growth | - | 1 MiB | - | NOT_MEASURED | - |
 | `stability.headless.growth` | Heap growth over the sampled steps of every headless scenario | 657385385 bytes | 0 bytes | - | TARGET_NOT_MET | medium |
