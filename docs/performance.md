@@ -52,7 +52,7 @@ Read against the table above, whose frames are `update` and the kernel's phases 
 
 ## Startup
 
-`GLASSMERE_STARTUP=1` makes the desktop host print a line `GLASSMERE_STARTUP <step>_ms=<time>` for each step of startup, with the time since `run` was called. A window starts on the CPU renderer (`GraphicsBackend::Adaptive`), so by default there is only `first_frame`. The other steps are those of a device made at start (`GraphicsBackend::Auto`, or `WGPU_BACKEND` set), here for a release build of the counter example on that machine:
+`GLASSMERE_STARTUP=1` makes the desktop host print a line `GLASSMERE_STARTUP <step>_ms=<time>` for each step of startup, with the time since `run` was called. By default the device is made at start (`GraphicsBackend::Auto`), and there is a line for each of the steps below; a window made with `GraphicsBackend::Adaptive` starts on the CPU renderer and has only `first_frame`. A release build of the counter example on that machine:
 
 | Step | Printed as | Reached at |
 | --- | --- | --- |
@@ -65,7 +65,7 @@ Read against the table above, whose frames are `update` and the kernel's phases 
 
 A `surface_created` line is printed between the first two steps and is not in the table.
 
-The framework's own share is small: the same example on the CPU renderer, which skips the graphics stack entirely, shows its first frame at 56 ms. The 278 ms between the instance and the adapter are the host creating the surface and calling wgpu's `request_adapter`. That is why the default does not wait for them.
+The framework's own share is small: the same example on the CPU renderer, which skips the graphics stack entirely, shows its first frame at 56 ms. The 278 ms between the instance and the adapter are the host creating the surface and calling wgpu's `request_adapter`. `GraphicsBackend::Adaptive` does not wait for them.
 
 ### When the GPU is made
 
@@ -74,10 +74,10 @@ The framework's own share is small: the same example on the CPU renderer, which 
 | | First frame | Private resident | Idle wakeups |
 | --- | --- | --- | --- |
 | `Adaptive`, on the CPU renderer | 62 ms | 9.8 MiB | 0 a second |
-| `WGPU_BACKEND=dx12`, on the GPU | 525 ms | 54 to 59 MiB | 87 a second |
+| `Auto`, the default, on the GPU | 525 ms | 54 to 59 MiB | 87 a second |
 | `Adaptive`, after moving to the GPU | | 57 MiB | 88 a second |
 
-The budget that moves a window, five frames in a row over 4 ms, comes from the examples' frame times on the CPU renderer: a full repaint takes 2 to 6 ms in windows up to 1700 by 1075 and 10 to 19 ms at 2560 by 1440, a damaged one 1 to 2 ms and 4 to 6 ms. So a small window with little moving stays on the CPU, and one that is large or repaints much of itself does not.
+What moves an `Adaptive` window, six of the last twelve frames over 4 ms, or over two fifths of the refresh interval where that is less (2.4 ms at 170 Hz), comes from the examples' frame times on the CPU renderer: a full repaint takes 2 to 6 ms in windows up to 1700 by 1075 and 10 to 19 ms at 2560 by 1440, a damaged one 1 to 2 ms and 4 to 6 ms. So a small window with little moving stays on the CPU, and one that is large or repaints much of itself does not.
 
 ## Footprint
 

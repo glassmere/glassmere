@@ -64,8 +64,8 @@ pub(crate) fn report(message: std::fmt::Arguments<'_>) {
 ///
 /// The closure has to be `Send`. It is called on the event loop's thread,
 /// when a window opens. Under `GraphicsBackend::Adaptive` the window has no
-/// GPU renderer then: the first frame with a `Primitive::Custom` asks for one,
-/// and the closure is called when it is made.
+/// GPU renderer then: one is asked for at its first frame, and the closure is
+/// called when it is made.
 ///
 /// ```
 /// use glassmere_winit::{AppOptions, GpuSetup};

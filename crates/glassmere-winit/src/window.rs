@@ -327,9 +327,9 @@ impl WindowState {
     }
 
     /// Notes what a frame says about an adaptive window's need for the GPU.
-    pub(crate) fn weigh_frame(&mut self, took: Duration, scene: &Scene, custom_draws: bool) {
+    pub(crate) fn weigh_frame(&mut self, took: Duration, custom_draws: bool) {
         if let Some(demand) = &mut self.demand {
-            demand.frame(took, scene, custom_draws);
+            demand.frame(took, refresh_interval(&self.window), custom_draws);
         }
     }
 
@@ -524,6 +524,17 @@ impl WindowState {
         })?;
         Ok(Presented::Drawn(started.elapsed()))
     }
+}
+
+/// How long the window's display shows each frame: from its refresh rate
+/// where the platform says it, else 60 Hz.
+pub(crate) fn refresh_interval(window: &winit::window::Window) -> Duration {
+    let millihertz = window
+        .current_monitor()
+        .and_then(|monitor| monitor.refresh_rate_millihertz())
+        .filter(|&rate| rate > 0)
+        .unwrap_or(60_000);
+    Duration::from_secs(1000) / millihertz
 }
 
 /// An instance of `backend` and its surface for `window`: the first step

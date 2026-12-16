@@ -9,13 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `Context::set_misuse_panics` chooses whether a misuse of the API panics or is reported as a `DiagnosticKind::Misuse` diagnostic, so a test can check either outcome whichever way it was built.
-- `GraphicsBackend::Adaptive`, the new default (below), and `glassmere_render_wgpu::Pipelines` with `Renderer::with_pipelines`, which compile a renderer's pipelines on another thread.
+- `GraphicsBackend::Adaptive` in `GraphicsOptions::backend` starts desktop windows on the CPU renderer and gets a graphics device only once one is needed: at the first frame for an application that set `AppOptions::gpu`, otherwise after six of the last twelve frames take the CPU renderer over 4 ms (less on a display faster than 100 Hz). The device is made off the event loop's thread, every window moves to it, and none moves back. The minimal app then shows its first frame after about 60 ms instead of 500, holds 10 MiB private instead of 54 and is not woken while idle. `AppOptions::gpu` is then called when the device is made rather than when the window opens. The default stays `Auto`.
+- `glassmere_render_wgpu::Pipelines` with `Renderer::with_pipelines`, which compile a renderer's pipelines on another thread.
 
 ### Changed
 
 - A program made from the template has a release profile that makes it much smaller: a minimal Windows program is 10.0 MB instead of 15.0 MB, and a Linux one 12.9 MB instead of 27.0 MB ([performance](docs/performance.md#footprint)). The link takes longer. An existing program gets it by copying `[profile.release]` and `[profile.release.package]` from `templates/app/Cargo.toml`.
-- A program made from the template has a release profile that makes it much smaller: a minimal Windows program is 10.0 MB instead of 15.0 MB, and a Linux one 13.4 MB instead of 27.0 MB ([performance](docs/performance.md#footprint)). The link takes longer. An existing program gets it by copying `[profile.release]` and `[profile.release.package]` from `templates/app/Cargo.toml`.
-- Desktop windows start on the CPU renderer and get a graphics device only once one is needed: for a `Primitive::Custom` of `AppOptions::gpu`, or after five frames in a row that take the CPU renderer over 4 ms. The device is made off the event loop's thread, every window moves to it, and none moves back. The minimal app shows its first frame after about 60 ms instead of 500, holds 10 MiB private instead of 54 and is not woken while idle. `AppOptions::gpu` is called when the device is made rather than when the window opens. `GraphicsBackend::Auto` in `GraphicsOptions::backend` gives the old start, as does setting `WGPU_BACKEND`.
 - `TextOverflow::default()` is `Ellipsis`, the text overflow `Style::default()` already has; it was `Clip`.
 
 - A time or date field (`time_input`, `date_input`) sends `on_change` when you press Enter, leave the field or pick from its list, no longer for every prefix you type. Typing `25:99` used to commit 2:00, and `2026-02-30` a day in February; now text that is not a valid time or date sends nothing and reverts. A valid one is rewritten in the locale's form.
