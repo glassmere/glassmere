@@ -92,6 +92,14 @@ jobs:
             cargo clippy -p "$crate" --no-default-features --all-targets --locked -- -D warnings
             cargo test -p "$crate" --no-default-features --no-fail-fast --locked
           done
+      # The only step that builds the desktop without wgpu. The window it opens
+      # asks for a GPU backend and has to fall back to the CPU renderer.
+      - name: Desktop without the GPU renderer
+        if: runner.os == 'Linux'
+        run: |
+          set -o pipefail
+          scripts/check-desktop-cpu.sh
+          xvfb-run -a cargo test -p glassmere-winit --no-default-features --test cpu_only_window --locked 2>&1 | tee /dev/stderr | grep 'Falling back to the CPU renderer' > /dev/null
       # The kernel crates build without `std`, for a target that has no OS.
       - name: Kernel on a bare-metal target
         if: runner.os == 'Linux'
