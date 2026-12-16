@@ -117,7 +117,9 @@
 //! and `images`. In place of `desktop`, `desktop-cpu` is the same host painted
 //! by the CPU renderer alone, without wgpu and without what takes wgpu's types:
 //! `render`, `GpuSetup`, `AppOptions::gpu` and `RunError::Render`. It makes a
-//! much smaller program. Off by default: `syntax` (highlighting for the code editor),
+//! much smaller program; a `Ui::gpu_view` there shows only what is painted
+//! under it, and `AppOptions` is best built with `..Default::default()`, since
+//! `desktop` anywhere in the dependency graph adds a field. Off by default: `syntax` (highlighting for the code editor),
 //! `fluent` (message catalogs), `regex` (regular expressions in the code
 //! editor's find bar), `icu` (CLDR numbers, dates and times, about a megabyte
 //! of data), `markup` (views read from markup files), `platform` (native file

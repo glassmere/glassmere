@@ -11,6 +11,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 cargo clippy -p glassmere-winit --no-default-features --all-targets --locked -- -D warnings
 cargo clippy -p glassmere-winit --no-default-features --test cpu_only_window --locked -- -D warnings
 cargo test -p glassmere-winit --no-default-features --locked
+cargo clippy -p glassmere-winit --no-default-features --features diagnostics,images --all-targets --locked -- -D warnings
 
 minimal=(-p glassmere-perf-minimal --no-default-features --features desktop-cpu --locked)
 cargo clippy "${minimal[@]}" -- -D warnings
