@@ -173,7 +173,8 @@ impl Context {
         // or shaped to a width stands until one, or until something says that
         // a width, a text or an editor is no longer what it was.
         let resized = core::mem::take(&mut self.census.resized) || !found.valid;
-        let ellipses_due = core::mem::take(&mut self.census.ellipses_due) || resized;
+        let ellipses_changed = core::mem::take(&mut self.census.ellipses_due);
+        let ellipses_due = ellipses_changed || resized;
         let editors_due = core::mem::take(&mut self.census.editors_due) || resized;
         if found.valid {
             // Nodes come, go and change kind, style, children or editor only
@@ -238,7 +239,7 @@ impl Context {
                 .width;
             self.nodes.get_mut(id).unwrap().hint_width = width;
         }
-        self.prepare_ellipsis(&found.ellipsized, measurer, ellipses_due);
+        self.prepare_ellipsis(&found.ellipsized, measurer, ellipses_due, ellipses_changed);
         self.prepare_rich_text(&found.rich_texts, measurer);
         self.prepare_rich_editors(&found.rich_editors, measurer);
         self.prepare_editors(&found.editors, epoch, measurer, editors_due);
@@ -634,6 +635,18 @@ mod tests {
     }
 
     #[test]
+    fn a_line_that_fitted_when_it_was_made_is_cut_in_a_narrower_window() {
+        let mut context = Context::new();
+        declare(&mut context, WIDE);
+        assert_eq!(shown(&context, "label"), LONG);
+        context.refresh(NARROW, &mut MonospaceMeasurer);
+        let narrow = shown(&context, "label");
+        assert!(narrow.ends_with('\u{2026}'), "{narrow}");
+        context.refresh(WIDE, &mut MonospaceMeasurer);
+        assert_eq!(shown(&context, "label"), LONG);
+    }
+
+    #[test]
     fn a_frame_without_a_declaration_keeps_the_caret_in_view_in_a_window_of_another_width() {
         let mut context = Context::new();
         declare(&mut context, WINDOW);
@@ -680,6 +693,95 @@ mod tests {
         });
         context.refresh(WINDOW, &mut MonospaceMeasurer);
         assert_eq!(field(&context).scroll_x, 0.0);
+    }
+
+    /// Three one-line labels, each as wide as the window, with the second one
+    /// as `variant` says; a window of `size`.
+    fn labels(context: &mut Context, size: Size, variant: &(&str, f32)) {
+        context.run(size, &mut MonospaceMeasurer, |ui| {
+            let wide = Style::default().width(Length::Percent(1.0));
+            ui.keyed("first", |ui| ui.label(Label::new(LONG).style(wide.clone())));
+            ui.keyed("second", |ui| {
+                ui.label(Label::new(variant.0).style(wide.clone().padding(variant.1)));
+            });
+            ui.keyed("third", |ui| ui.label(Label::new(LONG).style(wide.clone())));
+            // A text leaf with room before its text, as much as the padding.
+            ui.keyed("led", |ui| {
+                ui.control(
+                    WidgetKey::named("led"),
+                    Kind::Widget,
+                    variant.0.into(),
+                    wide,
+                    Control::Widget(Box::new(Led(variant.1))),
+                );
+            });
+        });
+    }
+
+    #[test]
+    fn a_declaration_cuts_what_changed_and_leaves_what_did_not_as_a_fresh_one_would() {
+        const SHORT: &str = "Fits";
+        let steps = [
+            (WINDOW, (LONG, 0.0)),
+            // The window, then one text, then one padding, then both back.
+            (NARROW, (LONG, 0.0)),
+            (NARROW, (SHORT, 0.0)),
+            (NARROW, (SHORT, 30.0)),
+            (NARROW, (LONG, 30.0)),
+            (WIDE, (LONG, 30.0)),
+            (WIDE, (LONG, 0.0)),
+            (WINDOW, (LONG, 0.0)),
+            // Nothing changed.
+            (WINDOW, (LONG, 0.0)),
+        ];
+        let mut context = Context::new();
+        for (size, variant) in &steps {
+            labels(&mut context, *size, variant);
+            let mut fresh = Context::new();
+            labels(&mut fresh, *size, variant);
+            for key in ["first", "second", "third", "led"] {
+                assert_eq!(
+                    shown(&context, key),
+                    shown(&fresh, key),
+                    "{key} at {size:?} with {variant:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_is_cut_when_it_is_wider_than_its_room_by_more_than_a_hundredth() {
+        let bare = Style::default().padding(0.0);
+        let mut context = Context::new();
+        context.run(WIDE, &mut MonospaceMeasurer, |ui| {
+            ui.keyed("label", |ui| ui.label(Label::new(LONG).style(bare.clone())));
+        });
+        let width = context.nodes[&context.find(&["label"]).unwrap()]
+            .bounds
+            .width;
+        assert!(width > 100.0 && width < WIDE.width, "{width}");
+        // The room a line has, less than it needs by this much.
+        for (short_by, cut) in [
+            (-1.0, false),
+            (0.0, false),
+            (0.005, false),
+            (0.5, true),
+            (1.0, true),
+            (20.0, true),
+        ] {
+            let mut context = Context::new();
+            // Declared twice, so that the second finds the first's cut.
+            for _ in 0..2 {
+                context.run(WIDE, &mut MonospaceMeasurer, |ui| {
+                    let room = Style::default()
+                        .padding(0.0)
+                        .width(Length::Px(width - short_by));
+                    ui.keyed("label", |ui| ui.label(Label::new(LONG).style(room)));
+                });
+            }
+            let shown = shown(&context, "label");
+            assert_eq!(shown != LONG, cut, "short by {short_by}: {shown}");
+        }
     }
 
     /// A text that changes with no declaration.

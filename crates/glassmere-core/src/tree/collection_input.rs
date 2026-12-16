@@ -169,6 +169,8 @@ impl Context {
                 due.push(*id);
             }
         }
+        // The table's order is another in every run, and each sends a message.
+        due.sort_unstable_by_key(|id| id.0);
         due
     }
 

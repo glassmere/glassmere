@@ -880,7 +880,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                     WidgetKey::Site(..) => 0,
                 },
         );
-        let existing = self.context.child_of(self.parent, element);
+        let existing = self.context.child_of(self.parent, element, index);
         let context: &'a Context = self.context;
         let response = match existing {
             Some(id) => Response {
@@ -935,6 +935,20 @@ impl<'a, M: 'static> Ui<'a, M> {
         if let Some(element) = self.declared() {
             element.handler = Some(index);
             self.handlers.push(handler);
+        }
+    }
+
+    /// Says where in its parent the element just declared is and how large,
+    /// which the layout then does not work out: `rect` must be what the
+    /// layout would give it. Everything declared inside a placed element is
+    /// placed too, since the layout never reaches it, and none of it has a
+    /// `Style::layout_transition`, which eases from where the layout had it.
+    /// The layout gives what it is in no size for it, so that is an element
+    /// with a size of its own. An element laid out right to left goes by the
+    /// layout all the same.
+    pub(crate) fn place(&mut self, rect: glassmere_scene::Rect) {
+        if let Some(seq) = self.declared().map(|element| element.seq) {
+            self.context.place_element(seq, rect);
         }
     }
 
@@ -1199,7 +1213,9 @@ impl<'a, M: 'static> Ui<'a, M> {
         // for every level of nesting in a build that does not optimise.
         let mut element = Element::new(key, kind);
         element.style = style;
-        let parent = self.context.child_of(self.parent, &element);
+        let parent = self
+            .context
+            .child_of(self.parent, &element, self.elements.len());
         let mut child = self.scope(parent);
         content(&mut child);
         element.children = child.elements;
@@ -1271,7 +1287,9 @@ impl<'a, M: 'static> Ui<'a, M> {
         mut element: Element,
         content: impl FnOnce(&mut Ui<'_, M>),
     ) -> Response<'a> {
-        let parent = self.context.child_of(self.parent, &element);
+        let parent = self
+            .context
+            .child_of(self.parent, &element, self.elements.len());
         let mut child = self.scope(parent);
         content(&mut child);
         element.children = child.elements;

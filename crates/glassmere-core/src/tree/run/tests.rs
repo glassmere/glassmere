@@ -104,9 +104,18 @@ fn children_are_kept_removed_and_created_as_a_list_of_keys_says() {
                 "round {round}"
             );
             assert_eq!(
-                context.nodes[&context.root].children_by_key[&node.key],
-                now[at]
+                context.nodes[&context.root].child_by_key(&context.nodes, &node.key),
+                Some(&now[at])
             );
+            // Where it is declared is only where to look first.
+            let element = Element::new(node.key.clone(), node.kind);
+            for place in [at, at + 1, 0] {
+                assert_eq!(
+                    context.child_of(Some(context.root), &element, place),
+                    Some(now[at]),
+                    "round {round}"
+                );
+            }
             match declared.iter().position(|old| old == &next[at]) {
                 Some(old) => {
                     assert_eq!(now[at], ids[old], "{key} was made again in round {round}");
@@ -139,6 +148,54 @@ fn children_are_kept_removed_and_created_as_a_list_of_keys_says() {
         (declared, ids) = (next, now);
     }
     assert!(moved > 200 && moved < 599, "{moved}");
+}
+
+/// A node made after others were removed is laid out on the Taffy node one
+/// of them left, and where a node of a new context is.
+#[test]
+fn a_node_made_after_a_removal_is_laid_out_as_a_new_one_is() {
+    let style = Style::default();
+    let keys =
+        |keys: &[&str]| -> Declared { keys.iter().map(|key| ((*key).to_owned(), false)).collect() };
+    let bounds = |context: &Context| -> Vec<Rect> {
+        root_children(context)
+            .iter()
+            .map(|id| context.nodes[id].bounds)
+            .collect()
+    };
+    let mut context = Context::new();
+    declare(&mut context, &keys(&["a", "bb", "ccc"]), &style);
+    declare(&mut context, &keys(&["a"]), &style);
+    assert_eq!(context.declaration.layout_spare.len(), 2);
+    let after = keys(&["a", "dddd", "e", "ffffff"]);
+    declare(&mut context, &after, &style);
+    assert!(context.declaration.layout_spare.is_empty());
+    let mut fresh = Context::new();
+    declare(&mut fresh, &after, &style);
+    assert_eq!(bounds(&context), bounds(&fresh));
+    assert_eq!(
+        context.layout.total_node_count(),
+        fresh.layout.total_node_count()
+    );
+}
+
+/// No more Taffy nodes are kept than the limit; the rest are removed from the
+/// layout tree with their nodes.
+#[test]
+fn taffy_nodes_past_the_limit_of_kept_ones_are_removed() {
+    let style = Style::default();
+    let keys =
+        |count: usize| -> Declared { (0..count).map(|n| (alloc::format!("{n}"), false)).collect() };
+    let mut context = Context::new();
+    declare(&mut context, &keys(1100), &style);
+    declare(&mut context, &keys(1), &style);
+    assert_eq!(context.declaration.layout_spare.len(), 1024);
+    let mut fresh = Context::new();
+    declare(&mut fresh, &keys(1), &style);
+    assert_eq!(
+        context.layout.total_node_count(),
+        fresh.layout.total_node_count() + 1024
+    );
 }
 
 /// Which of the children with these `bounds` the ghosts the last frame
@@ -214,6 +271,42 @@ fn a_field_declared_again_leaves_its_strings_unless_the_value_is_long() {
     assert!(left(&mut context, &long).is_some_and(|room| room >= "short".len()));
     // The value replaced here is the long one.
     assert_eq!(left(&mut context, "short"), Some(0));
+}
+
+// A key that is let go of leaves its name for `Context::name` to write the
+// next one into, whether its node was declared again, and kept its own, or
+// was removed: as many as the declaration took, so none for a view that
+// takes none. A long name is the application's and is let go.
+#[test]
+fn a_key_that_is_let_go_of_leaves_its_name_unless_it_is_long() {
+    /// How many names the declaration of labels named `names` left: names
+    /// it took when `taken`, else its own.
+    fn left(context: &mut Context, names: &[&str], taken: bool) -> usize {
+        context.run(SIZE, &mut MonospaceMeasurer, |ui: &mut Ui<'_, ()>| {
+            for name in names {
+                if taken {
+                    let name = ui.context.name(name);
+                    ui.label_at(name, "", Style::default());
+                } else {
+                    ui.label_at(*name, "", Style::default());
+                }
+            }
+        });
+        context.declaration.name_spare.get_mut().len()
+    }
+    let long = "x".repeat(100);
+    let names = ["first", "second", long.as_str()];
+    let mut context = Context::new();
+    assert_eq!(left(&mut context, &names, false), 0);
+    assert_eq!(left(&mut context, &names, false), 0);
+    // The elements of nodes declared again leave theirs, but for the long.
+    assert_eq!(left(&mut context, &names, true), 2);
+    // One name was taken, so one of the three nodes removed leaves its own.
+    assert_eq!(left(&mut context, &["n"], true), 1);
+    let room = context.declaration.name_spare.get_mut()[0].as_ptr();
+    let name = context.name_of(format_args!("n{}", 1));
+    assert_eq!((name.as_str(), name.as_ptr()), ("n1", room));
+    assert_eq!(context.name("whole"), "whole");
 }
 
 // No builder gives a column a custom widget or a control, so these
@@ -299,4 +392,277 @@ fn a_removed_node_leaves_the_tables_kept_per_node_and_no_other_does() {
             "table {table}"
         );
     }
+}
+
+/// A long table whose every cell has an editor.
+struct Table(Vec<crate::GridColumn>);
+
+impl crate::ListModel for Table {
+    fn len(&self) -> usize {
+        5000
+    }
+    fn item_id(&self, index: usize) -> crate::ItemId {
+        crate::ItemId(index as u64)
+    }
+    fn index_of(&self, id: crate::ItemId) -> Option<usize> {
+        Some(id.0 as usize).filter(|index| *index < 5000)
+    }
+    fn label(&self, index: usize) -> String {
+        format!("row {index}")
+    }
+}
+
+impl crate::GridModel for Table {
+    fn columns(&self) -> &[crate::GridColumn] {
+        &self.0
+    }
+    fn cell(&self, row: usize, column: usize) -> String {
+        format!("r{row}c{column}")
+    }
+    fn sort(&mut self, _: usize, _: crate::SortDirection) -> bool {
+        false
+    }
+}
+
+/// Everything about where the nodes are and what is drawn.
+fn placement(context: &Context) -> Vec<String> {
+    let bits = |rect: Rect| [rect.x, rect.y, rect.width, rect.height].map(f32::to_bits);
+    let mut ids: Vec<NodeId> = context.nodes.keys().copied().collect();
+    ids.sort_unstable_by_key(|id| id.0);
+    let mut all: Vec<String> = ids
+        .iter()
+        .map(|id| {
+            let node = &context.nodes[id];
+            format!(
+                "{id:?} {:?} {:?} bounds {:?} clip {:?} layout {:?} scroll {:?} hidden {}",
+                node.key,
+                node.children,
+                bits(node.bounds),
+                bits(node.clip),
+                bits(node.layout_rect),
+                node.scroll,
+                node.hidden,
+            )
+        })
+        .collect();
+    all.push(format!("{:?} {:?}", context.focused(), context.hovered()));
+    all.push(format!("{:?}", context.scene()));
+    all
+}
+
+/// The rows of a grid are put where the widths of the columns say, without
+/// the layout. One context does that and the other asks the layout for every
+/// node, through whatever a table goes through: sizes, widths with
+/// fractions, frozen and hidden columns, both scrolls, low rows, a
+/// right-to-left grid and a cell being edited, each of which the layout
+/// takes back and gives up again. The grid is as wide as it is told, as its
+/// columns or as what is around it leaves, and what is around it is a row,
+/// a column or a scroll view, padded, limited or of a direction of its own.
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one random walk: its steps share the two contexts and the counts"
+)]
+fn the_cells_of_a_grid_are_placed_where_the_layout_puts_them() {
+    use crate::{CellEditor, Direction, Event, GridColumn, GridState, Key, Modifiers};
+    const COLUMNS: usize = 12;
+    let model = Table(
+        (0..COLUMNS)
+            .map(|column| GridColumn::new(format!("C{column}"), 90.0).editor(CellEditor::Text))
+            .collect(),
+    );
+    let mut grid = GridState::default();
+    let mut contexts = [Context::new(), Context::new()];
+    contexts[1].paint.reference_layout = true;
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    let (mut size, mut row_height) = (Size::new(700.0, 500.0), 24.0);
+    let mut direction = Direction::Ltr;
+    // What is around the grid, how wide the grid is, and whether it fills.
+    let (mut around, mut width, mut fill) = (0, 0, false);
+    // How many steps ended with rows placed, with an editor, and with both;
+    // with rows placed in a grid as wide as its columns, and with cells in
+    // one whose direction is not the window's.
+    let (mut placed, mut edited, mut both, mut hugging, mut turned) = (0, 0, 0, 0, 0);
+    for step in 0..700 {
+        let rows = contexts[0]
+            .nodes
+            .values()
+            .find(|node| node.key == WidgetKey::named("$rows"))
+            .map(|rows| rows.bounds);
+        let over = rows.map(|rows| Point {
+            x: rows.x + rows.width / 2.0,
+            y: rows.y + rows.height / 2.0,
+        });
+        let mut events = Vec::new();
+        match below(&mut state, 17) {
+            12 => around = below(&mut state, 7),
+            13 => width = below(&mut state, 7),
+            14 => fill = !fill,
+            0 => {
+                size = Size::new(
+                    200.0 + below(&mut state, 9000) as f32 / 7.0,
+                    200.0 + below(&mut state, 400) as f32,
+                );
+            }
+            1 => grid.columns.frozen = below(&mut state, 4),
+            2 | 3 => {
+                let width = 40.0 + below(&mut state, 2000) as f32 / 7.0;
+                grid.columns.set_width(below(&mut state, COLUMNS), width);
+            }
+            4 => {
+                grid.columns.hide(COLUMNS, below(&mut state, COLUMNS));
+            }
+            5 => grid.columns.show_all(),
+            6 | 7 => {
+                grid.rows.scroll_to(below(&mut state, 100_000) as f32 / 3.0);
+                // An edit whose row went out of view would stay open with
+                // nothing to leave it by, and keep the next from starting.
+                for context in &mut contexts {
+                    for grid in context.collections.grid_nodes.get_mut().values_mut() {
+                        grid.edit = None;
+                    }
+                }
+            }
+            8 => row_height = [8.0, 12.0, 24.0, 30.5][below(&mut state, 4)],
+            9 => {
+                direction = if below(&mut state, 4) == 0 {
+                    Direction::Rtl
+                } else {
+                    Direction::Ltr
+                };
+            }
+            10 => events.extend(over.into_iter().flat_map(|over| {
+                let across = below(&mut state, 600) as f32 - 300.0;
+                [Event::pointer_moved(over), Event::scroll(across, 0.0)]
+            })),
+            _ => {
+                // A row in view is selected and its current cell edited, or
+                // the edit is left.
+                let first = (grid.rows.scroll_offset() / row_height) as u64;
+                grid.rows.select(Some(crate::ItemId(first + 1)));
+                let key = if below(&mut state, 3) == 0 {
+                    Key::Escape
+                } else {
+                    Key::F2
+                };
+                events.extend(
+                    over.into_iter()
+                        .flat_map(|over| {
+                            [
+                                Event::pointer_moved(over),
+                                Event::pointer_down(),
+                                Event::pointer_up(),
+                            ]
+                        })
+                        .chain([
+                            Event::KeyDown {
+                                key,
+                                modifiers: Modifiers::default(),
+                                repeat: false,
+                            },
+                            Event::KeyUp(key),
+                        ]),
+                );
+            }
+        }
+        let options = crate::VirtualListOptions {
+            height: size.height - 40.0,
+            row_height,
+            style: match width {
+                0 => Style::default().width(Length::Px(size.width - 60.0)),
+                1 => Style::default(),
+                2 => Style {
+                    grow: 1.0,
+                    ..Style::default()
+                },
+                3 => Style::default().width(Length::Percent(0.7)),
+                4 => Style {
+                    max_width: Length::Px(300.0),
+                    ..Style::default()
+                },
+                5 => Style {
+                    direction: Some(Direction::Rtl),
+                    ..Style::default().width(Length::Percent(1.0))
+                },
+                _ => Style {
+                    padding: 5.0,
+                    ..Style::default()
+                },
+            },
+            fill,
+            ..crate::VirtualListOptions::default()
+        };
+        let outer = match around {
+            2 => Style {
+                direction: Some(Direction::Rtl),
+                ..Style::default().width(Length::Px(600.0))
+            },
+            3 => Style {
+                padding: 7.5,
+                ..Style::default().width(Length::Percent(0.9))
+            },
+            4 => Style::default().height(Length::Px(size.height - 10.0)),
+            5 => Style {
+                max_width: Length::Px(350.0),
+                ..Style::default()
+            },
+            6 => Style {
+                direction: Some(Direction::Ltr),
+                ..Style::default()
+            },
+            _ => Style::default(),
+        };
+        for context in &mut contexts {
+            context.set_direction(direction);
+            // The first declaration learns the width and shows the selected
+            // row, which the events and the declarations after it go by.
+            for frame in 0..3 {
+                context.run(size, &mut MonospaceMeasurer, |ui| {
+                    let grid = |ui: &mut Ui<'_, ()>| {
+                        ui.keyed("grid", |ui| {
+                            ui.data_grid(&model, &grid, options.clone(), |_| ());
+                        });
+                    };
+                    match around {
+                        1 | 2 | 5 => ui.row_at("around", outer.clone(), grid),
+                        4 => ui.scroll_at("around", outer.clone(), grid),
+                        _ => ui.container_at("around", outer.clone(), grid),
+                    }
+                });
+                for event in events.iter().filter(|_| frame == 0) {
+                    context.event(event.clone());
+                }
+            }
+        }
+        let [one, reference] = &contexts;
+        let (placed_at, laid_out_at) = (placement(one), placement(reference));
+        let differs = placed_at
+            .iter()
+            .zip(&laid_out_at)
+            .find(|(one, other)| one != other);
+        assert!(
+            differs.is_none() && placed_at.len() == laid_out_at.len(),
+            "step {step}, around {around}, width {width}, {direction:?}: {differs:?}"
+        );
+        assert!(reference.nodes.values().all(|node| !node.placed));
+        let has_placed = one.nodes.values().any(|node| node.placed);
+        let has_editor = one
+            .nodes
+            .values()
+            .any(|node| node.key == WidgetKey::named("$edit"));
+        let has_cells = one
+            .nodes
+            .values()
+            .any(|node| node.kind == Kind::Label && node.text.starts_with('r'));
+        placed += usize::from(has_placed);
+        edited += usize::from(has_editor);
+        both += usize::from(has_placed && has_editor);
+        hugging += usize::from(has_placed && has_cells && matches!(width, 1 | 2 | 4 | 6));
+        turned +=
+            usize::from(has_cells && direction == Direction::Ltr && (around == 2 || width == 5));
+    }
+    assert!(
+        placed > 100 && edited > 20 && both > 10 && hugging > 40 && turned > 20,
+        "{placed} {edited} {both} {hugging} {turned}"
+    );
 }

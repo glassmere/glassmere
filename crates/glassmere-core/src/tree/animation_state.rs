@@ -385,8 +385,16 @@ impl Context {
             return;
         };
         let Some(effect) = node.style.exit.as_deref().copied() else {
-            for child in node.children.clone() {
+            // By place and not over a copy of the list: a table drops
+            // hundreds of nodes in a frame, and none of them has an exit.
+            let mut place = 0;
+            while let Some(&child) = self
+                .nodes
+                .get(&id)
+                .and_then(|node| node.children.get(place))
+            {
                 self.capture_ghosts(child);
+                place += 1;
             }
             return;
         };

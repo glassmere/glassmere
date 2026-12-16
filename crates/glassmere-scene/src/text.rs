@@ -615,6 +615,16 @@ impl TextMeasurer for MonospaceMeasurer {
             };
             shift + count as f32 * advance
         };
+        // A line of ASCII that never wraps is as many cells as it has bytes:
+        // each is a grapheme of its own unless a line break is among them.
+        // Most labels are that, and segmenting one costs ten times this.
+        if per_line == usize::MAX
+            && text
+                .bytes()
+                .all(|byte| byte.is_ascii() && byte != b'\n' && byte != b'\r')
+        {
+            return Size::new(0.0_f32.max(extent(text.len())), line_height);
+        }
         let mut lines = 1_usize;
         let mut count = 0_usize;
         let mut max_x = 0.0_f32;
@@ -912,6 +922,7 @@ mod tests {
             "\n\r",
             "tab\tsep",
             "\u{7f}",
+            "nul\0 esc\u{1b}",
             "e\u{301}x",
             "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} ok",
             "\u{1f1fa}\u{1f1f8}\u{1f1e9}\u{1f1ea}",
