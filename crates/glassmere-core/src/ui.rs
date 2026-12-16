@@ -938,6 +938,17 @@ impl<'a, M: 'static> Ui<'a, M> {
         }
     }
 
+    /// Says where in its parent the element just declared is and how large,
+    /// which the layout then does not work out: `rect` must be what the
+    /// layout would give it. Everything declared inside a placed element is
+    /// placed too, since the layout never reaches it, and none of it has a
+    /// `Style::layout_transition`, which eases from where the layout had it.
+    pub(crate) fn place(&mut self, rect: glassmere_scene::Rect) {
+        if let Some(seq) = self.declared().map(|element| element.seq) {
+            self.context.place_element(seq, rect);
+        }
+    }
+
     /// Gives the element just declared the control that makes it what it is.
     #[track_caller]
     #[doc(hidden)]

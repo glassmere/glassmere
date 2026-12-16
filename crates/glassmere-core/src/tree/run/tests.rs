@@ -357,3 +357,202 @@ fn a_removed_node_leaves_the_tables_kept_per_node_and_no_other_does() {
         );
     }
 }
+
+/// A long table whose every cell has an editor.
+struct Table(Vec<crate::GridColumn>);
+
+impl crate::ListModel for Table {
+    fn len(&self) -> usize {
+        5000
+    }
+    fn item_id(&self, index: usize) -> crate::ItemId {
+        crate::ItemId(index as u64)
+    }
+    fn index_of(&self, id: crate::ItemId) -> Option<usize> {
+        Some(id.0 as usize).filter(|index| *index < 5000)
+    }
+    fn label(&self, index: usize) -> String {
+        format!("row {index}")
+    }
+}
+
+impl crate::GridModel for Table {
+    fn columns(&self) -> &[crate::GridColumn] {
+        &self.0
+    }
+    fn cell(&self, row: usize, column: usize) -> String {
+        format!("r{row}c{column}")
+    }
+    fn sort(&mut self, _: usize, _: crate::SortDirection) -> bool {
+        false
+    }
+}
+
+/// Everything about where the nodes are and what is drawn.
+fn placement(context: &Context) -> Vec<String> {
+    let bits = |rect: Rect| [rect.x, rect.y, rect.width, rect.height].map(f32::to_bits);
+    let mut ids: Vec<NodeId> = context.nodes.keys().copied().collect();
+    ids.sort_unstable_by_key(|id| id.0);
+    let mut all: Vec<String> = ids
+        .iter()
+        .map(|id| {
+            let node = &context.nodes[id];
+            format!(
+                "{id:?} {:?} {:?} bounds {:?} clip {:?} layout {:?} scroll {:?} hidden {}",
+                node.key,
+                node.children,
+                bits(node.bounds),
+                bits(node.clip),
+                bits(node.layout_rect),
+                node.scroll,
+                node.hidden,
+            )
+        })
+        .collect();
+    all.push(format!("{:?} {:?}", context.focused(), context.hovered()));
+    all.push(format!("{:?}", context.scene()));
+    all
+}
+
+/// The rows of a grid are put where the widths of the columns say, without
+/// the layout. One context does that and the other asks the layout for every
+/// node, through whatever a table goes through: sizes, widths with
+/// fractions, frozen and hidden columns, both scrolls, low rows, a
+/// right-to-left grid and a cell being edited, each of which the layout
+/// takes back and gives up again.
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one random walk: its steps share the two contexts and the counts"
+)]
+fn the_cells_of_a_grid_are_placed_where_the_layout_puts_them() {
+    use crate::{CellEditor, Direction, Event, GridColumn, GridState, Key, Modifiers};
+    const COLUMNS: usize = 12;
+    let model = Table(
+        (0..COLUMNS)
+            .map(|column| GridColumn::new(format!("C{column}"), 90.0).editor(CellEditor::Text))
+            .collect(),
+    );
+    let mut grid = GridState::default();
+    let mut contexts = [Context::new(), Context::new()];
+    contexts[1].paint.reference_layout = true;
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    let (mut size, mut row_height) = (Size::new(700.0, 500.0), 24.0);
+    let mut direction = Direction::Ltr;
+    // How many steps ended with rows placed, with an editor, and with both.
+    let (mut placed, mut edited, mut both) = (0, 0, 0);
+    for step in 0..400 {
+        let rows = contexts[0]
+            .find(&["grid", "$rows"])
+            .map(|rows| contexts[0].nodes[&rows].bounds);
+        let over = rows.map(|rows| Point {
+            x: rows.x + rows.width / 2.0,
+            y: rows.y + rows.height / 2.0,
+        });
+        let mut events = Vec::new();
+        match below(&mut state, 12) {
+            0 => {
+                size = Size::new(
+                    200.0 + below(&mut state, 9000) as f32 / 7.0,
+                    200.0 + below(&mut state, 400) as f32,
+                );
+            }
+            1 => grid.columns.frozen = below(&mut state, 4),
+            2 | 3 => {
+                let width = 40.0 + below(&mut state, 2000) as f32 / 7.0;
+                grid.columns.set_width(below(&mut state, COLUMNS), width);
+            }
+            4 => {
+                grid.columns.hide(COLUMNS, below(&mut state, COLUMNS));
+            }
+            5 => grid.columns.show_all(),
+            6 | 7 => {
+                grid.rows.scroll_to(below(&mut state, 100_000) as f32 / 3.0);
+                // An edit whose row went out of view would stay open with
+                // nothing to leave it by, and keep the next from starting.
+                for context in &mut contexts {
+                    for grid in context.collections.grid_nodes.get_mut().values_mut() {
+                        grid.edit = None;
+                    }
+                }
+            }
+            8 => row_height = [8.0, 12.0, 24.0, 30.5][below(&mut state, 4)],
+            9 => {
+                direction = if below(&mut state, 4) == 0 {
+                    Direction::Rtl
+                } else {
+                    Direction::Ltr
+                };
+            }
+            10 => events.extend(over.into_iter().flat_map(|over| {
+                let across = below(&mut state, 600) as f32 - 300.0;
+                [Event::pointer_moved(over), Event::scroll(across, 0.0)]
+            })),
+            _ => {
+                // A row in view is selected and its current cell edited, or
+                // the edit is left.
+                let first = (grid.rows.scroll_offset() / row_height) as u64;
+                grid.rows.select(Some(crate::ItemId(first + 1)));
+                let key = if below(&mut state, 3) == 0 {
+                    Key::Escape
+                } else {
+                    Key::F2
+                };
+                events.extend(
+                    over.into_iter()
+                        .flat_map(|over| {
+                            [
+                                Event::pointer_moved(over),
+                                Event::pointer_down(),
+                                Event::pointer_up(),
+                            ]
+                        })
+                        .chain([
+                            Event::KeyDown {
+                                key,
+                                modifiers: Modifiers::default(),
+                                repeat: false,
+                            },
+                            Event::KeyUp(key),
+                        ]),
+                );
+            }
+        }
+        let options = crate::VirtualListOptions {
+            height: size.height - 40.0,
+            row_height,
+            style: Style::default().width(Length::Px(size.width - 60.0)),
+            ..crate::VirtualListOptions::default()
+        };
+        for context in &mut contexts {
+            context.set_direction(direction);
+            // The first declaration learns the width and shows the selected
+            // row, which the events and the declarations after it go by.
+            for frame in 0..3 {
+                context.run(size, &mut MonospaceMeasurer, |ui| {
+                    ui.keyed("grid", |ui| {
+                        ui.data_grid(&model, &grid, options.clone(), |_| ());
+                    });
+                });
+                for event in events.iter().filter(|_| frame == 0) {
+                    context.event(event.clone());
+                }
+            }
+        }
+        let [one, reference] = &contexts;
+        assert_eq!(placement(one), placement(reference), "step {step}");
+        assert!(reference.nodes.values().all(|node| !node.placed));
+        let has_placed = one.nodes.values().any(|node| node.placed);
+        let has_editor = one
+            .nodes
+            .values()
+            .any(|node| node.key == WidgetKey::named("$edit"));
+        placed += usize::from(has_placed);
+        edited += usize::from(has_editor);
+        both += usize::from(has_placed && has_editor);
+    }
+    assert!(
+        placed > 100 && edited > 20 && both > 10,
+        "{placed} {edited} {both}"
+    );
+}

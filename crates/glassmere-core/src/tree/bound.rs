@@ -15,6 +15,25 @@ pub(super) struct Bound {
 }
 
 impl Declaration {
+    /// Where in its parent element `seq` was declared to be, if it was
+    /// declared with its place: see `Ui::place`.
+    #[inline]
+    pub(super) fn place_of(&mut self, seq: u32) -> Option<Rect> {
+        self.placed.get_mut().get(seq as usize).copied().flatten()
+    }
+
+    /// Whether a child of `parent` began or stopped being placed, which is
+    /// then forgotten.
+    #[inline]
+    pub(super) fn replaced_under(&mut self, parent: NodeId) -> bool {
+        let mut replaced = false;
+        while self.replaced.last() == Some(&parent) {
+            self.replaced.pop();
+            replaced = true;
+        }
+        replaced
+    }
+
     /// Gives `node`, declared as element `seq`, the text source it was
     /// declared with, or takes the one it had if it was declared without.
     /// Only a declaration does this.

@@ -117,6 +117,7 @@ impl Context {
         self.declaration.drop_spares();
         self.reconcile(self.root, elements, measurer);
         self.declaration.observed_new.borrow_mut().clear();
+        self.declaration.placed.get_mut().clear();
         self.declaration.bound_new.borrow_mut().clear();
         self.refresh_bound(measurer);
         self.stats.skipped = self.declaration.skipped.get();
@@ -141,6 +142,7 @@ impl Context {
         // was resolved into messages already.
         self.dispatch.queued.clear();
         self.declaration.observed_new.borrow_mut().clear();
+        self.declaration.placed.get_mut().clear();
         self.declaration.bound_new.borrow_mut().clear();
         self.redeclare.view_stale = false;
         self.redeclare.view_stale_handled = false;
@@ -630,7 +632,11 @@ impl Context {
         }
         // With no new list made, the children are those there were, less
         // any that followed.
-        if children.is_some() || total != old_children.len() {
+        // A child that stays began or stopped being placed, which changes
+        // the children the layout has here. Whatever a child's own children
+        // noted is gone by now, so what is on top is about this node.
+        let replaced = self.declaration.replaced_under(parent);
+        if children.is_some() || total != old_children.len() || replaced {
             let children = children.unwrap_or_else(|| old_children[..total].to_vec());
             self.adopt_children(parent, children);
         }
@@ -766,6 +772,10 @@ impl Context {
     /// noting what changed. Returns the element's children. The kind, style
     /// and editor are changed only here and in `create_node`, and only by a
     /// declaration: see `Preparing::valid`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one pass over what a declared-again node can change"
+    )]
     fn update_node(
         &mut self,
         id: NodeId,
@@ -777,6 +787,26 @@ impl Context {
             self.compare_and_remeasure(id, element, &resolved, measurer);
         let node = live_mut(&mut self.nodes, id);
         self.declaration.attach_bound(id, node, element.seq);
+        let placed = self.declaration.place_of(element.seq);
+        // A placed node has no layout style, so one that is placed no longer
+        // is given its own below.
+        let unplaced = node.placed && placed.is_none();
+        // Nearly every node is not placed and was not.
+        if node.placed != placed.is_some() {
+            node.placed = placed.is_some();
+            // Its parent's reconcile gives the layout other children.
+            if let Some(parent) = node.parent {
+                self.declaration.replaced.push(parent);
+            }
+            self.paint.geometry_dirty = true;
+        }
+        if let Some(rect) = placed
+            && node.layout_rect != rect
+        {
+            node.layout_rect = rect;
+            // Where it is is read by the bounds walk.
+            self.paint.geometry_dirty = true;
+        }
         // The layout style comes from the style, the kind, the direction
         // and, for a text leaf that anchors an overlay, its measured size.
         // With none of those changed it is the one the layout already has.
@@ -784,7 +814,12 @@ impl Context {
         let anchors = (!element.children.is_empty() || !node.children.is_empty()) && text_leaf;
         // A text that gains or loses a line break is held to its box or not.
         let lines_changed = node.update_one_line(&element.text) && text_leaf;
-        if !style_same || anchors || lines_changed || node.resolved.direction != resolved.direction
+        if placed.is_none()
+            && (!style_same
+                || anchors
+                || lines_changed
+                || unplaced
+                || node.resolved.direction != resolved.direction)
         {
             let mut layout_style = layout_style(
                 &element.style,
@@ -1022,7 +1057,12 @@ impl Context {
         resolved: ResolvedText,
         measurer: &mut impl TextMeasurer,
     ) -> (NodeId, Vec<Element>) {
-        let layout_id = self.new_leaf(element, &resolved, measurer);
+        let placed = self.declaration.place_of(element.seq);
+        debug_assert!(
+            placed.is_some() || !self.nodes[&parent].placed,
+            "what is inside a placed element is placed"
+        );
+        let layout_id = self.new_leaf(element, &resolved, placed.is_some(), measurer);
         let id = NodeId(self.next_id);
         self.next_id = self
             .next_id
@@ -1051,6 +1091,10 @@ impl Context {
             resolved,
         );
         node.anim = animation_state::NodeAnim::entering(node.style.enter.as_deref().copied());
+        if let Some(rect) = placed {
+            node.placed = true;
+            node.layout_rect = rect;
+        }
         node.observed.set(
             element.seq != 0
                 && self
@@ -1103,11 +1147,14 @@ impl Context {
         (id, core::mem::take(&mut element.children))
     }
 
-    /// A leaf in the layout for a new node, measured as its element says.
+    /// A leaf in the layout for a new node, measured as its element says. A
+    /// `placed` node's is outside the layout and only holds what it measured,
+    /// with whatever style it had.
     fn new_leaf(
         &mut self,
         element: &Element,
         resolved: &ResolvedText,
+        placed: bool,
         measurer: &mut impl TextMeasurer,
     ) -> taffy::NodeId {
         let measured = if let Some(widget) = &element.custom {
@@ -1118,6 +1165,18 @@ impl Context {
         } else {
             Measurement::image(element).unwrap_or(Measurement::fixed(Size::default()))
         };
+        if placed {
+            if let Some(id) = self.declaration.layout_spare.pop() {
+                self.layout
+                    .set_node_context(id, Some(measured))
+                    .expect(TAFFY_NODE);
+                return id;
+            }
+            return self
+                .layout
+                .new_leaf_with_context(taffy::Style::DEFAULT, measured)
+                .expect("Taffy adds a leaf without failing");
+        }
         let mut leaf_style = layout_style(
             &element.style,
             element.kind,
@@ -1165,12 +1224,27 @@ impl Context {
     /// Only a declaration does this: see `Preparing::valid`.
     fn adopt_children(&mut self, parent: NodeId, children: Vec<NodeId>) {
         self.paint.clips_valid = false;
+        // The layout has the children it places: none of a placed node, and
+        // otherwise those that are not placed.
         let mut layout_children = core::mem::take(&mut self.declaration.layout_ids);
         layout_children.clear();
-        layout_children.extend(children.iter().map(|id| self.nodes[id].layout_id));
-        self.layout
-            .set_children(self.nodes[&parent].layout_id, &layout_children)
-            .expect(TAFFY_NODE);
+        let node = &self.nodes[&parent];
+        if !node.placed {
+            layout_children.extend(
+                children
+                    .iter()
+                    .map(|id| &self.nodes[id])
+                    .filter(|child| !child.placed)
+                    .map(|child| child.layout_id),
+            );
+        }
+        if !layout_children.is_empty()
+            || taffy::TraversePartialTree::child_count(&self.layout, node.layout_id) > 0
+        {
+            self.layout
+                .set_children(node.layout_id, &layout_children)
+                .expect(TAFFY_NODE);
+        }
         self.declaration.layout_ids = layout_children;
         let node = live_mut(&mut self.nodes, parent);
         node.children = children;

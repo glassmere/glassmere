@@ -162,28 +162,54 @@ type SpreadCell<'c, Msg> = dyn FnMut(&mut Ui<'_, Msg>, usize, usize, f32) + 'c;
 
 /// One line of a grid: the frozen cells, then the window onto the scrolling
 /// ones. The header, the filter row and every body row use it, so they line up.
+/// A `placed` line, whose cells are each one element as wide as its column
+/// and as tall as the line, is put where the layout would put it without
+/// asking the layout: a jump in a long table makes hundreds of such cells.
 pub(super) fn spread<Msg: 'static>(
     ui: &mut Ui<'_, Msg>,
     key: &str,
     height: f32,
     plan: &ColumnPlan,
+    placed: bool,
     cell: &mut SpreadCell<'_, Msg>,
 ) {
     let line = Style::default().height(Length::Px(height)).gap(0.0);
+    // The box of what was just declared, `width` wide from `x`.
+    let place = |ui: &mut Ui<'_, Msg>, x: f32, width: f32| {
+        if placed {
+            ui.place(glassmere_scene::Rect {
+                x,
+                y: 0.0,
+                width,
+                height,
+            });
+        }
+    };
+    // Each sum adds the widths in the order the layout does.
+    let mut end = 0.0;
     ui.row_at(key, line.clone(), |ui| {
         for &(position, column, width) in &plan.frozen {
             cell(ui, position, column, width);
+            place(ui, end, width);
+            end += width;
         }
         ui.container_at(
             "$scrolling",
             line.clone().width(Length::Px(plan.view)),
             |ui| {
+                let mut end = 0.0;
                 ui.row_at("$strip", line.clone().offset(plan.strip_x, 0.0), |ui| {
                     for &(position, column, width) in &plan.realized {
                         cell(ui, position, column, width);
+                        place(ui, end, width);
+                        end += width;
                     }
                 });
+                place(ui, 0.0 + plan.strip_x, end);
             },
         );
+        place(ui, end, plan.view);
+        end += plan.view;
     });
+    place(ui, 0.0, end);
 }

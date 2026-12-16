@@ -260,6 +260,10 @@ struct PaintState {
     /// Whether the bounds walk is the plain one the tests compare it with.
     #[cfg(test)]
     reference_walk: bool,
+    /// Whether the layout places every node, as the tests compare `Ui::place`
+    /// with.
+    #[cfg(test)]
+    reference_layout: bool,
     /// Whether every clip was cut from its parent's by the last
     /// `refresh_bounds` and no node has been given another parent since.
     clips_valid: bool,
@@ -281,6 +285,8 @@ impl Default for PaintState {
             has_unclipped: false,
             #[cfg(test)]
             reference_walk: false,
+            #[cfg(test)]
+            reference_layout: false,
             clips_valid: false,
         }
     }
@@ -368,6 +374,12 @@ struct Declaration {
     key_spare: core::cell::RefCell<Vec<crate::ui::KeyIndex>>,
     /// Elements whose hover or focus the view read before their node existed.
     observed_new: core::cell::RefCell<Vec<u32>>,
+    /// Where in its parent each element is that was declared with its place,
+    /// by which element of the declaration it is: see `Ui::place`.
+    placed: core::cell::RefCell<Vec<Option<Rect>>>,
+    /// The parent of each node that began or stopped being placed, until
+    /// that parent's reconcile ends.
+    replaced: Vec<NodeId>,
     /// Elements declared with a text source this frame, with the version of
     /// it they were declared at, in the order they were declared.
     bound_new: core::cell::RefCell<Vec<DeclaredBound>>,

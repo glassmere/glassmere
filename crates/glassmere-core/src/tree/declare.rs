@@ -191,6 +191,20 @@ impl Context {
         count as u32
     }
 
+    /// Element `seq` of the declaration is at `rect` in its parent.
+    pub(crate) fn place_element(&self, seq: u32, rect: Rect) {
+        #[cfg(test)]
+        if self.paint.reference_layout {
+            return;
+        }
+        let mut placed = self.declaration.placed.borrow_mut();
+        let at = seq as usize;
+        if placed.len() <= at {
+            placed.resize(at + 1, None);
+        }
+        placed[at] = Some(rect);
+    }
+
     /// The view read this node's hover or focus.
     pub(crate) fn observe_node(&self, id: NodeId) {
         if let Some(node) = self.nodes.get(&id) {
