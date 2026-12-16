@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A data grid with `Auto` or `grow` width shows its columns again after it had no rows; it stayed empty for good.
 - Where focus returns when several dock panels with popovers leave a layout at once is the same every run; it was random, and focus was sometimes lost. Grid filters whose delays pass together and the contacts of a touch screen are handled in the order of their ids too.
 - Focus is no longer lost when several popovers or dialogs go at once and the first of them would return it into another; it goes to the next one's target. Animated images that change frame together are repainted in the same order every run.
 - On Windows the first window honours the show command its launcher passes: a shortcut set to run minimized or maximized, `start /min`, or a launcher asking for `SW_SHOWNOACTIVATE` opens it minimized, maximized or without taking the foreground. The host used to show every window activated. `glassmere_win32::startup_show_command` reads the command.
