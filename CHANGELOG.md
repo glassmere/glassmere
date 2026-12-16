@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Where focus returns when several dock panels with popovers leave a layout at once is the same every run; it was random, and focus was sometimes lost. Grid filters whose delays pass together and the contacts of a touch screen are handled in the order of their ids too.
 - On Windows the first window honours the show command its launcher passes: a shortcut set to run minimized or maximized, `start /min`, or a launcher asking for `SW_SHOWNOACTIVATE` opens it minimized, maximized or without taking the foreground. The host used to show every window activated. `glassmere_win32::startup_show_command` reads the command.
 - Switching `Style::unclipped` on its own updates clips and hit testing in the same frame, not at the next layout.
 - A window drawn by the CPU renderer asks for its next animation frame one refresh interval after the last one started, not at once. On Windows, macOS and X11 presenting a CPU frame does not wait for the display, so an animating window redrew in a loop at about 75 % of a core.

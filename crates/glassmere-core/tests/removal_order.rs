@@ -1,8 +1,12 @@
 //! Children a frame no longer declares are removed in the order they had,
 //! whatever order the tables that find them hold them in, so what the
 //! removals leave, the ghosts of their exit effects and the damage, is the
-//! same in every context.
-use glassmere_core::{Context, Effect, Label, MonospaceMeasurer, Style, Ui};
+//! same in every context. So is where focus returns to when dock panels that
+//! hold popovers go together.
+use glassmere_core::{
+    Context, DockLayout, DockNode, DockOptions, DockPanel, Effect, Event, Key, Label, Modifiers,
+    MonospaceMeasurer, PopoverOptions, Style, Ui,
+};
 use glassmere_scene::{Primitive, Rect, Size};
 use std::time::Duration;
 
@@ -82,4 +86,60 @@ fn ghosts_and_damage_follow_the_old_order_of_the_children_in_every_context() {
     assert_eq!(first.gone, second.gone);
     assert_eq!(first.damage, second.damage);
     assert!(first.damage.len() > 1);
+}
+
+/// A button, and a dock of two panels that each anchor a popover.
+fn docked(context: &mut Context, shown: bool, open: [bool; 2]) {
+    let layout = DockLayout {
+        root: shown.then(|| DockNode::row(0.5, DockNode::tabs(["a"]), DockNode::tabs(["b"]))),
+        ..DockLayout::default()
+    };
+    context.run(ROOT, &mut MonospaceMeasurer, |ui: &mut Ui<'_>| {
+        ui.keyed("outside", |ui| ui.button("Outside"));
+        ui.keyed("dock", |ui| {
+            ui.dock(
+                &layout,
+                &[DockPanel::new("a", "A"), DockPanel::new("b", "B")],
+                DockOptions::default(),
+                |_| (),
+                |ui, id| {
+                    ui.keyed("anchor", |ui| ui.button("Anchor"));
+                    let open = open[usize::from(id == "b")];
+                    ui.keyed("pop", |ui| {
+                        ui.popover(
+                            open,
+                            PopoverOptions::default(),
+                            |_| (),
+                            |ui| {
+                                ui.button("Inside");
+                            },
+                        );
+                    });
+                },
+            );
+        });
+    });
+}
+
+#[test]
+fn focus_returns_to_the_same_place_when_two_panels_with_popovers_go() {
+    // Each context seeds its tables anew, so an order taken from one shows up.
+    for _ in 0..32 {
+        let mut context = Context::new();
+        docked(&mut context, true, [false, false]);
+        context.event(Event::KeyDown {
+            key: Key::Tab,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+        let outside = context.find(&["outside"]);
+        assert_eq!(context.focused(), outside);
+        // The first popover returns focus to the button, the second to the
+        // first, which goes with it.
+        docked(&mut context, true, [true, false]);
+        docked(&mut context, true, [true, true]);
+        assert_ne!(context.focused(), outside);
+        docked(&mut context, false, [true, true]);
+        assert_eq!(context.focused(), outside);
+    }
 }
