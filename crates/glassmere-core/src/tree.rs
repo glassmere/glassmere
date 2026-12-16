@@ -379,8 +379,10 @@ struct Declaration {
     dock: core::cell::Cell<Option<NodeId>>,
     /// The node of each panel's content, by dock and panel id. The content
     /// of a panel whose tab is not selected stays here, parked: its nodes
-    /// have no parent and the tree does not reach them.
-    panels: HashMap<NodeId, HashMap<String, NodeId>>,
+    /// have no parent and the tree does not reach them. Ordered by id, so
+    /// that panels that go in one frame are removed in the same order in
+    /// every run: which scope is removed first decides where focus returns.
+    panels: HashMap<NodeId, alloc::collections::BTreeMap<String, NodeId>>,
 }
 
 /// What nodes send: the handler slab of the application, and what has reached
@@ -481,7 +483,8 @@ struct TouchState {
     /// A contact has just touched down: its press leaves the text being
     /// composed alone, since it may yet pan.
     may_pan: bool,
-    touches: HashMap<u64, touch_input::Touch>,
+    /// Ordered by id, so that what is done for each is done in one order.
+    touches: alloc::collections::BTreeMap<u64, touch_input::Touch>,
     /// When and where the last tap ended, for telling a double tap.
     last_tap: Option<(Duration, Point)>,
     fling: Option<touch_input::Fling>,
@@ -626,8 +629,10 @@ struct AnimationState {
     animating_nodes: Vec<NodeId>,
     ghosts: Vec<animation_state::Ghost>,
     progress_memo: Option<animation_state::ProgressMemo>,
-    /// Animated images being shown, by the node that shows them.
-    image_plays: HashMap<NodeId, image::Play>,
+    /// Animated images being shown, by the node that shows them. They are
+    /// repainted in the order of the table, so it is one that is the same in
+    /// every run.
+    image_plays: crate::collections::FastMap<NodeId, image::Play>,
 }
 
 /// What the grids and lists of the message form keep between declarations.

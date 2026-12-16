@@ -143,6 +143,16 @@ fn offset(context: &Context) -> f32 {
 }
 
 #[test]
+fn contacts_are_listed_in_the_order_of_their_ids() {
+    let mut context = Context::new();
+    for id in (1..=16).rev() {
+        touch(&mut context, id, TouchPhase::Started, at(1.0, 1.0));
+    }
+    let ids: Vec<u64> = context.touches().map(|contact| contact.0).collect();
+    assert_eq!(ids, (1..=16).collect::<Vec<_>>());
+}
+
+#[test]
 fn a_tap_activates_and_leaves_no_hover_behind() {
     let mut driven = Driven::new(ROOT, Page::default(), page);
     let button = center(&driven.context, &["top", "tap"]);
