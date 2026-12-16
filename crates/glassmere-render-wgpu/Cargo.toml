@@ -15,10 +15,19 @@ categories = ["rendering", "gui"]
 [dependencies]
 glassmere-scene = { workspace = true, features = ["std"] }
 glassmere-text.workspace = true
-wgpu.workspace = true
+wgpu = { workspace = true, features = ["std", "parking_lot", "wgsl"] }
 glyphon.workspace = true
 bytemuck.workspace = true
 lyon_tessellation = "1.0.22"
+
+# The graphics APIs compiled in. Windows has no Vulkan: Direct3D 12 runs on the
+# hardware Vulkan would, and Vulkan adds 0.7 MB to a program. An application
+# that wants it depends on wgpu with the "vulkan" feature.
+[target.'cfg(windows)'.dependencies]
+wgpu = { workspace = true, features = ["dx12", "gles"] }
+
+[target.'cfg(not(windows))'.dependencies]
+wgpu = { workspace = true, features = ["default"] }
 
 [dev-dependencies]
 pollster.workspace = true

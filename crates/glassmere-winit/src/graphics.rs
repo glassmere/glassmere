@@ -28,7 +28,8 @@ pub enum GraphicsBackend {
     Auto,
     /// Direct3D 12 only. Compiled in on Windows.
     Direct3D12,
-    /// Vulkan only.
+    /// Vulkan only. Not compiled in on Windows, unless the application depends
+    /// on `wgpu` with its `vulkan` feature.
     Vulkan,
     /// Metal only. Compiled in on Apple platforms.
     Metal,

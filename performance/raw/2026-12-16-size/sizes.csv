@@ -16,3 +16,7 @@ b01555b2,linux,desktop,dist,13378584
 b01555b2,linux,default,release,32997752
 b01555b2,linux,default,release-stripped,26169968
 b01555b2,linux,default,dist,17102776
+e7b0b222+no-vulkan,windows,desktop,release,13675008
+e7b0b222+no-vulkan,windows,desktop,dist,9268224
+e7b0b222+no-vulkan,windows,default,release,18266624
+e7b0b222+no-vulkan,windows,default,dist,13034496

@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true)] [string]$Executable,
-    [ValidateSet('auto', 'vulkan', 'dx12', 'gl')]
+    [ValidateSet('auto', 'dx12', 'gl')]
     [string]$Backend = 'auto',
     [switch]$TraceStages,
     [switch]$Stress,
