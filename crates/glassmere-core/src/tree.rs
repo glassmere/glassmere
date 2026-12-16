@@ -264,6 +264,12 @@ struct PaintState {
     /// with.
     #[cfg(test)]
     reference_layout: bool,
+    /// Whether the node being painted is in a row of a list, tree or grid.
+    in_row: bool,
+    /// Whether every node is painted where it is, which the tests compare
+    /// painting from a node's corner with.
+    #[cfg(test)]
+    in_place: bool,
     /// Whether every clip was cut from its parent's by the last
     /// `refresh_bounds` and no node has been given another parent since.
     clips_valid: bool,
@@ -287,6 +293,9 @@ impl Default for PaintState {
             reference_walk: false,
             #[cfg(test)]
             reference_layout: false,
+            in_row: false,
+            #[cfg(test)]
+            in_place: false,
             clips_valid: false,
         }
     }
@@ -391,6 +400,14 @@ struct Declaration {
     /// Elements declared with a text source this frame, with the version of
     /// it they were declared at, in the order they were declared.
     bound_new: core::cell::RefCell<Vec<DeclaredBound>>,
+    /// The rows declared with a hash of what they read, by sequence number,
+    /// in the order they were declared.
+    rows_new: core::cell::RefCell<Vec<(u32, u64)>>,
+    /// For each collection row whose model gave it a revision: the hash of
+    /// everything its last declaration read, which the next one compares its
+    /// own with to leave the row as it is. Here and not in the node, which
+    /// every widget has.
+    row_hashes: crate::collections::FastMap<NodeId, u64>,
     /// The nodes that follow a text source.
     bound_nodes: Vec<NodeId>,
     /// The dock being declared or reconciled, whose panels are found by id
@@ -699,6 +716,9 @@ struct Redeclare {
     /// offset only the kernel uses, and anything else, which the view reads.
     wheel_moved_plain: bool,
     wheel_moved_other: bool,
+    /// How many times a new theme or language had everything repainted: a
+    /// grid's header is kept by it, besides what the grid gives it.
+    looks: u64,
 }
 
 impl Default for Redeclare {
@@ -712,6 +732,7 @@ impl Default for Redeclare {
             last_viewports: Vec::new(),
             wheel_moved_plain: false,
             wheel_moved_other: false,
+            looks: 0,
         }
     }
 }

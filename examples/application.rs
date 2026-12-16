@@ -106,6 +106,11 @@ impl ListModel for Tickets {
     fn row_heights(&self) -> Option<&RowHeights> {
         Some(&self.heights)
     }
+    // What a ticket shows follows from its number alone, so the grid keeps
+    // the rows it has while they stay on screen.
+    fn row_revision(&self, _index: usize) -> Option<u64> {
+        Some(0)
+    }
 }
 
 impl GridModel for Tickets {

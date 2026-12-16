@@ -19,6 +19,12 @@ pub(super) struct PaintChunk {
     /// `primitives`, `split` or `children` of a chunk would have to set this
     /// back to `(0, 0)`.
     pub(super) placed: core::cell::Cell<(u64, usize)>,
+    /// Where the corner of the node is, for a chunk whose `primitives` were
+    /// painted as if it were at the origin (`Context::paints_from_corner`):
+    /// they are moved by this as they are put into the scene, so the chunk
+    /// stands when its node only moves. `None` for a chunk painted where its
+    /// node is. The chunks under it each have their own.
+    pub(super) corner: core::cell::Cell<Option<Point>>,
 }
 
 impl PaintChunk {
@@ -26,6 +32,7 @@ impl PaintChunk {
         primitives: Vec<Primitive>,
         split: usize,
         children: Vec<Rc<PaintChunk>>,
+        corner: Option<Point>,
     ) -> Self {
         debug_assert!(split <= primitives.len());
         let total = primitives.len() + children.iter().map(|child| child.total).sum::<usize>();
@@ -35,7 +42,15 @@ impl PaintChunk {
             children,
             total,
             placed: core::cell::Cell::new((0, 0)),
+            corner: core::cell::Cell::new(corner),
         }
+    }
+
+    /// Moves a chunk painted from its node's corner to where the corner is
+    /// now. The scene no longer holds it as it was placed.
+    pub(super) fn carry(&self, corner: Point) {
+        self.corner.set(Some(corner));
+        self.placed.set((0, 0));
     }
 
     /// Takes what a chunk that is to be written over has room for: its
@@ -83,11 +98,20 @@ impl PaintChunk {
 
     pub(super) fn append_to(&self, output: &mut Vec<Primitive>) {
         let (before, after) = self.primitives.split_at(self.split);
+        let by = self.corner.get();
+        let from = output.len();
         output.extend_from_slice(before);
+        if let Some(by) = by {
+            shift(&mut output[from..], by);
+        }
         for child in &self.children {
             child.append_to(output);
         }
+        let from = output.len();
         output.extend_from_slice(after);
+        if let Some(by) = by {
+            shift(&mut output[from..], by);
+        }
     }
 
     /// Writes what `append_to` would append into `output` from the index
@@ -116,6 +140,10 @@ impl PaintChunk {
         }
         place_slice(after, output, at);
         debug_assert_eq!(*at, end);
+        if let Some(by) = self.corner.get() {
+            shift(&mut output[here..here + before.len()], by);
+            shift(&mut output[end - after.len()..end], by);
+        }
     }
 
     /// Checks that `scene` holds what `append_to` appends from the index
@@ -123,11 +151,12 @@ impl PaintChunk {
     #[cfg(debug_assertions)]
     pub(super) fn assert_placed(&self, scene: &[Primitive], from: usize) -> usize {
         let (before, after) = self.primitives.split_at(self.split);
-        let mut at = assert_primitives(scene, before, from);
+        let by = self.corner.get();
+        let mut at = assert_primitives(scene, before, from, by);
         for child in &self.children {
             at = child.assert_placed(scene, at);
         }
-        assert_primitives(scene, after, at)
+        assert_primitives(scene, after, at, by)
     }
 }
 
@@ -144,6 +173,22 @@ pub(super) fn place_slice(source: &[Primitive], output: &mut Vec<Primitive>, at:
         output.extend_from_slice(rest);
     }
     *at += source.len();
+}
+
+/// Moves `slots`, just written from a chunk painted from its node's corner,
+/// to where the corner is: by `by`, as `Primitive::translated` does, but in
+/// place, so that a text keeps the room it has.
+fn shift(slots: &mut [Primitive], by: Point) {
+    for slot in slots {
+        match slot {
+            Primitive::Quad { rect, .. }
+            | Primitive::Text { rect, .. }
+            | Primitive::StyledText { rect, .. }
+            | Primitive::PushClip(rect) => *rect = rect.translated(by),
+            Primitive::PopClip | Primitive::PopLayer => {}
+            other => *other = other.translated(by),
+        }
+    }
 }
 
 /// Makes `slot` a copy of `source`, writing text over the text the slot held
@@ -287,9 +332,16 @@ pub(super) fn refill(into: &mut String, from: &str) {
 /// the index after them. A primitive with a NaN in it is not equal to itself,
 /// so its text stands in for it.
 #[cfg(debug_assertions)]
-fn assert_primitives(scene: &[Primitive], primitives: &[Primitive], at: usize) -> usize {
+fn assert_primitives(
+    scene: &[Primitive],
+    primitives: &[Primitive],
+    at: usize,
+    by: Option<Point>,
+) -> usize {
     for (index, primitive) in primitives.iter().enumerate() {
         let placed = scene.get(at + index);
+        let moved = by.map(|by| primitive.translated(by));
+        let primitive = moved.as_ref().unwrap_or(primitive);
         let same = |placed: &Primitive| {
             placed == primitive || format!("{placed:?}") == format!("{primitive:?}")
         };

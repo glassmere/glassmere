@@ -111,6 +111,18 @@ impl ColumnPlan {
         }
     }
 
+    /// A hash of everything [`spread`] reads to lay a line `height` high.
+    pub(super) fn line(&self, height: f32) -> u64 {
+        use core::hash::{Hash, Hasher};
+        let mut hasher = crate::collections::StableHasher::new();
+        for (position, column, width) in self.frozen.iter().chain(&self.realized) {
+            (position, column, width.to_bits()).hash(&mut hasher);
+        }
+        (self.frozen.len(), height.to_bits()).hash(&mut hasher);
+        (self.view.to_bits(), self.strip_x.to_bits()).hash(&mut hasher);
+        hasher.finish()
+    }
+
     pub(super) fn bar_height(&self) -> f32 {
         if self.scrolling > self.view { 6.0 } else { 0.0 }
     }
@@ -157,6 +169,11 @@ impl ColumnPlan {
     }
 }
 
+/// The style of a line of a grid `height` high.
+pub(super) fn line_style(height: f32) -> Style {
+    Style::default().height(Length::Px(height)).gap(0.0)
+}
+
 /// Declares one cell of a line: at a position, of a column, at a width.
 type SpreadCell<'c, Msg> = dyn FnMut(&mut Ui<'_, Msg>, usize, usize, f32) + 'c;
 
@@ -176,7 +193,7 @@ pub(super) fn spread<Msg: 'static>(
     placed: bool,
     cell: &mut SpreadCell<'_, Msg>,
 ) {
-    let line = Style::default().height(Length::Px(height)).gap(0.0);
+    let line = line_style(height);
     // The box of what was just declared, `width` wide from `x`.
     let place = |ui: &mut Ui<'_, Msg>, x: f32, width: f32| {
         if placed {

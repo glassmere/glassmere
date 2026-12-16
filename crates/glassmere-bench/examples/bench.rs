@@ -176,7 +176,22 @@ fn table() -> Vec<Timing> {
         measure("table", "far", RUNS, |index| {
             run.frame(vec![TableMsg::Reveal(index * 97_003 % ROWS)])
         }),
+        scrolling_unrevised("table", Table::unrevised(), TableMsg::Reveal),
     ]
+}
+
+/// The scrolling phase of `app` with a model that gives no row revisions, so
+/// that every row is declared on every frame, beside the one that keeps them.
+fn scrolling_unrevised<A: App>(
+    scenario: &'static str,
+    app: A,
+    reveal: fn(usize) -> A::Message,
+) -> Timing {
+    let mut run = Run::new(app);
+    run.frame(Vec::new());
+    measure(scenario, "scrolling-unrevised", RUNS, |index| {
+        run.frame(vec![reveal(index * 10)])
+    })
 }
 
 fn tree() -> Vec<Timing> {
@@ -194,6 +209,7 @@ fn tree() -> Vec<Timing> {
                 OutlineMsg::Reveal(0),
             ])
         }),
+        scrolling_unrevised("tree", Outline::unrevised(), OutlineMsg::Reveal),
     ]
 }
 

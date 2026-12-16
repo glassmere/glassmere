@@ -307,6 +307,9 @@ impl<M: 'static> Ui<'_, M> {
         if !open {
             return;
         }
+        // The content inherits through the anchor, not through what is around
+        // this call.
+        let above = anchor.style.inherited_text(self.text);
         let popup = self.context.theme().popup;
         let mut panel = options.style;
         panel.width = options.width;
@@ -322,6 +325,7 @@ impl<M: 'static> Ui<'_, M> {
         let enabled = self.enabled;
         let handler = Some(self.handler_index(closing(on_open)));
         let mut child = self.scope(popover_id);
+        child.text = panel.inherited_text(above);
         content(&mut child);
         let element = Element {
             handler,

@@ -640,9 +640,9 @@ workload = "headless: table/scroll (ten rows a frame)"
 platform = "headless-win"
 unit = "ms"
 target = 0.5
-measured = 0.5488
+measured = 0.2083
 confidence = "medium"
-source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary.csv (table/scroll mean_us_median)"
+source = "performance/raw/2026-12-16-row-reuse/summary-review.csv (table/scroll mean_us_median)"
 
 [[target]]
 id = "table.scroll.p95"
@@ -652,9 +652,9 @@ workload = "headless: table/scroll"
 platform = "headless-win"
 unit = "ms"
 target = 1
-measured = 0.5659
+measured = 0.2191
 confidence = "medium"
-source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary.csv (table/scroll p95_us_median)"
+source = "performance/raw/2026-12-16-row-reuse/summary-review.csv (table/scroll p95_us_median)"
 
 [[target]]
 id = "table.jump.mean"
@@ -723,9 +723,9 @@ workload = "headless: tree/scroll"
 platform = "headless-win"
 unit = "ms"
 target = 0.15
-measured = 0.1821
+measured = 0.1199
 confidence = "medium"
-source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary.csv (tree/scroll mean_us_median)"
+source = "performance/raw/2026-12-16-row-reuse/summary-review.csv (tree/scroll mean_us_median)"
 
 [[target]]
 id = "tree.scroll.p95"
@@ -735,9 +735,9 @@ workload = "headless: tree/scroll"
 platform = "headless-win"
 unit = "ms"
 target = 0.5
-measured = 0.1899
+measured = 0.1264
 confidence = "medium"
-source = "performance/raw/2026-12-13-ab-2d35040e-463b3bfc/summary.csv (tree/scroll p95_us_median)"
+source = "performance/raw/2026-12-16-row-reuse/summary-review.csv (tree/scroll p95_us_median)"
 
 [[target]]
 id = "tree.toggle.mean"

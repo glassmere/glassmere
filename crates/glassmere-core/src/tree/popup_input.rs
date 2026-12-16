@@ -29,6 +29,11 @@ impl Context {
             .chain(self.overlays.popup)
     }
 
+    /// Whether a menu or a list is open anywhere.
+    pub(crate) fn any_popup(&self) -> bool {
+        self.overlays.popup.is_some()
+    }
+
     /// The open popup `owner` owns, at whatever depth.
     pub(crate) fn popup_of(&self, owner: NodeId) -> Option<PopupState> {
         self.popup_levels().find(|popup| popup.owner == owner)
