@@ -253,10 +253,10 @@ impl Context {
     /// always, but where a test has the layout place every node.
     pub(crate) fn placing(&self) -> bool {
         #[cfg(test)]
-        if self.paint.reference_layout {
-            return false;
-        }
-        true
+        let every_node = self.paint.reference_layout;
+        #[cfg(not(test))]
+        let every_node = false;
+        !every_node
     }
 
     /// Element `seq` of the declaration is at `rect` in its parent.
