@@ -2,7 +2,8 @@
 //! whatever order the tables that find them hold them in, so what the
 //! removals leave, the ghosts of their exit effects and the damage, is the
 //! same in every context. So is where focus returns to when dock panels that
-//! hold popovers go together.
+//! hold popovers go together, and it is not lost when the first of several
+//! popovers to go would return it into another that goes.
 use glassmere_core::{
     Context, DockLayout, DockNode, DockOptions, DockPanel, Effect, Event, Key, Label, Modifiers,
     MonospaceMeasurer, PopoverOptions, Style, Ui,
@@ -88,6 +89,14 @@ fn ghosts_and_damage_follow_the_old_order_of_the_children_in_every_context() {
     assert!(first.damage.len() > 1);
 }
 
+fn tab(context: &mut Context) {
+    context.event(Event::KeyDown {
+        key: Key::Tab,
+        modifiers: Modifiers::default(),
+        repeat: false,
+    });
+}
+
 /// A button, and a dock of two panels that each anchor a popover.
 fn docked(context: &mut Context, shown: bool, open: [bool; 2]) {
     let layout = DockLayout {
@@ -124,22 +133,54 @@ fn docked(context: &mut Context, shown: bool, open: [bool; 2]) {
 #[test]
 fn focus_returns_to_the_same_place_when_two_panels_with_popovers_go() {
     // Each context seeds its tables anew, so an order taken from one shows up.
-    for _ in 0..32 {
+    for _ in 0..16 {
+        // Whichever popover opens first returns focus to the button, the other
+        // into the first, which goes with it.
+        for first in [[true, false], [false, true]] {
+            let mut context = Context::new();
+            docked(&mut context, true, [false, false]);
+            tab(&mut context);
+            let outside = context.find(&["outside"]);
+            assert_eq!(context.focused(), outside);
+            docked(&mut context, true, first);
+            docked(&mut context, true, [true, true]);
+            assert_ne!(context.focused(), outside);
+            docked(&mut context, false, [true, true]);
+            assert_eq!(context.focused(), outside, "opened first: {first:?}");
+        }
+    }
+}
+
+/// A button, and two popovers beside it.
+fn beside(context: &mut Context, open: [bool; 2]) {
+    context.run(ROOT, &mut MonospaceMeasurer, |ui: &mut Ui<'_>| {
+        ui.keyed("outside", |ui| ui.button("Outside"));
+        for (name, open) in ["first", "second"].into_iter().zip(open) {
+            ui.keyed(name, |ui| {
+                ui.popover(
+                    open,
+                    PopoverOptions::default(),
+                    |_| (),
+                    |ui| {
+                        ui.button("Inside");
+                    },
+                );
+            });
+        }
+    });
+}
+
+#[test]
+fn focus_returns_past_a_popover_that_goes_in_the_same_frame() {
+    for first in [[true, false], [false, true]] {
         let mut context = Context::new();
-        docked(&mut context, true, [false, false]);
-        context.event(Event::KeyDown {
-            key: Key::Tab,
-            modifiers: Modifiers::default(),
-            repeat: false,
-        });
+        beside(&mut context, [false, false]);
+        tab(&mut context);
         let outside = context.find(&["outside"]);
-        assert_eq!(context.focused(), outside);
-        // The first popover returns focus to the button, the second to the
-        // first, which goes with it.
-        docked(&mut context, true, [true, false]);
-        docked(&mut context, true, [true, true]);
+        beside(&mut context, first);
+        beside(&mut context, [true, true]);
         assert_ne!(context.focused(), outside);
-        docked(&mut context, false, [true, true]);
-        assert_eq!(context.focused(), outside);
+        beside(&mut context, [false, false]);
+        assert_eq!(context.focused(), outside, "opened first: {first:?}");
     }
 }

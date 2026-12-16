@@ -629,8 +629,10 @@ struct AnimationState {
     animating_nodes: Vec<NodeId>,
     ghosts: Vec<animation_state::Ghost>,
     progress_memo: Option<animation_state::ProgressMemo>,
-    /// Animated images being shown, by the node that shows them.
-    image_plays: HashMap<NodeId, image::Play>,
+    /// Animated images being shown, by the node that shows them. They are
+    /// repainted in the order of the table, so it is one that is the same in
+    /// every run.
+    image_plays: crate::collections::FastMap<NodeId, image::Play>,
 }
 
 /// What the grids and lists of the message form keep between declarations.

@@ -1304,9 +1304,8 @@ impl Context {
                         ..
                     }
             )
-            && self.focus.pending_restore.is_none()
         {
-            self.focus.pending_restore = Some(target);
+            self.focus.pending_restore.push(target);
         }
         self.add_damage(self.painted_area(&node));
         self.forget_transformed(id);
@@ -1360,11 +1359,11 @@ impl Context {
             self.focus.current = None;
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
         }
-        let restored = self
-            .focus
-            .pending_restore
-            .take()
-            .filter(|target| self.focus.current.is_none() && valid(self, *target));
+        // The first target still there: one popover may have been opened from
+        // inside another that went with it.
+        let restored = core::mem::take(&mut self.focus.pending_restore)
+            .into_iter()
+            .find(|target| self.focus.current.is_none() && valid(self, *target));
         if restored.is_some() {
             self.focus.current = restored;
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
