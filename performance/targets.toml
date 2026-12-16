@@ -1065,7 +1065,7 @@ stretch = 7
 measured = 13.03
 confidence = "high"
 source = "performance/raw/2026-12-16-size/sizes.csv (13,034,496 bytes, e7b0b222 without Vulkan on Windows)"
-notes = "18.27 MB under cargo build --release; with the desktop feature alone 9.27 MB on Windows and 13.38 MB on Linux"
+notes = "18.27 MB under cargo build --release; with the desktop feature alone 9.27 MB on Windows and 12.87 MB on Linux"
 
 [[target]]
 id = "size.software"

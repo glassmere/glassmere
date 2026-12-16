@@ -90,9 +90,9 @@ The template's `Cargo.toml` has a `[profile.release]` that builds with fat LTO, 
 | Build | Windows | Linux |
 | --- | --- | --- |
 | `desktop` alone, Cargo's release profile | 13.68 MB | 26.96 MB (21.17 MB stripped) |
-| `desktop` alone, the template's profile | 9.27 MB | 13.38 MB |
+| `desktop` alone, the template's profile | 9.27 MB | 12.87 MB |
 | The default features, Cargo's release profile | 18.27 MB | 33.00 MB |
-| The default features, the template's profile | 13.03 MB | 17.10 MB |
+| The default features, the template's profile | 13.03 MB | 16.55 MB |
 
 The Windows builds have no Vulkan ([platform](platform.md#graphics)): with it they were 0.75 MB larger under the template's profile and 1.28 MB larger under Cargo's.
 

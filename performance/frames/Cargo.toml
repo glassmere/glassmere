@@ -1,0 +1,16 @@
+[package]
+name = "glassmere-perf-frames"
+description = "Frame times of the million-row table in a real window."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+license.workspace = true
+
+[dependencies]
+glassmere = { path = "../../crates/glassmere" }
+glassmere-bench = { path = "../../crates/glassmere-bench" }
+tracing = { workspace = true, features = ["std"] }
+
+[lints]
+workspace = true
