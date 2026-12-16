@@ -709,7 +709,7 @@ fn shown(context: &Context) -> Vec<String> {
             let children: Vec<String> = node
                 .children
                 .iter()
-                .filter(|id| context.nodes[id].key != space)
+                .filter(|id| context.nodes[*id].key != space)
                 .map(|id| path(context, *id))
                 .collect();
             let bits = [node.bounds, node.clip]
