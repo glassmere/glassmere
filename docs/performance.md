@@ -89,12 +89,12 @@ The template's `Cargo.toml` has a `[profile.release]` that builds with fat LTO, 
 
 | Build | Windows | Linux |
 | --- | --- | --- |
-| `desktop` alone, Cargo's release profile | 14.90 MB | 26.88 MB (21.11 MB stripped) |
-| `desktop` alone, the template's profile | 9.98 MB | 13.34 MB |
-| The default features, Cargo's release profile | 19.49 MB | 32.92 MB |
-| The default features, the template's profile | 13.74 MB | 17.06 MB |
+| `desktop` alone, Cargo's release profile | 14.95 MB | 26.96 MB (21.17 MB stripped) |
+| `desktop` alone, the template's profile | 10.02 MB | 13.38 MB |
+| The default features, Cargo's release profile | 19.55 MB | 33.00 MB |
+| The default features, the template's profile | 13.78 MB | 17.10 MB |
 
-What the size costs in speed, against Cargo's release profile: the headless scenarios of `performance/callgrind.sh` run 2.9% fewer instructions in the geometric mean, and the one that is clearly worse is the CPU renderer's first draw of a large photo, with 39% more. On the GPU renderer (Direct3D 12, 720 labels) the processor time of a frame that changed is the same within the noise, and of one that did not (an exposure redraw) about 4% longer. With `wgpu-core` at opt-level 3 that frame is 14% shorter than under Cargo's profile instead, and the Windows program 0.8 MB larger, which is over 10 MB.
+What the size costs in speed, against Cargo's release profile: the headless scenarios of `performance/callgrind.sh` run 2.9% fewer instructions in the geometric mean, and the one that is clearly worse is the CPU renderer's first draw of a large photo, with 39% more. On the GPU renderer (Direct3D 12, 720 labels) the processor time of a frame that changed is the same within the noise, and of one that did not (an exposure redraw) about 4% longer. With `wgpu-core` at opt-level 3 that frame is 14% shorter than under Cargo's profile instead, and the Windows program 0.8 MB larger.
 
 `panic = "abort"` would save more and is not used: the framework catches the panics of background jobs, and unwinding is what that needs.
 
