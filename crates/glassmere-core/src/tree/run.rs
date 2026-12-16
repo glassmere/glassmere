@@ -261,19 +261,37 @@ impl Context {
     /// What the reconciled tree implies: command shortcuts, event areas,
     /// interaction state that pointed at removed nodes, modality and focus.
     fn after_reconcile(&mut self, focus: Option<(Option<NodeId>, WidgetKey)>) {
-        let commands: Vec<_> = self
-            .nodes
-            .iter()
-            .filter(|(_, node)| node.enabled)
-            .filter_map(|(id, node)| match &node.control {
+        // One walk finds the few nodes that are asked about by what they
+        // are: a long table has hundreds that are none of them.
+        let mut commands = Vec::new();
+        let mut captions = [None; 3];
+        let mut areas = HashMap::default();
+        for (id, node) in &self.nodes {
+            match &node.control {
                 Control::Command {
                     shortcut: Some(shortcut),
                     ..
-                } => Some((*id, shortcut.clone())),
-                _ => None,
-            })
-            .filter(|(id, _)| self.attached(*id))
-            .collect();
+                } if node.enabled && self.attached(*id) => {
+                    commands.push((*id, shortcut.clone()));
+                }
+                Control::MinimizeButton => _ = captions[0].get_or_insert(*id),
+                Control::MaximizeButton => _ = captions[1].get_or_insert(*id),
+                Control::CloseButton => _ = captions[2].get_or_insert(*id),
+                _ => {}
+            }
+            let area = match node.control {
+                Control::EventArea(area) => Some(area),
+                // A widget of the application's own hears what it asked to.
+                _ => node
+                    .custom
+                    .as_ref()
+                    .map(|widget| widget.input)
+                    .filter(|input| *input != crate::EventArea::default()),
+            };
+            if let Some(area) = area.filter(|_| self.attached(*id)) {
+                areas.insert(*id, area);
+            }
+        }
         let mut shortcuts = HashSet::new();
         for (id, shortcut) in commands {
             // Two scopes may bind the same keys; one scope may not.
@@ -285,32 +303,8 @@ impl Context {
                 );
             }
         }
-        let caption = |control: Control| {
-            self.nodes
-                .iter()
-                .find(|(_, node)| node.control == control)
-                .map(|(id, _)| *id)
-        };
-        self.window.caption_buttons = [
-            caption(Control::MinimizeButton),
-            caption(Control::MaximizeButton),
-            caption(Control::CloseButton),
-        ];
-        self.dispatch.areas = self
-            .nodes
-            .iter()
-            .filter_map(|(id, node)| match node.control {
-                Control::EventArea(area) => Some((*id, area)),
-                // A widget of the application's own hears what it asked to.
-                _ => node
-                    .custom
-                    .as_ref()
-                    .map(|widget| widget.input)
-                    .filter(|input| *input != crate::EventArea::default())
-                    .map(|input| (*id, input)),
-            })
-            .filter(|(id, _)| self.attached(*id))
-            .collect();
+        self.window.caption_buttons = captions;
+        self.dispatch.areas = areas;
         self.prune_side_tables();
         self.repair_interaction();
         self.enforce_modal();
