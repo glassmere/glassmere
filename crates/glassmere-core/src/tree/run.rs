@@ -1320,7 +1320,7 @@ impl Context {
         if self.park_panel(id) {
             return;
         }
-        let node = self.nodes.remove(&id).unwrap();
+        let mut node = self.nodes.remove(&id).unwrap();
         if self
             .input
             .taken_range
@@ -1384,6 +1384,7 @@ impl Context {
         self.add_damage(self.painted_area(&node));
         self.forget_transformed(id);
         self.keep_spare(node.spare.take());
+        self.declaration.keep_name(&mut node.key);
         for child in node.children {
             self.remove(child);
         }

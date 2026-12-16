@@ -187,24 +187,28 @@ pub(super) fn spread<Msg: 'static>(
     };
     // Each sum adds the widths in the order the layout does.
     let mut end = 0.0;
-    ui.row_at(key, line.clone(), |ui| {
+    ui.row_at(ui.context.name(key), line.clone(), |ui| {
         for &(position, column, width) in &plan.frozen {
             cell(ui, position, column, width);
             place(ui, end, width);
             end += width;
         }
         ui.container_at(
-            "$scrolling",
+            ui.context.name("$scrolling"),
             line.clone().width(Length::Px(plan.view)),
             |ui| {
                 let mut end = 0.0;
-                ui.row_at("$strip", line.clone().offset(plan.strip_x, 0.0), |ui| {
-                    for &(position, column, width) in &plan.realized {
-                        cell(ui, position, column, width);
-                        place(ui, end, width);
-                        end += width;
-                    }
-                });
+                ui.row_at(
+                    ui.context.name("$strip"),
+                    line.clone().offset(plan.strip_x, 0.0),
+                    |ui| {
+                        for &(position, column, width) in &plan.realized {
+                            cell(ui, position, column, width);
+                            place(ui, end, width);
+                            end += width;
+                        }
+                    },
+                );
                 place(ui, 0.0 + plan.strip_x, end);
             },
         );

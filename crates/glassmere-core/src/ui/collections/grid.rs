@@ -462,7 +462,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
                                 }
                                 let current = is_selected && column == cursor && rows_focused;
                                 ui.label_at(
-                                    column.to_string(),
+                                    ui.context.name_of(format_args!("{column}")),
                                     model.cell(index, column),
                                     Style {
                                         background: current.then_some(cursor_fill),

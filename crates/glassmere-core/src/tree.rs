@@ -370,6 +370,14 @@ struct Declaration {
     vector_spare: core::cell::RefCell<alloc::collections::VecDeque<Vec<Element>>>,
     /// The boxes of the check boxes the last reconcile replaced.
     check_spare: core::cell::RefCell<Vec<Box<dyn crate::widget_kind::WidgetKind>>>,
+    /// The emptied names of the keys the last reconcile let go of, which the
+    /// framework's own widgets write the names of their parts into.
+    name_spare: core::cell::RefCell<Vec<String>>,
+    /// How many names the declaration has taken, and how many the one
+    /// before it took: a reconcile keeps no more, so a view that takes none
+    /// pays nothing for them.
+    names_taken: core::cell::Cell<usize>,
+    names_wanted: usize,
     /// The emptied tables of the scopes that told many siblings apart.
     key_spare: core::cell::RefCell<Vec<crate::ui::KeyIndex>>,
     /// Elements whose hover or focus the view read before their node existed.

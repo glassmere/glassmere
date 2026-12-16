@@ -56,6 +56,28 @@ impl super::Declaration {
         self.vector_spare.get_mut().clear();
         self.text_spare.get_mut().clear();
         self.check_spare.get_mut().clear();
+        self.name_spare.get_mut().clear();
+        self.names_wanted = self.names_taken.take();
+    }
+
+    /// Keeps the name of a key that is let go of, emptied, for `Context::name`,
+    /// while the declaration took more than are kept. A long one is the
+    /// application's and is not kept.
+    #[inline]
+    pub(super) fn keep_name(&self, key: &mut WidgetKey) {
+        const LONGEST: usize = 64;
+        if self.names_wanted > 0
+            && let WidgetKey::Named(name) = key
+            && name.capacity() > 0
+            && name.capacity() <= LONGEST
+        {
+            let mut spare = self.name_spare.borrow_mut();
+            if spare.len() < self.names_wanted {
+                let mut name = core::mem::take(name);
+                name.clear();
+                spare.push(name);
+            }
+        }
     }
 }
 
@@ -109,6 +131,12 @@ impl Context {
     /// was once far larger does not keep that room, and one that fills its
     /// own vector never has that much to spare.
     pub(crate) fn give_spare(&self, parent: NodeId, mut vector: Vec<Element>) {
+        // A node that was declared again kept its own key, not its element's.
+        if !vector.is_empty() && self.declaration.names_wanted > 0 {
+            for element in &mut vector {
+                self.declaration.keep_name(&mut element.key);
+            }
+        }
         if vector.capacity() > 0
             && vector.capacity() <= 4 * vector.len()
             && let Some(node) = self.nodes.get(&parent)
@@ -141,6 +169,36 @@ impl Context {
             .text_spare
             .borrow_mut()
             .pop_front()
+            .unwrap_or_default()
+    }
+
+    /// `name` as a string, written into one a key that was let go of had
+    /// when there is one: a table that shows other rows each frame names
+    /// hundreds of cells, and allocates for none of the names.
+    pub(crate) fn name(&self, name: &str) -> String {
+        let mut spare = self.spare_name();
+        spare.push_str(name);
+        spare
+    }
+
+    /// As `name`, of what `name` writes.
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "writing to a String cannot fail"
+    )]
+    pub(crate) fn name_of(&self, name: core::fmt::Arguments<'_>) -> String {
+        let mut spare = self.spare_name();
+        let _ = core::fmt::Write::write_fmt(&mut spare, name);
+        spare
+    }
+
+    fn spare_name(&self) -> String {
+        let taken = &self.declaration.names_taken;
+        taken.set(taken.get() + 1);
+        self.declaration
+            .name_spare
+            .borrow_mut()
+            .pop()
             .unwrap_or_default()
     }
 

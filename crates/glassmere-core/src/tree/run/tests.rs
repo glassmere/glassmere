@@ -273,6 +273,42 @@ fn a_field_declared_again_leaves_its_strings_unless_the_value_is_long() {
     assert_eq!(left(&mut context, "short"), Some(0));
 }
 
+// A key that is let go of leaves its name for `Context::name` to write the
+// next one into, whether its node was declared again, and kept its own, or
+// was removed: as many as the declaration took, so none for a view that
+// takes none. A long name is the application's and is let go.
+#[test]
+fn a_key_that_is_let_go_of_leaves_its_name_unless_it_is_long() {
+    /// How many names the declaration of labels named `names` left: names
+    /// it took when `taken`, else its own.
+    fn left(context: &mut Context, names: &[&str], taken: bool) -> usize {
+        context.run(SIZE, &mut MonospaceMeasurer, |ui: &mut Ui<'_, ()>| {
+            for name in names {
+                if taken {
+                    let name = ui.context.name(name);
+                    ui.label_at(name, "", Style::default());
+                } else {
+                    ui.label_at(*name, "", Style::default());
+                }
+            }
+        });
+        context.declaration.name_spare.get_mut().len()
+    }
+    let long = "x".repeat(100);
+    let names = ["first", "second", long.as_str()];
+    let mut context = Context::new();
+    assert_eq!(left(&mut context, &names, false), 0);
+    assert_eq!(left(&mut context, &names, false), 0);
+    // The elements of nodes declared again leave theirs, but for the long.
+    assert_eq!(left(&mut context, &names, true), 2);
+    // One name was taken, so one of the three nodes removed leaves its own.
+    assert_eq!(left(&mut context, &["n"], true), 1);
+    let room = context.declaration.name_spare.get_mut()[0].as_ptr();
+    let name = context.name_of(format_args!("n{}", 1));
+    assert_eq!((name.as_str(), name.as_ptr()), ("n1", room));
+    assert_eq!(context.name("whole"), "whole");
+}
+
 // No builder gives a column a custom widget or a control, so these
 // elements are made here. Declared again with any other pair, or with
 // the same, the node holds the pair it was last declared with.
