@@ -139,7 +139,19 @@ impl Context {
     /// Records `rect` as changed. One with no area changes nothing, and is
     /// told apart here: most of what a scroll moves is out of view.
     pub(super) fn add_damage(&mut self, rect: Rect) {
-        if rect.width > 0.0 && rect.height > 0.0 {
+        // What a scroll moves is inside what the scroller damaged just
+        // before it: hundreds of rectangles that add nothing to the last
+        // region, which adding one would take out and put back.
+        let inside = |region: &Rect| {
+            region.x <= rect.x
+                && region.y <= rect.y
+                && rect.x + rect.width <= region.x + region.width
+                && rect.y + rect.height <= region.y + region.height
+        };
+        if rect.width > 0.0
+            && rect.height > 0.0
+            && !self.paint.pending_damage.last().is_some_and(inside)
+        {
             glassmere_scene::add_damage(&mut self.paint.pending_damage, rect);
         }
     }
@@ -200,6 +212,10 @@ impl Context {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one node's chunk: its parts share the scene being painted"
+    )]
     pub(super) fn paint(&mut self, id: NodeId) -> Rc<PaintChunk> {
         if let Some(chunk) = &self.nodes[&id].paint_cache {
             self.stats.paint_cache_hits += 1;
@@ -221,11 +237,18 @@ impl Context {
             .map(|_| node.clip)
             .filter(|clip| *clip != node.bounds);
         let culled = self.clipped_away(node);
+        let from_corner = strip_clip.is_none() && self.paints_from_corner(node);
         if culled
             || node.hidden
             || strip_clip.is_some_and(|clip| clip.width <= 0.0 || clip.height <= 0.0)
         {
-            let chunk = PaintChunk::new(Vec::new(), 0, Vec::new()).put_in(spare);
+            // Nothing is the same wherever the node is, so this stands too
+            // while the node only moves and stays out of sight.
+            let corner = from_corner.then_some(Point {
+                x: node.bounds.x,
+                y: node.bounds.y,
+            });
+            let chunk = PaintChunk::new(Vec::new(), 0, Vec::new(), corner).put_in(spare);
             live_mut(&mut self.nodes, id).paint_cache = Some(chunk.clone());
             return chunk;
         }
@@ -253,8 +276,20 @@ impl Context {
         if let Some(clip) = strip_clip {
             scene.primitives.push(Primitive::PushClip(clip));
         }
+        // What is in a row is painted with the node's corner at the origin,
+        // and the node is put back before its children are painted.
+        let corner = (from_corner && layer.is_none()).then(|| {
+            let bounds = &mut live_mut(&mut self.nodes, id).bounds;
+            let corner = Point {
+                x: bounds.x,
+                y: bounds.y,
+            };
+            (bounds.x, bounds.y) = (0.0, 0.0);
+            corner
+        });
         self.paint_own(id, shown, layer, frame, text, &mut scene);
         let node = &self.nodes[&id];
+        let is_row = node.kind == Kind::CollectionRow;
         let children = node
             .children
             .iter()
@@ -303,19 +338,59 @@ impl Context {
             // Stable: siblings that tie keep the order they were declared in.
             children.sort_by_key(|child| self.nodes[child].style.z_index);
         }
+        if let Some(corner) = corner {
+            let bounds = &mut live_mut(&mut self.nodes, id).bounds;
+            (bounds.x, bounds.y) = (corner.x, corner.y);
+        }
+        let in_row = self.paint.in_row;
+        self.paint.in_row |= is_row;
         let children = children
             .into_iter()
             .map(|child| self.paint(child))
             .collect();
+        self.paint.in_row = in_row;
         // A node that drew a great many primitives once does not keep the
         // room for them.
         let room = scene.primitives.len().max(CHUNK_PRIMITIVES);
         if scene.primitives.capacity() > room.saturating_mul(4) {
             scene.primitives.shrink_to(room);
         }
-        let chunk = PaintChunk::new(scene.primitives, split, children).put_in(spare);
+        let chunk = PaintChunk::new(scene.primitives, split, children, corner).put_in(spare);
         live_mut(&mut self.nodes, id).paint_cache = Some(chunk.clone());
         chunk
+    }
+
+    /// Whether `node` is painted as if its corner were at the origin, to
+    /// be moved to where the node is as its chunk is put into the scene. The
+    /// chunk then stands when the node only moves, so a row that a scroll
+    /// moved is not painted again, and what a paint and a move leave in the
+    /// scene is the same: the corner is added last either way.
+    ///
+    /// Only what is in a row of a list, tree or grid is painted so, and of
+    /// that only the kinds a row of those is made of, whose painting reads
+    /// no place but the node's own. A widget's `paint` can read any node, a
+    /// selected row's bar looks for the focused field, and a layer and a tab
+    /// are drawn by where they are in the window.
+    fn paints_from_corner(&self, node: &Node) -> bool {
+        #[cfg(test)]
+        if self.paint.in_place {
+            return false;
+        }
+        (self.paint.in_row || node.kind == Kind::CollectionRow)
+            && matches!(
+                node.kind,
+                Kind::CollectionRow
+                    | Kind::Row
+                    | Kind::Column
+                    | Kind::Container
+                    | Kind::Label
+                    | Kind::Image
+            )
+            && match &node.control {
+                Control::CollectionRow { selected, .. } => !selected,
+                Control::Widget(widget) => crate::ui::is_grid_cell(&**widget),
+                _ => true,
+            }
     }
 
     /// Nothing of a node shows where its clip is empty, and every node

@@ -394,8 +394,9 @@ fn a_removed_node_leaves_the_tables_kept_per_node_and_no_other_does() {
     }
 }
 
-/// A long table whose every cell has an editor.
-struct Table(Vec<crate::GridColumn>);
+/// A long table whose every cell has an editor, and whether it says that no
+/// row of it ever changes.
+struct Table(Vec<crate::GridColumn>, bool);
 
 impl crate::ListModel for Table {
     fn len(&self) -> usize {
@@ -409,6 +410,9 @@ impl crate::ListModel for Table {
     }
     fn label(&self, index: usize) -> String {
         format!("row {index}")
+    }
+    fn row_revision(&self, _: usize) -> Option<u64> {
+        self.1.then_some(0)
     }
 }
 
@@ -458,6 +462,8 @@ fn placement(context: &Context) -> Vec<String> {
 /// takes back and gives up again. The grid is as wide as it is told, as its
 /// columns or as what is around it leaves, and what is around it is a row,
 /// a column or a scroll view, padded, limited or of a direction of its own.
+/// A third context has a model that gives row revisions, and so keeps the
+/// rows it can: what it keeps is where a row declared again would be.
 #[test]
 #[expect(
     clippy::too_many_lines,
@@ -466,13 +472,18 @@ fn placement(context: &Context) -> Vec<String> {
 fn the_cells_of_a_grid_are_placed_where_the_layout_puts_them() {
     use crate::{CellEditor, Direction, Event, GridColumn, GridState, Key, Modifiers};
     const COLUMNS: usize = 12;
-    let model = Table(
+    let columns = || {
         (0..COLUMNS)
             .map(|column| GridColumn::new(format!("C{column}"), 90.0).editor(CellEditor::Text))
-            .collect(),
-    );
+            .collect()
+    };
+    let models = [
+        Table(columns(), false),
+        Table(columns(), false),
+        Table(columns(), true),
+    ];
     let mut grid = GridState::default();
-    let mut contexts = [Context::new(), Context::new()];
+    let mut contexts = [Context::new(), Context::new(), Context::new()];
     contexts[1].paint.reference_layout = true;
     let mut state = 0x9E37_79B9_7F4A_7C15_u64;
     let (mut size, mut row_height) = (Size::new(700.0, 500.0), 24.0);
@@ -483,6 +494,8 @@ fn the_cells_of_a_grid_are_placed_where_the_layout_puts_them() {
     // with rows placed in a grid as wide as its columns, and with cells in
     // one whose direction is not the window's.
     let (mut placed, mut edited, mut both, mut hugging, mut turned) = (0, 0, 0, 0, 0);
+    // How many steps ended with rows kept, and with every row declared.
+    let (mut kept_rows, mut declared_rows) = (0, 0);
     for step in 0..700 {
         let rows = contexts[0]
             .nodes
@@ -612,7 +625,7 @@ fn the_cells_of_a_grid_are_placed_where_the_layout_puts_them() {
             },
             _ => Style::default(),
         };
-        for context in &mut contexts {
+        for (context, model) in contexts.iter_mut().zip(&models) {
             context.set_direction(direction);
             // The first declaration learns the width and shows the selected
             // row, which the events and the declarations after it go by.
@@ -620,7 +633,7 @@ fn the_cells_of_a_grid_are_placed_where_the_layout_puts_them() {
                 context.run(size, &mut MonospaceMeasurer, |ui| {
                     let grid = |ui: &mut Ui<'_, ()>| {
                         ui.keyed("grid", |ui| {
-                            ui.data_grid(&model, &grid, options.clone(), |_| ());
+                            ui.data_grid(model, &grid, options.clone(), |_| ());
                         });
                     };
                     match around {
@@ -634,8 +647,22 @@ fn the_cells_of_a_grid_are_placed_where_the_layout_puts_them() {
                 }
             }
         }
-        let [one, reference] = &contexts;
+        let [one, reference, kept] = &contexts;
         let (placed_at, laid_out_at) = (placement(one), placement(reference));
+        let kept_at = placement(kept);
+        let stale = placed_at
+            .iter()
+            .zip(&kept_at)
+            .find(|(one, other)| one != other);
+        assert!(
+            stale.is_none() && placed_at.len() == kept_at.len(),
+            "step {step}, around {around}, width {width}, {direction:?}, kept: {stale:?}"
+        );
+        // Only a model that gives revisions has anything kept: its header
+        // is at most one of them.
+        assert_eq!(one.stats.skipped, 0);
+        kept_rows += usize::from(kept.stats.skipped > 1);
+        declared_rows += usize::from(kept.stats.skipped <= 1);
         let differs = placed_at
             .iter()
             .zip(&laid_out_at)
@@ -665,4 +692,5 @@ fn the_cells_of_a_grid_are_placed_where_the_layout_puts_them() {
         placed > 100 && edited > 20 && both > 10 && hugging > 40 && turned > 20,
         "{placed} {edited} {both} {hugging} {turned}"
     );
+    assert!(kept_rows > 400, "{kept_rows} {declared_rows}");
 }

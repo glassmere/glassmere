@@ -127,6 +127,10 @@ impl Context {
 
     /// Places node `id`. `parent_hidden` is whether its parent is hidden,
     /// which the walk already knows and so does not look up again.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one step of the walk: its parts share where the node was and is"
+    )]
     pub(super) fn update_bounds(
         &mut self,
         id: NodeId,
@@ -227,13 +231,39 @@ impl Context {
             // The node is repainted, and where its shadow fell before.
             let reach = node_shadow(&self.config.theme, node).map(|shadow| shadow_reach(&shadow));
             let painted = reach.map_or(node.clip, |reach| grown(node.clip, reach));
-            let (cached, parent) = (node.paint_cache.take(), node.parent);
+            // A node painted from its corner that only moved, in sight or
+            // out of it as it was, keeps its paint: its chunk is put into
+            // the scene at the new corner. No kind painted so scrolls.
+            let shows = |clip: Rect| clip.width > 0.0 && clip.height > 0.0;
+            let carried = match &node.paint_cache {
+                Some(chunk)
+                    if chunk.corner.get().is_some()
+                        && old_bounds.width == bounds.width
+                        && old_bounds.height == bounds.height
+                        && shows(old_clip) == shows(node.clip) =>
+                {
+                    chunk.carry(Point {
+                        x: bounds.x,
+                        y: bounds.y,
+                    });
+                    true
+                }
+                _ => false,
+            };
+            let parent = node.parent;
+            let cached = if carried {
+                None
+            } else {
+                node.paint_cache.take()
+            };
             self.add_damage(grown(old_clip, reach.unwrap_or(0.0)));
             self.add_damage(painted);
             // Most of what a scroll moves is out of view, with nothing
             // painted to drop.
             if cached.is_some() {
                 self.drop_paint_caches(id, cached, parent);
+            } else if carried {
+                self.place_again(parent);
             }
             self.pending |= Dirty::PAINT;
         }
@@ -246,6 +276,21 @@ impl Context {
             }
         }
         self.give_ids(children);
+    }
+
+    /// Has the chunks of node `next` and of the nodes it is in put into the
+    /// scene again, because a chunk under them moved. It stops at one that is
+    /// to be put there again already, as everything above that one is, and at
+    /// a node with no chunk, above which no node has one.
+    fn place_again(&mut self, mut next: Option<NodeId>) {
+        while let Some(id) = next {
+            let node = &self.nodes[&id];
+            match &node.paint_cache {
+                Some(chunk) if chunk.placed.get() != (0, 0) => chunk.placed.set((0, 0)),
+                _ => break,
+            }
+            next = node.parent;
+        }
     }
 
     /// Places the children of node `id`, which is placed. `origin` is where their

@@ -273,6 +273,12 @@ struct Rows {
     /// The cells the application has set, which show in place of the computed
     /// ones: `(row, column)` to text.
     set: HashMap<(usize, usize), String>,
+    /// How many times a cell of each row was set. With `revised`, it is the
+    /// row's revision, as an application with a large table would give one:
+    /// a row is declared again only once a cell of it is set. Without, every
+    /// row is declared on every frame.
+    changes: HashMap<usize, u64>,
+    revised: bool,
 }
 
 /// Rows of the table, which are computed and not stored.
@@ -290,6 +296,10 @@ impl ListModel for Rows {
     }
     fn label(&self, index: usize) -> String {
         format!("Row {index}")
+    }
+    fn row_revision(&self, index: usize) -> Option<u64> {
+        self.revised
+            .then(|| self.changes.get(&index).copied().unwrap_or(0))
     }
 }
 
@@ -348,9 +358,20 @@ impl Table {
                     column("Updated", 160.0),
                 ],
                 set: HashMap::new(),
+                changes: HashMap::new(),
+                revised: true,
             },
             state: GridState::default(),
         }
+    }
+
+    /// The table with a model that gives no row revisions, so that every row
+    /// is declared on every frame: what [`Table::new`] is compared with.
+    #[must_use]
+    pub fn unrevised() -> Self {
+        let mut table = Self::new();
+        table.model.revised = false;
+        table
     }
 
     /// The selected row.
@@ -374,6 +395,7 @@ impl App for Table {
             TableMsg::Reveal(row) => self.state.rows.reveal(ItemId(row as u64)),
             TableMsg::Cell(row, column, text) => {
                 self.model.set.insert((row, column), text);
+                *self.model.changes.entry(row).or_default() += 1;
             }
             TableMsg::Grid(message) => self.state.apply(&message),
         }
@@ -389,6 +411,36 @@ impl App for Table {
 pub struct Outline {
     model: TreeModel,
     state: ListState,
+    /// Whether the rows are declared from the `TreeModel`, which gives them
+    /// revisions, or from it without them.
+    revised: bool,
+}
+
+/// A `TreeModel` without the revisions it gives its rows.
+struct Unrevised<'a>(&'a TreeModel);
+
+impl ListModel for Unrevised<'_> {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+    fn item_id(&self, index: usize) -> ItemId {
+        self.0.item_id(index)
+    }
+    fn index_of(&self, id: ItemId) -> Option<usize> {
+        self.0.index_of(id)
+    }
+    fn label(&self, index: usize) -> String {
+        self.0.label(index)
+    }
+    fn depth(&self, index: usize) -> usize {
+        self.0.depth(index)
+    }
+    fn expanded(&self, index: usize) -> Option<bool> {
+        self.0.expanded(index)
+    }
+    fn parent(&self, id: ItemId) -> Option<ItemId> {
+        self.0.parent(id)
+    }
 }
 
 #[derive(Clone)]
@@ -430,6 +482,17 @@ impl Outline {
         Self {
             model,
             state: ListState::default(),
+            revised: true,
+        }
+    }
+
+    /// The outline with every row declared on every frame: what
+    /// [`Outline::new`] is compared with.
+    #[must_use]
+    pub fn unrevised() -> Self {
+        Self {
+            revised: false,
+            ..Self::new()
         }
     }
 }
@@ -467,6 +530,11 @@ impl App for Outline {
 
     fn view(&self, ui: &mut Ui<'_, OutlineMsg>) {
         ui.keyed("tree", |ui| {
+            if !self.revised {
+                let model = Unrevised(&self.model);
+                ui.tree_view(&model, &self.state, viewport(), OutlineMsg::Tree);
+                return;
+            }
             ui.tree_view(&self.model, &self.state, viewport(), OutlineMsg::Tree);
         });
     }

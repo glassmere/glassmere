@@ -85,6 +85,7 @@ impl Context {
             host: &mut host,
             layers: &mut layers,
             enabled: true,
+            text: 0,
             handlers,
             handler_base: 0,
         };
@@ -119,6 +120,7 @@ impl Context {
         self.declaration.observed_new.borrow_mut().clear();
         self.declaration.placed.get_mut().clear();
         self.declaration.bound_new.borrow_mut().clear();
+        self.declaration.rows_new.borrow_mut().clear();
         self.refresh_bound(measurer);
         self.stats.skipped = self.declaration.skipped.get();
         self.after_reconcile(focus);
@@ -144,6 +146,7 @@ impl Context {
         self.declaration.observed_new.borrow_mut().clear();
         self.declaration.placed.get_mut().clear();
         self.declaration.bound_new.borrow_mut().clear();
+        self.declaration.rows_new.borrow_mut().clear();
         self.redeclare.view_stale = false;
         self.redeclare.view_stale_handled = false;
         self.redeclare.reading_scroll.set(false);
@@ -259,19 +262,37 @@ impl Context {
     /// What the reconciled tree implies: command shortcuts, event areas,
     /// interaction state that pointed at removed nodes, modality and focus.
     fn after_reconcile(&mut self, focus: Option<(Option<NodeId>, WidgetKey)>) {
-        let commands: Vec<_> = self
-            .nodes
-            .iter()
-            .filter(|(_, node)| node.enabled)
-            .filter_map(|(id, node)| match &node.control {
+        // One walk finds the few nodes that are asked about by what they
+        // are: a long table has hundreds that are none of them.
+        let mut commands = Vec::new();
+        let mut captions = [None; 3];
+        let mut areas = HashMap::default();
+        for (id, node) in &self.nodes {
+            match &node.control {
                 Control::Command {
                     shortcut: Some(shortcut),
                     ..
-                } => Some((*id, shortcut.clone())),
-                _ => None,
-            })
-            .filter(|(id, _)| self.attached(*id))
-            .collect();
+                } if node.enabled && self.attached(*id) => {
+                    commands.push((*id, shortcut.clone()));
+                }
+                Control::MinimizeButton => _ = captions[0].get_or_insert(*id),
+                Control::MaximizeButton => _ = captions[1].get_or_insert(*id),
+                Control::CloseButton => _ = captions[2].get_or_insert(*id),
+                _ => {}
+            }
+            let area = match node.control {
+                Control::EventArea(area) => Some(area),
+                // A widget of the application's own hears what it asked to.
+                _ => node
+                    .custom
+                    .as_ref()
+                    .map(|widget| widget.input)
+                    .filter(|input| *input != crate::EventArea::default()),
+            };
+            if let Some(area) = area.filter(|_| self.attached(*id)) {
+                areas.insert(*id, area);
+            }
+        }
         let mut shortcuts = HashSet::new();
         for (id, shortcut) in commands {
             // Two scopes may bind the same keys; one scope may not.
@@ -283,32 +304,8 @@ impl Context {
                 );
             }
         }
-        let caption = |control: Control| {
-            self.nodes
-                .iter()
-                .find(|(_, node)| node.control == control)
-                .map(|(id, _)| *id)
-        };
-        self.window.caption_buttons = [
-            caption(Control::MinimizeButton),
-            caption(Control::MaximizeButton),
-            caption(Control::CloseButton),
-        ];
-        self.dispatch.areas = self
-            .nodes
-            .iter()
-            .filter_map(|(id, node)| match node.control {
-                Control::EventArea(area) => Some((*id, area)),
-                // A widget of the application's own hears what it asked to.
-                _ => node
-                    .custom
-                    .as_ref()
-                    .map(|widget| widget.input)
-                    .filter(|input| *input != crate::EventArea::default())
-                    .map(|input| (*id, input)),
-            })
-            .filter(|(id, _)| self.attached(*id))
-            .collect();
+        self.window.caption_buttons = captions;
+        self.dispatch.areas = areas;
         self.prune_side_tables();
         self.repair_interaction();
         self.enforce_modal();
@@ -525,6 +522,10 @@ impl Context {
         self.stats.paint = paint_started.elapsed();
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one pass over the children: its steps share what is matched so far"
+    )]
     pub(super) fn reconcile(
         &mut self,
         parent: NodeId,
@@ -589,8 +590,42 @@ impl Context {
                     && matches!(element.control, Control::Memo(hash)
                         if self.memo_hash(id) == Some(hash))
             });
+            // The text style it inherits is not in the state a subtree was
+            // kept by: under another one it is declared by the next frame,
+            // which is asked for, as its hash is no longer the one it gives.
+            if let (true, Control::Memo(hash), Some(id)) = (kept, &mut element.control, existing)
+                && self.nodes[&id].resolved != resolved
+            {
+                *hash ^= 1;
+                self.host.redraw_requested = true;
+            }
+            // A row whose declaration read what its last one did arrives as
+            // its key and that hash, and its node keeps all it has. The text
+            // style it inherits is in the hash as `Ui::text` has it, from the
+            // styles declared above the row. Should one be kept under
+            // another all the same, it is declared in full by the next
+            // frame, which is asked for.
+            let row = element.kind == Kind::CollectionRow;
+            let key_alone = row && matches!(element.control, Control::Memo(_));
+            let same_row = match (&element.control, existing) {
+                (Control::Memo(hash), Some(id)) if row => {
+                    if self.declaration.row_hashes.get(&id) != Some(hash)
+                        || self.nodes[&id].resolved != resolved
+                    {
+                        self.declaration.row_hashes.remove(&id);
+                        self.host.redraw_requested = true;
+                    }
+                    true
+                }
+                _ => false,
+            };
             let handler = element.handler;
+            let seq = element.seq;
             let (id, grandchildren) = match existing {
+                Some(id) if same_row => {
+                    self.stats.reused += 1;
+                    (id, Vec::new())
+                }
                 Some(id) => {
                     self.stats.reused += 1;
                     (id, self.update_node(id, element, resolved, measurer))
@@ -600,10 +635,21 @@ impl Context {
                     self.create_node(parent, element, resolved, measurer)
                 }
             };
-            if handler.is_some() || self.nodes[&id].handler.is_some() {
+            if row && !same_row {
+                let rows = self.declaration.rows_new.get_mut();
+                // Declared in order, so the sequence numbers only rise.
+                match rows.binary_search_by_key(&seq, |(seq, _)| *seq) {
+                    Ok(at) => self.declaration.row_hashes.insert(id, rows[at].1),
+                    Err(_) => self.declaration.row_hashes.remove(&id),
+                };
+                // A key alone always has the node it was compared with; one
+                // that did not would show an empty row until it is declared.
+                self.host.redraw_requested |= key_alone;
+            }
+            if !same_row && (handler.is_some() || self.nodes[&id].handler.is_some()) {
                 self.dispatch.handler_moves.push((id, handler));
             }
-            if !kept {
+            if !kept && !same_row {
                 self.reconcile(id, grandchildren, measurer);
             }
             match &mut children {
@@ -1302,7 +1348,7 @@ impl Context {
         if let Some(parent) = self.layout.parent(id) {
             self.layout.remove_child(parent, id).expect(TAFFY_NODE);
         }
-        // Its children were removed before it, but for a parked dock panel.
+        // Its children are removed after it and a parked dock panel is not.
         if taffy::TraversePartialTree::child_count(&self.layout, id) > 0 {
             self.layout.set_children(id, &[]).expect(TAFFY_NODE);
         }
@@ -1321,6 +1367,9 @@ impl Context {
             return;
         }
         let mut node = self.nodes.remove(&id).unwrap();
+        if node.kind == Kind::CollectionRow {
+            self.declaration.row_hashes.remove(&id);
+        }
         if self
             .input
             .taken_range
@@ -1385,11 +1434,14 @@ impl Context {
         self.forget_transformed(id);
         self.keep_spare(node.spare.take());
         self.declaration.keep_name(&mut node.key);
+        // Ahead of its children, which then have no parent to be taken from,
+        // one at a time and each with a walk to the root that marks the
+        // layout stale.
+        self.keep_layout(node.layout_id);
         for child in node.children {
             self.remove(child);
         }
         self.keep_chunk(node.paint_cache);
-        self.keep_layout(node.layout_id);
         if let Some(slot) = node.handler {
             self.dispatch.freed_handlers.push(slot);
         }
