@@ -9,7 +9,10 @@ pub(super) struct Node {
     pub(super) kind: Kind,
     pub(super) parent: Option<NodeId>,
     pub(super) children: Vec<NodeId>,
-    pub(super) children_by_key: crate::collections::KeyMap<NodeId>,
+    /// The children by their keys: see [`Node::child_by_key`], the only
+    /// reader. `adopt_children`, the only place the children change, empties
+    /// it.
+    pub(super) children_by_key: core::cell::OnceCell<crate::collections::KeyMap<NodeId>>,
     pub(super) text: String,
     pub(super) style: Style,
     pub(super) enabled: bool,
@@ -53,6 +56,9 @@ pub(super) struct Node {
     pub(super) one_line: bool,
     /// Parent-relative layout rectangle; layout animations start from the old one.
     pub(super) layout_rect: Rect,
+    /// Whether `layout_rect` is what whoever declared the node worked out,
+    /// and the layout is not asked about it: see `Ui::place`.
+    pub(super) placed: bool,
     /// The slot of what this node sends, in the handler slab of the `App`
     /// driving the context.
     pub(super) handler: Option<u32>,
@@ -88,7 +94,7 @@ impl Node {
             kind,
             parent,
             children: Vec::new(),
-            children_by_key: HashMap::default(),
+            children_by_key: core::cell::OnceCell::new(),
             text: String::new(),
             style,
             enabled: true,
@@ -108,6 +114,7 @@ impl Node {
             churn: 0,
             one_line: true,
             layout_rect: Rect::default(),
+            placed: false,
             handler: None,
             observed: core::cell::Cell::new(false),
             observing: core::cell::Cell::new(false),
@@ -124,6 +131,37 @@ impl Node {
             tooltip: None,
             field: None,
         }
+    }
+
+    /// The child `key` names. The table of the children's keys is made the
+    /// first time one of them is asked for, and not with the children: a row
+    /// a table shows for one frame is never declared again, so nothing asks
+    /// for its cells by key, and a table with a copy of each key was made and
+    /// dropped for every container in it.
+    #[inline]
+    pub(super) fn child_by_key(
+        &self,
+        nodes: &crate::collections::FastMap<NodeId, Node>,
+        key: &WidgetKey,
+    ) -> Option<&NodeId> {
+        match self.children_by_key.get() {
+            Some(children) => children,
+            None => self.index_children(nodes),
+        }
+        .get(key)
+    }
+
+    #[cold]
+    fn index_children(
+        &self,
+        nodes: &crate::collections::FastMap<NodeId, Node>,
+    ) -> &crate::collections::KeyMap<NodeId> {
+        self.children_by_key.get_or_init(|| {
+            self.children
+                .iter()
+                .filter_map(|id| Some((nodes.get(id)?.key.clone(), *id)))
+                .collect()
+        })
     }
 
     /// Takes the custom widget declared for the node, into the box it has

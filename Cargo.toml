@@ -122,6 +122,44 @@ too_many_lines = "warn"
 [profile.dev]
 debug = 1
 
+# The release profile templates/app ships, to measure it here: `cargo build
+# --profile dist -p glassmere-perf-minimal`. Keep the two the same.
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+strip = true
+
+[profile.dist.package]
+accesskit_consumer.opt-level = "z"
+accesskit_unix.opt-level = "z"
+accesskit_windows.opt-level = "z"
+accesskit_winit.opt-level = "z"
+ash.opt-level = "z"
+codespan-reporting.opt-level = "z"
+drag.opt-level = "z"
+fontdb.opt-level = "z"
+glassmere-devtools.opt-level = "z"
+glassmere-winit.opt-level = "z"
+glow.opt-level = "z"
+gpu-allocator.opt-level = "z"
+naga.opt-level = "z"
+softbuffer.opt-level = "z"
+wgpu.opt-level = "z"
+wgpu-core.opt-level = "z"
+wgpu-hal.opt-level = "z"
+wgpu-types.opt-level = "z"
+windows.opt-level = "z"
+winit.opt-level = "z"
+zbus.opt-level = "z"
+zvariant.opt-level = "z"
+cosmic-text.opt-level = "s"
+harfrust.opt-level = "s"
+read-fonts.opt-level = "s"
+skrifa.opt-level = "s"
+swash.opt-level = "s"
+zeno.opt-level = "s"
+
 # An optimized build that can be profiled without replacing a running release app.
 [profile.profiling]
 inherits = "release"

@@ -260,6 +260,10 @@ struct PaintState {
     /// Whether the bounds walk is the plain one the tests compare it with.
     #[cfg(test)]
     reference_walk: bool,
+    /// Whether the layout places every node, as the tests compare `Ui::place`
+    /// with.
+    #[cfg(test)]
+    reference_layout: bool,
     /// Whether every clip was cut from its parent's by the last
     /// `refresh_bounds` and no node has been given another parent since.
     clips_valid: bool,
@@ -281,6 +285,8 @@ impl Default for PaintState {
             has_unclipped: false,
             #[cfg(test)]
             reference_walk: false,
+            #[cfg(test)]
+            reference_layout: false,
             clips_valid: false,
         }
     }
@@ -349,6 +355,11 @@ struct Declaration {
     /// Emptied lists of node ids, which placing the children of a node copies
     /// them into.
     id_spare: Vec<Vec<NodeId>>,
+    /// The list a node's children are named to Taffy in, kept for its room.
+    layout_ids: Vec<taffy::NodeId>,
+    /// The Taffy nodes of removed nodes, each with no parent and no child,
+    /// for the nodes made next: see `Context::keep_layout`.
+    layout_spare: Vec<taffy::NodeId>,
     /// The value and the placeholder of each text field the last reconcile
     /// replaced, in the order it met them, which is the order the next
     /// declaration writes its own in.
@@ -359,10 +370,24 @@ struct Declaration {
     vector_spare: core::cell::RefCell<alloc::collections::VecDeque<Vec<Element>>>,
     /// The boxes of the check boxes the last reconcile replaced.
     check_spare: core::cell::RefCell<Vec<Box<dyn crate::widget_kind::WidgetKind>>>,
+    /// The emptied names of the keys the last reconcile let go of, which the
+    /// framework's own widgets write the names of their parts into.
+    name_spare: core::cell::RefCell<Vec<String>>,
+    /// How many names the declaration has taken, and how many the one
+    /// before it took: a reconcile keeps no more, so a view that takes none
+    /// pays nothing for them.
+    names_taken: core::cell::Cell<usize>,
+    names_wanted: usize,
     /// The emptied tables of the scopes that told many siblings apart.
     key_spare: core::cell::RefCell<Vec<crate::ui::KeyIndex>>,
     /// Elements whose hover or focus the view read before their node existed.
     observed_new: core::cell::RefCell<Vec<u32>>,
+    /// Where in its parent each element is that was declared with its place,
+    /// by which element of the declaration it is: see `Ui::place`.
+    placed: core::cell::RefCell<Vec<Option<Rect>>>,
+    /// The parent of each node that began or stopped being placed, until
+    /// that parent's reconcile ends.
+    replaced: Vec<NodeId>,
     /// Elements declared with a text source this frame, with the version of
     /// it they were declared at, in the order they were declared.
     bound_new: core::cell::RefCell<Vec<DeclaredBound>>,
@@ -374,8 +399,10 @@ struct Declaration {
     dock: core::cell::Cell<Option<NodeId>>,
     /// The node of each panel's content, by dock and panel id. The content
     /// of a panel whose tab is not selected stays here, parked: its nodes
-    /// have no parent and the tree does not reach them.
-    panels: HashMap<NodeId, HashMap<String, NodeId>>,
+    /// have no parent and the tree does not reach them. Ordered by id, so
+    /// that panels that go in one frame are removed in the same order in
+    /// every run: which scope is removed first decides where focus returns.
+    panels: HashMap<NodeId, alloc::collections::BTreeMap<String, NodeId>>,
 }
 
 /// What nodes send: the handler slab of the application, and what has reached
@@ -476,7 +503,8 @@ struct TouchState {
     /// A contact has just touched down: its press leaves the text being
     /// composed alone, since it may yet pan.
     may_pan: bool,
-    touches: HashMap<u64, touch_input::Touch>,
+    /// Ordered by id, so that what is done for each is done in one order.
+    touches: alloc::collections::BTreeMap<u64, touch_input::Touch>,
     /// When and where the last tap ended, for telling a double tap.
     last_tap: Option<(Duration, Point)>,
     fling: Option<touch_input::Fling>,
@@ -621,8 +649,10 @@ struct AnimationState {
     animating_nodes: Vec<NodeId>,
     ghosts: Vec<animation_state::Ghost>,
     progress_memo: Option<animation_state::ProgressMemo>,
-    /// Animated images being shown, by the node that shows them.
-    image_plays: HashMap<NodeId, image::Play>,
+    /// Animated images being shown, by the node that shows them. They are
+    /// repainted in the order of the table, so it is one that is the same in
+    /// every run.
+    image_plays: crate::collections::FastMap<NodeId, image::Play>,
 }
 
 /// What the grids and lists of the message form keep between declarations.

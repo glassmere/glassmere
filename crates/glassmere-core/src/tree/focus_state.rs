@@ -2,6 +2,7 @@
 //! got there: whether the focus ring shows, what the last frame saw, and
 //! where focus goes back to when a dialog or popover closes.
 use crate::NodeId;
+use alloc::vec::Vec;
 use core::time::Duration;
 
 pub(super) struct FocusState {
@@ -19,8 +20,9 @@ pub(super) struct FocusState {
     /// focus events for it.
     pub(super) noted: Option<NodeId>,
     /// Where focus goes back to once the dialog, popover or restoring scope
-    /// that took it is removed.
-    pub(super) pending_restore: Option<NodeId>,
+    /// that took it is removed: one target for each that went, in the order
+    /// they went.
+    pub(super) pending_restore: Vec<NodeId>,
     /// Where the keyboard moved focus last, and when: the dwell of the
     /// tooltip it brings up.
     pub(super) since: Option<(NodeId, Duration)>,
@@ -36,7 +38,7 @@ impl Default for FocusState {
             quiet: None,
             keyboard_modality: true,
             noted: None,
-            pending_restore: None,
+            pending_restore: Vec::new(),
             since: None,
             reveal: None,
         }

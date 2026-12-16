@@ -273,8 +273,7 @@ impl Context {
     pub(super) fn strip_area(&self, strip: NodeId) -> (f32, f32) {
         let node = &self.nodes[&strip];
         let pinned = node
-            .children_by_key
-            .get(&WidgetKey::named(STRIP_MENU))
+            .child_by_key(&self.nodes, &WidgetKey::named(STRIP_MENU))
             .map_or(0.0, |menu| self.nodes[menu].bounds.width);
         if node.resolved.rtl() {
             (node.bounds.x + pinned, node.bounds.x + node.bounds.width)
@@ -288,8 +287,7 @@ impl Context {
         let mut shown = self.nodes[&target].bounds;
         if let Some((index, _)) = self.nodes[&target].control.tab()
             && let Some(close) = self.nodes[&strip]
-                .children_by_key
-                .get(&WidgetKey::named(format!("$close-{index}")))
+                .child_by_key(&self.nodes, &WidgetKey::named(format!("$close-{index}")))
         {
             shown = shown.union(self.nodes[close].bounds);
         }
@@ -348,8 +346,7 @@ impl Context {
             return false;
         }
         let menu = node
-            .children_by_key
-            .get(&WidgetKey::named(STRIP_MENU))
+            .child_by_key(&self.nodes, &WidgetKey::named(STRIP_MENU))
             .copied();
         if menu == Some(target)
             || matches!(self.nodes[&target].control, Control::StripScroll { .. })

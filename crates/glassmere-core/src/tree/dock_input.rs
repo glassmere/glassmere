@@ -188,8 +188,7 @@ impl Context {
             _ => return None,
         };
         self.nodes[&strip]
-            .children_by_key
-            .get(&WidgetKey::named(STRIP_MENU))
+            .child_by_key(&self.nodes, &WidgetKey::named(STRIP_MENU))
             .copied()
             .filter(|menu| self.nodes[menu].enabled)
     }
@@ -413,9 +412,7 @@ impl Context {
             .children
             .first()
             .and_then(|tabs| {
-                self.nodes[tabs]
-                    .children_by_key
-                    .get(&WidgetKey::Named("$strip".into()))
+                self.nodes[tabs].child_by_key(&self.nodes, &WidgetKey::Named("$strip".into()))
             })
             .map(|strip| &self.nodes[strip]);
         if let Some(strip) = strip.filter(|strip| strip.bounds.contains(point)) {

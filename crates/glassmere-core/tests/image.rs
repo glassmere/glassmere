@@ -463,6 +463,36 @@ fn an_animated_image_changes_frame_at_each_deadline_and_repaints_only_itself() {
 }
 
 #[test]
+fn animated_images_are_repainted_in_the_same_order_in_every_context() {
+    let image = film(None);
+    // The damage of a frame at which they all change, and of the one at which
+    // reduced motion puts them all back.
+    let repaints = || {
+        let mut context = Context::new();
+        let mut damage = |millis, reduced| {
+            context.set_reduced_motion(reduced);
+            context.set_now(Duration::from_millis(millis));
+            context.run(ROOT, &mut MonospaceMeasurer, |ui| {
+                for key in ["a", "b", "c", "d", "e", "f"] {
+                    ui.keyed(key, |ui| {
+                        ui.label("Beside");
+                        ui.image(&image, ImageOptions::new("Film"));
+                    });
+                }
+            });
+            context.damage_regions().to_vec()
+        };
+        damage(0, false);
+        [damage(100, false), damage(150, true)]
+    };
+    let first = repaints();
+    assert_eq!(first.each_ref().map(Vec::len), [6, 6]);
+    for _ in 0..16 {
+        assert_eq!(repaints(), first);
+    }
+}
+
+#[test]
 fn an_animation_stops_on_its_last_frame_after_its_loops() {
     let image = film(Some(2));
     let mut context = Context::new();
