@@ -100,6 +100,9 @@ impl<Msg: 'static> Ui<'_, Msg> {
         options: VirtualListOptions,
         on: impl Fn(GridMsg) -> Msg + 'static,
     ) {
+        // The header's handlers hold `on`. One that holds nothing is the
+        // same on every frame, so only then can a header be kept.
+        let on_type = (core::mem::size_of_val(&on) == 0).then(|| core::any::Any::type_id(&on));
         let on: Rc<dyn Fn(GridMsg) -> Msg> = Rc::new(on);
         let key = self.next_key();
         let columns = model.columns().to_vec();
@@ -341,7 +344,28 @@ impl<Msg: 'static> Ui<'_, Msg> {
                     on: &on,
                     row_height: options.row_height,
                 };
-                grid_header(ui, &parts, &domain, rtl);
+                // Everything the header is declared from, when it can be
+                // kept. An open menu may be one of its own, which is declared
+                // from where the pointer is in it.
+                let header = on_type.filter(|_| !ui.context.any_popup()).map(|on| {
+                    use core::hash::{Hash, Hasher};
+                    let mut hasher = crate::collections::StableHasher::new();
+                    (line, on, rtl, ui.enabled, ui.context.looks()).hash(&mut hasher);
+                    let layout = &state.columns;
+                    (&layout.order, &layout.hidden, layout.frozen).hash(&mut hasher);
+                    for (column, width) in &layout.widths {
+                        (column, width.to_bits()).hash(&mut hasher);
+                    }
+                    state
+                        .sort
+                        .map(|(column, direction)| (column, direction == SortDirection::Ascending))
+                        .hash(&mut hasher);
+                    for column in &columns {
+                        (&column.label, column.sortable, column.width.to_bits()).hash(&mut hasher);
+                    }
+                    hasher.finish()
+                });
+                grid_header(ui, &parts, &domain, rtl, header);
                 if filterable {
                     typed_filter |= grid_filters(ui, &parts);
                 }
@@ -586,6 +610,22 @@ struct GridParts<'g, Msg> {
     row_height: f32,
 }
 
+/// Leaves the header as it is, its handlers too, when it was last declared
+/// from `hash` and no input waits in it for a declaration. Returns whether
+/// it did.
+fn keep_header<Msg: 'static>(ui: &mut Ui<'_, Msg>, hash: u64, height: f32) -> bool {
+    let header = (ui.context).child(ui.parent, &WidgetKey::named("$header"), Kind::Row);
+    let kept = header.is_some_and(|id| {
+        ui.context.memo_hash(id) == Some(hash) && !ui.context.awaits_declaration(id)
+    });
+    if kept {
+        ui.row_at("$header", line_style(height), |_| {});
+        ui.set_control(Control::Memo(hash));
+        ui.context.count_skipped();
+    }
+    kept
+}
+
 /// The header row: for each column a sort button that is also a drag source
 /// and a drop target for reordering, a resize handle, and a context menu.
 fn grid_header<Msg: 'static>(
@@ -593,8 +633,12 @@ fn grid_header<Msg: 'static>(
     parts: &GridParts<'_, Msg>,
     domain: &str,
     rtl: bool,
+    kept_by: Option<u64>,
 ) {
     let (columns, state, on, visible) = (parts.columns, parts.state, parts.on, parts.visible);
+    if kept_by.is_some_and(|hash| keep_header(ui, hash, parts.row_height)) {
+        return;
+    }
     // Menu entries name physical directions; the start is on the right in a
     // right-to-left grid.
     let (toward_start, toward_end) = if rtl {
@@ -696,6 +740,9 @@ fn grid_header<Msg: 'static>(
                 });
         },
     );
+    if let Some(hash) = kept_by {
+        ui.set_control(Control::Memo(hash));
+    }
 }
 
 /// What an entry of a column's menu does.

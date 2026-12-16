@@ -165,6 +165,7 @@ impl Context {
         }
         self.pending |= Dirty::STYLE | Dirty::PAINT | Dirty::ACCESSIBILITY;
         self.redeclare.view_stale = true;
+        self.redeclare.looks += 1;
     }
     /// The style sheet installed with [`Context::set_stylesheet`]: the named
     /// classes that `Style` can refer to, and the base theme and theme tokens

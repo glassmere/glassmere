@@ -169,6 +169,11 @@ impl ColumnPlan {
     }
 }
 
+/// The style of a line of a grid `height` high.
+pub(super) fn line_style(height: f32) -> Style {
+    Style::default().height(Length::Px(height)).gap(0.0)
+}
+
 /// Declares one cell of a line: at a position, of a column, at a width.
 type SpreadCell<'c, Msg> = dyn FnMut(&mut Ui<'_, Msg>, usize, usize, f32) + 'c;
 
@@ -188,7 +193,7 @@ pub(super) fn spread<Msg: 'static>(
     placed: bool,
     cell: &mut SpreadCell<'_, Msg>,
 ) {
-    let line = Style::default().height(Length::Px(height)).gap(0.0);
+    let line = line_style(height);
     // The box of what was just declared, `width` wide from `x`.
     let place = |ui: &mut Ui<'_, Msg>, x: f32, width: f32| {
         if placed {

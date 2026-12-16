@@ -595,6 +595,15 @@ impl Context {
                     && matches!(element.control, Control::Memo(hash)
                         if self.memo_hash(id) == Some(hash))
             });
+            // The text style it inherits is not in the state a subtree was
+            // kept by: under another one it is declared by the next frame,
+            // which is asked for, as its hash is no longer the one it gives.
+            if let (true, Control::Memo(hash), Some(id)) = (kept, &mut element.control, existing)
+                && self.nodes[&id].resolved != resolved
+            {
+                *hash ^= 1;
+                self.host.redraw_requested = true;
+            }
             // A row whose declaration read what its last one did arrives as
             // its key and that hash, and its node keeps all it has. The text
             // style it inherits is the one thing a declaration cannot compare:

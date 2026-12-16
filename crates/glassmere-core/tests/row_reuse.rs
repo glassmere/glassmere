@@ -8,8 +8,8 @@ mod support;
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
     Action, CellEditor, CellValue, CoreError, Direction, Event, GridColumn, GridModel, GridMsg,
-    GridState, ItemId, Key, Length, ListModel, ListState, Modifiers, SortDirection, Style,
-    TextEdit, Theme, TreeItem, TreeModel, Ui, VirtualListOptions,
+    GridState, ItemId, Key, Length, ListModel, ListState, MessageArg, Messages, Modifiers,
+    SortDirection, Style, TextEdit, Theme, TreeItem, TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Color, Size};
 use std::cell::Cell;
@@ -87,7 +87,11 @@ fn table(revised: bool) -> Table {
         model: People {
             // Wider than the window, so that the columns scroll sideways.
             columns: (0..8)
-                .map(|column| GridColumn::new(format!("C{column}"), 150.0).editor(CellEditor::Text))
+                .map(|column| {
+                    GridColumn::new(format!("C{column}"), 150.0)
+                        .editor(CellEditor::Text)
+                        .sortable(column != 3)
+                })
                 .collect(),
             rows: (0..1000).map(|row| (format!("Person {row}"), 0)).collect(),
             revised,
@@ -165,9 +169,36 @@ fn framed(
 fn grid_view(state: &Table, ui: &mut Ui<'_, Message<Table>>) {
     framed(state, ui, |ui| {
         ui.keyed("grid", |ui| {
-            ui.data_grid(&state.model, &state.grid, options(), grid_msg);
+            if state.model.revised {
+                ui.data_grid(&state.model, &state.grid, options(), grid_msg);
+            } else {
+                held_grid(state, ui);
+            }
         });
     });
+}
+
+/// The grid with a handler that holds a value. What it holds may differ on
+/// the next frame, so the header, whose handlers hold it, is declared on
+/// every frame.
+fn held_grid(state: &Table, ui: &mut Ui<'_, Message<Table>>) {
+    let held = state.enabled;
+    ui.data_grid(&state.model, &state.grid, options(), move |message| {
+        std::hint::black_box(held);
+        grid_msg(message)
+    });
+}
+
+/// Every text of the framework, as its key in capitals.
+struct Shouted;
+
+impl Messages for Shouted {
+    fn locale(&self) -> &str {
+        "en"
+    }
+    fn text(&self, key: &str, _: &[(&str, MessageArg)]) -> Option<String> {
+        Some(key.to_uppercase())
+    }
 }
 
 fn list_view(state: &Table, ui: &mut Ui<'_, Message<Table>>) {
@@ -391,6 +422,9 @@ fn a_grid_keeps_the_rows_its_model_says_are_unchanged_and_follows_everything_els
     pair.step("shown again", |d| d.state_mut().grid.columns.show_all());
 
     // What the window gives every row.
+    pair.step("another language", |d| {
+        d.context.set_messages(Some(Box::new(Shouted)));
+    });
     pair.step("light", |d| d.context.set_theme(Theme::light()));
     pair.step("right to left", |d| d.context.set_direction(Direction::Rtl));
     pair.step("left to right", |d| d.context.set_direction(Direction::Ltr));
@@ -442,6 +476,80 @@ fn a_list_and_a_tree_keep_their_rows_and_follow_selection_disclosure_and_the_poi
         pair.step("enabled", |d| d.state_mut().enabled = true);
         assert!(pair.step("scrolled on", scroll_to(path, 120.0)) >= 8);
     }
+}
+
+// A header is declared from the columns, their layout and what the grid sorts
+// by. While those stay it is kept, handlers and all, when the handler the
+// grid was given holds nothing that could differ on another frame.
+#[test]
+fn a_grid_keeps_its_header_while_the_columns_stay_and_the_kept_header_still_sorts() {
+    const SORT: &[&str] = &[
+        "frame",
+        "grid",
+        "$header",
+        "$scrolling",
+        "$strip",
+        "2",
+        "$cell",
+        "$drop",
+        "$drag",
+        "$sort",
+    ];
+    let mut pair = Pair::new(grid_view);
+    // The same rows with a handler that holds a value: only the header differs.
+    let mut held = Driven::new(ROOT, table(true), |state, ui| {
+        framed(state, ui, |ui| ui.keyed("grid", |ui| held_grid(state, ui)));
+    });
+    held.frame();
+    held.state_mut();
+    let rows = held.frame().skipped;
+    assert!(rows >= 10);
+    assert_eq!(
+        pair.step("declared again", |d| {
+            d.state_mut();
+        }),
+        rows + 1,
+        "the rows and the header"
+    );
+    pair.step("sorted by a click", |d| {
+        let at = center(&d.context, SORT);
+        support::click(&mut d.context, at);
+    });
+    pair.step("the click's message", |_| {});
+    assert_eq!(
+        pair.kept.state().grid.sort,
+        Some((2, SortDirection::Ascending))
+    );
+    assert!(support::shows(&pair.kept.context, "C2 ↑"));
+    pair.step("sorted back by a click", |d| {
+        let at = center(&d.context, SORT);
+        support::click(&mut d.context, at);
+    });
+    pair.step("the click's message", |_| {});
+    assert_eq!(
+        pair.kept.state().grid.sort,
+        Some((2, SortDirection::Descending))
+    );
+
+    // What the application sorts by itself, and what a column is called.
+    pair.step("sorted", |d| {
+        d.state_mut().grid.sort = Some((1, SortDirection::Ascending));
+    });
+    assert!(support::shows(&pair.kept.context, "C1 ↑"));
+    pair.step("sorted the other way", |d| {
+        d.state_mut().grid.sort = Some((1, SortDirection::Descending));
+    });
+    pair.step("unsorted", |d| d.state_mut().grid.sort = None);
+    pair.step("renamed a column", |d| {
+        d.state_mut().model.columns[0].label = "Name".into();
+    });
+    assert!(support::shows(&pair.kept.context, "Name"));
+    pair.step("a column sorts no more", |d| {
+        d.state_mut().model.columns[1].sortable = false;
+    });
+    pair.step("a default width", |d| {
+        d.state_mut().model.columns[5].width = 151.0;
+    });
 }
 
 // The text style a row inherits is not the model's and not the widget's: a

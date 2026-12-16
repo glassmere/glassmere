@@ -90,6 +90,11 @@ impl Context {
         }
     }
 
+    /// How many times everything was repainted for a new theme or language.
+    pub(crate) fn looks(&self) -> u64 {
+        self.redeclare.looks
+    }
+
     /// The hash the row `id` was last declared with, or zero.
     pub(crate) fn row_hash(&self, id: NodeId) -> u64 {
         self.nodes.get(&id).map_or(0, |node| node.row)

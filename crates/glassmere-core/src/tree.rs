@@ -711,6 +711,9 @@ struct Redeclare {
     /// offset only the kernel uses, and anything else, which the view reads.
     wheel_moved_plain: bool,
     wheel_moved_other: bool,
+    /// How many times a new theme or language had everything repainted: a
+    /// grid's header is kept by it, besides what the grid gives it.
+    looks: u64,
 }
 
 impl Default for Redeclare {
@@ -724,6 +727,7 @@ impl Default for Redeclare {
             last_viewports: Vec::new(),
             wheel_moved_plain: false,
             wheel_moved_other: false,
+            looks: 0,
         }
     }
 }
