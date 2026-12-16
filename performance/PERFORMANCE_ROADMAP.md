@@ -47,7 +47,7 @@ numbers is reverted, and the attempt is recorded below.
 | M8 | Idle memory of the GPU renderer | 67 MiB private in the old docs; to be re-measured | `memory.gpu.private_ws`, `memory.window.additional` | waits for desktop runs |
 | M9 | Binary size and a software-only build | 12.3 to 15.8 MB in the old docs; no build without wgpu exists | `size.*` | needs a decision: a new Cargo feature is public API |
 | M10 | Virtualized rows that did not change are not declared again | 44% of `table/scroll`, 39% of `tree/scroll` | `table.*`, `tree.*` | done: `ListModel::row_revision` (opt-in, `TreeModel` answers it). `table/scroll` -23.0%, `tree/scroll` -16.3%, `table/cell` -60.8%, `table/select` -40.1%, `tree/select` -30.8% instructions; without it `table/scroll` +0.3%, `table/jump` +0.5%, `tree/toggle` +1.4%; fingerprints identical |
-| M11 | Rows that only moved keep their paint | 12% of `table/scroll` | `table.scroll.*`, `paint.local` | done for what is in a collection row (the row, rows, columns, containers, labels, images and grid cells in it): painted from the node's corner, moved as the scene is assembled. With M10 `table/scroll` -32.1%, `tree/scroll` -24.6%, `table/select` -58.8%, `tree/select` -47.8%; without `row_revision` `table/scroll` -9.0%, `tree/scroll` -8.0%. Costs since before M10: `form/scroll` +2.4%, `split/scroll` +3.3%, `table/jump` +1.7%, `tree/toggle` +2.0%. Timed against the head in 30 paired rounds ([raw](raw/2026-12-16-row-reuse)): `table/scroll` 557 to 372 us (509 without `row_revision`), `tree/scroll` 186 to 138 us (171 without), `table/select` 428 to 186 us, `table/cell` 278 to 108 us, `tree/select` 135 to 71 us; `form/scroll` +2.8%, `split/scroll` +3.3%, `table/jump` and `tree/toggle` within noise. Of what is left of `table/scroll`, rows coming into view are 53% and rows leaving 8%. Fingerprints identical: every scenario's positions are sums a float holds exactly |
+| M11 | Rows that only moved keep their paint | 12% of `table/scroll` | `table.scroll.*`, `paint.local` | done for what is in a collection row (the row, rows, columns, containers, labels, images and grid cells in it): painted from the node's corner, moved as the scene is assembled. With M10 `table/scroll` -32.1%, `tree/scroll` -24.6%, `table/select` -58.8%, `tree/select` -47.8%; without `row_revision` `table/scroll` -9.0%, `tree/scroll` -8.0%. Costs since before M10: `form/scroll` +2.4%, `split/scroll` +3.3%, `table/jump` +1.7%, `tree/toggle` +2.0%. Timed against the head in 30 paired rounds ([raw](raw/2026-12-16-row-reuse)): `table/scroll` 557 to 372 us (509 without `row_revision`), `tree/scroll` 186 to 138 us (171 without), `table/select` 428 to 186 us, `table/cell` 278 to 108 us, `tree/select` 135 to 71 us; `form/scroll` +2.8%, `split/scroll` +3.3%, `table/jump` and `tree/toggle` within noise. Of what is left of `table/scroll`, rows coming into view are 53% and rows leaving 8%. Fingerprints identical: every scenario's positions are sums a float holds exactly. After the release head's cheaper row creation, four more steps ([instructions](raw/2026-12-16-row-reuse/callgrind-final.csv)): a grid header kept while its columns, labels and sort stay (`table/scroll` -10.8%), commands, caption buttons and event areas found in one walk (-2.0%), only the lines that changed or changed width held to their room after a resize (-1.9%, `form/redeclare` -7.1%), damage inside the region damaged last left out (-2.3%, `tree/scroll` -1.6%). `table/scroll` 3,894,317 at the release head to 2,084,363 (3,087,135 without `row_revision`), `tree/scroll` 1,350,483 to 947,865 (1,197,920 without). Of what is left of `table/scroll` the layout engine is about a third, making and removing nodes 30%, painting the rows that came into view 18% and declaring them 17%; of `tree/scroll` the layout engine is 28% |
 
 Order: the narrow, output-neutral milestones first (M1, M3, M4a, M6, then
 M2, M4b, M4c); M5, M9, M10 and M11 after the decisions they need; M7 and M8
@@ -170,9 +170,16 @@ the reason and the date.
 - Refilling `children_by_key` in place in `adopt_children`: -78 k instructions
   there, +74 k in taffy; not kept.
 - Presizing the paint children list: no measurable change.
-- A memo around the grid header (M10): 5.5% of `table/scroll` is the header
-  declared again, but its handlers capture the caller's `on`, which a memo
-  would keep from an earlier frame; not done.
+- A memo around the grid header for any handler (M10): its handlers capture
+  the caller's `on`, which a memo would keep from an earlier frame. Done only
+  for an `on` that captures nothing, and while no menu of the grid is open.
+- A walk that only moves the nodes of a kept row (M10): about 100 k of
+  `table/scroll`, but the clip, the damage and the kept paint of each node
+  are worked out again either way, and a row whose layout did change must
+  never take it; not done.
+- Moving a kept chunk's primitives within the scene instead of writing them
+  again (M11): about 50 k of `table/scroll`, in one scroll direction only;
+  not done.
 - Moving a chunk painted at its node's place when the node moves (M11): the
   sum of the old place and the step is not always the float a repaint
   gives, so a carried row and a repainted one could differ in the last bit.
