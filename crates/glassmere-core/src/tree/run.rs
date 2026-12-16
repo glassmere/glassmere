@@ -607,9 +607,10 @@ impl Context {
             let key_alone = row && matches!(element.control, Control::Memo(_));
             let same_row = match (&element.control, existing) {
                 (Control::Memo(hash), Some(id)) if row => {
-                    let node = live_mut(&mut self.nodes, id);
-                    if node.row != *hash || node.resolved != resolved {
-                        node.row = 0;
+                    if self.declaration.row_hashes.get(&id) != Some(hash)
+                        || self.nodes[&id].resolved != resolved
+                    {
+                        self.declaration.row_hashes.remove(&id);
                         self.host.redraw_requested = true;
                     }
                     true
@@ -635,10 +636,10 @@ impl Context {
             if row && !same_row {
                 let rows = self.declaration.rows_new.get_mut();
                 // Declared in order, so the sequence numbers only rise.
-                let hash = rows
-                    .binary_search_by_key(&seq, |(seq, _)| *seq)
-                    .map_or(0, |at| rows[at].1);
-                live_mut(&mut self.nodes, id).row = hash;
+                match rows.binary_search_by_key(&seq, |(seq, _)| *seq) {
+                    Ok(at) => self.declaration.row_hashes.insert(id, rows[at].1),
+                    Err(_) => self.declaration.row_hashes.remove(&id),
+                };
                 // A key alone always has the node it was compared with; one
                 // that did not would show an empty row until it is declared.
                 self.host.redraw_requested |= key_alone;
@@ -1364,6 +1365,9 @@ impl Context {
             return;
         }
         let mut node = self.nodes.remove(&id).unwrap();
+        if node.kind == Kind::CollectionRow {
+            self.declaration.row_hashes.remove(&id);
+        }
         if self
             .input
             .taken_range

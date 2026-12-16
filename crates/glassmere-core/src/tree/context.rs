@@ -160,9 +160,9 @@ impl Context {
     pub(crate) fn repaint_all(&mut self) {
         for node in self.nodes.values_mut() {
             node.paint_cache = None;
-            // A kept row was declared from the theme and the language.
-            node.row = 0;
         }
+        // A kept row was declared from the theme and the language.
+        self.declaration.row_hashes.clear();
         self.pending |= Dirty::STYLE | Dirty::PAINT | Dirty::ACCESSIBILITY;
         self.redeclare.view_stale = true;
         self.redeclare.looks += 1;
@@ -222,8 +222,8 @@ impl Context {
         self.layout.set_style(root, style).expect(TAFFY_NODE);
         for node in self.nodes.values_mut() {
             node.paint_cache = None;
-            node.row = 0;
         }
+        self.declaration.row_hashes.clear();
         // A node can mirror what it draws without moving.
         self.damage_scene();
         self.pending |= Dirty::all();

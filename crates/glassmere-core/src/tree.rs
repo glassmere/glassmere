@@ -403,6 +403,11 @@ struct Declaration {
     /// The rows declared with a hash of what they read, by sequence number,
     /// in the order they were declared.
     rows_new: core::cell::RefCell<Vec<(u32, u64)>>,
+    /// For each collection row whose model gave it a revision: the hash of
+    /// everything its last declaration read, which the next one compares its
+    /// own with to leave the row as it is. Here and not in the node, which
+    /// every widget has.
+    row_hashes: crate::collections::FastMap<NodeId, u64>,
     /// The nodes that follow a text source.
     bound_nodes: Vec<NodeId>,
     /// The dock being declared or reconciled, whose panels are found by id

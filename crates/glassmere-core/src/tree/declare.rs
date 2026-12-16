@@ -97,7 +97,7 @@ impl Context {
 
     /// The hash the row `id` was last declared with, or zero.
     pub(crate) fn row_hash(&self, id: NodeId) -> u64 {
-        self.nodes.get(&id).map_or(0, |node| node.row)
+        self.declaration.row_hashes.get(&id).copied().unwrap_or(0)
     }
 
     /// The row just declared as element `seq` read what `hash` covers.
