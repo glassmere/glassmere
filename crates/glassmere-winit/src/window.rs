@@ -333,8 +333,24 @@ impl WindowState {
         }
     }
 
+    /// Before a CPU surface makes way for a GPU one. softbuffer 0.4.8 leaves
+    /// its layer behind when dropped, with the last frame in it, hidden under
+    /// the GPU's: a single pixel takes that frame's place.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn blank_cpu_surface(&mut self) {
+        if let Surfaces::Cpu { surface, .. } = &mut self.surfaces
+            && surface.resize(NonZeroU32::MIN, NonZeroU32::MIN).is_ok()
+            && let Ok(buffer) = surface.buffer_mut()
+        {
+            // Failing to leaves the frame there and nothing else.
+            buffer.present().ok();
+        }
+    }
+
     /// Takes the surfaces and renderer of `fresh`, made for the same window.
     pub(crate) fn take_graphics(&mut self, fresh: Self) {
+        #[cfg(target_os = "macos")]
+        self.blank_cpu_surface();
         self.surfaces = fresh.surfaces;
         self.renderer = fresh.renderer;
         self.demand = fresh.demand;

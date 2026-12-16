@@ -5,9 +5,9 @@
 
 use super::{Desktop, MAIN, MAIN_KEY, WindowKey};
 use crate::{
-    Result,
-    application::{Application, equip},
-    graphics::{Demand, GraphicsBackend, GraphicsOptions},
+    Result, RunError,
+    application::{Application, equip, set_up_gpu},
+    graphics::{self, Demand, GraphicsBackend, GraphicsOptions},
     window::{
         GpuRouting, Painter, SharedRenderer, WindowState, gpu_surfaces, instance_and_surface,
         open_device, srgb_format,
@@ -19,7 +19,7 @@ use std::{
     rc::Rc,
     sync::{
         Arc,
-        mpsc::{self, Receiver, TryRecvError},
+        mpsc::{self, Receiver, Sender, TryRecvError},
     },
     thread::JoinHandle,
 };
@@ -65,7 +65,10 @@ async fn make(
     options: &GraphicsOptions,
 ) -> Result<Made> {
     let (adapter, device, queue) = open_device(&instance, &surface, options).await?;
-    let pipelines = Pipelines::new(&device, srgb_format(&surface, &adapter)?);
+    let format = srgb_format(&surface, &adapter)?;
+    let pipelines = graphics::checked(&device, || Pipelines::new(&device, format))
+        .await
+        .map_err(RunError::Graphics)?;
     Ok(Made {
         instance,
         surface,
@@ -75,6 +78,23 @@ async fn make(
         pipelines,
         text: TextSystem::default(),
     })
+}
+
+/// Sends what `make` returns and wakes the loop, also when `make` panics: the
+/// loop then finds the channel closed and tries the next backend, instead of
+/// waiting for input to find that out.
+fn deliver<T>(send: Sender<T>, wake: impl FnMut(), make: impl FnOnce() -> T) {
+    struct OnDrop<F: FnMut()>(F);
+    impl<F: FnMut()> Drop for OnDrop<F> {
+        fn drop(&mut self) {
+            (self.0)();
+        }
+    }
+    let _wake = OnDrop(wake);
+    // Dropped before `_wake`: a panic closes the channel before the wake.
+    let send = send;
+    // Nothing is received only when the application is ending.
+    send.send(make()).ok();
 }
 
 impl Making {
@@ -140,11 +160,13 @@ impl Desktop {
                     std::thread::Builder::new()
                         .name("glassmere gpu".into())
                         .spawn(move || {
-                            let result = pollster::block_on(make(instance, surface, &options))
-                                .map_err(|error| error.to_string());
-                            if send.send(result).is_ok() {
+                            let wake = move || {
                                 wake.wake();
-                            }
+                            };
+                            deliver(send, wake, move || {
+                                pollster::block_on(make(instance, surface, &options))
+                                    .map_err(|error| error.to_string())
+                            });
                         })
                         .map(|thread| (made, thread))
                         .map_err(|error| error.to_string())
@@ -216,7 +238,7 @@ impl Desktop {
                     Ok(fresh) => {
                         state.take_graphics(fresh);
                         // Each window's own drawing, as when it opened.
-                        equip(state, &app.options);
+                        set_up_gpu(state, &app.options);
                     }
                     Err(error) => crate::report(format_args!(
                         "glassmere: a window stays on the CPU renderer: {error}"
@@ -247,6 +269,8 @@ impl Desktop {
         )?;
         let renderer =
             Renderer::with_pipelines(&made.device, &made.queue, made.pipelines, made.text);
+        #[cfg(target_os = "macos")]
+        state.blank_cpu_surface();
         state.surfaces = surfaces;
         state.renderer = Rc::new(RefCell::new(SharedRenderer {
             renderer: Painter::Gpu(Box::new(renderer)),
@@ -258,5 +282,33 @@ impl Desktop {
         equip(state, &main.options);
         main.request_redraw();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{deliver, mpsc};
+
+    #[test]
+    fn the_loop_is_woken_once_the_result_is_there_also_when_making_it_panics() {
+        for panics in [false, true] {
+            let (send, made) = mpsc::channel();
+            let (woke, seen) = mpsc::channel();
+            let thread = std::thread::spawn(move || {
+                // What the loop would find if it looked at once.
+                let wake = move || woke.send(made.try_recv()).unwrap();
+                deliver(send, wake, move || {
+                    assert!(!panics, "a driver that panics");
+                    7
+                });
+            });
+            assert_eq!(thread.join().is_err(), panics);
+            let expected = if panics {
+                Err(mpsc::TryRecvError::Disconnected)
+            } else {
+                Ok(7)
+            };
+            assert_eq!(seen.try_recv(), Ok(expected), "panics: {panics}");
+        }
     }
 }

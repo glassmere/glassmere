@@ -260,13 +260,36 @@ pub(crate) fn configure(
     refused(pollster::block_on(scope.pop()))
 }
 
+/// What `make` builds on `device`, or what wgpu refused of it. For a device
+/// that `watch` does not have yet: wgpu panics on an error nobody takes.
+pub(crate) async fn checked<T>(
+    device: &wgpu::Device,
+    make: impl FnOnce() -> T,
+) -> Result<T, String> {
+    let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let made = make();
+    // Popped innermost first, all before the first wait.
+    for error in [validation.pop(), internal.pop(), memory.pop()] {
+        if let Some(error) = error.await {
+            return Err(one_line(&error));
+        }
+    }
+    Ok(made)
+}
+
+fn one_line(error: &wgpu::Error) -> String {
+    let text = error.to_string();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// The error a configuration scope caught, on one line for `report`.
 fn refused(error: Option<wgpu::Error>) -> Result<(), String> {
     error.map_or(Ok(()), |error| {
-        let text = error.to_string();
         Err(format!(
             "the window's surface cannot be shown: {}",
-            text.split_whitespace().collect::<Vec<_>>().join(" ")
+            one_line(&error)
         ))
     })
 }
@@ -691,6 +714,35 @@ mod tests {
             device.destroy();
             device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
             assert!(lost.load(Ordering::Acquire));
+        });
+    }
+
+    /// Requires a graphics adapter; see the test above.
+    #[test]
+    #[ignore = "requires a graphics adapter"]
+    fn a_pipeline_wgpu_refuses_is_an_error_and_not_a_panic() {
+        pollster::block_on(async {
+            let instance = wgpu::Instance::new(
+                wgpu::InstanceDescriptor::new_without_display_handle_from_env(),
+            );
+            let adapter = instance
+                .request_adapter(&wgpu::RequestAdapterOptions::default())
+                .await
+                .expect("graphics adapter");
+            // No handler is installed, as on the thread that makes a device.
+            let (device, _queue) = adapter
+                .request_device(&wgpu::DeviceDescriptor::default())
+                .await
+                .unwrap();
+            let device = &device;
+            let compile = move |format| {
+                checked(device, move || {
+                    glassmere_render_wgpu::Pipelines::new(device, format)
+                })
+            };
+            assert!(compile(wgpu::TextureFormat::Bgra8UnormSrgb).await.is_ok());
+            // A depth format is no colour target.
+            assert!(compile(wgpu::TextureFormat::Depth32Float).await.is_err());
         });
     }
 

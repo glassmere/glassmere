@@ -55,8 +55,9 @@ $probeInfo.FileName = (Resolve-Path -LiteralPath $Executable).Path
 $probeInfo.UseShellExecute = $false
 $probeInfo.CreateNoWindow = $true
 $probeInfo.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
-if ($Backend -eq 'auto') { $probeInfo.EnvironmentVariables.Remove('WGPU_BACKEND') }
-else { $probeInfo.EnvironmentVariables['WGPU_BACKEND'] = $Backend }
+# Left unset, the application starts on the CPU renderer and no backend is
+# measured: a set WGPU_BACKEND makes it take a device at once. "auto" names them all.
+$probeInfo.EnvironmentVariables['WGPU_BACKEND'] = if ($Backend -eq 'auto') { 'dx12,vulkan,gl' } else { $Backend }
 if ($TraceStages) {
     $probeInfo.EnvironmentVariables['GLASSMERE_MEMORY_TRACE'] = '1'
     $probeInfo.RedirectStandardInput = $true

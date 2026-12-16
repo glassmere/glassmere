@@ -354,11 +354,14 @@ impl Desktop {
         event_loop: &ActiveEventLoop,
         options: &AppOptions,
     ) -> Result<WindowState> {
-        // A device that was lost is not shared: the window makes its own.
+        // A device that was lost is not shared: the window makes its own. Of
+        // the others, one that has the GPU comes first: a window can have
+        // stayed on the CPU renderer when the rest took the device.
         if let Some(source) = self
             .windows
             .values()
-            .find_map(|app| app.state.as_ref().filter(|state| !state.gpu_lost()))
+            .filter_map(|app| app.state.as_ref().filter(|state| !state.gpu_lost()))
+            .min_by_key(|state| matches!(state.surfaces, Surfaces::Cpu { .. }))
         {
             WindowState::sharing(window, source)
         } else {
