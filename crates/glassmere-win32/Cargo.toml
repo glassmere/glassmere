@@ -39,7 +39,7 @@ default-target = "x86_64-pc-windows-msvc"
 targets = ["x86_64-pc-windows-msvc"]
 
 # Deliberately not `workspace = true`: this crate exists to hold the unsafe
-# the rest of the workspace forbids. Everything here is one window procedure,
+# the rest of the workspace forbids. Everything here is two window procedures,
 # a few single calls and the menu bar.
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

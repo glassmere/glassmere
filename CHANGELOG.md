@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `glassmere_win32::show_filled` shows a window already filled with a colour.
 - `Context::set_misuse_panics` chooses whether a misuse of the API panics or is reported as a `DiagnosticKind::Misuse` diagnostic, so a test can check either outcome whichever way it was built.
 
 ### Changed
@@ -38,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- On Windows a window no longer flashes white as it opens on the CPU renderer, and one without the system's frame no longer flashes black in a light theme.
 - A data grid with `Auto` or `grow` width shows its columns again after it had no rows; it stayed empty for good.
 - Where focus returns when several dock panels with popovers leave a layout at once is the same every run; it was random, and focus was sometimes lost. Grid filters whose delays pass together and the contacts of a touch screen are handled in the order of their ids too.
 - Focus is no longer lost when several popovers or dialogs go at once and the first of them would return it into another; it goes to the next one's target. Animated images that change frame together are repainted in the same order every run.
