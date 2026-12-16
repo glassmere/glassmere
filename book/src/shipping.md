@@ -25,12 +25,12 @@ A program that opens documents gets the files the system opened it with (a file 
 
 ```toml
 [profile.release]
-lto = true
+lto = "fat"
 codegen-units = 1
 strip = true
 ```
 
-`lto` and `codegen-units = 1` make the build slower. This guide has not measured what they buy a Glassmere program, so check it on yours ([profiling](https://github.com/glassmere/glassmere/blob/main/docs/profiling.md)). Stripping is measured: the counter example on Linux with the default features is 33.7 MB with its symbols and 25.1 MB stripped, and Windows keeps its symbols in a separate file already ([performance](https://github.com/glassmere/glassmere/blob/main/docs/performance.md#footprint)). Do not set `panic = "abort"`: the framework catches a panic in a job and in an image decoder so that one bad file or job does not end the program ([architecture](https://github.com/glassmere/glassmere/blob/main/docs/architecture.md#threads-panics-and-failures)), and with `abort` nothing is caught.
+A program made from the template has this, and a list of `[profile.release.package]` entries that build the crates which matter little to the time of a frame for size; copy the list from [templates/app/Cargo.toml](https://github.com/glassmere/glassmere/blob/main/templates/app/Cargo.toml). Together they take a minimal Windows program from 14.9 MB to 10.0 MB, and a Linux one from 26.9 MB to 13.3 MB ([performance](https://github.com/glassmere/glassmere/blob/main/docs/performance.md#footprint)). The link takes longer, and `strip = true` removes the names that a profiler or a backtrace needs, so take it out to measure your program ([profiling](https://github.com/glassmere/glassmere/blob/main/docs/profiling.md)). Do not set `panic = "abort"`: the framework catches a panic in a job and in an image decoder so that one bad file or job does not end the program ([architecture](https://github.com/glassmere/glassmere/blob/main/docs/architecture.md#threads-panics-and-failures)), and with `abort` nothing is caught.
 
 The default features include `images`, which is nearly all of the size difference between the default build and `default-features = false, features = ["desktop"]` (25.1 MB and 20.5 MB stripped on Linux). A program that shows no image files can leave it out. The inspector is off in a release build already; `AppOptions::devtools` keeps it.
 

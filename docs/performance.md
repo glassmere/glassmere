@@ -83,6 +83,21 @@ Nearly all of the difference is `images`: the host decodes the files of `Ui::ima
 
 The `examples` crate of this workspace also enables the `embedded`, `fluent`, `markup`, `regex` and `syntax` features of `glassmere`, so building its counter example there does not give these sizes.
 
+### The release profile
+
+The template's `Cargo.toml` has a `[profile.release]` that builds with fat LTO, one codegen unit and no symbols, and builds the crates that matter little to the time of a frame (graphics, windowing, accessibility and text shaping) for size. The workspace has the same as `[profile.dist]`. The program of `performance/minimal`, built by rustc 1.99.1 on Windows and 1.96.1 on x86-64 Linux, where 1 MB is 1,000,000 bytes:
+
+| Build | Windows | Linux |
+| --- | --- | --- |
+| `desktop` alone, Cargo's release profile | 14.90 MB | 26.88 MB (21.11 MB stripped) |
+| `desktop` alone, the template's profile | 9.98 MB | 13.34 MB |
+| The default features, Cargo's release profile | 19.49 MB | 32.92 MB |
+| The default features, the template's profile | 13.74 MB | 17.06 MB |
+
+What the size costs in speed, against Cargo's release profile: the headless scenarios of `performance/callgrind.sh` run 2.9% fewer instructions in the geometric mean, and the one that is clearly worse is the CPU renderer's first draw of a large photo, with 39% more. On the GPU renderer (Direct3D 12, 720 labels) the processor time of a frame that changed is the same within the noise, and of one that did not (an exposure redraw) about 4% longer. With `wgpu-core` at opt-level 3 that frame is 14% shorter than under Cargo's profile instead, and the Windows program 0.8 MB larger, which is over 10 MB.
+
+`panic = "abort"` would save more and is not used: the framework catches the panics of background jobs, and unwinding is what that needs.
+
 ## Memory
 
 The counter example in a release build, Direct3D 12 on the same machine, four seconds after launch: about 67 MiB private resident, 109 MiB total resident and 122 MiB private commit, and no measurable CPU while idle. The defaults of `GraphicsOptions` are: backends are tried one at a time and the first that starts is kept, the device is asked for 4 to 16 MiB allocation blocks (`GpuMemoryPolicy::Compact`), the Direct3D 12 descriptor heap is limited to 4,096 bindings (`max_resource_bindings`), and the frame queue is one deep (`maximum_frame_latency`). Each is a field of `GraphicsOptions`, and the `diagnostics` feature adds `GLASSMERE_MEMORY_TRACE`, described in [platform](platform.md). The CPU renderer starts no graphics instance.
