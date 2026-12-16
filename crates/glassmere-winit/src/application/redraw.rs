@@ -267,6 +267,7 @@ impl Application {
         };
         state.pending_scene = false;
         self.overlay_dirty = false;
+        state.weigh_frame(render, self.context.scene(), self.options.gpu.is_some());
         // Fifo presentation paces a GPU window to the display while anything
         // animates; nothing paces the CPU renderer's presentation, so its
         // next frame waits for the display's next refresh by the clock.

@@ -8,6 +8,7 @@ mod redraw;
 mod requests;
 
 pub(crate) use events::modifiers_of;
+pub(crate) use recovery::equip;
 #[cfg(windows)]
 pub(crate) use requests::frame_shadow;
 

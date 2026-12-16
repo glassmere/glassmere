@@ -9,6 +9,7 @@ mod vertex;
 pub use glassmere_scene::MAX_GRADIENT_STOPS;
 pub use glassmere_text::{Font, TextSystem};
 pub use profile::{DriverMemory, GpuPassTime, GpuProfile, MAX_TIMED_PASSES, MemoryStats};
+pub use renderer::Pipelines;
 pub use wgpu;
 
 use glassmere_scene::{Color, Rect, Scene};

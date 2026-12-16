@@ -1,15 +1,18 @@
 //! The graphics part of `AppOptions`: which backend to render with, how the
 //! device is set up, and the order in which backends are tried before the
 //! window falls back to the CPU renderer.
+use glassmere_scene::{Primitive, Scene};
 use std::{
     fmt,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
-/// Automatic selection probes one platform-compatible backend at a time. An
+/// `Adaptive`, the default, paints with the CPU renderer until something needs
+/// the GPU. `Auto` probes one platform-compatible backend at a time. An
 /// explicit backend is the only one tried and overrides `WGPU_BACKEND`. When
 /// every backend tried fails to start, or there is none to try (the one asked
 /// for is not compiled in), the window prints what failed and falls back to
@@ -24,7 +27,6 @@ pub enum GraphicsBackend {
     /// Direct3D 12, Vulkan, OpenGL, and use the first that starts.
     /// `WGPU_BACKEND`, a comma-separated list of backends, if set, narrows the
     /// ones tried. Falls back to the CPU renderer when none works.
-    #[default]
     Auto,
     /// Direct3D 12 only. Compiled in on Windows.
     Direct3D12,
@@ -38,6 +40,18 @@ pub enum GraphicsBackend {
     /// to the window system through softbuffer. This is also where the other
     /// variants end up when they find no backend that starts.
     Cpu,
+    /// The CPU renderer first, and a graphics device only once one is needed,
+    /// so that a window opens sooner, holds less memory and has no driver
+    /// threads waking it. It is needed by a `Primitive::Custom` of an
+    /// application that set `AppOptions::gpu`, which the CPU renderer leaves
+    /// empty, and by frames that are slow to paint: five in a row that each
+    /// take the CPU renderer more than 4 ms. The device is then made off the
+    /// event loop's thread while the windows go on painting, and they all
+    /// move to it, as `Auto` would have chosen it. A window never moves back.
+    /// Where no backend starts, the windows stay on the CPU renderer and no
+    /// second attempt is made. With `WGPU_BACKEND` set this is `Auto`.
+    #[default]
+    Adaptive,
 }
 
 /// How wgpu is hinted to allocate device memory. Each variant is a wgpu
@@ -156,7 +170,7 @@ pub struct GraphicsOptions {
 impl Default for GraphicsOptions {
     fn default() -> Self {
         Self {
-            backend: GraphicsBackend::Auto,
+            backend: GraphicsBackend::Adaptive,
             max_resource_bindings: 4096,
             maximum_frame_latency: 1,
             memory_policy: GpuMemoryPolicy::Compact,
@@ -168,8 +182,8 @@ impl Default for GraphicsOptions {
 
 impl GraphicsOptions {
     /// The backends to try, in order: those asked for (by the option, or by
-    /// `environment`, the value of `WGPU_BACKEND`, when the option is `Auto`)
-    /// that are also in `compiled`.
+    /// `environment`, the value of `WGPU_BACKEND`, when the option is `Auto`
+    /// or `Adaptive`) that are also in `compiled`.
     pub(crate) fn candidates(
         &self,
         compiled: wgpu::Backends,
@@ -177,7 +191,9 @@ impl GraphicsOptions {
     ) -> Vec<wgpu::Backends> {
         use wgpu::Backends as B;
         let requested = match self.backend {
-            GraphicsBackend::Auto => environment.map_or_else(B::all, B::from_comma_list),
+            GraphicsBackend::Auto | GraphicsBackend::Adaptive => {
+                environment.map_or_else(B::all, B::from_comma_list)
+            }
             GraphicsBackend::Direct3D12 => B::DX12,
             GraphicsBackend::Vulkan => B::VULKAN,
             GraphicsBackend::Metal => B::METAL,
@@ -197,6 +213,13 @@ impl GraphicsOptions {
     pub(crate) fn wants_cpu(&self, environment: Option<&str>) -> bool {
         self.backend == GraphicsBackend::Cpu
             || environment.is_some_and(|value| value.eq_ignore_ascii_case("cpu"))
+    }
+
+    /// Whether windows start on the CPU renderer and ask for a device when
+    /// they need one: `Adaptive`, unless `environment`, the value of
+    /// `WGPU_BACKEND`, chooses a backend.
+    pub(crate) fn starts_on_cpu(&self, environment: Option<&str>) -> bool {
+        self.backend == GraphicsBackend::Adaptive && environment.is_none()
     }
 
     /// The limits to ask the device for, given what `adapter` offers. The
@@ -246,6 +269,51 @@ fn refused(error: Option<wgpu::Error>) -> Result<(), String> {
             text.split_whitespace().collect::<Vec<_>>().join(" ")
         ))
     })
+}
+
+/// What the CPU renderer may spend on one frame: under the 4.17 ms a frame
+/// has at 240 Hz. Full repaints of the examples measured 2 to 6 ms in windows
+/// up to 1700 by 1075 and 10 to 19 ms at 2560 by 1440, damaged ones 1 to 2 ms
+/// and 4 to 6 ms.
+const FRAME_BUDGET: Duration = Duration::from_millis(4);
+
+/// How many frames in a row go over `FRAME_BUDGET` before the GPU is asked
+/// for, so that a first frame, a maximize or a change of theme does not.
+const SLOW_FRAMES: u8 = 5;
+
+/// What the frames of an `Adaptive` window painted on the CPU say about its
+/// need for a graphics device.
+#[derive(Default)]
+pub(crate) struct Demand {
+    slow: u8,
+}
+
+impl Demand {
+    /// A frame of `scene` that took the CPU renderer `took`. `custom_draws`:
+    /// the application registers drawing of its own, for which the CPU
+    /// renderer leaves a hole.
+    pub(crate) fn frame(&mut self, took: Duration, scene: &Scene, custom_draws: bool) {
+        if self.wanted() {
+            return;
+        }
+        let hole = custom_draws
+            && scene
+                .primitives
+                .iter()
+                .any(|primitive| matches!(primitive, Primitive::Custom { .. }));
+        self.slow = if hole {
+            SLOW_FRAMES
+        } else if took > FRAME_BUDGET {
+            self.slow + 1
+        } else {
+            0
+        };
+    }
+
+    /// Whether the GPU is needed. It stays so once it was.
+    pub(crate) fn wanted(&self) -> bool {
+        self.slow >= SLOW_FRAMES
+    }
 }
 
 /// What a window does when its graphics device or surface is lost.
@@ -393,6 +461,72 @@ mod tests {
         let auto = GraphicsOptions::default();
         assert!(!auto.wants_cpu(None) && !auto.wants_cpu(Some("vulkan")));
         assert!(auto.wants_cpu(Some("CPU")));
+    }
+
+    #[test]
+    fn only_adaptive_starts_on_the_cpu_and_a_chosen_backend_stops_it() {
+        let adaptive = GraphicsOptions::default();
+        assert_eq!(adaptive.backend, GraphicsBackend::Adaptive);
+        assert!(adaptive.starts_on_cpu(None));
+        assert!(!adaptive.starts_on_cpu(Some("dx12")));
+        // What it moves to is what `Auto` tries.
+        assert_eq!(
+            adaptive.candidates(B::VULKAN | B::DX12, None),
+            vec![B::DX12, B::VULKAN]
+        );
+        for backend in [GraphicsBackend::Auto, GraphicsBackend::Cpu] {
+            let options = GraphicsOptions {
+                backend,
+                ..Default::default()
+            };
+            assert!(!options.starts_on_cpu(None));
+        }
+    }
+
+    fn scene_of(primitives: Vec<Primitive>) -> Scene {
+        Scene {
+            size: glassmere_scene::Size::new(10.0, 10.0),
+            primitives,
+        }
+    }
+
+    #[test]
+    fn frames_over_the_budget_in_a_row_want_the_gpu_and_one_in_time_starts_again() {
+        let (slow, fast) = (FRAME_BUDGET + Duration::from_millis(1), FRAME_BUDGET);
+        let scene = scene_of(Vec::new());
+        let mut demand = Demand::default();
+        for _ in 1..SLOW_FRAMES {
+            demand.frame(slow, &scene, true);
+        }
+        demand.frame(fast, &scene, true);
+        for _ in 1..SLOW_FRAMES {
+            demand.frame(slow, &scene, true);
+            assert!(!demand.wanted());
+        }
+        demand.frame(slow, &scene, true);
+        assert!(demand.wanted());
+        // It is not taken back while the device is being made.
+        demand.frame(fast, &scene, true);
+        assert!(demand.wanted());
+    }
+
+    #[test]
+    fn a_hole_for_the_applications_own_drawing_wants_the_gpu_at_once() {
+        let hole = scene_of(vec![Primitive::Custom {
+            rect: glassmere_scene::Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 5.0,
+                height: 5.0,
+            },
+            id: 7,
+        }]);
+        // With nothing registered to draw it, the GPU would leave it empty too.
+        let mut demand = Demand::default();
+        demand.frame(Duration::ZERO, &hole, false);
+        assert!(!demand.wanted());
+        demand.frame(Duration::ZERO, &hole, true);
+        assert!(demand.wanted());
     }
 
     #[test]

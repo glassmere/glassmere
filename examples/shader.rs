@@ -11,9 +11,12 @@
 //! sets the viewport to the hole, writes the uniforms and draws a triangle
 //! with `shader.wgsl`.
 //!
-//! On the CPU renderer, which is what the window falls back to when there is
-//! no graphics adapter (or `GLASSMERE_RENDERER=cpu` asks for it), the hole is
-//! empty and nothing of this runs. The widget draws a labelled placeholder
+//! A window starts on the CPU renderer and, this application having drawing of
+//! its own, asks for the GPU at its first frame with the hole in it
+//! (`GraphicsBackend::Adaptive`). On the CPU renderer, which is also what the
+//! window falls back to when there is no graphics adapter (or
+//! `GLASSMERE_RENDERER=cpu` asks for it), the hole is empty and nothing of
+//! this runs. The widget draws a labelled placeholder
 //! behind the hole, so the window still says what is missing. The side panel
 //! says which of the two is painting, by whether the callback has run.
 //!

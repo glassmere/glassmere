@@ -57,13 +57,15 @@ pub(crate) fn report(message: std::fmt::Arguments<'_>) {
     }
 }
 
-/// What an application draws itself, registered once the window's renderer
-/// exists. Inside it, `Renderer::set_custom_draw` takes a callback for an id,
+/// What an application draws itself, registered once the window has a GPU
+/// renderer. Inside it, `Renderer::set_custom_draw` takes a callback for an id,
 /// and a `Primitive::Custom` with that id in a `CustomWidget` is where it
 /// draws. Nothing runs on a window painted without a graphics adapter.
 ///
 /// The closure has to be `Send`. It is called on the event loop's thread,
-/// when a window opens.
+/// when a window opens. Under `GraphicsBackend::Adaptive` the window has no
+/// GPU renderer then: the first frame with a `Primitive::Custom` asks for one,
+/// and the closure is called when it is made.
 ///
 /// ```
 /// use glassmere_winit::{AppOptions, GpuSetup};
@@ -82,7 +84,7 @@ type SharedSetup = std::sync::Arc<std::sync::Mutex<dyn FnMut(&mut Renderer) + Se
 
 impl GpuSetup {
     /// Wraps `setup`, which is called with the GPU renderer each time a window
-    /// opens with these options, to register custom draw callbacks on it.
+    /// gets one with these options, to register custom draw callbacks on it.
     /// Windows share one renderer, so a later window calls it again on the
     /// renderer the first one made. A window whose graphics were lost calls
     /// it once more on the new renderer it gets, which has none of the old
@@ -274,7 +276,8 @@ pub struct AppOptions {
     /// device and renderer, and a window opened later has its own `graphics`
     /// replaced by them.
     pub graphics: GraphicsOptions,
-    /// Registers the application's own GPU drawing when the window opens.
+    /// Registers the application's own GPU drawing when the window gets a GPU
+    /// renderer.
     pub gpu: Option<GpuSetup>,
     /// Which screen the window opens on. Multiple monitors otherwise need no
     /// care: each window follows the scale factor of the screen it is on.

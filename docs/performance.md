@@ -52,7 +52,7 @@ Read against the table above, whose frames are `update` and the kernel's phases 
 
 ## Startup
 
-`GLASSMERE_STARTUP=1` makes the desktop host print a line `GLASSMERE_STARTUP <step>_ms=<time>` for each step of startup, with the time since `run` was called. A release build of the counter example on that machine:
+`GLASSMERE_STARTUP=1` makes the desktop host print a line `GLASSMERE_STARTUP <step>_ms=<time>` for each step of startup, with the time since `run` was called. A window starts on the CPU renderer (`GraphicsBackend::Adaptive`), so by default there is only `first_frame`. The other steps are those of a device made at start (`GraphicsBackend::Auto`, or `WGPU_BACKEND` set), here for a release build of the counter example on that machine:
 
 | Step | Printed as | Reached at |
 | --- | --- | --- |
@@ -65,7 +65,19 @@ Read against the table above, whose frames are `update` and the kernel's phases 
 
 A `surface_created` line is printed between the first two steps and is not in the table.
 
-The framework's own share is small: the same example with `GLASSMERE_RENDERER=cpu`, which skips the graphics stack entirely, shows its first frame at 56 ms. The 278 ms between the instance and the adapter are the host creating the surface and calling wgpu's `request_adapter`. An application that wants to start without a graphics adapter can paint with the CPU renderer.
+The framework's own share is small: the same example on the CPU renderer, which skips the graphics stack entirely, shows its first frame at 56 ms. The 278 ms between the instance and the adapter are the host creating the surface and calling wgpu's `request_adapter`. That is why the default does not wait for them.
+
+### When the GPU is made
+
+`performance/minimal` on an RTX 3070 with Direct3D 12, Windows 11:
+
+| | First frame | Private resident | Idle wakeups |
+| --- | --- | --- | --- |
+| `Adaptive`, on the CPU renderer | 62 ms | 9.8 MiB | 0 a second |
+| `WGPU_BACKEND=dx12`, on the GPU | 525 ms | 54 to 59 MiB | 87 a second |
+| `Adaptive`, after moving to the GPU | | 57 MiB | 88 a second |
+
+The budget that moves a window, five frames in a row over 4 ms, comes from the examples' frame times on the CPU renderer: a full repaint takes 2 to 6 ms in windows up to 1700 by 1075 and 10 to 19 ms at 2560 by 1440, a damaged one 1 to 2 ms and 4 to 6 ms. So a small window with little moving stays on the CPU, and one that is large or repaints much of itself does not.
 
 ## Footprint
 
@@ -85,7 +97,7 @@ The `examples` crate of this workspace also enables the `embedded`, `fluent`, `m
 
 ## Memory
 
-The counter example in a release build, Direct3D 12 on the same machine, four seconds after launch: about 67 MiB private resident, 109 MiB total resident and 122 MiB private commit, and no measurable CPU while idle. The defaults of `GraphicsOptions` are: backends are tried one at a time and the first that starts is kept, the device is asked for 4 to 16 MiB allocation blocks (`GpuMemoryPolicy::Compact`), the Direct3D 12 descriptor heap is limited to 4,096 bindings (`max_resource_bindings`), and the frame queue is one deep (`maximum_frame_latency`). Each is a field of `GraphicsOptions`, and the `diagnostics` feature adds `GLASSMERE_MEMORY_TRACE`, described in [platform](platform.md). The CPU renderer starts no graphics instance.
+The counter example in a release build, on the GPU with Direct3D 12 on the same machine, four seconds after launch: about 67 MiB private resident, 109 MiB total resident and 122 MiB private commit, and no measurable CPU while idle. The defaults of `GraphicsOptions` are: backends are tried one at a time and the first that starts is kept, the device is asked for 4 to 16 MiB allocation blocks (`GpuMemoryPolicy::Compact`), the Direct3D 12 descriptor heap is limited to 4,096 bindings (`max_resource_bindings`), and the frame queue is one deep (`maximum_frame_latency`). Each is a field of `GraphicsOptions`, and the `diagnostics` feature adds `GLASSMERE_MEMORY_TRACE`, described in [platform](platform.md). The CPU renderer starts no graphics instance, so an adaptive window that has not needed the GPU has none of this.
 
 ## Allocation
 

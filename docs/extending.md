@@ -190,7 +190,7 @@ Each record says why the code is the way it is. A change that goes against one s
 
 ### The CPU and the GPU renderer draw the same scene
 
-- Context: the scene is the only thing a renderer sees. The wgpu renderer is the default, the CPU renderer is the fallback when no adapter works and the one the headless tests use, and the embedded renderer draws a subset.
+- Context: the scene is the only thing a renderer sees. The desktop host paints with the CPU renderer until a window needs the wgpu one, and for good when no adapter works; the CPU renderer is also the one the headless tests use, and the embedded renderer draws a subset.
 - Decision: both desktop renderers draw every primitive except `Custom`, a hole that only the wgpu renderer fills. They blend in linear light and report damage the same way. `crates/glassmere-render-cpu/tests/compare_gpu.rs` renders scenes with both and bounds the difference. Its scenes have no rich text and no `Custom`, as [renderers](renderers.md) says. `damage.rs` compares incremental and full frames byte for byte.
 - Consequence: a new primitive is added to both, or the skip is written in [renderers](renderers.md) and the embedded table. The GPU comparisons are `#[ignore]`d because they need an adapter. The `gpu` job in CI runs them on a software driver and is not required.
 

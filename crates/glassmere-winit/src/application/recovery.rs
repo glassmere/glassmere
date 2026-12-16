@@ -24,7 +24,7 @@ impl Application {
 /// The application's fonts and its own GPU drawing, which `Desktop::attach`
 /// gives the renderer of the first window and a recovered window needs again
 /// on its new one.
-fn equip(state: &WindowState, options: &AppOptions) {
+pub(crate) fn equip(state: &WindowState, options: &AppOptions) {
     let mut shared = state.renderer.borrow_mut();
     for font in &options.fonts {
         shared.renderer.text_system().add_font(font);
