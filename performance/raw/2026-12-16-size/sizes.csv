@@ -1,0 +1,18 @@
+# performance/minimal's program; rustc 1.99.1 MSVC on windows, 1.96.1 on linux x86-64. release is Cargo's profile, dist is the workspace's [profile.dist]; desktop means default-features = false with desktop alone
+commit,platform,features,profile,bytes
+ab09b4a1,windows,desktop,release,14897664
+ab09b4a1,windows,desktop,dist,9977344
+ab09b4a1,windows,default,release,19493376
+ab09b4a1,windows,default,dist,13743616
+ab09b4a1,linux,desktop,dist,13340056
+ab09b4a1,linux,default,dist,17063992
+b01555b2,windows,desktop,release,14950912
+b01555b2,windows,desktop,dist,10017280
+b01555b2,windows,default,release,19547648
+b01555b2,windows,default,dist,13782528
+b01555b2,linux,desktop,release,26960888
+b01555b2,linux,desktop,release-stripped,21171144
+b01555b2,linux,desktop,dist,13378584
+b01555b2,linux,default,release,32997752
+b01555b2,linux,default,release-stripped,26169968
+b01555b2,linux,default,dist,17102776

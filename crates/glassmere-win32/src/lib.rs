@@ -6,8 +6,8 @@
 //! not posted, so no message loop can answer it: only the window procedure
 //! can, and reaching it means subclassing.
 //!
-//! This is the one crate in the workspace that uses unsafe code, and this is
-//! all of it: one procedure, a shared rectangle it reads, and a list of what
+//! This is the one crate in the workspace that uses unsafe code, and most of
+//! it is this: one procedure, a shared rectangle it reads, and a list of what
 //! it saw. Everything it learns is handed back as ordinary events for the
 //! framework to deal with in its usual way. It also registers the name
 //! Windows shows beside an application's notifications, and with the `menu`
@@ -26,10 +26,13 @@ pub use menu::{MenuBar, attach_menu};
 use std::ptr::null_mut;
 use std::sync::{Arc, Mutex};
 use windows_sys::Win32::{
-    Foundation::{ERROR_SUCCESS, HWND, LPARAM, LRESULT, POINT, WPARAM},
+    Foundation::{ERROR_SUCCESS, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::{
         Dwm::DwmExtendFrameIntoClientArea,
-        Gdi::{COLOR_WINDOW, GetSysColor, ScreenToClient},
+        Gdi::{
+            COLOR_WINDOW, CreateSolidBrush, DeleteObject, FillRect, GdiFlush, GetDC, GetSysColor,
+            ReleaseDC, ScreenToClient,
+        },
     },
     System::{
         Registry::{
@@ -43,9 +46,10 @@ use windows_sys::Win32::{
         Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::{
-            ASFW_ANY, AllowSetForegroundWindow, GetCursorPos, HTCLOSE, HTMAXBUTTON, HTMINBUTTON,
-            SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SystemParametersInfoW, WM_NCHITTEST,
-            WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
+            ASFW_ANY, AllowSetForegroundWindow, GetClientRect, GetCursorPos, HTCLOSE, HTMAXBUTTON,
+            HTMINBUTTON, IsWindowVisible, SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST,
+            SystemParametersInfoW, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
+            WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
         },
     },
 };
@@ -253,6 +257,51 @@ pub fn frame_shadow(window: isize) {
     // SAFETY: `margins` is a live local, and a window handle that is no
     // longer valid only makes the call fail.
     unsafe { DwmExtendFrameIntoClientArea(window as HWND, &raw const margins) };
+}
+
+/// Runs `show`, which shows `window`, and fills the window with `colour` from
+/// the first message it hears as a shown one, while `show` is still running.
+/// Until its first picture it then has that colour rather than white or black.
+pub fn show_filled(window: isize, [red, green, blue]: [u8; 3], show: impl FnOnce()) {
+    const ID: usize = 0x676c;
+    let colour = u32::from(red) | u32::from(green) << 8 | u32::from(blue) << 16;
+    let window = window as HWND;
+    // SAFETY: the procedure is given no pointer, only the colour, and is
+    // removed before this returns. A window handle that is no longer valid
+    // only makes the calls fail.
+    unsafe { SetWindowSubclass(window, Some(fill_shown), ID, colour as usize) };
+    show();
+    // SAFETY: as above.
+    unsafe { RemoveWindowSubclass(window, Some(fill_shown), ID) };
+}
+
+/// The window procedure of [`show_filled`].
+unsafe extern "system" fn fill_shown(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _: usize,
+    colour: usize,
+) -> LRESULT {
+    let mut area = RECT::default();
+    // SAFETY: Windows calls this with its window; `area` is a live local, and
+    // the context and the brush are released by the call that took them.
+    unsafe {
+        if IsWindowVisible(window) != 0 {
+            let context = GetDC(window);
+            if !context.is_null() {
+                let brush = CreateSolidBrush(colour as u32);
+                if GetClientRect(window, &raw mut area) != 0 {
+                    FillRect(context, &raw const area, brush);
+                }
+                DeleteObject(brush);
+                ReleaseDC(window, context);
+                GdiFlush();
+            }
+        }
+        DefSubclassProc(window, message, wparam, lparam)
+    }
 }
 
 /// Where the cursor is now, in a window's client pixels, or `None` when
@@ -566,5 +615,54 @@ mod high_contrast_tests {
         // Blue is the darkest primary and green the lightest.
         assert!(!super::is_light(0x00_FF_00_00));
         assert!(super::is_light(0x00_00_FF_00));
+    }
+}
+
+#[cfg(test)]
+mod show_filled_tests {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::{
+        Graphics::Gdi::{GetDC, GetPixel, ReleaseDC},
+        UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+            SetWindowPos, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+        },
+    };
+
+    #[test]
+    fn a_window_holds_the_colour_by_the_time_it_has_been_shown() {
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        // SAFETY: a system class, a live name, and no parent, menu or data.
+        let window = unsafe {
+            CreateWindowExW(
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+                class.as_ptr(),
+                null(),
+                WS_POPUP,
+                0,
+                0,
+                16,
+                16,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null(),
+            )
+        };
+        assert!(!window.is_null());
+        super::show_filled(window as isize, [10, 20, 30], || {
+            let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW;
+            // SAFETY: the window made above.
+            unsafe { SetWindowPos(window, null_mut(), 0, 0, 0, 0, flags) };
+        });
+        // SAFETY: the window made above, and its context is released before it.
+        let pixel = unsafe {
+            let context = GetDC(window);
+            let pixel = GetPixel(context, 8, 8);
+            ReleaseDC(window, context);
+            DestroyWindow(window);
+            pixel
+        };
+        assert_eq!(pixel, 0x001E_140A);
     }
 }

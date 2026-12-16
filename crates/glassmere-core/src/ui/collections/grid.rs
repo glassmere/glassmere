@@ -291,7 +291,12 @@ impl<Msg: 'static> Ui<'_, Msg> {
             &visible,
             &widths,
             state.columns.frozen,
-            viewport.unwrap_or(f32::INFINITY),
+            // A grid as wide as its content is zero wide with no rows, which
+            // as a viewport would leave out every column, and so the width,
+            // for good.
+            viewport
+                .filter(|width| *width > 0.0)
+                .unwrap_or(f32::INFINITY),
             &mut grid.scroll_x,
             (grid.cursor != cursor_before).then_some(grid.cursor),
             rtl,

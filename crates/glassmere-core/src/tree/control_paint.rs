@@ -66,7 +66,9 @@ impl Context {
         };
         node.bounds.y += by;
         node.clip.y += by;
-        node.paint_cache = None;
+        // Its ancestors may have kept the chunk it was drawn into while the
+        // bounds walk only moved it.
+        self.invalidate_paint(id);
         for child in self.nodes[&id].children.clone() {
             self.shift(child, by);
         }

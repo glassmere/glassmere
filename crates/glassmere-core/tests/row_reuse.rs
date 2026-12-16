@@ -7,9 +7,10 @@ mod support;
 
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
-    Action, CellEditor, CellValue, CoreError, Direction, Event, GridColumn, GridModel, GridMsg,
-    GridState, ItemId, Key, Length, ListModel, ListState, MessageArg, Messages, Modifiers,
-    SortDirection, Style, TextEdit, Theme, TreeItem, TreeModel, Ui, VirtualListOptions,
+    Action, Align, CellEditor, CellValue, CoreError, Direction, Event, GridColumn, GridModel,
+    GridMsg, GridState, ItemId, Key, Label, Length, ListModel, ListState, MessageArg, Messages,
+    Modifiers, PopoverOptions, SortDirection, Style, TextEdit, Theme, TreeItem, TreeModel, Ui,
+    VirtualListOptions,
 };
 use glassmere_scene::{Color, Size};
 use std::cell::Cell;
@@ -172,6 +173,29 @@ fn grid_view(state: &Table, ui: &mut Ui<'_, Message<Table>>) {
             ui.data_grid(&state.model, &state.grid, options(), grid_msg);
         });
     });
+}
+
+/// The grid in a popover, whose content inherits its text style from the
+/// anchor and the panel, not from what is around the call.
+fn popover_view(state: &Table, ui: &mut Ui<'_, Message<Table>>) {
+    let style = Style {
+        foreground: state.ink,
+        ..Style::default()
+    };
+    ui.row(style, |ui| {
+        ui.button("anchor");
+    });
+    let options_of_popover = PopoverOptions::default();
+    ui.popover(
+        true,
+        options_of_popover,
+        |_| act(|_: &mut Table| {}),
+        |ui| {
+            ui.keyed("grid", |ui| {
+                ui.data_grid(&state.model, &state.grid, options(), grid_msg);
+            });
+        },
+    );
 }
 
 /// The grid with a handler that holds a value. What it holds may differ on
@@ -605,7 +629,7 @@ fn a_grid_keeps_its_header_while_the_columns_stay_and_the_kept_header_still_sort
 // its header again.
 #[test]
 fn rows_and_a_header_under_a_new_text_style_are_declared_again() {
-    for view in [grid_view, list_view, tree_view] {
+    for view in [grid_view, list_view, tree_view, popover_view] {
         let mut pair = Pair::new(view);
         pair.step("another ink", |d| {
             d.state_mut().ink = Some(Color::rgb(200, 0, 0));
@@ -683,4 +707,43 @@ fn rows_declared_by_a_closure_are_never_kept() {
     let rows = driven.context.find(&["list"]).unwrap();
     driven.context.action(rows, Action::ScrollTo(60.0));
     assert_eq!(driven.frame().skipped, 0);
+}
+
+// A row of the application's closure is declared on every frame, and keeps its
+// paint while it only moves: the alignment of its baselines moves it again.
+#[test]
+fn a_baseline_row_stays_aligned_after_the_window_is_resized() {
+    let view = |state: &Table, ui: &mut Ui<'_, Message<Table>>| {
+        ui.virtual_list_with(
+            &state.model,
+            &state.list,
+            options(),
+            list_msg,
+            |ui, model, index, _| {
+                let style = Style {
+                    align_items: Align::Baseline,
+                    ..Style::default()
+                };
+                ui.row(style, |ui| {
+                    let big = Style {
+                        font_size: Some(28.0),
+                        ..Style::default()
+                    };
+                    ui.label(Label::new(model.label(index)).style(big));
+                    ui.label("small");
+                });
+            },
+        );
+    };
+    let taller = Size::new(ROOT.width, ROOT.height + 10.0);
+    let mut kept = Driven::new(ROOT, table(true), view);
+    kept.frame();
+    kept.size = taller;
+    kept.frame();
+    let mut fresh = Driven::new(taller, table(true), view);
+    fresh.frame();
+    assert_eq!(
+        kept.context.scene().primitives,
+        fresh.context.scene().primitives
+    );
 }
