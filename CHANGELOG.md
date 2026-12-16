@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A container makes the table of its children's keys when a child is first looked up by key, not whenever its children change, and a widget declared where it was last frame is found by its place: a table jumping to a random row takes 5% fewer instructions, and a form declared again 3% fewer.
 - A line with `TextOverflow::Ellipsis` that layout measured to fit is not measured a second time to find that out: a table jumping to a random row takes 4% fewer instructions, with shaped text too, and two allocations fewer for every cell.
 - A container that is new or removed costs less: its children are named to the layout engine from one list that is kept, the children of a new one are not looked up among old children it does not have, and a removed one is searched for exit effects without a copy of each list of children. A table jumping to a random row takes 2% fewer instructions and 350 fewer allocations a frame.
+- The layout node of a removed node is kept, up to 1,024 of them, and given to a node made later instead of being dropped and made again: a table jumping to a random row takes 4.5% fewer instructions.
 
 ### Fixed
 

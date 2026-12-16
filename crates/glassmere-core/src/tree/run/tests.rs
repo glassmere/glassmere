@@ -150,6 +150,35 @@ fn children_are_kept_removed_and_created_as_a_list_of_keys_says() {
     assert!(moved > 200 && moved < 599, "{moved}");
 }
 
+/// A node made after others were removed is laid out on the Taffy node one
+/// of them left, and where a node of a new context is.
+#[test]
+fn a_node_made_after_a_removal_is_laid_out_as_a_new_one_is() {
+    let style = Style::default();
+    let keys =
+        |keys: &[&str]| -> Declared { keys.iter().map(|key| ((*key).to_owned(), false)).collect() };
+    let bounds = |context: &Context| -> Vec<Rect> {
+        root_children(context)
+            .iter()
+            .map(|id| context.nodes[id].bounds)
+            .collect()
+    };
+    let mut context = Context::new();
+    declare(&mut context, &keys(&["a", "bb", "ccc"]), &style);
+    declare(&mut context, &keys(&["a"]), &style);
+    assert_eq!(context.declaration.layout_spare.len(), 2);
+    let after = keys(&["a", "dddd", "e", "ffffff"]);
+    declare(&mut context, &after, &style);
+    assert!(context.declaration.layout_spare.is_empty());
+    let mut fresh = Context::new();
+    declare(&mut fresh, &after, &style);
+    assert_eq!(bounds(&context), bounds(&fresh));
+    assert_eq!(
+        context.layout.total_node_count(),
+        fresh.layout.total_node_count()
+    );
+}
+
 /// Which of the children with these `bounds` the ghosts the last frame
 /// painted are of, in the order they are painted.
 fn ghosts_painted(context: &Context, bounds: &[Rect]) -> Vec<usize> {

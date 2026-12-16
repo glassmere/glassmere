@@ -1125,6 +1125,14 @@ impl Context {
             resolved.direction,
         );
         anchor_minimum(&mut leaf_style, element, measured.size);
+        if let Some(id) = self.declaration.layout_spare.pop() {
+            // Both mark it to be laid out, as a new leaf is.
+            self.layout.set_style(id, leaf_style).expect(TAFFY_NODE);
+            self.layout
+                .set_node_context(id, Some(measured))
+                .expect(TAFFY_NODE);
+            return id;
+        }
         self.layout
             .new_leaf_with_context(leaf_style, measured)
             .expect("Taffy adds a leaf without failing")
@@ -1206,6 +1214,27 @@ impl Context {
             .retain(|id, _| self.dispatch.areas.contains_key(id));
     }
 
+    /// Keeps the Taffy node of a node that is being removed for one that is
+    /// made later, up to as many as the rows of a long table leave: a table
+    /// that jumps makes as many nodes as it drops, and giving one a style and
+    /// a measurement costs less than dropping it and adding a leaf. It is
+    /// kept with no parent and no child, which is how a new leaf starts.
+    fn keep_layout(&mut self, id: taffy::NodeId) {
+        const KEEP: usize = 1024;
+        if self.declaration.layout_spare.len() >= KEEP {
+            self.layout.remove(id).expect(TAFFY_NODE);
+            return;
+        }
+        if let Some(parent) = self.layout.parent(id) {
+            self.layout.remove_child(parent, id).expect(TAFFY_NODE);
+        }
+        // Its children were removed before it, but for a parked dock panel.
+        if taffy::TraversePartialTree::child_count(&self.layout, id) > 0 {
+            self.layout.set_children(id, &[]).expect(TAFFY_NODE);
+        }
+        self.declaration.layout_spare.push(id);
+    }
+
     /// Only a declaration removes nodes: see `Preparing::valid`.
     pub(super) fn remove(&mut self, id: NodeId) {
         self.paint.clips_valid = false;
@@ -1281,7 +1310,7 @@ impl Context {
             self.remove(child);
         }
         self.keep_chunk(node.paint_cache);
-        self.layout.remove(node.layout_id).expect(TAFFY_NODE);
+        self.keep_layout(node.layout_id);
         if let Some(slot) = node.handler {
             self.dispatch.freed_handlers.push(slot);
         }
