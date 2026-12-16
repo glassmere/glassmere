@@ -1483,3 +1483,38 @@ fn a_primitive_moved_in_its_slot_is_the_one_translated() {
     chunk.place(&mut scene, &mut at, 2);
     assert_eq!((at, &scene), (6, &translated));
 }
+
+// What a scroll moves is inside what the scroller damaged just before, and
+// is not handed on to be found so: the regions are what adding it gives.
+#[test]
+fn damage_inside_the_region_damaged_last_is_what_adding_it_gives() {
+    let rects = [
+        (0.0, 0.0, 300.0, 200.0),
+        // Inside it, the same as it, and along its far edges.
+        (10.0, 20.0, 50.0, 30.0),
+        (0.0, 0.0, 300.0, 200.0),
+        (250.0, 150.0, 50.0, 50.0),
+        // Apart from it, then inside the one that is no longer last.
+        (600.0, 0.0, 40.0, 40.0),
+        (10.0, 20.0, 50.0, 30.0),
+        // Inside the last, over its edge, and with no area.
+        (605.0, 5.0, 10.0, 10.0),
+        (630.0, 30.0, 20.0, 20.0),
+        (610.0, 10.0, 0.0, 10.0),
+    ];
+    let mut context = Context::new();
+    context.paint.pending_damage.clear();
+    let mut plain = Vec::new();
+    for (x, y, width, height) in rects {
+        let rect = Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        context.add_damage(rect);
+        glassmere_scene::add_damage(&mut plain, rect);
+        assert_eq!(context.paint.pending_damage, plain, "{rect:?}");
+    }
+    assert_eq!(plain.len(), 2);
+}

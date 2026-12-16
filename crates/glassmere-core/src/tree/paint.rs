@@ -139,7 +139,19 @@ impl Context {
     /// Records `rect` as changed. One with no area changes nothing, and is
     /// told apart here: most of what a scroll moves is out of view.
     pub(super) fn add_damage(&mut self, rect: Rect) {
-        if rect.width > 0.0 && rect.height > 0.0 {
+        // What a scroll moves is inside what the scroller damaged just
+        // before it: hundreds of rectangles that add nothing to the last
+        // region, which adding one would take out and put back.
+        let inside = |region: &Rect| {
+            region.x <= rect.x
+                && region.y <= rect.y
+                && rect.x + rect.width <= region.x + region.width
+                && rect.y + rect.height <= region.y + region.height
+        };
+        if rect.width > 0.0
+            && rect.height > 0.0
+            && !self.paint.pending_damage.last().is_some_and(inside)
+        {
             glassmere_scene::add_damage(&mut self.paint.pending_damage, rect);
         }
     }
