@@ -105,6 +105,15 @@ impl Context {
         self.declaration.rows_new.borrow_mut().push((seq, hash));
     }
 
+    /// The collection just declared as element `seq`, which has no node yet,
+    /// scrolled to `target`.
+    pub(crate) fn note_reveal(&self, seq: u32, target: (Option<crate::ItemId>, u32)) {
+        self.declaration
+            .reveals_new
+            .borrow_mut()
+            .push((seq, target));
+    }
+
     /// Whether anything in the subtree has input waiting to be applied. Kept
     /// as a set of ancestors so that asking is a lookup, not a walk.
     pub(crate) fn awaits_declaration(&self, id: NodeId) -> bool {

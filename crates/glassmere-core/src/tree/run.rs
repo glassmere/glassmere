@@ -121,6 +121,7 @@ impl Context {
         self.declaration.placed.get_mut().clear();
         self.declaration.bound_new.borrow_mut().clear();
         self.declaration.rows_new.borrow_mut().clear();
+        self.declaration.reveals_new.borrow_mut().clear();
         self.refresh_bound(measurer);
         self.stats.skipped = self.declaration.skipped.get();
         self.after_reconcile(focus);
@@ -147,6 +148,7 @@ impl Context {
         self.declaration.placed.get_mut().clear();
         self.declaration.bound_new.borrow_mut().clear();
         self.declaration.rows_new.borrow_mut().clear();
+        self.declaration.reveals_new.borrow_mut().clear();
         self.redeclare.view_stale = false;
         self.redeclare.view_stale_handled = false;
         self.redeclare.reading_scroll.set(false);
@@ -632,7 +634,13 @@ impl Context {
                 }
                 None => {
                     created_here += 1;
-                    self.create_node(parent, element, resolved, measurer)
+                    let made = self.create_node(parent, element, resolved, measurer);
+                    let reveals = self.declaration.reveals_new.get_mut();
+                    if let Some(at) = reveals.iter().position(|(of, _)| *of == seq) {
+                        let (_, target) = reveals.swap_remove(at);
+                        self.collections.revealed.get_mut().insert(made.0, target);
+                    }
+                    made
                 }
             };
             if row && !same_row {

@@ -404,6 +404,9 @@ struct Declaration {
     /// The rows declared with a hash of what they read, by sequence number,
     /// in the order they were declared.
     rows_new: core::cell::RefCell<Vec<(u32, u64)>>,
+    /// What the collections declared for the first time scrolled to, by
+    /// sequence number.
+    reveals_new: core::cell::RefCell<Vec<(u32, (Option<crate::ItemId>, u32))>>,
     /// For each collection row whose model gave it a revision: the hash of
     /// everything its last declaration read, which the next one compares its
     /// own with to leave the row as it is. Here and not in the node, which

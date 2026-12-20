@@ -79,6 +79,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Examples: the `richtext` editors copy and cut to the clipboard (`apply_with`, not `apply`); a cancelled Save as in `platform` no longer counts as saved; `localization` has room for its find bar, and a few labels in `animations`, `controls`, `layout`, `memo`, `paths`, `embedded` and `ide` read correctly.
 - The query field of `Ui::command_palette` is as wide as the rows below it, not 280 px, and narrows with a window under 560 px.
 - `Ui::command_palette`: Up and Down move a highlight over the commands that can be picked while the query field keeps the keyboard, Enter picks the highlighted one, and the list scrolls through every match. It showed the first twelve, Enter picked the first, and the arrows did nothing.
+- A list, tree or data grid that starts with a selected row shows it in the first frame, and the first scroll after that is no longer undone.
 
 ## [0.2.0] - 2026-12-11
 
