@@ -552,7 +552,7 @@ impl Context {
                 radial: gradient.radial,
             });
         }
-        if node.style.border_sides.is_some() && node.kind.holds_nodes() {
+        if node.style.border_sides.is_some() && node.has_sides() {
             self.paint_border_sides(node, scene);
         } else if node.style.border > 0.0 {
             self.paint_border(node, radius, scene);

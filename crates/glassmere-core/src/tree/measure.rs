@@ -110,7 +110,9 @@ pub(super) fn layout_style(
     }
     // Only a node that holds others is laid out by its padding alone; the rest
     // draw their content at the one `padding` and so keep it.
-    if (style.padding_sides.is_some() || style.border_sides.is_some()) && !kind.holds_nodes() {
+    if (style.padding_sides.is_some() || style.border_sides.is_some())
+        && !(content || kind.holds_nodes())
+    {
         result.padding = taffy::Rect::length(style.inset());
     }
     let rtl = direction == crate::Direction::Rtl;

@@ -5,8 +5,8 @@ mod support;
 
 use glassmere_core::app::Action;
 use glassmere_core::{
-    Button, Command, Context, Event, Justify, Key, Length, PopoverOptions, Role, Shortcut, Style,
-    Theme, Ui,
+    Button, Command, Context, Edges, Event, Justify, Key, Length, PopoverOptions, Role, Shortcut,
+    Style, Theme, Ui,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use support::{Driven, act, bounds, center, click, key, misuse_reported};
@@ -80,6 +80,41 @@ fn the_content_is_a_row_with_the_buttons_gap_and_the_size_of_the_content() {
     assert_eq!(name.x, button.x + 12.0, "inside the padding");
     assert_eq!(button.width, 24.0 + name.width + 10.0 + cap.width);
     assert_eq!(button.height, 24.0 + name.height);
+}
+
+#[test]
+fn the_content_is_inside_the_padding_and_border_of_each_side() {
+    let style = Style {
+        padding_sides: Some(Edges::new(1.0, 20.0, 2.0, 10.0)),
+        border_sides: Some(Edges::new(0.0, 0.0, 3.0, 0.0)),
+        border_color: Some(Color(1, 2, 3, 255)),
+        ..Style::button()
+    };
+    let driven = driven(style, true);
+    let (button, name, cap) = (
+        rect(&driven, &["edit"]),
+        rect(&driven, &["edit", "name"]),
+        rect(&driven, &["edit", "cap"]),
+    );
+    assert_eq!((name.x - button.x, name.y - button.y), (10.0, 1.0));
+    assert_eq!(button.width - (cap.x + cap.width - button.x), 20.0);
+    assert_eq!(button.height, 1.0 + name.height + 2.0 + 3.0);
+    let underline =
+        driven
+            .context
+            .scene()
+            .primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                Primitive::Quad { rect, color, .. } if *color == Color(1, 2, 3, 255) => Some(*rect),
+                _ => None,
+            });
+    let bottom = Rect {
+        y: button.y + button.height - 3.0,
+        height: 3.0,
+        ..button
+    };
+    assert_eq!(underline, Some(bottom));
 }
 
 #[test]
