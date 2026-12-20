@@ -1121,17 +1121,52 @@ impl<'a, M: 'static> Ui<'a, M> {
     pub fn button(&mut self, button: impl Into<Button<M>>) -> Response<'a> {
         let button = button.into();
         let key = self.next_key();
+        let (text, enabled, command) =
+            self.button_command(button.text, button.enabled, button.command);
         let response = self.leaf(
             key,
             Kind::Button,
-            button.text,
+            text,
             button.style.unwrap_or_else(Style::button),
-            button.enabled,
+            enabled,
         );
+        if let Some(command) = command {
+            self.set_control(command);
+        }
         if let Some(message) = button.on_click {
             self.set_handler(crate::app::Handler::Message(message));
         }
         response
+    }
+
+    /// The text and enabled state of a button, and the control that makes it
+    /// a command's, once `command` is read as the user has bound it: the
+    /// command's label replaces `text`, and the button is enabled only when
+    /// the command is too.
+    fn button_command(
+        &self,
+        text: String,
+        enabled: bool,
+        command: Option<crate::Command>,
+    ) -> (String, bool, Option<Control>) {
+        let Some(command) = command else {
+            return (text, enabled, None);
+        };
+        let command = self.command(&command);
+        (
+            command.label.clone(),
+            enabled && command.enabled,
+            Some(Control::Command {
+                id: command.id,
+                shortcut: command.shortcut,
+                while_editing: command.while_editing,
+                scoped: command.scoped,
+                label: command.label,
+                icon: None,
+                checked: None,
+                lead: 0.0,
+            }),
+        )
     }
 
     /// Declares `content`, whose widgets send `N`, as part of this view:
