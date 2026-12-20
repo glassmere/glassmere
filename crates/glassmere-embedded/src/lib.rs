@@ -46,6 +46,7 @@
 //! | Primitive | Support |
 //! | --- | --- |
 //! | `Quad` | Full: anti-aliased rounded corners, a fast path for opaque rows |
+//! | `RoundedQuad` | Full: a radius of its own at each corner, the edges anti-aliased as a `Quad`'s are |
 //! | `Text`, `StyledText`, `RichText` | Bitmap fonts on a character grid, see below |
 //! | `Image` | Raster images: source rectangle, nearest or bilinear, tint, rounded corners. Vector images are skipped |
 //! | `Gradient` | Linear and radial, up to eight stops |

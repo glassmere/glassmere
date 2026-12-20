@@ -2,13 +2,19 @@
 //! popovers and the command palette.
 
 use super::*;
-use crate::{Length, MenuItem, PopoverOptions, TextInput, Tooltip};
+use crate::{Length, MenuItem, PopoverOptions, Tooltip, VirtualListOptions};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
+
+/// How tall a row of a command palette is, how many it shows at most, and how
+/// much of the window its dialog needs beside them.
+const ROW_HEIGHT: f32 = 40.0;
+const ROWS_SHOWN: usize = 12;
+const DIALOG_SPACE: f32 = 190.0;
 
 /// What a command palette sends; see [`Ui::command_palette`].
 #[must_use]
@@ -78,10 +84,18 @@ impl<M: 'static> Ui<'_, M> {
     /// anything, the one that opened it included: it is closed by Escape or a
     /// click on the scrim.
     ///
+    /// The matches are a list that scrolls and declares only the rows in
+    /// view, so thousands of commands cost no more than a dozen. The query
+    /// field keeps the keyboard: Up and Down move a highlight over the
+    /// commands that can be picked, round at the ends, and the list scrolls to
+    /// it. The highlight is the first such command whenever the query changes,
+    /// and the palette keeps it, not the application.
+    ///
     /// Escape or a scrim click sends `palette`'s `on_open(false)`; typing sends
-    /// its `on_query(text)`; Enter or a click on a row sends its
-    /// `on_pick(index)`, where `index` is into `commands`. The application
-    /// closes the palette and clears the query in `update`.
+    /// its `on_query(text)`; Enter sends `on_pick(index)` for the highlighted
+    /// command, and so does a click on a row, where `index` is into
+    /// `commands`. The application closes the palette and clears the query in
+    /// `update`.
     #[track_caller]
     pub fn command_palette(
         &mut self,
@@ -114,6 +128,10 @@ impl<M: 'static> Ui<'_, M> {
             width: Length::Px(560.0),
             ..crate::DialogOptions::new(title)
         };
+        if !open {
+            self.context.forget_palette(&name);
+        }
+        let palette_name = name.clone();
         self.dialog_declared(
             name,
             open,
@@ -123,54 +141,74 @@ impl<M: 'static> Ui<'_, M> {
                     // The palette is typed into the moment it appears.
                     ui.request_focus("query");
                 }
-                let matches: Vec<(usize, crate::Command)> = commands
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, command)| crate::text_matches(&command.label, query))
-                    .map(|(index, command)| (index, ui.command(command)))
-                    .take(12)
+                let matches: Vec<usize> = (0..commands.len())
+                    .filter(|&index| crate::text_matches(&commands[index].label, query))
                     .collect();
-                // Enter in the field picks the first command that can run.
-                let first = matches
+                let enabled = matches
                     .iter()
-                    .find(|(_, command)| command.enabled)
-                    .map(|(index, _)| *index);
-                let mut input = TextInput::new(ui.context.tr("glassmere-palette-query", &[]));
-                if let (Some(index), Some(on_pick)) = (first, &on_pick) {
-                    input = input.on_submit(on_pick(index));
+                    .copied()
+                    .filter(|&index| commands[index].enabled)
+                    .collect();
+                // Up and Down move the highlight, which the kernel keeps, and
+                // Enter picks it, so the field keeps the keyboard.
+                let highlighted =
+                    ui.context
+                        .highlight_command(&palette_name, opened, query, enabled);
+                if ui.context.palette_picked(&palette_name) {
+                    ui.request_redraw();
                 }
-                ui.at("query").text_input(input, query, on_query);
-                let row = Style {
+                let label = ui.context.tr("glassmere-palette-query", &[]);
+                let key = ui.at("query").next_key();
+                let style = Style {
                     width: Length::Percent(1.0),
-                    padding: 8.0,
-                    radius: 6.0,
-                    background: None,
-                    ..Style::button()
+                    ..Self::field_style()
                 };
-                ui.column_at(
-                    "matches",
-                    Style::default().gap(2.0).width(Length::Percent(1.0)),
-                    |ui| {
-                        for (index, command) in &matches {
-                            ui.button_at(
-                                format!("match{index}"),
-                                &command.label,
-                                command.enabled,
-                                row.clone(),
-                            );
-                            if let Some(on_pick) = &on_pick {
-                                ui.set_handler(crate::app::Handler::Message(on_pick(*index)));
-                            }
-                            if let Some(shortcut) = &command.shortcut {
-                                ui.set_control(Control::Hint(shortcut.describe()));
-                            }
+                ui.text_field(key, label, query, "", style, FieldExtra::default());
+                let pick = on_pick.clone();
+                ui.set_handler(crate::app::Handler::Field {
+                    change: Some(Box::new(move |update| match update {
+                        ControlUpdate::Text(text) => {
+                            Some(on_query(crate::editor::single_line(&text)))
                         }
-                        if matches.is_empty() {
-                            let nothing = ui.context.tr("glassmere-palette-empty", &[]);
-                            ui.label_keyed_at("empty", nothing);
-                        }
-                    },
-                );
+                        ControlUpdate::Choice(index) => pick.as_ref().map(|pick| pick(index)),
+                        _ => None,
+                    })),
+                    submit: None,
+                });
+                if matches.is_empty() {
+                    let nothing = ui.context.tr("glassmere-palette-empty", &[]);
+                    ui.label_keyed_at("empty", nothing);
+                    return;
+                }
+                // Fewer in a short window, so that the highlight stays in it.
+                let fits = ((ui.context.size().height - DIALOG_SPACE) / ROW_HEIGHT) as usize;
+                let shown = fits.clamp(3, ROWS_SHOWN);
+                let options = VirtualListOptions {
+                    height: matches.len().min(shown) as f32 * ROW_HEIGHT,
+                    row_height: ROW_HEIGHT,
+                    ..VirtualListOptions::default()
+                };
+                let selection = ui.context.theme().selection;
+                ui.command_rows(&matches, highlighted, options, |ui, index, highlighted| {
+                    let command = ui.command(&commands[index]);
+                    // A button as tall as its row, with square corners that
+                    // the row's own fill does not show behind.
+                    let row = Style {
+                        width: Length::Percent(1.0),
+                        height: Length::Px(ROW_HEIGHT),
+                        padding: 8.0,
+                        radius: 0.0,
+                        background: highlighted.then_some(selection),
+                        ..Style::button()
+                    };
+                    ui.button_at("pick", &command.label, command.enabled, row);
+                    if let Some(on_pick) = &on_pick {
+                        ui.set_handler(crate::app::Handler::Message(on_pick(index)));
+                    }
+                    if let Some(shortcut) = &command.shortcut {
+                        ui.set_control(Control::Hint(shortcut.describe()));
+                    }
+                });
             },
             on_open.map_or_else(|| crate::app::Handler::Map(Box::new(|_| None)), closing),
         );

@@ -14,6 +14,25 @@ pub(crate) struct Vertex {
     pub(crate) radius: f32,
 }
 
+/// A quad whose corners have radii of their own, kept apart from `Vertex` so
+/// that the many quads that are plain stay at their size.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct RoundedVertex {
+    pub(crate) position: [f32; 2],
+    pub(crate) local: [f32; 2],
+    pub(crate) size: [f32; 2],
+    pub(crate) color: [f32; 4],
+    /// Top left, top right, bottom right and bottom left.
+    pub(crate) radii: [f32; 4],
+}
+
+impl RoundedVertex {
+    pub(crate) const ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
+        0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Float32x4, 4 => Float32x4
+    ];
+}
+
 // The stops ride along in every vertex, which is wide but keeps the
 // ramp to one buffer and no bind group. A uniform buffer if scenes ever hold
 // thousands of gradients.

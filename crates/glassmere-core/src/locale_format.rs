@@ -133,6 +133,49 @@ impl Date {
     }
 }
 
+/// The days from one date to another, both included, in the proleptic
+/// Gregorian calendar, which `UiWidgets::range_calendar` picks.
+/// [`DateRange::new`] puts the two ends in order, so `start` is never after
+/// `end`, and a range of one day has the same date for both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DateRange {
+    start: Date,
+    end: Date,
+}
+
+impl DateRange {
+    /// The range between two dates, given in either order. A date that does
+    /// not exist is read as the nearest one that does, as
+    /// [`Date::weekday`] reads it.
+    #[must_use]
+    pub fn new(a: Date, b: Date) -> DateRange {
+        let (a, b) = (a.normalized(), b.normalized());
+        DateRange {
+            start: a.min(b),
+            end: a.max(b),
+        }
+    }
+
+    /// The first day.
+    #[must_use]
+    pub fn start(&self) -> Date {
+        self.start
+    }
+
+    /// The last day, which is the first for a range of one day.
+    #[must_use]
+    pub fn end(&self) -> Date {
+        self.end
+    }
+
+    /// Whether `date` is one of the days, the ends included.
+    #[must_use]
+    pub fn contains(&self, date: Date) -> bool {
+        let date = date.normalized();
+        self.start <= date && date <= self.end
+    }
+}
+
 /// A day of the week.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Weekday {

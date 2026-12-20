@@ -124,6 +124,115 @@ impl Rect {
     }
 }
 
+/// A corner radius for each corner of a rectangle, in logical pixels. They run
+/// clockwise from the top left, as CSS's `border-radius` gives them, and are
+/// physical: the top left stays on the left in a right-to-left window.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Corners {
+    /// Radius of the top left corner, in logical pixels.
+    pub top_left: f32,
+    /// Radius of the top right corner, in logical pixels.
+    pub top_right: f32,
+    /// Radius of the bottom right corner, in logical pixels.
+    pub bottom_right: f32,
+    /// Radius of the bottom left corner, in logical pixels.
+    pub bottom_left: f32,
+}
+
+impl Corners {
+    /// Square on every corner.
+    pub const ZERO: Self = Self::all(0.0);
+
+    /// The same radius on every corner.
+    #[must_use]
+    pub const fn all(radius: f32) -> Self {
+        Self::new(radius, radius, radius, radius)
+    }
+
+    /// In the order CSS gives them: top left, top right, bottom right, bottom
+    /// left.
+    #[must_use]
+    pub const fn new(top_left: f32, top_right: f32, bottom_right: f32, bottom_left: f32) -> Self {
+        Self {
+            top_left,
+            top_right,
+            bottom_right,
+            bottom_left,
+        }
+    }
+
+    /// `radius` on the top two corners, square at the bottom: the shape of a
+    /// header at the top of a rounded card.
+    #[must_use]
+    pub const fn top(radius: f32) -> Self {
+        Self::new(radius, radius, 0.0, 0.0)
+    }
+
+    /// `radius` on the bottom two corners, square at the top.
+    #[must_use]
+    pub const fn bottom(radius: f32) -> Self {
+        Self::new(0.0, 0.0, radius, radius)
+    }
+
+    /// The radii a box `width` by `height` can have, as CSS limits them: a
+    /// radius of zero or less, or one that is not a number, is zero, and when
+    /// two radii along a side add up to more than the side, all four are
+    /// scaled down by the same factor until they fit. So on a square the
+    /// four radii of one value stop at half the side, which makes a circle.
+    /// Then none is more than half the shorter side, so that every corner's
+    /// arc stays in its own quarter of the box: where CSS lets one corner
+    /// take the whole of a side, this stops it at half.
+    #[must_use]
+    pub fn limited(self, width: f32, height: f32) -> Self {
+        // Far past any box, and short of infinity, which no factor can scale.
+        let clean = |radius: f32| if radius > 0.0 { radius.min(1.0e9) } else { 0.0 };
+        let (width, height) = (width.max(0.0), height.max(0.0));
+        let Self {
+            top_left,
+            top_right,
+            bottom_right,
+            bottom_left,
+        } = self.map(clean);
+        if top_left == top_right && top_right == bottom_right && bottom_right == bottom_left {
+            return Self::all(top_left.min(width / 2.0).min(height / 2.0));
+        }
+        let mut scale = 1.0_f32;
+        for (side, sum) in [
+            (width, top_left + top_right),
+            (width, bottom_left + bottom_right),
+            (height, top_left + bottom_left),
+            (height, top_right + bottom_right),
+        ] {
+            if sum > side {
+                scale = scale.min(side / sum);
+            }
+        }
+        let most = width.min(height) / 2.0;
+        Self::new(top_left, top_right, bottom_right, bottom_left)
+            .map(|radius| (radius * scale).min(most))
+    }
+
+    /// The smallest of the four radii: the one a shape that has a single
+    /// radius takes, so that it is round only where all four corners are.
+    #[must_use]
+    pub fn smallest(self) -> f32 {
+        self.top_left
+            .min(self.top_right)
+            .min(self.bottom_right)
+            .min(self.bottom_left)
+    }
+
+    /// Each radius through `f`, in the order `new` takes them.
+    fn map(self, f: impl Fn(f32) -> f32) -> Self {
+        Self::new(
+            f(self.top_left),
+            f(self.top_right),
+            f(self.bottom_right),
+            f(self.bottom_left),
+        )
+    }
+}
+
 /// A damaged frame is at most this many regions, so that a renderer does not
 /// draw an unbounded number of scissored passes.
 const DAMAGE_REGIONS: usize = 8;
@@ -391,6 +500,20 @@ pub enum Primitive {
         /// Corner radius in logical pixels. Zero or less gives square corners.
         radius: f32,
     },
+    /// A rectangle in one colour with a radius of its own at each corner. The
+    /// radii are limited as [`Corners::limited`] says, and the edges are drawn
+    /// as a `Quad`'s are, so four equal radii look as they do there. The core
+    /// emits a `Quad` when the four corners are equal and this only when they
+    /// differ, so a renderer that does not know it still draws every scene
+    /// whose corners are all alike.
+    RoundedQuad {
+        /// The area to fill, in logical pixels.
+        rect: Rect,
+        /// The fill colour.
+        color: Color,
+        /// The radius of each corner, in logical pixels.
+        corners: Corners,
+    },
     /// A block of text in the default `TextStyle` apart from its size: sans-serif,
     /// weight 400, upright, not wrapped. Lines break at `\n`.
     Text {
@@ -581,6 +704,15 @@ impl Primitive {
                 rect: rect.translated(offset),
                 color: *color,
                 radius: *radius,
+            },
+            Self::RoundedQuad {
+                rect,
+                color,
+                corners,
+            } => Self::RoundedQuad {
+                rect: rect.translated(offset),
+                color: *color,
+                corners: *corners,
             },
             Self::Text {
                 rect,

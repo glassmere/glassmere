@@ -153,7 +153,7 @@ cargo run -p glassmere-examples --example platform --features platform
 | `memo` | A subtree that is skipped: a 500-row list in `Ui::memo`, with a count of how often it was declared and a switch to compare. |
 | `paths` | Stroke joins, caps and dashes, both fill rules and gradient fills, drawn by a widget of your own. |
 | `theming` | Themes, OS appearance and a stylesheet edited while running (`examples/theming.style`). |
-| `dialogs` | Modal and non-modal dialogs, focus scopes, a native modal window. |
+| `dialogs` | Modal and non-modal dialogs, focus scopes, a native modal window, a command palette. |
 | `panes` | Tabs, split panes, tooltips, context menu, popover. |
 | `animations` | Transitions, enter and exit, layout animation, keyframes. |
 | `docking` | Dockable panels, floating groups, detached windows. |
@@ -164,7 +164,7 @@ cargo run -p glassmere-examples --example platform --features platform
 | `images` | Image formats, fit modes, tinted icons, dragging a file out. |
 | `gestures` | Pan, pinch and rotate. |
 | `localization` | Fluent catalogs and switching language at run time. Add `-p glassmere-examples --features icu` for CLDR formatting. |
-| `dates` | A calendar and date pickers over a range of days, with the language and theme switched at run time. Add `-p glassmere-examples --features icu` for CLDR dates. |
+| `dates` | A calendar, date pickers and a two-month period picker over a range of days, with the language and theme switched at run time. Add `-p glassmere-examples --features icu` for CLDR dates. |
 | `tasks` | Cancellable background jobs. |
 | `reactive` | The optional signal store. |
 | `titlebar` | A window that draws its own title bar. |

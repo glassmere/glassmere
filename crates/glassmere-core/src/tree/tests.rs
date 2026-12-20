@@ -1320,6 +1320,6 @@ fn grid_filters_that_are_due_together_are_sent_in_the_same_order_in_every_contex
 #[test]
 fn node_and_element_stay_small() {
     let (node, element) = (size_of::<Node>(), size_of::<Element>());
-    assert!(node <= 1184, "Node is {node} bytes");
+    assert!(node <= 1192, "Node is {node} bytes");
     assert!(element <= 1056, "Element is {element} bytes");
 }

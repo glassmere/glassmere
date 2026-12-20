@@ -3,7 +3,7 @@
 
 use crate::{
     RenderStats, Renderer, TextSystem, image,
-    vertex::{GradientVertex, PathVertex, ShadowVertex, Vertex},
+    vertex::{GradientVertex, PathVertex, RoundedVertex, ShadowVertex, Vertex},
 };
 use glyphon::{Cache, SwashCache, TextAtlas, Viewport};
 use std::collections::HashMap;
@@ -15,6 +15,7 @@ use std::collections::HashMap;
 pub struct Pipelines {
     format: wgpu::TextureFormat,
     quad: wgpu::RenderPipeline,
+    rounded: wgpu::RenderPipeline,
     clear: wgpu::RenderPipeline,
     layer: wgpu::RenderPipeline,
     image: wgpu::RenderPipeline,
@@ -66,6 +67,13 @@ impl Pipelines {
                 wgpu::BlendState::ALPHA_BLENDING,
                 std::mem::size_of::<PathVertex>(),
                 &PathVertex::ATTRIBUTES,
+            ),
+            rounded: pipeline(
+                "glassmere rounded quads",
+                include_str!("../rounded.wgsl"),
+                wgpu::BlendState::ALPHA_BLENDING,
+                std::mem::size_of::<RoundedVertex>(),
+                &RoundedVertex::ATTRIBUTES,
             ),
             quad: pipeline(
                 "glassmere quads",
@@ -135,6 +143,10 @@ impl Renderer {
             image_vertices: Vec::new(),
             gradient_pipeline: pipelines.gradient,
             shadow_pipeline: pipelines.shadow,
+            rounded_pipeline: pipelines.rounded,
+            rounded_buffer: None,
+            rounded_buffer_bytes: 0,
+            rounded_vertices: Vec::new(),
             path_pipeline: pipelines.path,
             path_buffer: None,
             path_buffer_bytes: 0,

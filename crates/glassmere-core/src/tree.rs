@@ -45,7 +45,8 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use glassmere_scene::{
-    Color, Point, Primitive, Rect, Scene, Size, TextAlign, TextMeasurer, TextStyle, TextWrap,
+    Color, Corners, Point, Primitive, Rect, Scene, Size, TextAlign, TextMeasurer, TextStyle,
+    TextWrap,
 };
 mod actions;
 mod animation_state;
@@ -81,6 +82,7 @@ mod node;
 mod overlay_input;
 mod paint;
 mod paint_chunk;
+mod palette_input;
 mod pointer;
 mod popup_input;
 mod press_count;
@@ -412,6 +414,9 @@ struct Declaration {
     /// The rows declared with a hash of what they read, by sequence number,
     /// in the order they were declared.
     rows_new: core::cell::RefCell<Vec<(u32, u64)>>,
+    /// What the collections declared for the first time scrolled to, by
+    /// sequence number.
+    reveals_new: core::cell::RefCell<Vec<(u32, RevealTarget)>>,
     /// For each collection row whose model gave it a revision: the hash of
     /// everything its last declaration read, which the next one compares its
     /// own with to leave the row as it is. Here and not in the node, which
@@ -681,6 +686,10 @@ struct AnimationState {
     image_plays: crate::collections::FastMap<NodeId, image::Play>,
 }
 
+/// The row a list was last asked to scroll to, and which request that was; see
+/// `ListState::reveal_target`.
+type RevealTarget = (Option<crate::ItemId>, u32);
+
 /// What the grids and lists of the message form keep between declarations.
 #[derive(Default)]
 struct CollectionState {
@@ -694,12 +703,16 @@ struct CollectionState {
     /// Collection input a declaration queued for the next batch.
     grid_pending: core::cell::RefCell<Vec<(NodeId, crate::collection::CollectionInput)>>,
     /// The selection a message-form collection last scrolled into view.
-    revealed: core::cell::RefCell<HashMap<NodeId, (Option<crate::ItemId>, u32)>>,
+    revealed: core::cell::RefCell<HashMap<NodeId, RevealTarget>>,
     /// The top row of each message-form list, kept in place across a reorder.
     list_anchors: core::cell::RefCell<HashMap<NodeId, crate::collection::ListAnchor>>,
     /// The selection each message-form collection last reported as lost, so
     /// an application that keeps it is told once, not every batch.
     lost_selections: core::cell::RefCell<HashMap<NodeId, crate::ItemId>>,
+    /// The highlighted match of each command palette, by the name of its
+    /// dialog. The first declaration has no node to keep it for, and the
+    /// first key can come before the second.
+    palettes: core::cell::RefCell<HashMap<String, palette_input::Palette>>,
 }
 
 /// What decides whether the view is declared again.

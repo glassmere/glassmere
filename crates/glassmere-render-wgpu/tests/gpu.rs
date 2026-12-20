@@ -1,7 +1,8 @@
 use glassmere_render_wgpu::{CustomDraw, RenderFrame, Renderer, TextSystem, wgpu};
 use glassmere_scene::{
-    Affine, Brush, Color, Dash, Fill, FillRule, FontFamily, GradientStop, Image, Path, Point,
-    Primitive, Rect, Scene, Size, Stroke, TextMeasurer, TextSpan, TextStyle, TextWrap, VectorImage,
+    Affine, Brush, Color, Corners, Dash, Fill, FillRule, FontFamily, GradientStop, Image, Path,
+    Point, Primitive, Rect, Scene, Size, Stroke, TextMeasurer, TextSpan, TextStyle, TextWrap,
+    VectorImage,
 };
 
 /// GPU tests take turns. The test harness starts one thread per core, and many
@@ -2406,4 +2407,116 @@ fn filled_paths_are_anti_aliased_like_the_cpu_draws_them() {
             winding(at) % 2 != 0
         });
     }
+}
+
+fn rounded(rect: Rect, color: Color, corners: Corners) -> Primitive {
+    Primitive::RoundedQuad {
+        rect,
+        color,
+        corners,
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn a_rounded_quad_is_round_only_at_the_corners_that_have_a_radius() {
+    let mut gpu = Gpu::new();
+    // A header, round on top and square below, with a square body under it:
+    // at 125% the two meet between device pixels.
+    let page = [
+        rounded(rect(10.0, 10.0, 60.0, 21.0), RED, Corners::top(10.0)),
+        quad(rect(10.0, 31.0, 60.0, 21.0), RED),
+    ];
+    for scale in [1.0, 1.25] {
+        let pixels = gpu.render(scale, &page, true);
+        let at = |x: f32, y: f32| ((x * scale) as usize, (y * scale) as usize);
+        for (x, y) in [(10.5, 10.5), (69.0, 10.5)] {
+            let (x, y) = at(x, y);
+            assert_pixel(&pixels, x, y, [255; 3]);
+        }
+        // A pixel in from the edge, which a feathered edge leaves whole.
+        for (x, y) in [(11.5, 29.5), (68.5, 29.5), (40.0, 20.0)] {
+            let (x, y) = at(x, y);
+            assert_pixel(&pixels, x, y, [255, 0, 0]);
+        }
+        // No seam where the header's square edge meets the body.
+        let (x, _) = at(40.0, 0.0);
+        for y in (31.0 * scale) as usize - 1..=(31.0 * scale) as usize + 1 {
+            assert_pixel(&pixels, x, y, [255, 0, 0]);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn the_side_of_a_header_is_as_soft_above_the_square_corner_as_it_is_beside_the_round_one() {
+    let mut gpu = Gpu::new();
+    // A side with a round corner at one end and a square one at the other is
+    // softened along all of it, as a quad's is: no step where the corners meet.
+    let header = [rounded(
+        rect(10.25, 10.0, 60.0, 80.0),
+        RED,
+        Corners::top(10.0),
+    )];
+    for scale in [1.0, 1.25] {
+        let pixels = gpu.render(scale, &header, true);
+        let at = |y: f32| ((10.25 * scale) as usize, (y * scale) as usize);
+        let (x, upper) = at(35.0);
+        let (_, lower) = at(65.0);
+        let pixel = |y: usize| &pixels[(y * SIDE + x) * 4..][..3];
+        assert_eq!(pixel(upper), pixel(lower), "scale {scale}");
+        // And the bottom edge, square at both ends, is whole.
+        let (x, bottom) = at(89.5);
+        assert_pixel(&pixels, x + 8, bottom, [255, 0, 0]);
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn four_equal_corners_are_drawn_as_a_quad_of_that_radius_is() {
+    let mut gpu = Gpu::new();
+    for scale in [1.0, 1.25, 2.0] {
+        for radius in [0.0, 6.0, 40.0] {
+            let area = rect(10.25, 10.5, 50.5, 40.25);
+            let plain = gpu.render(
+                scale,
+                &[Primitive::Quad {
+                    rect: area,
+                    color: RED,
+                    radius,
+                }],
+                true,
+            );
+            let corners = gpu.render(scale, &[rounded(area, RED, Corners::all(radius))], true);
+            assert!(plain == corners, "radius {radius} at scale {scale}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn rounded_quads_share_a_draw_list_with_quads_and_replay_from_the_cache() {
+    let mut gpu = Gpu::new();
+    let page = [
+        quad(rect(0.0, 0.0, 128.0, 128.0), BLUE),
+        rounded(
+            rect(10.0, 10.0, 60.0, 40.0),
+            RED,
+            Corners::new(8.0, 0.0, 16.0, 0.0),
+        ),
+        quad(rect(80.0, 80.0, 30.0, 30.0), RED),
+        rounded(rect(10.0, 70.0, 40.0, 40.0), RED, Corners::bottom(12.0)),
+    ];
+    let first = gpu.render(1.0, &page, true);
+    let again = gpu.render(1.0, &page, false);
+    assert!(first == again, "a replay draws the same picture");
+    assert_eq!(
+        gpu.renderer.stats().quads,
+        4,
+        "a rounded quad is a quad draw"
+    );
+    // The square corner is red, the round one lets the blue page through.
+    assert_pixel(&first, 10, 10, [0, 0, 255]);
+    assert_pixel(&first, 69, 10, [255, 0, 0]);
+    assert_pixel(&first, 10, 109, [0, 0, 255]);
 }

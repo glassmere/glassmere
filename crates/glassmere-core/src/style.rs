@@ -17,7 +17,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use glassmere_scene::{Color, FontFamily, TextAlign, TextStyle, TextWrap};
+use glassmere_scene::{Color, Corners, FontFamily, TextAlign, TextStyle, TextWrap};
 
 mod builder;
 mod engine;
@@ -144,8 +144,20 @@ pub struct Style {
     /// 0, the default, never shrinks.
     pub shrink: f32,
     /// Corner radius of the background, border and focus ring, in logical
-    /// pixels.
+    /// pixels. See `radius_corners` for a different one at each corner.
     pub radius: f32,
+    /// A radius for each corner, as CSS's `border-radius: 8 8 0 0` gives them:
+    /// when set it replaces `radius`. The background, the gradient, the border
+    /// and the focus ring follow the corners, and a header with its own fill
+    /// at the top of a rounded card is `Corners::top(8.0)`. An image, a
+    /// background image and a shadow are rounded by the smallest of the four
+    /// radii, so a corner is rounded only when all of them are, and the clip
+    /// that holds a node's children stays a rectangle, as it is under
+    /// `radius`. The corners are physical: the top left stays on the left in a
+    /// right-to-left window. A state's `radius` replaces all four. Radii larger
+    /// than the box are limited as CSS limits them; see
+    /// [`Corners::limited`](glassmere_scene::Corners::limited).
+    pub radius_corners: Option<Box<Corners>>,
     /// How children are placed across the container's cross axis (the axis a
     /// row or column does not run along). Overridden for one child by its
     /// `align_self`. `Start` by default.
@@ -353,6 +365,16 @@ pub struct Style {
     pub base_direction: Option<Direction>,
 }
 
+impl Style {
+    /// The radius of each corner: `radius_corners` where set, else `radius` on all four.
+    pub(crate) fn corners(&self) -> Corners {
+        self.radius_corners
+            .as_deref()
+            .copied()
+            .unwrap_or(Corners::all(self.radius))
+    }
+}
+
 impl Default for Style {
     fn default() -> Self {
         Self {
@@ -382,6 +404,7 @@ impl Default for Style {
             basis: Length::Auto,
             shrink: 0.0,
             radius: 0.0,
+            radius_corners: None,
             align_items: Align::Start,
             justify_content: Justify::Start,
             align_content: None,

@@ -74,10 +74,11 @@ impl<'a> NodeRef<'a> {
         self.node.bounds
     }
 
-    /// The corner radius its style gives it.
+    /// The corner radius its style gives it: the smallest of the four when the
+    /// style gives each corner its own.
     #[must_use]
     pub fn radius(&self) -> f32 {
-        self.node.style.radius
+        self.node.style.corners().smallest()
     }
 
     #[must_use]
@@ -117,6 +118,12 @@ impl<'a> NodeRef<'a> {
     #[must_use]
     pub fn focused(&self) -> bool {
         self.context.focus.current == Some(self.id)
+    }
+
+    /// Whether the pointer is over the node.
+    #[must_use]
+    pub fn hovered(&self) -> bool {
+        self.context.pointer.hovered == Some(self.id)
     }
 }
 

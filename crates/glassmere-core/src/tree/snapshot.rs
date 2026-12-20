@@ -227,6 +227,7 @@ impl Context {
                     .copied()
             })
             .or_else(|| self.widget_active_descendant(id))
+            .or_else(|| self.palette_active_descendant(id))
             .or_else(|| {
                 if let Control::Collection {
                     selected: Some(selected),
