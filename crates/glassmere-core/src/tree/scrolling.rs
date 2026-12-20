@@ -115,6 +115,7 @@ impl Context {
             .and_then(|position| self.hit_test(position));
         for id in [self.pointer.hovered, hovered].into_iter().flatten() {
             self.invalidate_paint(id);
+            self.invalidate_pointer_follower(id);
         }
         self.pointer.hovered = hovered;
     }

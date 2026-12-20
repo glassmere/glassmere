@@ -1,13 +1,14 @@
-//! Dates: a calendar and date pickers over a range of days, with the names of
-//! months and weekdays following the language. It starts in English; run it
-//! with `--features icu` and the dates follow the language as well, and with
-//! `--rtl` to mirror it. A typed return date that cannot be picked stays in
-//! its field, outlined, until focus leaves it.
+//! Dates: a calendar, date pickers and a two-month period picker over a range
+//! of days, with the names of months and weekdays following the language. It
+//! starts in English; run it with `--features icu` and the dates follow the
+//! language as well, and with `--rtl` to mirror it. A typed return date that
+//! cannot be picked stays in its field, outlined, until focus leaves it.
 use glassmere::UiWidgets;
 use glassmere::fluent::FluentMessages;
 use glassmere::{
-    App, AppOptions, Button, Calendar, Date, DatePicker, DateStyle, DirectionChoice, Effects,
-    Label, Length, Size, Style, TextWrap, Theme, Time, TimeInput, Ui, Weekday, run,
+    App, AppOptions, Button, Calendar, Date, DatePicker, DateRange, DateStyle, DirectionChoice,
+    Effects, Label, Length, RangeCalendar, Size, Style, TextWrap, Theme, Time, TimeInput, Ui,
+    Weekday, run,
 };
 
 /// The first and the last day that can be picked in every control.
@@ -39,6 +40,7 @@ enum Msg {
     Departure(Date),
     Return(Option<Date>),
     Leaves(Option<Time>),
+    Period(DateRange),
 }
 
 struct Dates {
@@ -46,6 +48,7 @@ struct Dates {
     departure: Option<Date>,
     back: Option<Date>,
     leaves: Option<Time>,
+    period: Option<DateRange>,
 }
 
 /// Switches the messages, and with `--features icu` the date format.
@@ -82,6 +85,35 @@ fn field() -> Style {
     }
 }
 
+impl Dates {
+    /// Two months side by side where the window has room, with one pair of
+    /// buttons for both: the first click sets one end, the second sends the
+    /// range, in order. Escape drops a first click.
+    fn period(&self, ui: &mut Ui<'_, Msg>) {
+        ui.column(Style::default().gap(8.0), |ui| {
+            ui.label("Period");
+            let months = if ui.window_size().width < 720.0 { 1 } else { 2 };
+            ui.range_calendar(
+                RangeCalendar::new("Accounting period")
+                    .months(months)
+                    .min(FIRST)
+                    .max(LAST)
+                    .today(TODAY),
+                self.period,
+                Msg::Period,
+            );
+            ui.label(match self.period {
+                Some(period) => format!(
+                    "{} to {}",
+                    ui.format_date(period.start(), DateStyle::Medium),
+                    ui.format_date(period.end(), DateStyle::Medium)
+                ),
+                None => "Pick the first and the last day.".into(),
+            });
+        });
+    }
+}
+
 impl App for Dates {
     type Message = Msg;
 
@@ -108,9 +140,11 @@ impl App for Dates {
             }
             Msg::Return(date) => self.back = date,
             Msg::Leaves(time) => self.leaves = time,
+            Msg::Period(period) => self.period = Some(period),
         }
     }
 
+    #[allow(clippy::too_many_lines, reason = "the page, top to bottom")]
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         // The calendar is 296 px wide, more than a phone-sized window has
         // left after the usual margins, so there the margins are slimmer.
@@ -139,7 +173,8 @@ impl App for Dates {
                      are disabled, and a dot marks today, the 17th of September, which \
                      the application tells each control. Arrows, Page Up, Page Down, \
                      Home, End and Enter work in the calendar, and in the popup of a \
-                     picker.",
+                     picker. The period \
+                     picker takes two clicks, and Escape drops the first.",
                 )
                 .style(
                     Style::default()
@@ -215,13 +250,14 @@ impl App for Dates {
                         _ => "Pick the day you come back.".into(),
                     });
                 });
+                self.period(ui);
             });
         });
     }
 }
 
 /// The window the example opens in.
-const SIZE: Size = Size::new(760.0, 640.0);
+const SIZE: Size = Size::new(1320.0, 720.0);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|arg| arg == "--smoke");
@@ -244,6 +280,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             departure: Date::new(2026, 9, 21),
             back: None,
             leaves: None,
+            period: Date::new(2026, 9, 21)
+                .zip(Date::new(2026, 10, 5))
+                .map(|(from, to)| DateRange::new(from, to)),
         },
     )?;
     Ok(())
@@ -257,7 +296,7 @@ mod small_window;
 mod tests {
     use super::*;
     use crate::small_window::{SMALL, assert_page_reachable, page_scroll};
-    use glassmere::Key;
+    use glassmere::{Key, NodeId};
     use glassmere_testing::Harness;
 
     fn dates(size: Size) -> Harness<Dates> {
@@ -268,8 +307,18 @@ mod tests {
                 departure: Date::new(2026, 9, 21),
                 back: None,
                 leaves: None,
+                period: None,
             },
         )
+    }
+
+    /// A day of the period picker's month `month`: the weeks are the rows
+    /// after the weekday names.
+    fn period_day(harness: &Harness<Dates>, month: usize, row: usize, column: usize) -> NodeId {
+        let context = harness.context();
+        let child = |id: NodeId, index: usize| context.node(id).unwrap().children[index];
+        let months = child(harness.by_label("Accounting period"), 0);
+        child(child(child(months, month), row + 1), column)
     }
 
     fn departure(harness: &Harness<Dates>) -> String {
@@ -333,6 +382,34 @@ mod tests {
         let node = harness.context().node(field).unwrap();
         assert!(!node.invalid);
         assert_eq!(node.value.as_deref(), Some(""));
+    }
+
+    #[test]
+    fn two_clicks_in_different_months_pick_a_period_over_the_new_month() {
+        let mut harness = dates(SIZE);
+        // 2026-09-29 is the Tuesday of the fifth week of September's grid,
+        // and 2026-10-14 the Wednesday of the third week of October's.
+        let from = period_day(&harness, 0, 4, 1);
+        harness.click(from);
+        assert_eq!(harness.state().period, None, "one end is not a period");
+        let to = period_day(&harness, 1, 2, 2);
+        harness.click(to);
+        assert_eq!(
+            harness.state().period,
+            Date::new(2026, 9, 29)
+                .zip(Date::new(2026, 10, 14))
+                .map(|(from, to)| DateRange::new(from, to))
+        );
+        // The earlier day second gives the same order.
+        let (from, to) = (period_day(&harness, 1, 2, 2), period_day(&harness, 0, 4, 1));
+        harness.click(from);
+        harness.click(to);
+        assert_eq!(
+            harness.state().period,
+            Date::new(2026, 9, 29)
+                .zip(Date::new(2026, 10, 14))
+                .map(|(from, to)| DateRange::new(from, to))
+        );
     }
 
     #[test]

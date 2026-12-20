@@ -294,6 +294,15 @@ pub trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
         None
     }
 
+    /// Whether what it paints depends on which node inside it the pointer is
+    /// over, such as the days a range calendar previews up to it. The whole
+    /// widget is then painted again when the pointer moves from one node
+    /// inside it to another, and not only the nodes the pointer left and
+    /// reached.
+    fn follows_pointer(&self) -> bool {
+        false
+    }
+
     /// Paints over the node and its children, such as the marks a calendar
     /// puts on its days.
     fn paint_over(&self, _cx: &PaintCx<'_>, _scene: &mut Scene) {}

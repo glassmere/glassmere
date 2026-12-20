@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `Ui::range_calendar` with `RangeCalendar` and `DateRange` picks a range of days over one or more months (`months(2)`) with one pair of buttons; the first pick sets one end, the second sends the ordered `DateRange`, Escape drops the first, and the days between are drawn on a band. See `examples/dates.rs`.
+- `Ui::calendar_month` is `Ui::calendar` with the month shown owned by the application: the buttons and keys send `on_month`, so several calendars can turn together.
 - `glassmere_win32::show_filled` shows a window already filled with a colour.
 - `Style::accent_color` (stylesheet `accent-color`) sets the colour of a check box, radio button, switch, slider, range slider, progress bar, spinner, or the bar of a selected row of a list, tree or grid, in place of the theme's `accent`; `Color::TRANSPARENT` draws no bar. A check box tick or switch knob is drawn in the `text` colour when the `window` colour would not show on the accent.
 - `Context::set_misuse_panics` chooses whether a misuse of the API panics or is reported as a `DiagnosticKind::Misuse` diagnostic, so a test can check either outcome whichever way it was built.

@@ -66,7 +66,7 @@ A built-in widget is spread over those layers, so a change to one usually touche
 | Widget | Builder | Input | Paint | Model |
 | --- | --- | --- | --- | --- |
 | Text input, combo box | `ui/controls.rs`, `ui/fields.rs` | `tree/field_input.rs` (text input), `tree/popup_input.rs` (combo box) | `tree/control_paint.rs` | `editor.rs` |
-| Calendar | `glassmere-widgets/src/calendar.rs` | `glassmere-widgets/src/calendar/kinds.rs` | `calendar/kinds.rs` (today and the cursor) | `calendar/model.rs` |
+| Calendar, range calendar | `glassmere-widgets/src/calendar.rs` | `glassmere-widgets/src/calendar/kinds.rs` | `calendar/kinds.rs` (today and the cursor) | `calendar/model.rs` |
 | Date picker, typed date and time fields | `glassmere-widgets/src/calendar.rs`, `time.rs` | `calendar/kinds.rs` (forwards keys to its calendar); the time list is an autocomplete popup | the field's own style | `calendar/model.rs` |
 | List, tree, data grid | `ui/collections.rs`, `ui/collections/` (the grid and its cells are widgets) | `tree/collection_input.rs`, which reads the `Collection` and `CollectionRow` controls; the grid's scrollbar in `tree/scrollbar_input.rs` | built from ordinary nodes | `collection.rs` |
 | Docking | `widgets/dock.rs` | `widgets/dock.rs` (a float's grip and resize corner); dragging a tab to another group, the drop targets and floating windows in `tree/dock_input.rs`, which reads the `Dock` and `DockGroup` controls | built from ordinary nodes; the drop preview in `tree/dock_input.rs` | `dock.rs` |
