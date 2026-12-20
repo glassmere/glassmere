@@ -789,12 +789,7 @@ impl Context {
             rect.height = height;
         }
         if let Some(size) = measured.filter(|size| size.height > 0.0) {
-            let spare = (rect.height - size.height).max(0.0);
-            rect.y += match node.style.align_items {
-                crate::Align::Center => spare / 2.0,
-                crate::Align::End => spare,
-                _ => 0.0,
-            };
+            rect.y += node.line_share((rect.height - size.height).max(0.0));
         }
         (rect, measured, width)
     }
@@ -956,7 +951,7 @@ impl Context {
             scene.primitives.push(Primitive::StyledText {
                 rect: Rect {
                     x: node.bounds.x + padding + offset,
-                    y: node.bounds.y + padding,
+                    y: self.text_place(node).0.y,
                     width: node.hint_width,
                     height: (node.bounds.height - 2.0 * padding).max(0.0),
                 },
