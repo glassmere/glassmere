@@ -81,6 +81,7 @@ mod node;
 mod overlay_input;
 mod paint;
 mod paint_chunk;
+mod palette_input;
 mod pointer;
 mod popup_input;
 mod press_count;
@@ -691,6 +692,10 @@ struct CollectionState {
     /// The selection each message-form collection last reported as lost, so
     /// an application that keeps it is told once, not every batch.
     lost_selections: core::cell::RefCell<HashMap<NodeId, crate::ItemId>>,
+    /// The highlighted match of each command palette, by the name of its
+    /// dialog. The first declaration has no node to keep it for, and the
+    /// first key can come before the second.
+    palettes: core::cell::RefCell<HashMap<String, palette_input::Palette>>,
 }
 
 /// What decides whether the view is declared again.
