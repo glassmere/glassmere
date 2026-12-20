@@ -181,6 +181,9 @@ glassmere-core   field BackgroundImage::source: ImageSource
 glassmere-core   field BackgroundImage::tint: ImageTint
 glassmere-core   field Block::kind: BlockKind
 glassmere-core   field Block::runs: Vec<InlineRun>
+glassmere-core   field CellStyle::align: Option<TextAlign>
+glassmere-core   field CellStyle::background: Option<Color>
+glassmere-core   field CellStyle::foreground: Option<Color>
 glassmere-core   field Clip::custom: Option<(String, Vec<u8>)>
 glassmere-core   field Clip::image: Option<Image>
 glassmere-core   field Clip::text: String
@@ -780,6 +783,9 @@ glassmere-core   fn Cancel::cancel(&self) #[cfg(feature = "std")]
 glassmere-core   fn Cancel::cancelled(&self) -> bool #[cfg(feature = "std")] #[must_use]
 glassmere-core   fn Cancel::new() -> Self #[cfg(feature = "std")] #[must_use]
 glassmere-core   fn CellEditor::number(options: crate::NumberOptions) -> Self #[must_use]
+glassmere-core   fn CellStyle::align(mut self, align: TextAlign) -> Self #[must_use]
+glassmere-core   fn CellStyle::background(mut self, color: Color) -> Self #[must_use]
+glassmere-core   fn CellStyle::foreground(mut self, color: Color) -> Self #[must_use]
 glassmere-core   fn Clip::bytes(&self, format: &str) -> Option<&[u8]> #[must_use]
 glassmere-core   fn Clip::custom(format: impl Into<String>, bytes: Vec<u8>) -> Self
 glassmere-core   fn Clip::image(image: Image) -> Self #[must_use]
@@ -1055,6 +1061,8 @@ glassmere-core   fn GridColumns::show_all(&mut self)
 glassmere-core   fn GridColumns::visible(&self, count: usize) -> Vec<usize> #[must_use]
 glassmere-core   fn GridColumns::width(&self, column: usize, default: f32) -> f32 #[must_use]
 glassmere-core   fn GridModel::cell(&self, row: usize, column: usize) -> String
+glassmere-core   fn GridModel::cell_style(&self, row: usize, column: usize) -> CellStyle (provided)
+glassmere-core   fn GridModel::column_align(&self, column: usize) -> TextAlign (provided)
 glassmere-core   fn GridModel::columns(&self) -> &[GridColumn]
 glassmere-core   fn GridModel::filter(&mut self, filters: &[(usize, &str)]) -> bool (provided)
 glassmere-core   fn GridModel::footer(&self) -> Vec<Vec<String>> (provided)
@@ -2503,6 +2511,7 @@ glassmere-core struct BackgroundImage #[derive(Clone, Debug, PartialEq)] #[must_
 glassmere-core struct Block #[derive(Clone, Debug, Default, Eq, PartialEq)]
 glassmere-core struct Button<M = ()> #[derive(Clone, Debug)] #[must_use] (private fields)
 glassmere-core struct Cancel #[cfg(feature = "std")] #[derive(Clone, Debug, Default)] (private fields)
+glassmere-core struct CellStyle #[derive(Clone, Debug, Default, PartialEq)] #[non_exhaustive]
 glassmere-core struct Clip #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-core struct CodeEditorOptions<'a> #[cfg(feature = "std")]
 glassmere-core struct CollectionInfo #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
@@ -2673,6 +2682,7 @@ glassmere-core use Button = ui::Button
 glassmere-core use Cancel = task::Cancel #[cfg(feature = "std")]
 glassmere-core use CaretMovement = editor::CaretMovement
 glassmere-core use CellEditor = collection::CellEditor
+glassmere-core use CellStyle = collection::CellStyle
 glassmere-core use CellValue = collection::CellValue
 glassmere-core use Clip = clipboard::Clip
 glassmere-core use CodeEditorOptions = text_area::CodeEditorOptions #[cfg(feature = "std")]
