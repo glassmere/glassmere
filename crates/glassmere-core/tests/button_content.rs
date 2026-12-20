@@ -19,6 +19,7 @@ type Msg = Action<Page>;
 struct Page {
     fired: Vec<&'static str>,
     content: bool,
+    open: bool,
 }
 
 /// An "Edit" button whose content is a label and a second label, the
@@ -404,4 +405,98 @@ fn the_same_key_may_be_a_plain_button_and_then_a_button_with_content() {
             .count(),
         1
     );
+}
+
+/// A bar of the button, a popover anchored to it that is open while the page
+/// says so, and a button after them. The first button is made of a name and a
+/// key cap, of its own or the command's.
+fn bar(command: bool) -> Driven<Page> {
+    Driven::new(ROOT, Page::default(), move |page, ui| {
+        ui.keyed("bar", |ui| {
+            ui.row(Style::default().gap(8.0), |ui| {
+                let edit = if command {
+                    Button::new("").command(&Command::with_id("edit", "Edit", None))
+                } else {
+                    Button::new("Edit")
+                };
+                ui.keyed("edit", |ui| {
+                    ui.button_with(edit.style(Style::button().gap(10.0)), |ui| {
+                        ui.keyed("name", |ui| ui.label("Edit"));
+                        ui.keyed("cap", |ui| ui.label("F2"));
+                    });
+                });
+                ui.popover(
+                    page.open,
+                    PopoverOptions::default(),
+                    |open| act(move |page: &mut Page| page.open = open),
+                    |ui| ui.label("Inside"),
+                );
+                ui.keyed("next", |ui| ui.button("Next"));
+            });
+        });
+    })
+}
+
+fn bar_rects(driven: &Driven<Page>) -> Vec<Rect> {
+    ["edit", "name", "cap", "next"]
+        .into_iter()
+        .map(|key| {
+            let path: &[&str] = if key == "name" || key == "cap" {
+                &["bar", "edit", key]
+            } else {
+                &["bar", key]
+            };
+            rect(driven, path)
+        })
+        .collect()
+}
+
+/// Taffy measures a node only while it has no children. A button that holds
+/// content has them and is sized by them, so nothing is measured in its place:
+/// it is its content and its padding and no more.
+#[test]
+fn a_button_with_content_is_exactly_as_large_as_its_content_and_padding() {
+    for command in [false, true] {
+        let driven = bar(command);
+        let rects = bar_rects(&driven);
+        let (button, name, cap) = (rects[0], rects[1], rects[2]);
+        assert!(name.width > 0.0 && cap.width > 0.0);
+        assert_eq!(
+            button.width,
+            24.0 + name.width + 10.0 + cap.width,
+            "{command}"
+        );
+        assert_eq!(button.height, 24.0 + name.height, "{command}");
+        assert_eq!(name.x, button.x + 12.0, "{command}");
+        assert_eq!(
+            cap.x + cap.width,
+            button.x + button.width - 12.0,
+            "{command}"
+        );
+    }
+}
+
+/// An open popover is one more child of the button, and still nothing is
+/// measured in its place: the button, what it holds and what follows it stay
+/// where they were while the popover is open.
+#[test]
+fn it_keeps_that_size_while_a_popover_anchored_to_it_is_open() {
+    for command in [false, true] {
+        let mut driven = bar(command);
+        let closed = bar_rects(&driven);
+        driven.send(|page| page.open = true);
+        driven.frame();
+        assert!(
+            driven
+                .context
+                .snapshots()
+                .iter()
+                .any(|node| node.semantics.label == "Inside"),
+            "the popover is open"
+        );
+        assert_eq!(bar_rects(&driven), closed, "{command}");
+        driven.send(|page| page.open = false);
+        driven.frame();
+        assert_eq!(bar_rects(&driven), closed, "{command}");
+    }
 }
