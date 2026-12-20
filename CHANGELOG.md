@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `glassmere_render_wgpu::Pipelines` with `Renderer::with_pipelines`, which compile a renderer's pipelines on another thread.
 - `GridModel::column_align` aligns a column's text, `End` for a number, in its header, body and footer alike, and `GridModel::cell_style` gives a body cell a text colour, a background and an alignment of its own through the new `CellStyle`. A colour that cannot be read on the cell is moved toward white or black until it can, and the selection and the cursor show through a background. A model that gives `ListModel::row_revision` must change a row's number when its styles change. The data grid example right-aligns its numbers and colours negative ones.
 - `ListModel::row_revision` lets a model say when a row changed. With `Some`, `virtual_list`, `tree_view` and `data_grid` leave a row they already show as it is until that number changes, or the row's index, its selection, the cell cursor, an edit, the columns or the theme does; `None`, the default, declares every row on every frame as before. `TreeModel` answers it for its rows. With it, scrolling a 1,000,000-row table ten rows a frame takes 23% fewer instructions, moving the cell cursor 61% and selecting a row 40%; scrolling a 100,000-node tree takes 16% fewer.
+- The `dialogs` example has a command palette.
 - `Harness::press_with` presses a key with modifiers, and `Harness::press_shortcut` presses a `Shortcut`, which can be a character such as Ctrl+S.
 - `NodeSnapshot::labelled_by` is the label a form field shows for its control.
 
@@ -48,6 +49,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The cells of a data grid's body rows are put where the column widths say, without asking the layout engine about each: a table jumping to a random row takes 28% fewer instructions and about 490 µs instead of 660, one scrolling a row at a time 11% fewer. A right-to-left grid, rows lower than 12 px and the row being edited are laid out as before.
 - The rows and cells of a list, tree or data grid write the names of their keys into the strings the keys let go of the frame before held, and allocate for none: a table jumping to a random row takes 1.6% fewer instructions and 348 fewer allocations a frame, one scrolling a row at a time 2% and 302.
 - A row `tree_view` builds stands in from the left by the margin of its label, or of the row that holds its picture, where it had a spacer before it: a node less to make, lay out and remove for each row, with the same scene, hit testing and bounds. A tree scrolling ten rows a frame takes 15% fewer instructions and about 96 µs instead of 117. A row read from right to left and a row of `tree_view_with` keep the spacer. The row's `$space` node is gone from `Context::snapshots` and from the tree, layout and accessibility snapshots of `glassmere-testing`, which have a line less for each such row; the paths of the other nodes are as they were.
+- The rows of a command palette are a list that declares only the rows in view: each is 40 px high with no gap and square corners, the highlighted one is filled with the theme's selection colour, and a window under 670 px high shows fewer than twelve. A row is at `item-N/pick`, not `matchN`, in a node path.
 - A button, combo box, menu button, tab or single-line text field taller than its line puts the line in the middle, with a field's caret, selection and IME rectangle; it stayed at the top. `Style::align_content` `Start` or `End` still places it at the top or bottom, and a label, link or text area stays at the top. A 44 px field with 10 px padding drops its text 0.8 px (0 or 1 device pixels), which a test that reads a control's text rectangle sees.
 
 ### Fixed
@@ -87,6 +89,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The inspector's Scene tab no longer runs past the bottom of the window when the scene has layers.
 - `UPDATE_SNAPSHOTS=0`, `false` or an empty value no longer rewrites snapshot references.
 - Examples: the `richtext` editors copy and cut to the clipboard (`apply_with`, not `apply`); a cancelled Save as in `platform` no longer counts as saved; `localization` has room for its find bar, and a few labels in `animations`, `controls`, `layout`, `memo`, `paths`, `embedded` and `ide` read correctly.
+- The query field of `Ui::command_palette` is as wide as the rows below it, not 280 px, and narrows with a window under 560 px.
+- `Ui::command_palette`: Up and Down move a highlight over the commands that can be picked while the query field keeps the keyboard, Enter picks the highlighted one, and the list scrolls through every match. It showed the first twelve, Enter picked the first, and the arrows did nothing.
+- A list, tree or data grid that starts with a selected row shows it in the first frame, and the first scroll after that is no longer undone.
 
 ## [0.2.0] - 2026-12-11
 

@@ -153,7 +153,7 @@ cargo run -p glassmere-examples --example platform --features platform
 | `memo` | A subtree that is skipped: a 500-row list in `Ui::memo`, with a count of how often it was declared and a switch to compare. |
 | `paths` | Stroke joins, caps and dashes, both fill rules and gradient fills, drawn by a widget of your own. |
 | `theming` | Themes, OS appearance and a stylesheet edited while running (`examples/theming.style`). |
-| `dialogs` | Modal and non-modal dialogs, focus scopes, a native modal window. |
+| `dialogs` | Modal and non-modal dialogs, focus scopes, a native modal window, a command palette. |
 | `panes` | Tabs, split panes, tooltips, context menu, popover. |
 | `animations` | Transitions, enter and exit, layout animation, keyframes. |
 | `docking` | Dockable panels, floating groups, detached windows. |

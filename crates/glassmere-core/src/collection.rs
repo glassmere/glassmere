@@ -406,6 +406,12 @@ impl ListState {
         self.scrolling = true;
         self.reveals = self.reveals.wrapping_add(1);
     }
+    /// Selects `id` as the `request`th request to scroll to a row: the state
+    /// of a list whose owner keeps no `ListState`.
+    pub(crate) fn select_as(&mut self, id: Option<ItemId>, request: u32) {
+        self.select(id);
+        self.reveals = request;
+    }
     /// What a message-form list scrolls into view, and which request it is.
     pub(crate) fn reveal_target(&self) -> (Option<ItemId>, u32) {
         (self.reveal, self.reveals)

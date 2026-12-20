@@ -5,7 +5,7 @@ use glassmere_core::{
     MenuEntry, MenuItem, Modifiers, MonospaceMeasurer, PopoverOptions, Shortcut, ShortcutKey,
     Style, Ui,
 };
-use glassmere_scene::Size;
+use glassmere_scene::{Point, Size};
 use support::{Driven, act, key, on};
 
 const ROOT: Size = Size::new(600.0, 500.0);
@@ -355,6 +355,326 @@ fn the_palette_filters_commands_and_gives_back_the_one_that_was_chosen() {
     submit(&mut driven.context, field);
     driven.frame();
     assert_eq!(driven.state().picks, [1]);
+}
+
+/// A palette over `count` commands, "Command 0" and on, of which those in
+/// `disabled` cannot run. It sends a pick as in `palette_page`.
+fn many_commands(
+    count: usize,
+    disabled: &'static [usize],
+) -> impl Fn(&Palette, &mut Ui<'_, Handler<Palette>>) {
+    move |state, ui| {
+        let commands: Vec<Command> = (0..count)
+            .map(|index| {
+                Command::with_id(format!("c{index}"), format!("Command {index}"), None)
+                    .enabled(!disabled.contains(&index))
+            })
+            .collect();
+        ui.keyed("palette", |ui| {
+            ui.command_palette(
+                state.open,
+                &state.query,
+                &commands,
+                CommandPalette::new(on(|s: &mut Palette, query: String| s.query = query))
+                    .on_open(on(|s: &mut Palette, open: bool| s.open = open))
+                    .on_pick(on(|s: &mut Palette, index: usize| s.picks.push(index))),
+            );
+        });
+    }
+}
+
+fn open_palette(count: usize, disabled: &'static [usize]) -> Driven<Palette> {
+    let state = Palette {
+        open: true,
+        ..Palette::default()
+    };
+    let mut driven = Driven::new(ROOT, state, many_commands(count, disabled));
+    driven.frame();
+    driven.frame();
+    driven
+}
+
+#[test]
+fn the_query_field_is_as_wide_as_the_rows_in_a_wide_and_a_narrow_window() {
+    for width in [600.0, 400.0] {
+        let size = Size::new(width, 500.0);
+        let state = Palette {
+            open: true,
+            ..Palette::default()
+        };
+        let mut driven = Driven::new(size, state, many_commands(3, &[]));
+        driven.frame();
+        let field = driven
+            .context
+            .node(named(&driven.context, "Search commands"));
+        let field = field.unwrap().bounds;
+        let row = driven.context.node(named(&driven.context, "Command 0"));
+        let row = row.unwrap().bounds;
+        assert!(row.width > 280.0, "{width}: {row:?}");
+        assert_eq!((field.x, field.width), (row.x, row.width), "{width}");
+        assert!(field.x >= 0.0 && field.x + field.width <= width, "{width}");
+    }
+}
+
+#[test]
+fn up_and_down_move_the_highlight_and_enter_picks_it_while_the_field_keeps_the_keyboard() {
+    let mut driven = open_palette(5, &[2]);
+    let field = named(&driven.context, "Search commands");
+    assert_eq!(driven.context.focused(), Some(field));
+    let press = |driven: &mut Driven<Palette>, pressed: Key| {
+        key(&mut driven.context, pressed);
+        driven.frame();
+        assert_eq!(driven.context.focused(), Some(field), "{pressed:?}");
+    };
+    // The first command that can run has it to begin with.
+    press(&mut driven, Key::Enter);
+    assert_eq!(driven.state().picks, [0]);
+    // Down goes by the one that cannot run, and round at the end.
+    for (arrow, picked) in [
+        (Key::ArrowDown, 1),
+        (Key::ArrowDown, 3),
+        (Key::ArrowDown, 4),
+        (Key::ArrowDown, 0),
+        (Key::ArrowUp, 4),
+        (Key::ArrowUp, 3),
+        (Key::ArrowUp, 1),
+    ] {
+        press(&mut driven, arrow);
+        press(&mut driven, Key::Enter);
+        assert_eq!(driven.state().picks.last(), Some(&picked), "{arrow:?}");
+    }
+    assert!(driven.state().open, "a pick is the application's to act on");
+    // The screen reader is told which one has it.
+    let active = |driven: &Driven<Palette>| {
+        let field = named(&driven.context, "Search commands");
+        let nodes = driven.context.snapshots();
+        nodes
+            .into_iter()
+            .find(|node| node.id == field)
+            .unwrap()
+            .active_descendant
+    };
+    assert_eq!(active(&driven), Some(named(&driven.context, "Command 1")));
+    press(&mut driven, Key::ArrowDown);
+    assert_eq!(active(&driven), Some(named(&driven.context, "Command 3")));
+}
+
+#[test]
+fn typing_puts_the_highlight_on_the_first_match_that_can_run() {
+    let mut driven = open_palette(30, &[1]);
+    for _ in 0..3 {
+        key(&mut driven.context, Key::ArrowDown);
+        driven.frame();
+    }
+    driven
+        .context
+        .event(Event::Text(glassmere_core::TextEdit::Insert("1".into())));
+    driven.frame();
+    assert_eq!(driven.state().query, "1");
+    // "Command 1" cannot run; the matches are 1, 10 to 19 and 21.
+    key(&mut driven.context, Key::Enter);
+    driven.frame();
+    assert_eq!(driven.state().picks, [10]);
+    // Two keys before the next frame move it twice, from the first match.
+    key(&mut driven.context, Key::ArrowDown);
+    key(&mut driven.context, Key::ArrowDown);
+    driven.frame();
+    key(&mut driven.context, Key::Enter);
+    driven.frame();
+    assert_eq!(driven.state().picks, [10, 12]);
+    // A query that still holds the highlighted command starts again at the top.
+    driven.state_mut().query = "2".into();
+    driven.frame();
+    key(&mut driven.context, Key::Enter);
+    driven.frame();
+    assert_eq!(driven.state().picks, [10, 12, 2]);
+}
+
+#[test]
+fn enter_in_the_same_batch_as_typed_text_picks_from_the_new_matches() {
+    let mut driven = open_palette(30, &[]);
+    driven
+        .context
+        .event(Event::Text(glassmere_core::TextEdit::Insert("7".into())));
+    key(&mut driven.context, Key::Enter);
+    driven.frame();
+    driven.frame();
+    assert_eq!(driven.state().query, "7");
+    // Not 0, the first match of the query before.
+    assert_eq!(driven.state().picks, [7]);
+    // It is sent once.
+    driven.frame();
+    assert_eq!(driven.state().picks, [7]);
+}
+
+#[test]
+fn typing_scrolls_a_list_the_wheel_moved_back_to_the_highlight() {
+    let mut driven = open_palette(200, &[]);
+    let list = driven
+        .context
+        .find(&["$dialog:palette", "$panel", "matches"])
+        .unwrap();
+    let bounds = driven.context.node(list).unwrap().bounds;
+    let shown = |driven: &Driven<Palette>| {
+        labels(&driven.context)
+            .iter()
+            .any(|label| label == "Command 0")
+    };
+    let middle = Point {
+        x: bounds.x + bounds.width / 2.0,
+        y: bounds.y + bounds.height / 2.0,
+    };
+    driven.context.event(Event::pointer_moved(middle));
+    assert!(driven.context.event(Event::scroll(0.0, 2000.0)));
+    driven.frame();
+    driven.frame();
+    assert!(!shown(&driven), "the wheel scrolled the first row away");
+    // "Command 0" is still the first match, and Enter would pick it.
+    driven
+        .context
+        .event(Event::Text(glassmere_core::TextEdit::Insert("0".into())));
+    driven.frame();
+    driven.frame();
+    assert!(shown(&driven), "the highlighted row is in view again");
+}
+
+#[test]
+fn home_and_end_edit_the_query_and_do_not_move_the_highlight() {
+    let mut driven = open_palette(5, &[]);
+    driven
+        .context
+        .event(Event::Text(glassmere_core::TextEdit::Insert("m".into())));
+    driven.frame();
+    key(&mut driven.context, Key::ArrowDown);
+    driven.frame();
+    let field = named(&driven.context, "Search commands");
+    for (pressed, caret) in [(Key::Home, 0), (Key::End, 1)] {
+        key(&mut driven.context, pressed);
+        driven.frame();
+        let selection = driven.context.node(field).unwrap().text_selection;
+        assert_eq!(selection.unwrap().cursor, caret, "{pressed:?}");
+    }
+    key(&mut driven.context, Key::Enter);
+    driven.frame();
+    assert_eq!(driven.state().picks, [1]);
+}
+
+#[test]
+fn a_click_on_a_row_picks_it_and_escape_closes_the_palette() {
+    let mut driven = open_palette(5, &[]);
+    key(&mut driven.context, Key::ArrowDown);
+    driven.frame();
+    let row = driven.context.node(named(&driven.context, "Command 3"));
+    let at = row.unwrap().bounds;
+    support::click(
+        &mut driven.context,
+        glassmere_scene::Point {
+            x: at.x + at.width / 2.0,
+            y: at.y + at.height / 2.0,
+        },
+    );
+    driven.frame();
+    assert_eq!(driven.state().picks, [3]);
+    key(&mut driven.context, Key::Escape);
+    driven.frame();
+    assert!(!driven.state().open);
+}
+
+#[test]
+fn a_palette_of_thousands_declares_the_rows_in_view_and_scrolls_to_the_highlight() {
+    let mut driven = open_palette(5000, &[]);
+    let nodes = driven.context.snapshots().len();
+    assert!(nodes < 150, "{nodes} nodes for 5000 commands");
+    let list = driven
+        .context
+        .find(&["$dialog:palette", "$panel", "matches"])
+        .unwrap();
+    let list_bounds = driven.context.node(list).unwrap().bounds;
+    // Round the top to the last command: the highlight is brought into view.
+    for (arrow, last) in [(Key::ArrowUp, 4999), (Key::ArrowDown, 0)] {
+        key(&mut driven.context, arrow);
+        driven.frame();
+        driven.frame();
+        let row = named(&driven.context, &format!("Command {last}"));
+        let at = driven.context.node(row).unwrap().bounds;
+        assert!(
+            at.y >= list_bounds.y && at.y + at.height <= list_bounds.y + list_bounds.height + 0.5,
+            "Command {last} at {at:?} is outside the list {list_bounds:?}"
+        );
+        key(&mut driven.context, Key::Enter);
+        driven.frame();
+        assert_eq!(driven.state().picks.last(), Some(&last));
+        assert!(driven.context.snapshots().len() < 150);
+    }
+    // Down all the way scrolls the list, one row at a time.
+    for step in 1..=20 {
+        key(&mut driven.context, Key::ArrowDown);
+        driven.frame();
+        driven.frame();
+        let row = named(&driven.context, &format!("Command {step}"));
+        let at = driven.context.node(row).unwrap().bounds;
+        assert!(
+            at.y >= list_bounds.y && at.y + at.height <= list_bounds.y + list_bounds.height + 0.5,
+            "Command {step} at {at:?} is outside the list {list_bounds:?}"
+        );
+    }
+}
+
+#[test]
+fn a_palette_that_opens_again_starts_at_its_first_command_and_one_with_no_match_picks_nothing() {
+    // Declared only while it is open, so that nothing tells it it was closed.
+    let view = many_commands(5, &[]);
+    let state = Palette::default();
+    let mut driven = Driven::new(ROOT, state, move |state, ui| {
+        if state.open {
+            view(state, ui);
+        }
+    });
+    for _ in 0..2 {
+        driven.state_mut().open = true;
+        driven.frame();
+        driven.frame();
+        key(&mut driven.context, Key::ArrowDown);
+        driven.frame();
+        driven.state_mut().open = false;
+        driven.frame();
+    }
+    driven.state_mut().open = true;
+    driven.frame();
+    driven.frame();
+    key(&mut driven.context, Key::Enter);
+    driven.frame();
+    assert_eq!(driven.state().picks, [0]);
+    driven.state_mut().query = "no such command".into();
+    driven.frame();
+    for pressed in [Key::ArrowDown, Key::ArrowUp, Key::Enter] {
+        key(&mut driven.context, pressed);
+        driven.frame();
+    }
+    assert_eq!(driven.state().picks, [0]);
+}
+
+#[test]
+fn a_short_window_shows_the_rows_that_fit_so_the_highlight_stays_in_it() {
+    let size = Size::new(600.0, 400.0);
+    let state = Palette {
+        open: true,
+        ..Palette::default()
+    };
+    let mut driven = Driven::new(size, state, many_commands(40, &[]));
+    driven.frame();
+    driven.frame();
+    for step in 1..=25 {
+        key(&mut driven.context, Key::ArrowDown);
+        driven.frame();
+        driven.frame();
+        let row = named(&driven.context, &format!("Command {step}"));
+        let at = driven.context.node(row).unwrap().bounds;
+        assert!(
+            at.y >= 0.0 && at.y + at.height <= size.height,
+            "{step}: {at:?}"
+        );
+    }
 }
 
 #[test]

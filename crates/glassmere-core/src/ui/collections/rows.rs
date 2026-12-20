@@ -88,12 +88,13 @@ impl<Msg: 'static> Ui<'_, Msg> {
         // A row the user or the application just moved to, or asked to
         // reveal, is scrolled into view once; so is an offset it asked for
         // with `ListState::scroll_to`.
-        if let Some(owner) = owner
-            && self.context.reveal_selection(owner, state.reveal_target())
-        {
+        // The first declaration has no node to remember the request for: it is
+        // noted below for the one that is made.
+        let target = state.reveal_target();
+        if owner.is_none_or(|owner| self.context.reveal_selection(owner, target)) {
             if let Some(target) = state.scroll_target() {
                 offset = target.clamp(0.0, top);
-            } else if let Some(index) = state.reveal_target().0.and_then(|id| model.index_of(id)) {
+            } else if let Some(index) = target.0.and_then(|id| model.index_of(id)) {
                 let first = geometry.top(index);
                 let last = first + geometry.height(index);
                 if first < offset {
@@ -140,7 +141,17 @@ impl<Msg: 'static> Ui<'_, Msg> {
             geometry,
             pages,
         };
+        // One that fills its parent has yet to learn its height: it scrolls to
+        // the row again in a frame of its own, before the user can scroll.
+        let again = options.fill && target.0.is_some();
         self.rows_body(key, model, window, options, kind, seen, row);
+        if owner.is_none() {
+            if again {
+                self.request_redraw();
+            } else if let Some(seq) = self.declared().map(|element| element.seq) {
+                self.context.note_reveal(seq, target);
+            }
+        }
         nav
     }
 

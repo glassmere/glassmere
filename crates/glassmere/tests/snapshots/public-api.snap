@@ -2440,6 +2440,7 @@ glassmere-core impl From<u32> for MessageArg
 glassmere-core impl From<u64> for MessageArg
 glassmere-core impl From<u8> for MessageArg
 glassmere-core impl From<usize> for MessageArg
+glassmere-core impl ListModel for Matches<'_>
 glassmere-core impl ListModel for TreeModel
 glassmere-core impl LocaleFormat for Shared<dyn LocaleFormat>
 glassmere-core impl Messages for Shared<dyn Messages>
