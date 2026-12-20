@@ -2,8 +2,8 @@
 //! the press is offered as a shortcut first, and the key events follow only if
 //! nothing took it.
 use glassmere_core::{
-    App, Button, Command, Effects, Event, Key, Modifiers, Shortcut, ShortcutKey, TextEdit,
-    TextInput, Ui,
+    App, Button, Command, Effects, Event, Key, MenuItem, Modifiers, Shortcut, ShortcutKey, Style,
+    TextEdit, TextInput, Ui,
 };
 use glassmere_scene::Size;
 use glassmere_testing::Harness;
@@ -157,4 +157,45 @@ fn no_shortcut_is_offered_while_an_input_method_composes() {
     }));
     harness.press_shortcut(&Shortcut::primary('k'));
     assert_eq!(harness.state().log, [Msg::Palette]);
+}
+
+#[test]
+fn a_composing_input_method_keeps_every_key_but_escape_and_tab() {
+    let mut harness = harness(false);
+    harness.focus(harness.by_label("Field"));
+    harness.type_text("ab");
+    harness.event(Event::Text(TextEdit::Preedit {
+        text: "\u{3042}".into(),
+        selection: None,
+    }));
+    harness.press(Key::Backspace);
+    assert_eq!(harness.state().text, "ab");
+    let field = harness.by_label("Field");
+    harness.press(Key::Tab);
+    assert_ne!(harness.context().focused(), Some(field));
+}
+
+#[test]
+fn shift_f10_opens_the_context_menu() {
+    struct Menu;
+    impl App for Menu {
+        type Message = ();
+        fn update(&mut self, (): (), _: &mut Effects<'_, ()>) {}
+        fn view(&self, ui: &mut Ui<'_, ()>) {
+            let items = [MenuItem::new("Copy")];
+            ui.context_menu(
+                &items,
+                Style::default(),
+                |_| (),
+                |ui| {
+                    ui.button("Target");
+                },
+            );
+        }
+    }
+    let mut harness = Harness::app(Size::new(400.0, 300.0), Menu);
+    harness.focus(harness.by_label("Target"));
+    harness.press_shift(Key::F(10));
+    harness.run();
+    assert!(harness.query_label("Copy").is_some());
 }

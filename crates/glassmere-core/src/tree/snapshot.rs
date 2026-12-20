@@ -115,16 +115,22 @@ impl Context {
         })
     }
 
-    /// The `$label` of the nearest form field around a control that the field
-    /// has a label for.
+    /// The `$label` of the form field that took the control, which is not the
+    /// nearest one when the control is the second in a field inside that field.
     fn labelled_by_of(&self, node: &Node) -> Option<NodeId> {
-        if node.field.as_ref()?.label.is_empty() {
+        let name = &node.field.as_ref()?.label;
+        if name.is_empty() {
             return None;
         }
         let key = WidgetKey::Named("$label".into());
         let mut ancestor = node.parent;
         while let Some(parent) = ancestor.and_then(|id| self.nodes.get(&id)) {
-            if let Some(label) = parent.child_by_key(&self.nodes, &key) {
+            if let Some(label) = parent.child_by_key(&self.nodes, &key)
+                && self.nodes.get(label).is_some_and(|shown| {
+                    shown.text.strip_suffix(" *").unwrap_or(&shown.text) == name
+                        || shown.text == *name
+                })
+            {
                 return Some(*label);
             }
             ancestor = parent.parent;

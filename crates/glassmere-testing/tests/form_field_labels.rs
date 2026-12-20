@@ -31,6 +31,13 @@ impl App for Page {
             ui.text_input(TextInput::new("Lead"), "", |text| text);
         });
         ui.text_input(TextInput::new("Team"), "", |text| text);
+        // The outer field takes the second control of the one inside it.
+        ui.form_field("Address", |ui| {
+            ui.form_field("Street", |ui| {
+                ui.text_input("", "", |text| text);
+                ui.text_input("", "", |text| text);
+            });
+        });
         // Not in a form field: a label and a control with the same text.
         ui.label("Notes");
         ui.text_input(TextInput::new("Notes"), "", |text| text);
@@ -73,5 +80,16 @@ fn a_label_that_names_no_match_stays_a_match() {
                 .downcast::<String>()
                 .unwrap();
         assert!(message.contains("ambiguous"), "{message}");
+    }
+}
+
+#[test]
+fn a_field_around_another_field_labels_the_control_it_took() {
+    let harness = harness();
+    for label in ["Address", "Street"] {
+        let node = harness.context().node(harness.by_label(label)).unwrap();
+        assert_eq!(node.semantics.role, Role::TextInput, "{label}");
+        let shown = harness.context().node(node.labelled_by.unwrap()).unwrap();
+        assert_eq!(shown.semantics.label, label);
     }
 }

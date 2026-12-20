@@ -254,7 +254,8 @@ impl<S> Harness<S> {
     /// The press is offered first as an [`Event::Shortcut`], so a command bound
     /// to the key runs; only if nothing takes it does the focused widget get a
     /// key down (not a repeat, no modifier held). The key up follows either way.
-    /// Nothing is offered while an input method composes text.
+    /// While an input method composes text it has the keys: no command is
+    /// offered one, and only Escape and Tab reach the widget.
     pub fn press(&mut self, key: Key) -> FrameStats {
         self.press_with(key, Modifiers::default())
     }
@@ -269,8 +270,13 @@ impl<S> Harness<S> {
         )
     }
     /// [`press`](Self::press) with `modifiers` held: Alt and F4, or a command
-    /// bound to Ctrl and an arrow key. A character key, which `Key` does not
-    /// name, goes through [`press_shortcut`](Self::press_shortcut).
+    /// bound to Ctrl and an arrow key. Shift and F10 is the context menu key. A
+    /// character key, which `Key` does not name, goes through
+    /// [`press_shortcut`](Self::press_shortcut).
+    ///
+    /// The keys that a host turns into an edit of the focused field, such as
+    /// Ctrl and an arrow to move by a word, are not translated here: deliver the
+    /// [`Event::Text`] or [`Event::Editor`] with [`event`](Self::event).
     pub fn press_with(&mut self, key: Key, modifiers: Modifiers) -> FrameStats {
         self.press_shortcut(&Shortcut {
             key: ShortcutKey::Named(key),
@@ -286,12 +292,13 @@ impl<S> Harness<S> {
     /// `Key` names. A character key has no key events, so when no command
     /// takes it nothing else happens; [`type_text`](Self::type_text) types.
     pub fn press_shortcut(&mut self, shortcut: &Shortcut) -> FrameStats {
-        let taken =
-            !self.context.composing_text() && self.context.event(Event::Shortcut(shortcut.clone()));
+        let menu = shortcut.shift && shortcut.key == ShortcutKey::Named(Key::F(10));
+        let composing = self.context.composing_text();
+        let taken = !menu && !composing && self.context.event(Event::Shortcut(shortcut.clone()));
         if let ShortcutKey::Named(key) = shortcut.key {
-            if !taken {
+            if menu || (!taken && (!composing || matches!(key, Key::Escape | Key::Tab))) {
                 self.context.event(Event::KeyDown {
-                    key,
+                    key: if menu { Key::ContextMenu } else { key },
                     modifiers: Modifiers {
                         control: shortcut.control,
                         alt: shortcut.alt,
