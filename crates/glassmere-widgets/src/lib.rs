@@ -48,6 +48,7 @@ mod calendar;
 mod checkbox;
 mod collapsible;
 mod color;
+mod key_cap;
 mod progress;
 mod radio;
 mod slider;
@@ -59,6 +60,7 @@ pub use calendar::{Calendar, DatePicker};
 pub use checkbox::Checkbox;
 pub use collapsible::Collapsible;
 pub use color::{ColorPicker, DEFAULT_SWATCHES};
+pub use key_cap::KeyCap;
 pub use progress::Progress;
 pub use radio::Radio;
 pub use slider::{RangeSlider, Slider};
@@ -463,6 +465,28 @@ pub trait UiWidgets<'a, M> {
     #[track_caller]
     fn spinner(&mut self, spinner: impl Into<Spinner>);
 
+    /// A keyboard shortcut written in a small bordered box, to put beside
+    /// the label in a button made with [`Ui::button_with`]: `ui.key_cap("F2")`,
+    /// or `ui.key_cap(&shortcut)`. It is drawn in the ink of the button, so it
+    /// reads like the label in every state of it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::Button;
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.button_with(Button::new("Search"), |ui| {
+    ///     ui.label("Search");
+    ///     ui.key_cap("Ctrl K");
+    /// });
+    /// # });
+    /// ```
+    #[track_caller]
+    fn key_cap(&mut self, cap: impl Into<KeyCap>);
+
     /// An on/off switch showing `on`: a click, Space or Enter sends
     /// `on_toggle(!on)`. The label is written beside it and names it.
     ///
@@ -661,6 +685,11 @@ impl<'a, M: 'static> UiWidgets<'a, M> for Ui<'a, M> {
         on_change: impl Fn(f64) -> M + 'static,
     ) -> Response<'a> {
         slider::slider_with(self, slider, value, range, step, on_change)
+    }
+
+    #[track_caller]
+    fn key_cap(&mut self, cap: impl Into<KeyCap>) {
+        key_cap::key_cap(self, cap);
     }
 
     #[track_caller]

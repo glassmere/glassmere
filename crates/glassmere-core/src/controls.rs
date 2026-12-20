@@ -567,6 +567,14 @@ pub enum Control {
         checked: Option<bool>,
         /// The room the icon takes before the text.
         lead: f32,
+        /// The button holds the children its declaration gave it, not text
+        /// of its own: see `Control::holds_content`.
+        content: bool,
+    },
+    /// A button that holds children, with no command: `label` is its
+    /// accessible name, and nothing of it is drawn as text.
+    Content {
+        label: String,
     },
     DragSource {
         label: String,
@@ -583,6 +591,16 @@ pub enum Control {
 }
 
 impl Control {
+    /// Whether this is a button whose declaration gave it children to draw,
+    /// not text: they are laid out in a row, painted in the button's colours
+    /// and reported to assistive technology as nothing but the button.
+    pub(crate) fn holds_content(&self) -> bool {
+        matches!(
+            self,
+            Self::Content { .. } | Self::Command { content: true, .. }
+        )
+    }
+
     /// The room at the start of a menu row or a tab for an icon or a check
     /// mark, which the text comes after.
     pub(crate) fn lead(&self) -> f32 {

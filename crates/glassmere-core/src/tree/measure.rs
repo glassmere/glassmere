@@ -89,10 +89,12 @@ pub(super) fn layout_style(
     style: &Style,
     kind: Kind,
     one_line_leaf: bool,
+    content: bool,
     direction: crate::Direction,
 ) -> taffy::Style {
     let mut result = style.layout(match kind {
         Kind::Row | Kind::SplitRow | Kind::TabList | Kind::Toast => Flow::Row,
+        Kind::Button if content => Flow::Row,
         Kind::Grid => Flow::Grid,
         _ => Flow::Column,
     });

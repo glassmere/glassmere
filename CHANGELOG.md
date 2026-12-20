@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `Button::command` makes a button the button of a `Command` and keeps the style it was given: the command's label, enabled state and shortcut, and a menu pick of it, work as on `Ui::command_button`, which is now this with the default style.
+- `Ui::button_with` is a button that shows what a closure declares, laid out as a row by the button's own style and drawn in its colours, and `UiWidgets::key_cap` is a small bordered cap for a key, so a button can read `Edit [F2]`, `[F3] Filter` or `Search ... Ctrl K`. The button is one target and one named node to the pointer, the keyboard and assistive technology; a widget that takes input inside it is a misuse. `examples/ide.rs` has them.
 - `glassmere_win32::show_filled` shows a window already filled with a colour.
 - `Context::set_misuse_panics` chooses whether a misuse of the API panics or is reported as a `DiagnosticKind::Misuse` diagnostic, so a test can check either outcome whichever way it was built.
 - `GraphicsBackend::Adaptive` in `GraphicsOptions::backend` starts desktop windows on the CPU renderer and gets a graphics device only once one is needed: at the first frame for an application that set `AppOptions::gpu`, otherwise after six of the last twelve frames take the CPU renderer over 4 ms (less on a display faster than 100 Hz). The device is made off the event loop's thread, every window moves to it, and none moves back. The minimal app then shows its first frame after about 60 ms instead of 500, holds 10 MiB private instead of 54 and is not woken while idle. `AppOptions::gpu` is then called when the device is made rather than when the window opens. The default stays `Auto`.
@@ -17,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `examples/ide.rs` has a Find, Replace and theme command with a shortcut in its toolbar, and shows the shortcuts in key caps: its accessibility snapshot and its toolbar look differ.
 - A program made from the template has a release profile that makes it much smaller: a minimal Windows program is 10.0 MB instead of 15.0 MB, and a Linux one 12.9 MB instead of 27.0 MB ([performance](docs/performance.md#footprint)). The link takes longer. An existing program gets it by copying `[profile.release]` and `[profile.release.package]` from `templates/app/Cargo.toml`.
 - `TextOverflow::default()` is `Ellipsis`, the text overflow `Style::default()` already has; it was `Clip`.
 

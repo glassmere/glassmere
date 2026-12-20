@@ -71,6 +71,7 @@ impl Context {
         if !node.enabled {
             foreground = theme.text_disabled;
         }
+        foreground = self.content_ink_of(node).unwrap_or(foreground);
         if let Some(states) = &node.style.states {
             let mut apply = |paint: &Paint| {
                 if let Some(color) = paint.background {
@@ -114,6 +115,13 @@ impl Context {
                 _ => 0.0,
             },
         }
+    }
+
+    /// The ink a node inside a button that holds content is drawn in: the one
+    /// the button is shown in, unless the node sets its own.
+    fn content_ink_of(&self, node: &Node) -> Option<Color> {
+        let (resolved, shown) = self.paint.content_ink?;
+        (node.style.foreground.is_none() && node.resolved.foreground == resolved).then_some(shown)
     }
 
     /// The theme's background for the kind of widget `node` is, in the state it

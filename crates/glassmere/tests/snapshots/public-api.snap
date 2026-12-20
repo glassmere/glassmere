@@ -1475,6 +1475,7 @@ glassmere-core   fn Ui::autocomplete<S: AsRef<str>>(&mut self, label: impl Into<
 glassmere-core   fn Ui::autocomplete_with<S: AsRef<str>>(&mut self, label: impl Into<String>, value: &str, suggestions: &[S], on_change: impl Fn(String) -> M + 'static, extra: Autocomplete<M>) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::bound_label<S: crate::TextSource + Clone + 'static>(&mut self, source: &S) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::button(&mut self, button: impl Into<Button<M>>) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::button_with(&mut self, button: impl Into<Button<M>>, content: impl FnOnce(&mut Ui<'_, M>)) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::checkbox_labelled(&mut self, label: String, checked: bool, style: Option<Style>) -> Response<'a> #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::checkbox_shown(&mut self, label: impl Into<String>, shown: &str, checked: bool, style: Option<Style>) -> Response<'a> #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::class(&mut self, name: &str) -> Style #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -2115,7 +2116,8 @@ glassmere-core   variant kernel::Control::Collection { label: String, kind: crat
 glassmere-core   variant kernel::Control::CollectionRow { label: String, item: crate::ItemId, index: usize, total: usize, selected: bool, kind: crate::collection::CollectionKind, depth: usize, expanded: Option<bool> }
 glassmere-core   variant kernel::Control::ColorPicker { label: String }
 glassmere-core   variant kernel::Control::Combo { label: String, selected: usize, items: Vec<MenuItem> }
-glassmere-core   variant kernel::Control::Command { id: String, shortcut: Option<crate::Shortcut>, while_editing: bool, scoped: bool, label: String, icon: Option<crate::Icon>, checked: Option<bool>, lead: f32 }
+glassmere-core   variant kernel::Control::Command { id: String, shortcut: Option<crate::Shortcut>, while_editing: bool, scoped: bool, label: String, icon: Option<crate::Icon>, checked: Option<bool>, lead: f32, content: bool }
+glassmere-core   variant kernel::Control::Content { label: String }
 glassmere-core   variant kernel::Control::ContextMenu { items: Vec<MenuItem> }
 glassmere-core   variant kernel::Control::Dialog { title: String, modal: bool, dismissible: bool }
 glassmere-core   variant kernel::Control::Dock { area: crate::DockArea, native: bool }
@@ -2940,6 +2942,8 @@ glassmere-widgets   fn DatePicker::new(label: impl Into<String>) -> Self
 glassmere-widgets   fn DatePicker::placeholder(mut self, placeholder: impl Into<String>) -> Self
 glassmere-widgets   fn DatePicker::style(mut self, style: Style) -> Self
 glassmere-widgets   fn DatePicker::today(mut self, today: Date) -> Self
+glassmere-widgets   fn KeyCap::new(text: impl Into<String>) -> Self
+glassmere-widgets   fn KeyCap::style(mut self, style: Style) -> Self
 glassmere-widgets   fn Progress::new(label: impl Into<String>) -> Self
 glassmere-widgets   fn Progress::style(mut self, style: Style) -> Self
 glassmere-widgets   fn Radio::new(label: impl Into<String>) -> Self
@@ -2965,6 +2969,7 @@ glassmere-widgets   fn UiWidgets::color_button(&mut self, picker: impl Into<Colo
 glassmere-widgets   fn UiWidgets::color_picker(&mut self, picker: impl Into<ColorPicker>, color: Color, on_change: impl Fn(Color) -> M + 'static) #[track_caller]
 glassmere-widgets   fn UiWidgets::date_input(&mut self, picker: impl Into<DatePicker>, value: Option<Date>, on_change: impl Fn(Option<Date>) -> M + 'static) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::date_picker(&mut self, picker: impl Into<DatePicker>, value: Option<Date>, on_change: impl Fn(Date) -> M + 'static) -> Response<'a> #[track_caller]
+glassmere-widgets   fn UiWidgets::key_cap(&mut self, cap: impl Into<KeyCap>) #[track_caller]
 glassmere-widgets   fn UiWidgets::progress(&mut self, progress: impl Into<Progress>, value: Option<f64>) #[track_caller]
 glassmere-widgets   fn UiWidgets::radio(&mut self, label: impl Into<String>, selected: usize, option: usize, on_select: impl Fn(usize) -> M) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::radio_with(&mut self, radio: impl Into<crate::Radio>, selected: usize, option: usize, on_select: impl Fn(usize) -> M) -> Response<'a> #[track_caller]
@@ -2977,11 +2982,13 @@ glassmere-widgets   fn UiWidgets::time_input(&mut self, input: impl Into<TimeInp
 glassmere-widgets const DEFAULT_SWATCHES: [Color; 12]
 glassmere-widgets impl Default for ColorPicker
 glassmere-widgets impl Default for TimeInput
+glassmere-widgets impl From<&Shortcut> for KeyCap
 glassmere-widgets impl From<&alloc::string::String> for Calendar
 glassmere-widgets impl From<&alloc::string::String> for Checkbox
 glassmere-widgets impl From<&alloc::string::String> for Collapsible
 glassmere-widgets impl From<&alloc::string::String> for ColorPicker
 glassmere-widgets impl From<&alloc::string::String> for DatePicker
+glassmere-widgets impl From<&alloc::string::String> for KeyCap
 glassmere-widgets impl From<&alloc::string::String> for Progress
 glassmere-widgets impl From<&alloc::string::String> for Radio
 glassmere-widgets impl From<&alloc::string::String> for RangeSlider
@@ -2994,6 +3001,7 @@ glassmere-widgets impl From<&str> for Checkbox
 glassmere-widgets impl From<&str> for Collapsible
 glassmere-widgets impl From<&str> for ColorPicker
 glassmere-widgets impl From<&str> for DatePicker
+glassmere-widgets impl From<&str> for KeyCap
 glassmere-widgets impl From<&str> for Progress
 glassmere-widgets impl From<&str> for Radio
 glassmere-widgets impl From<&str> for RangeSlider
@@ -3006,6 +3014,7 @@ glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for Checkbox
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for Collapsible
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for ColorPicker
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for DatePicker
+glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for KeyCap
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for Progress
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for Radio
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for RangeSlider
@@ -3018,6 +3027,7 @@ glassmere-widgets impl From<alloc::string::String> for Checkbox
 glassmere-widgets impl From<alloc::string::String> for Collapsible
 glassmere-widgets impl From<alloc::string::String> for ColorPicker
 glassmere-widgets impl From<alloc::string::String> for DatePicker
+glassmere-widgets impl From<alloc::string::String> for KeyCap
 glassmere-widgets impl From<alloc::string::String> for Progress
 glassmere-widgets impl From<alloc::string::String> for Radio
 glassmere-widgets impl From<alloc::string::String> for RangeSlider
@@ -3031,6 +3041,7 @@ glassmere-widgets struct Checkbox #[derive(Clone, Debug, Default)] #[must_use] (
 glassmere-widgets struct Collapsible #[derive(Clone, Debug, Default)] #[must_use] (private fields)
 glassmere-widgets struct ColorPicker #[derive(Clone, Debug, PartialEq)] #[must_use] (private fields)
 glassmere-widgets struct DatePicker #[derive(Clone, Debug, Default)] #[must_use] (private fields)
+glassmere-widgets struct KeyCap #[derive(Clone, Debug, Default)] #[must_use] (private fields)
 glassmere-widgets struct Progress #[derive(Clone, Debug, Default)] #[must_use] (private fields)
 glassmere-widgets struct Radio #[derive(Clone, Debug, Default)] #[must_use] (private fields)
 glassmere-widgets struct RangeSlider #[derive(Clone, Debug, Default)] #[must_use] (private fields)
@@ -3045,6 +3056,7 @@ glassmere-widgets use Collapsible = collapsible::Collapsible
 glassmere-widgets use ColorPicker = color::ColorPicker
 glassmere-widgets use DEFAULT_SWATCHES = color::DEFAULT_SWATCHES
 glassmere-widgets use DatePicker = calendar::DatePicker
+glassmere-widgets use KeyCap = key_cap::KeyCap
 glassmere-widgets use Progress = progress::Progress
 glassmere-widgets use Radio = radio::Radio
 glassmere-widgets use RangeSlider = slider::RangeSlider

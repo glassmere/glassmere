@@ -174,12 +174,15 @@ impl Node {
     }
 
     /// Whether this is the node `element` declares again: the same kind and,
-    /// for a [`Kind::Widget`], the same type of widget. Another type under
-    /// one key is a new node, with none of the old one's hover or focus.
+    /// for a [`Kind::Widget`], the same type of widget, and for a button,
+    /// that it holds content or does not. Another type under one key is a
+    /// new node, with none of the old one's hover or focus.
     #[inline]
     pub(super) fn matches(&self, element: &Element) -> bool {
         self.kind == element.kind
             && (self.kind != Kind::Widget || same_widget(&self.control, &element.control))
+            && (self.kind != Kind::Button
+                || self.control.holds_content() == element.control.holds_content())
     }
 
     /// Whether the horizontal offset counts from the right. Editors lay their
@@ -571,7 +574,7 @@ impl Node {
                     .label()
                     .map_or_else(|| self.text.clone(), ToOwned::to_owned),
                 Control::Dialog { title, .. } => title.clone(),
-                Control::Command { label, .. } => label.clone(),
+                Control::Command { label, .. } | Control::Content { label } => label.clone(),
                 Control::Toast { label, .. } => label.clone(),
                 Control::Sizer { label, .. } => label.clone(),
                 Control::Reveal { name, .. } => name.clone(),

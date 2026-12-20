@@ -2,10 +2,10 @@ Group ""
   Group ""
     Button "Save" description="Ctrl+S" shortcut="Ctrl+S" [disabled]
     Button "Save all" description="Ctrl+Shift+S" shortcut="Ctrl+Shift+S" [disabled]
-    Button "Find"
-    Button "Replace"
+    Button "Find" description="Ctrl+F" shortcut="Ctrl+F"
+    Button "Replace" description="Ctrl+H" shortcut="Ctrl+H"
     Button "Reset layout"
-    Button "Light theme"
+    Button "Light theme" description="Ctrl+T" shortcut="Ctrl+T"
   Group ""
     Group ""
       Group ""

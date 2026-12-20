@@ -173,6 +173,12 @@ let size = Size::new(label.width + 24.0, label.height + 12.0);
 
 `ui.measure_text_wrapped(text, &style, width)` is the size when the text wraps at `width`. Shaping costs time, so measure once and keep the answer while the text stays the same, as with any work in a view. `examples/layout.rs` draws a badge this way.
 
+### A button with content
+
+`Ui::button_with(Button::new("Edit").on_click(Msg::Edit), |ui| { ui.label("Edit"); ui.key_cap("F2"); })` is a button that shows what the closure declares instead of its text, which is its accessible name and is not drawn: `[Edit [F2]]`, `[F3] Filter`, or `Search ... Ctrl K`. `ui.key_cap(text)` (`UiWidgets`) is a small bordered cap in the label's ink, and it takes a `&Shortcut` too (`ui.key_cap(&shortcut)` shows it as `Ctrl+K`, as the user has bound it). The content is a row laid out by the button's own style (its `gap`, `justify_content` and padding), centred across, and as large as the content when the button's width and height are `Auto`; give a button a width and `Justify::SpaceBetween` and the last item sits at its far end. It combines with `Button::command`: `Button::new("").command(&search).style(..).on_click(..)` takes the label and the shortcut from the command, and the content is yours.
+
+The button is one target: hover, press, click, touch, keyboard, focus ring and cursor are the button's, wherever in the content they land, and its hover, pressed and disabled colours reach the content that sets no ink of its own. What it holds is presentational: it is not focusable and not reported to assistive technology or found by `Harness::by_label` apart from the button, so `by_label("Edit")` finds the button alone. A widget that takes input (a button, a check box, a text field) inside it would never be reached, and is a misuse: a panic in a debug build, a `DiagnosticKind::Misuse` diagnostic in a release one. A popover or popup anchored to the button is not part of its content.
+
 ### A button with an icon
 
 `ui.button` takes a text. For a button with an icon, or anything else drawn beside the label, make the button a widget of your own with `Role::Button`: it is then a button to the keyboard (Tab, Enter and Space), to a screen reader and to a click, and it is the size you give it. Measure the label to size it, draw the icon with any primitive (a `Quad`, an `Image`), and send the message with `WidgetBuilder::on_click`:

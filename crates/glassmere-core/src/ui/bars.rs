@@ -91,6 +91,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             label: command.label,
             icon: command.icon,
             checked: command.checked,
+            content: false,
         });
         self.set_handler(Handler::Message(message));
         response

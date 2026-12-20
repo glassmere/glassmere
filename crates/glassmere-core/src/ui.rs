@@ -485,18 +485,20 @@ impl Kind {
     /// Whether the node is measured and placed as text: a kind that always is,
     /// or a `Kind::Widget` whose widget says so, from its `control`.
     pub(crate) fn text_leaf(self, control: &Control) -> bool {
-        matches!(
-            self,
-            Self::Label
-                | Self::Button
-                | Self::Link
-                | Self::Choice
-                | Self::MenuButton
-                | Self::ComboBox
-                | Self::Tab
-                | Self::RichText
-        ) || (self == Self::Widget
-            && matches!(control, Control::Widget(widget)
+        // A button that holds content has none of its own.
+        (self == Self::Button && !control.holds_content())
+            || matches!(
+                self,
+                Self::Label
+                    | Self::Link
+                    | Self::Choice
+                    | Self::MenuButton
+                    | Self::ComboBox
+                    | Self::Tab
+                    | Self::RichText
+            )
+            || (self == Self::Widget
+                && matches!(control, Control::Widget(widget)
                 if widget.flags().contains(WidgetFlags::TEXT_LEAF)))
     }
 }
@@ -1122,7 +1124,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         let button = button.into();
         let key = self.next_key();
         let (text, enabled, command) =
-            self.button_command(button.text, button.enabled, button.command);
+            self.button_command(button.text, button.enabled, button.command, false);
         let response = self.leaf(
             key,
             Kind::Button,
@@ -1142,19 +1144,30 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// The text and enabled state of a button, and the control that makes it
     /// a command's, once `command` is read as the user has bound it: the
     /// command's label replaces `text`, and the button is enabled only when
-    /// the command is too.
+    /// the command is too. A button that holds `content` has no text: its
+    /// name is in the control.
     fn button_command(
         &self,
         text: String,
         enabled: bool,
         command: Option<crate::Command>,
+        content: bool,
     ) -> (String, bool, Option<Control>) {
         let Some(command) = command else {
-            return (text, enabled, None);
+            let label = text.clone();
+            return (
+                if content { String::new() } else { text },
+                enabled,
+                content.then_some(Control::Content { label }),
+            );
         };
         let command = self.command(&command);
         (
-            command.label.clone(),
+            if content {
+                String::new()
+            } else {
+                command.label.clone()
+            },
             enabled && command.enabled,
             Some(Control::Command {
                 id: command.id,
@@ -1165,8 +1178,64 @@ impl<'a, M: 'static> Ui<'a, M> {
                 icon: None,
                 checked: None,
                 lead: 0.0,
+                content,
             }),
         )
+    }
+
+    /// A button that shows what `content` declares instead of its text:
+    /// `Button::new("Edit")` names it for assistive technology and is not
+    /// drawn, so a label and a key cap beside it can be, or an icon and a
+    /// label. [`Button::command`], [`Button::enabled`], [`Button::style`] and
+    /// [`Button::on_click`] work as for [`Ui::button`], and a disabled
+    /// button disables its content.
+    ///
+    /// The content is a row laid out by the button's style: its `gap`,
+    /// `justify_content` (`Justify::SpaceBetween` puts a shortcut at the far
+    /// end of a wide button) and `align_items`, which is `Center` where the
+    /// style has the default `Start`. The button is as wide and as tall as its
+    /// content unless the style gives a size.
+    ///
+    /// The button is one target: a press, a hover, a touch and the keyboard
+    /// reach it wherever they land on the content, whose text takes the
+    /// button's colours (hovered, pressed or disabled) unless it has its own.
+    /// It is also the one node that assistive technology, `snapshots` and the
+    /// test harness report of it: the content is presentational, and the
+    /// inspector does not list it.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, once the view is declared, if the content holds a
+    /// widget that takes input of its own, such as a button, a link or a
+    /// field: it could not be reached through the button. A release build
+    /// reports a [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic and leaves the widget in.
+    #[track_caller]
+    pub fn button_with(
+        &mut self,
+        button: impl Into<Button<M>>,
+        content: impl FnOnce(&mut Ui<'_, M>),
+    ) -> Response<'a> {
+        let button = button.into();
+        let key = self.next_key();
+        let (_, enabled, command) =
+            self.button_command(button.text.clone(), button.enabled, button.command, true);
+        let mut element = Element::new(key, Kind::Button);
+        element.style = button.style.unwrap_or_else(Style::button);
+        // The label and the key cap differ in height.
+        if element.style.align_items == crate::Align::Start {
+            element.style.align_items = crate::Align::Center;
+        }
+        element.enabled = enabled;
+        element.control = command.unwrap_or(Control::Content { label: button.text });
+        let enabled_here = self.enabled;
+        self.enabled &= enabled;
+        let response = self.declare_with(element, content);
+        self.enabled = enabled_here;
+        if let Some(message) = button.on_click {
+            self.set_handler(crate::app::Handler::Message(message));
+        }
+        response
     }
 
     /// Declares `content`, whose widgets send `N`, as part of this view:
