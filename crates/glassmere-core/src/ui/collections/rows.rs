@@ -164,6 +164,9 @@ impl<Msg: 'static> Ui<'_, Msg> {
         let selected = window.selected;
         let theme = self.context.theme();
         let (selection, even_row, odd_row) = (theme.selection, theme.row, theme.row_alternate);
+        // The bar of a selected row is painted from the row's own style, which
+        // takes the colour, and a kept row is compared by it too.
+        let accent = options.style.accent_color;
         let mut style = Style {
             height: Length::Px(options.height),
             gap: 0.0,
@@ -203,6 +206,9 @@ impl<Msg: 'static> Ui<'_, Msg> {
                         use core::hash::{Hash, Hasher};
                         let mut hasher = crate::collections::StableHasher::new();
                         (revision, seen, index, count, is_selected, ui.enabled).hash(&mut hasher);
+                        accent
+                            .map(|Color(r, g, b, a)| [r, g, b, a])
+                            .hash(&mut hasher);
                         (core::ptr::from_ref(model).cast::<()>(), kind as u8).hash(&mut hasher);
                         ui.text.hash(&mut hasher);
                         height.to_bits().hash(&mut hasher);
@@ -232,6 +238,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
                         width: Length::Percent(1.0),
                         height: Length::Px(height),
                         gap: 0.0,
+                        accent_color: accent,
                         background: Some(if is_selected {
                             selection
                         } else if index % 2 == 0 {

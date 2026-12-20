@@ -172,6 +172,7 @@ pub(crate) fn range_slider<'a, M: 'static>(
         return Response::default();
     }
     let slider = slider.into();
+    let accent = slider.style.as_ref().and_then(|style| style.accent_color);
     let key = ui.next_key();
     let mut low = slider_value(*value.start(), min, max, step);
     let mut high = slider_value(*value.end(), min, max, step);
@@ -217,9 +218,11 @@ pub(crate) fn range_slider<'a, M: 'static>(
                 let key = ui.next_key();
                 let label = ui.tr_args(message, &[("name", slider.label.as_str().into())]);
                 ui.push(Element {
+                    // The thumb draws its halo in the accent of the slider.
                     style: Style {
                         width: Length::Percent(1.0),
                         height: Length::Percent(1.0),
+                        accent_color: accent,
                         ..Style::default().offset(0.0, 0.0)
                     },
                     enabled: ui.enabled,
@@ -308,7 +311,7 @@ impl WidgetKind for SliderWidget {
         // and its groove is the control's colour: `text_disabled` is lighter
         // than the light theme's `track`.
         let (groove, fill) = if enabled {
-            (theme.track, theme.accent)
+            (theme.track, cx.accent())
         } else {
             (theme.control, theme.text_disabled)
         };
@@ -366,7 +369,7 @@ impl WidgetKind for SliderWidget {
                     height: halo * 2.0,
                 },
                 color: {
-                    let accent = theme.accent;
+                    let accent = cx.accent();
                     glassmere_scene::Color(
                         accent.0,
                         accent.1,

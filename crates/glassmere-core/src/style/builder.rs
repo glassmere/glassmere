@@ -519,6 +519,13 @@ impl Style {
         "Sets the background colour."
     );
     setter!(
+        accent_color,
+        accent_color,
+        Color,
+        some,
+        "Sets the colour of what shows the widget's state: the fill of a checked box, a slider or a bar, the bar of a selected row. Not inherited; see the field."
+    );
+    setter!(
         foreground,
         foreground,
         Color,
