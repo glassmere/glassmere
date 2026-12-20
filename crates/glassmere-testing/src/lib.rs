@@ -3,7 +3,7 @@
 
 use glassmere_core::{
     Action, App, AppDriver, Context, Event, FrameStats, Key, Modifiers, MonospaceMeasurer, NodeId,
-    NodeSnapshot, PointerButton, TextEdit,
+    NodeSnapshot, PointerButton, Shortcut, ShortcutKey, TextEdit,
 };
 use glassmere_scene::{
     Brush, Cap, Fill, FillRule, GradientStop, Join, Point, Primitive, Rect, Size, Stroke,
@@ -241,25 +241,59 @@ impl<S> Harness<S> {
         self.context.event(Event::PointerUp { button, modifiers });
         self.run()
     }
-    /// Delivers a key down (not a repeat, Shift not held) and a key up for
-    /// `key`, and runs one batch.
+    /// Presses and releases `key` as the winit host does, and runs one batch.
+    /// The press is offered first as an [`Event::Shortcut`], so a command bound
+    /// to the key runs; only if nothing takes it does the focused widget get a
+    /// key down (not a repeat, no modifier held). The key up follows either way.
+    /// Nothing is offered while an input method composes text.
     pub fn press(&mut self, key: Key) -> FrameStats {
-        self.press_with(key, false)
+        self.press_with(key, Modifiers::default())
     }
     /// [`press`](Self::press) with Shift held.
     pub fn press_shift(&mut self, key: Key) -> FrameStats {
-        self.press_with(key, true)
-    }
-    fn press_with(&mut self, key: Key, shift: bool) -> FrameStats {
-        self.context.event(Event::KeyDown {
+        self.press_with(
             key,
-            modifiers: Modifiers {
-                shift,
+            Modifiers {
+                shift: true,
                 ..Modifiers::default()
             },
-            repeat: false,
-        });
-        self.context.event(Event::KeyUp(key));
+        )
+    }
+    /// [`press`](Self::press) with `modifiers` held: Alt and F4, or a command
+    /// bound to Ctrl and an arrow key. A character key, which `Key` does not
+    /// name, goes through [`press_shortcut`](Self::press_shortcut).
+    pub fn press_with(&mut self, key: Key, modifiers: Modifiers) -> FrameStats {
+        self.press_shortcut(&Shortcut {
+            key: ShortcutKey::Named(key),
+            control: modifiers.control,
+            alt: modifiers.alt,
+            shift: modifiers.shift,
+            super_key: modifiers.super_key,
+        })
+    }
+    /// Presses the key and the modifiers of `shortcut` as
+    /// [`press_with`](Self::press_with) does, and runs one batch: pass
+    /// `Shortcut::primary('s')` to press Ctrl+S (Command+S on macOS), which no
+    /// `Key` names. A character key has no key events, so when no command
+    /// takes it nothing else happens; [`type_text`](Self::type_text) types.
+    pub fn press_shortcut(&mut self, shortcut: &Shortcut) -> FrameStats {
+        let taken =
+            !self.context.composing_text() && self.context.event(Event::Shortcut(shortcut.clone()));
+        if let ShortcutKey::Named(key) = shortcut.key {
+            if !taken {
+                self.context.event(Event::KeyDown {
+                    key,
+                    modifiers: Modifiers {
+                        control: shortcut.control,
+                        alt: shortcut.alt,
+                        shift: shortcut.shift,
+                        super_key: shortcut.super_key,
+                    },
+                    repeat: false,
+                });
+            }
+            self.context.event(Event::KeyUp(key));
+        }
         self.run()
     }
     /// Delivers `text` as one `TextEdit::Insert` for the focused text field,
