@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `glassmere_render_wgpu::Pipelines` with `Renderer::with_pipelines`, which compile a renderer's pipelines on another thread.
 - `ListModel::row_revision` lets a model say when a row changed. With `Some`, `virtual_list`, `tree_view` and `data_grid` leave a row they already show as it is until that number changes, or the row's index, its selection, the cell cursor, an edit, the columns or the theme does; `None`, the default, declares every row on every frame as before. `TreeModel` answers it for its rows. With it, scrolling a 1,000,000-row table ten rows a frame takes 23% fewer instructions, moving the cell cursor 61% and selecting a row 40%; scrolling a 100,000-node tree takes 16% fewer.
 - The `dialogs` example has a command palette.
+- `Harness::press_with` presses a key with modifiers, and `Harness::press_shortcut` presses a `Shortcut`, which can be a character such as Ctrl+S.
+- `NodeSnapshot::labelled_by` is the label a form field shows for its control.
 
 ### Changed
 
@@ -44,11 +46,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The rows and cells of a list, tree or data grid write the names of their keys into the strings the keys let go of the frame before held, and allocate for none: a table jumping to a random row takes 1.6% fewer instructions and 348 fewer allocations a frame, one scrolling a row at a time 2% and 302.
 - A row `tree_view` builds stands in from the left by the margin of its label, or of the row that holds its picture, where it had a spacer before it: a node less to make, lay out and remove for each row, with the same scene, hit testing and bounds. A tree scrolling ten rows a frame takes 15% fewer instructions and about 96 µs instead of 117. A row read from right to left and a row of `tree_view_with` keep the spacer. The row's `$space` node is gone from `Context::snapshots` and from the tree, layout and accessibility snapshots of `glassmere-testing`, which have a line less for each such row; the paths of the other nodes are as they were.
 - The rows of a command palette are a list that declares only the rows in view: each is 40 px high with no gap and square corners, the highlighted one is filled with the theme's selection colour, and a window under 670 px high shows fewer than twelve. A row is at `item-N/pick`, not `matchN`, in a node path.
+- A button, combo box, menu button, tab or single-line text field taller than its line puts the line in the middle, with a field's caret, selection and IME rectangle; it stayed at the top. `Style::align_content` `Start` or `End` still places it at the top or bottom, and a label, link or text area stays at the top. A 44 px field with 10 px padding drops its text 0.8 px (0 or 1 device pixels), which a test that reads a control's text rectangle sees.
 
 ### Fixed
 
+- `Harness::by_label` and `query_label` find the control of a `form_field` by the field's label: the label no longer makes the name ambiguous.
+- `Harness::press` and `press_shift` offer the key as a shortcut before they deliver it, as a window does, so a command bound to the key runs under a test; the key down goes to the focused widget only if no command took it.
 - On Windows a window no longer flashes white as it opens on the CPU renderer, and one without the system's frame no longer flashes black in a light theme.
 - A data grid with `Auto` or `grow` width shows its columns again after it had no rows; it stayed empty for good.
+- A widget that holds a popover or a popup keeps the size it has without it. A custom widget or an image collapsed to nothing while a popover was open on it (and what followed moved), and a check box, radio button or switch lost its `min_height`, a wrapped label its lines, and a label or button its explicit width or `min_width`.
+- A default field (`text_input`, password field with a reveal button, `combo_box`, `autocomplete`, `date_input`, `date_picker`) is never wider than its parent, so it fits a `PopoverOptions::default()` panel: `date_input` stuck out 24 px. A field a view gives its own `width` keeps it.
 - Where focus returns when several dock panels with popovers leave a layout at once is the same every run; it was random, and focus was sometimes lost. Grid filters whose delays pass together and the contacts of a touch screen are handled in the order of their ids too.
 - Focus is no longer lost when several popovers or dialogs go at once and the first of them would return it into another; it goes to the next one's target. Animated images that change frame together are repainted in the same order every run.
 - On Windows the first window honours the show command its launcher passes: a shortcut set to run minimized or maximized, `start /min`, or a launcher asking for `SW_SHOWNOACTIVATE` opens it minimized, maximized or without taking the foreground. The host used to show every window activated. `glassmere_win32::startup_show_command` reads the command.

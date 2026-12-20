@@ -159,6 +159,12 @@ pub struct Style {
     /// left across it, as `align-content` does; `None` stretches them to fill
     /// it, as `Stretch` does. It has an effect only when the container is
     /// taller (or wider, in a column) than its lines.
+    ///
+    /// It also places the line of text of a control across its box when the box
+    /// is taller than the line: a button, a combo box, a menu button, a tab and
+    /// a single-line field centre it, unless this is `Start` (the top) or `End`
+    /// (the bottom). A label or a link is text, not a control, and stays at the
+    /// top unless this is set; a text area always starts at the top.
     pub align_content: Option<Justify>,
     /// Overrides the parent's `align_items` for this node; `None` follows the
     /// parent.

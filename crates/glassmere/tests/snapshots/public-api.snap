@@ -432,6 +432,7 @@ glassmere-core   field NodeSnapshot::focused: bool
 glassmere-core   field NodeSnapshot::id: NodeId
 glassmere-core   field NodeSnapshot::invalid: bool
 glassmere-core   field NodeSnapshot::is_popup: bool
+glassmere-core   field NodeSnapshot::labelled_by: Option<NodeId>
 glassmere-core   field NodeSnapshot::live: Option<Live>
 glassmere-core   field NodeSnapshot::modal: bool
 glassmere-core   field NodeSnapshot::numeric: Option<NumericValue>
@@ -3570,6 +3571,8 @@ glassmere-testing   fn Harness::hover(&mut self, id: NodeId) -> FrameStats #[tra
 glassmere-testing   fn Harness::path(&self, id: NodeId) -> String [impl<S> Harness<S>]
 glassmere-testing   fn Harness::press(&mut self, key: Key) -> FrameStats [impl<S> Harness<S>]
 glassmere-testing   fn Harness::press_shift(&mut self, key: Key) -> FrameStats [impl<S> Harness<S>]
+glassmere-testing   fn Harness::press_shortcut(&mut self, shortcut: &Shortcut) -> FrameStats [impl<S> Harness<S>]
+glassmere-testing   fn Harness::press_with(&mut self, key: Key, modifiers: Modifiers) -> FrameStats [impl<S> Harness<S>]
 glassmere-testing   fn Harness::query_label(&self, label: &str) -> Option<NodeId> [impl<S> Harness<S>]
 glassmere-testing   fn Harness::resize(&mut self, size: Size) -> FrameStats [impl<S> Harness<S>]
 glassmere-testing   fn Harness::run(&mut self) -> FrameStats [impl<S> Harness<S>]

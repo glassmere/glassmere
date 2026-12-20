@@ -725,6 +725,16 @@ mod tests {
     }
 
     #[test]
+    fn the_shortcuts_run_the_commands() {
+        let mut harness = application();
+        harness.press_shortcut(&Shortcut::primary('s'));
+        assert_eq!(harness.state().saves, 1);
+        harness.send(Message::List(GridMsg::Select(ItemId(3))));
+        harness.press(Key::Delete);
+        assert_eq!(harness.state().archived, [ItemId(3)]);
+    }
+
+    #[test]
     fn a_ticket_is_linked_once() {
         let mut harness = application();
         harness.send(Message::Linked(ticket(3)));
