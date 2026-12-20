@@ -1,9 +1,10 @@
-//! The parts of a calendar, which `Ui::calendar` and `Ui::date_picker`
-//! declare: the grid of days with its rows, weekday names and days, the
-//! buttons that step the month, and a date picker's field and popup. What the
-//! keys, the buttons and the days do is here too; the month on show is kept
-//! on the grid's node between declarations, because a declaration is made
-//! again from the application's state and the calendar's own is not in it.
+//! The parts of a calendar, which `Ui::calendar`, `Ui::range_calendar` and
+//! `Ui::date_picker` declare: the grid of days with its rows, weekday names
+//! and days, the buttons that step the months, and a date picker's field and
+//! popup. What the keys, the buttons and the days do is here too; the months
+//! on show are kept on the grid's node between declarations, because a
+//! declaration is made again from the application's state and the calendar's
+//! own is not in it.
 
 use super::model::{Month, View, WEEKS};
 use super::{GRID, POPUP};
@@ -12,21 +13,30 @@ use alloc::string::String;
 use glassmere_core::kernel::{
     Control, ControlUpdate, InputCx, NodeRef, PaintCx, WidgetFlags, WidgetKind,
 };
-use glassmere_core::{CollectionInfo, Date, Key, NodeId, Role, Shortcut, ShortcutKey};
-use glassmere_scene::{Path, Primitive, Rect, Scene, Stroke};
+use glassmere_core::{CollectionInfo, Date, DateRange, Key, NodeId, Role, Shortcut, ShortcutKey};
+use glassmere_scene::{Color, Path, Primitive, Rect, Scene, Stroke};
 
-/// The month a calendar grid shows now, from what it kept on `grid`.
+/// The months a calendar grid shows now, from what it kept on `grid`.
 pub(crate) fn view(grid: NodeRef<'_>) -> Option<View> {
     grid.state::<View>().copied()
 }
 
 /// The control of the grid of days: rows of a week, the weekday names first.
-pub(crate) fn grid(label: String, month: Month, popup: bool) -> Control {
+/// `value` is what it holds as assistive technology reads it, such as the
+/// range picked.
+pub(crate) fn grid(label: String, month: Month, popup: bool, value: Option<String>) -> Control {
     Control::Widget(Box::new(CalendarGrid {
         label,
         month,
         popup,
+        value,
     }))
+}
+
+/// The control of one month of several that a grid shows side by side, named
+/// `title`.
+pub(crate) fn month(title: String) -> Control {
+    Control::Widget(Box::new(CalendarMonth { title }))
 }
 
 /// The control of a row of the grid: the weekday names at 0, then the weeks.
@@ -65,8 +75,9 @@ pub(crate) fn popup(label: String) -> Control {
     Control::Widget(Box::new(CalendarPopup { label }))
 }
 
-/// The days of a calendar, in rows of a week. It has the keyboard, and the
-/// day under the cursor is what it reports as active.
+/// The days of a calendar, in rows of a week, or in the months of one that
+/// shows several. It has the keyboard, and the day under the cursor is what it
+/// reports as active.
 #[derive(Clone, Debug, PartialEq)]
 struct CalendarGrid {
     label: String,
@@ -74,28 +85,77 @@ struct CalendarGrid {
     /// In the popup of a date picker, whose field has the keyboard and is
     /// told of a pick.
     popup: bool,
+    /// What it holds, such as the range picked, for assistive technology.
+    value: Option<String>,
 }
 
+/// How far the band between the ends of a range is from the top and bottom
+/// of its days, so that the bands of two weeks do not touch.
+const BAND_INSET: f32 = 3.0;
+/// The share of the selection colour the band has, over what is behind the
+/// calendar, of 255. A dark theme's selection is lighter than its surfaces and
+/// more of it would put the muted text on the band under 4.5:1 on a popup; a
+/// light theme's is hardly darker than the window, so it takes more to be seen.
+const BAND_ALPHA_DARK: u8 = 64;
+const BAND_ALPHA_LIGHT: u8 = 160;
+/// The corner radius of a band, which is that of a day.
+const BAND_RADIUS: f32 = 8.0;
+
 impl CalendarGrid {
-    /// The month on show now: as it was declared, moved by what has reached
-    /// the grid since.
+    /// The months on show now: as they were declared, moved by what has
+    /// reached the grid since.
     fn now(&self, grid: NodeRef<'_>) -> Month {
-        let month = &self.month;
-        Month::new(
-            view(grid),
-            month.selected,
-            month.today,
-            month.min,
-            month.max,
-            month.first,
-        )
+        self.month.clone().placed(view(grid))
+    }
+
+    /// The cell of the day in `row` and `column` of the month `index`.
+    fn cell_at<'a>(
+        &self,
+        grid: NodeRef<'a>,
+        index: usize,
+        row: usize,
+        column: usize,
+    ) -> Option<NodeRef<'a>> {
+        // Several months are in a row of their own, under the grid.
+        let month = if self.month.count == 1 {
+            grid
+        } else {
+            grid.nth_child(0)?.nth_child(index)?
+        };
+        // The weekday names are the first row.
+        month.nth_child(row + 1)?.nth_child(column)
     }
 
     /// The cell of `date`, when the grid shows it.
     fn cell<'a>(&self, grid: NodeRef<'a>, date: Date) -> Option<NodeRef<'a>> {
-        let (row, column) = self.month.position(date)?;
-        // The weekday names are the first row.
-        grid.nth_child(row + 1)?.nth_child(column)
+        let (index, row, column) = self.month.position(date)?;
+        self.cell_at(grid, index, row, column)
+    }
+
+    /// Where the pointer is, when it is over a day of a range calendar.
+    fn hovered_day(&self, grid: NodeRef<'_>) -> Option<Date> {
+        if !self.month.ranged {
+            return None;
+        }
+        (0..self.month.count)
+            .flat_map(|index| {
+                (0..WEEKS).flat_map(move |row| (0..7).map(move |column| (index, row, column)))
+            })
+            .find(|&(index, row, column)| {
+                self.cell_at(grid, index, row, column)
+                    .is_some_and(|cell| cell.hovered())
+            })
+            .map(|(index, row, column)| self.month.date(index, row, column))
+    }
+
+    /// The day an unfinished range reaches to: the one the pointer is over,
+    /// unless the keys moved the cursor since it came there, and else the
+    /// cursor.
+    fn preview_end(&self, grid: NodeRef<'_>) -> Date {
+        let month = &self.month;
+        self.hovered_day(grid)
+            .filter(|day| Some(*day) != month.parked && month.enabled(*day))
+            .unwrap_or(month.cursor)
     }
 
     /// The date picker whose popup holds the grid.
@@ -103,18 +163,37 @@ impl CalendarGrid {
         self.popup.then(|| grid.parent()?.parent()).flatten()
     }
 
-    /// Moves the cursor, and with it the month on show.
-    fn move_to(&self, cx: &mut InputCx<'_>, grid: NodeId, to: Date) -> bool {
-        let Some(month) = cx.node(grid).map(|node| self.now(node)) else {
+    /// Keeps `month` on the grid. A calendar whose page the application
+    /// chose asks it for the page the cursor has gone to.
+    fn show(&self, cx: &mut InputCx<'_>, grid: NodeId, month: &Month) {
+        cx.set_state(grid, month.view());
+        if let Some(page) = month.asked(month.cursor) {
+            cx.update(grid, ControlUpdate::Month(page));
+        }
+        cx.repaint(grid);
+    }
+
+    /// The months with the cursor on `to`. `keyed` when a key took it there:
+    /// a pointer that rests where it was does not take it back.
+    fn placed_at(&self, cx: &InputCx<'_>, grid: NodeId, to: Date, keyed: bool) -> Option<Month> {
+        let node = cx.node(grid)?;
+        let mut month = self.now(node).at(to);
+        month.parked = keyed.then(|| self.hovered_day(node)).flatten();
+        Some(month)
+    }
+
+    /// Moves the cursor, and with it the months on show.
+    fn move_to(&self, cx: &mut InputCx<'_>, grid: NodeId, to: Date, keyed: bool) -> bool {
+        let Some(month) = self.placed_at(cx, grid, to, keyed) else {
             return false;
         };
-        cx.set_state(grid, month.at(to).view());
-        cx.repaint(grid);
+        self.show(cx, grid, &month);
         true
     }
 
-    /// Picks `date`: the cursor goes to it, and the application is told.
-    fn pick(&self, cx: &mut InputCx<'_>, grid: NodeId, date: Date) -> bool {
+    /// Picks `date`: the cursor goes to it, and the application is told. The
+    /// first pick of a range is kept until the second.
+    fn pick(&self, cx: &mut InputCx<'_>, grid: NodeId, date: Date, keyed: bool) -> bool {
         let Some(node) = cx.node(grid) else {
             return false;
         };
@@ -128,12 +207,24 @@ impl CalendarGrid {
             cx.close_popup();
             return true;
         }
-        self.move_to(cx, grid, date);
-        cx.update(grid, ControlUpdate::Date(date));
+        let Some(mut month) = self.placed_at(cx, grid, date, keyed) else {
+            return false;
+        };
+        let anchor = month.anchor.take();
+        if month.ranged && anchor.is_none() {
+            month.anchor = Some(date);
+        }
+        self.show(cx, grid, &month);
+        if !month.ranged {
+            cx.update(grid, ControlUpdate::Date(date));
+        } else if let Some(anchor) = anchor {
+            cx.update(grid, ControlUpdate::Range(DateRange::new(anchor, date)));
+        }
         true
     }
 
-    /// Shows the month `months` away.
+    /// Shows the months `months` away. A calendar whose page the application
+    /// chose asks it for the page.
     fn step(&self, cx: &mut InputCx<'_>, grid: NodeId, months: i32) -> bool {
         let Some(month) = cx
             .node(grid)
@@ -142,7 +233,21 @@ impl CalendarGrid {
         else {
             return false;
         };
-        self.move_to(cx, grid, month.stepped(months))
+        if month.chosen.is_some() {
+            cx.update(grid, ControlUpdate::Month(month.page.plus_months(months)));
+            cx.repaint(grid);
+        } else {
+            self.show(cx, grid, &month.stepped(months));
+        }
+        true
+    }
+
+    /// Drops the first day of a range whose last day was not picked.
+    fn cancel(&self, cx: &mut InputCx<'_>, grid: NodeId, mut month: Month) -> bool {
+        month.anchor = None;
+        cx.set_state(grid, month.view());
+        cx.repaint(grid);
+        true
     }
 
     /// A dot under today, in the accent colour. It is drawn over the day, so
@@ -210,6 +315,82 @@ impl CalendarGrid {
             }),
         });
     }
+
+    /// The rectangle the band takes in the cell of `date`. The band begins
+    /// and ends in the middle of the cells of the ends, on the side of the
+    /// days between.
+    fn band_cell(cell: Rect, date: Date, band: DateRange, rtl: bool) -> Rect {
+        let mut rect = Rect {
+            y: cell.y + BAND_INSET,
+            height: cell.height - 2.0 * BAND_INSET,
+            ..cell
+        };
+        let half = rect.width / 2.0;
+        // The days that come later are on the right, or on the left when
+        // the calendar reads right to left.
+        let (left, right) = if rtl {
+            (band.start(), band.end())
+        } else {
+            (band.end(), band.start())
+        };
+        if date == left {
+            rect.width = half;
+        } else if date == right {
+            rect.x += half;
+            rect.width = half;
+        }
+        rect
+    }
+
+    /// The band under the days from one end of a range to the other: one
+    /// strip for each run of days in a week.
+    fn paint_band(&self, cx: &PaintCx<'_>, scene: &mut Scene) {
+        let grid = cx.this();
+        let Some(band) = self.month.band(self.preview_end(grid)) else {
+            return;
+        };
+        if band.start() == band.end() {
+            return;
+        }
+        let theme = cx.theme();
+        let selection = theme.selection;
+        let alpha = if theme.is_dark() {
+            BAND_ALPHA_DARK
+        } else {
+            BAND_ALPHA_LIGHT
+        };
+        let color = Color(selection.0, selection.1, selection.2, alpha);
+        let mut strip = |rect| {
+            scene.primitives.push(Primitive::Quad {
+                rect,
+                color,
+                radius: BAND_RADIUS,
+            });
+        };
+        for index in 0..self.month.count {
+            for row in 0..WEEKS {
+                let mut run: Option<Rect> = None;
+                for column in 0..7 {
+                    let date = self.month.date(index, row, column);
+                    let rect = (band.contains(date) && self.month.shows(index, date))
+                        .then(|| self.cell_at(grid, index, row, column))
+                        .flatten()
+                        .map(|cell| Self::band_cell(cell.bounds(), date, band, cx.rtl()));
+                    run = match (run, rect) {
+                        (Some(so_far), Some(rect)) => Some(so_far.union(rect)),
+                        (Some(done), None) => {
+                            strip(done);
+                            None
+                        }
+                        (None, rect) => rect,
+                    };
+                }
+                if let Some(done) = run {
+                    strip(done);
+                }
+            }
+        }
+    }
 }
 
 impl WidgetKind for CalendarGrid {
@@ -217,16 +398,25 @@ impl WidgetKind for CalendarGrid {
         Some(&self.label)
     }
 
+    fn value(&self) -> Option<String> {
+        self.value.clone()
+    }
+
     fn name(&self) -> &'static str {
         "Calendar"
     }
 
+    /// The grid of one month, or the group of the months side by side.
     fn role(&self) -> Option<Role> {
-        Some(Role::Grid)
+        Some(if self.month.count == 1 {
+            Role::Grid
+        } else {
+            Role::Group
+        })
     }
 
     fn collection_info(&self) -> Option<CollectionInfo> {
-        Some(info(0, WEEKS + 1, None, Some(7)))
+        (self.month.count == 1).then(|| info(0, WEEKS + 1, None, Some(7)))
     }
 
     /// The grid in a date picker's popup leaves the keyboard with the field.
@@ -249,20 +439,56 @@ impl WidgetKind for CalendarGrid {
     }
 
     /// The arrows by day and week, Page Up and Page Down by month, Home and
-    /// End to the ends of the week, and Enter or Space to pick.
+    /// End to the ends of the week, and Enter or Space to pick. Escape drops
+    /// the first day of a range that is not finished, and is left to what
+    /// is around the calendar when there is none.
     fn key(&self, cx: &mut InputCx<'_>, key: Key) -> Option<bool> {
         let grid = cx.this().id();
         let month = self.now(cx.this());
+        if key == Key::Escape {
+            return month.anchor.map(|_| self.cancel(cx, grid, month));
+        }
         if matches!(key, Key::Enter | Key::Space) {
-            return Some(self.pick(cx, grid, month.cursor));
+            return Some(self.pick(cx, grid, month.cursor, true));
         }
         let to = month.moved(key, cx.this().rtl())?;
-        Some(self.move_to(cx, grid, to))
+        Some(self.move_to(cx, grid, to, true))
+    }
+
+    /// Whether the pointer is over the day a range reaches to shows in the
+    /// band, so the days up to it are painted again when it moves.
+    fn follows_pointer(&self) -> bool {
+        self.month.ranged
+    }
+
+    fn paint(&self, cx: &PaintCx<'_>, scene: &mut Scene) {
+        self.paint_band(cx, scene);
     }
 
     fn paint_over(&self, cx: &PaintCx<'_>, scene: &mut Scene) {
         self.paint_today(cx, scene);
         self.paint_cursor(cx, scene);
+    }
+}
+
+/// One month of a calendar that shows several side by side, as a grid of
+/// weeks named by its title.
+#[derive(Clone, Debug, PartialEq)]
+struct CalendarMonth {
+    title: String,
+}
+
+impl WidgetKind for CalendarMonth {
+    fn label(&self) -> Option<&str> {
+        Some(&self.title)
+    }
+
+    fn role(&self) -> Option<Role> {
+        Some(Role::Grid)
+    }
+
+    fn collection_info(&self) -> Option<CollectionInfo> {
+        Some(info(0, WEEKS + 1, None, Some(7)))
     }
 }
 
@@ -339,7 +565,7 @@ impl WidgetKind for CalendarDay {
 
     fn activate(&self, cx: &mut InputCx<'_>) -> Option<bool> {
         let (id, grid) = grid_of(cx, day_grid)?;
-        Some(grid.pick(cx, id, self.date))
+        Some(grid.pick(cx, id, self.date, false))
     }
 }
 
@@ -461,14 +687,20 @@ impl WidgetKind for DatePickerField {
     }
 }
 
-/// The grid of a day: a day is in a week, which is in the grid.
+/// The nodes from `node` up to the root.
+fn ancestors(node: NodeRef<'_>) -> impl Iterator<Item = NodeRef<'_>> {
+    core::iter::successors(Some(node), NodeRef::parent)
+}
+
+/// The grid of a day: a day is in a week, which is in the grid, or in a
+/// month of it.
 fn day_grid(day: NodeRef<'_>) -> Option<NodeRef<'_>> {
-    day.parent()?.parent()
+    ancestors(day).find(|node| node.widget::<CalendarGrid>().is_some())
 }
 
 /// The grid beside the header a step button is in.
 fn step_grid(button: NodeRef<'_>) -> Option<NodeRef<'_>> {
-    button.parent()?.parent()?.child(GRID)
+    ancestors(button).find_map(|node| node.child(GRID))
 }
 
 /// The grid that `find` finds from the node answering, with its widget.

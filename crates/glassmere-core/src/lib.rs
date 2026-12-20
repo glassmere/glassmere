@@ -84,7 +84,7 @@ pub use focus::{DialogOptions, FocusScope};
 pub use glassmere_scene::{FontFamily, TextAlign, TextSpan, TextStyle, TextWrap};
 pub use glassmere_scene::{MonospaceMeasurer, TextMeasurer};
 pub use image::{BackgroundImage, Icon, ImageFit, ImageOptions, ImageSource, ImageTint};
-pub use locale_format::{Date, DateStyle, LocaleFormat, Time, Weekday};
+pub use locale_format::{Date, DateRange, DateStyle, LocaleFormat, Time, Weekday};
 #[cfg(feature = "std")]
 pub use mailbox::{Mailbox, MessageSender, message_channel};
 pub use messages::{BUILTIN_MESSAGES, MessageArg, Messages};

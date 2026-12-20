@@ -925,6 +925,10 @@ glassmere-core   fn Date::normalized(self) -> Date #[must_use] #[doc(hidden)]
 glassmere-core   fn Date::plus_days(self, delta: i64) -> Date #[must_use] #[doc(hidden)]
 glassmere-core   fn Date::plus_months(self, delta: i32) -> Date #[must_use] #[doc(hidden)]
 glassmere-core   fn Date::weekday(&self) -> Weekday #[must_use]
+glassmere-core   fn DateRange::contains(&self, date: Date) -> bool #[must_use]
+glassmere-core   fn DateRange::end(&self) -> Date #[must_use]
+glassmere-core   fn DateRange::new(a: Date, b: Date) -> DateRange #[must_use]
+glassmere-core   fn DateRange::start(&self) -> Date #[must_use]
 glassmere-core   fn DialogOptions::dismissible(mut self, dismissible: bool) -> Self
 glassmere-core   fn DialogOptions::modal(mut self, modal: bool) -> Self
 glassmere-core   fn DialogOptions::new(title: impl Into<String>) -> Self
@@ -1621,6 +1625,7 @@ glassmere-core   fn kernel::NodeRef::child(&self, name: &str) -> Option<NodeRef<
 glassmere-core   fn kernel::NodeRef::children(&self) -> impl Iterator<Item = NodeRef<'a>> + 'a [impl<'a> NodeRef<'a>]
 glassmere-core   fn kernel::NodeRef::enabled(&self) -> bool #[must_use] [impl<'a> NodeRef<'a>]
 glassmere-core   fn kernel::NodeRef::focused(&self) -> bool #[must_use] [impl<'a> NodeRef<'a>]
+glassmere-core   fn kernel::NodeRef::hovered(&self) -> bool #[must_use] [impl<'a> NodeRef<'a>]
 glassmere-core   fn kernel::NodeRef::id(&self) -> NodeId #[must_use] [impl<'a> NodeRef<'a>]
 glassmere-core   fn kernel::NodeRef::kind(&self) -> Kind #[must_use] [impl<'a> NodeRef<'a>]
 glassmere-core   fn kernel::NodeRef::nth_child(&self, index: usize) -> Option<NodeRef<'a>> #[must_use] [impl<'a> NodeRef<'a>]
@@ -1683,6 +1688,7 @@ glassmere-core   fn kernel::WidgetKind::drag(&self, _cx: &mut InputCx<'_>, _posi
 glassmere-core   fn kernel::WidgetKind::expanded(&self) -> Option<bool> (provided)
 glassmere-core   fn kernel::WidgetKind::flags(&self) -> WidgetFlags (provided)
 glassmere-core   fn kernel::WidgetKind::focus_stop(&self) -> bool (provided)
+glassmere-core   fn kernel::WidgetKind::follows_pointer(&self) -> bool (provided)
 glassmere-core   fn kernel::WidgetKind::free_popup(&self) -> bool (provided)
 glassmere-core   fn kernel::WidgetKind::icon(&self) -> Option<&crate::Icon> (provided)
 glassmere-core   fn kernel::WidgetKind::key(&self, _cx: &mut InputCx<'_>, _key: Key) -> Option<bool> (provided)
@@ -2174,8 +2180,10 @@ glassmere-core   variant kernel::ControlUpdate::Dock(DockAction)
 glassmere-core   variant kernel::ControlUpdate::DragEnded(crate::DragOutcome)
 glassmere-core   variant kernel::ControlUpdate::Drop(crate::DragPayload)
 glassmere-core   variant kernel::ControlUpdate::Gesture(crate::GestureResponse)
+glassmere-core   variant kernel::ControlUpdate::Month(crate::Date)
 glassmere-core   variant kernel::ControlUpdate::Number(f64)
 glassmere-core   variant kernel::ControlUpdate::Path(Vec<usize>)
+glassmere-core   variant kernel::ControlUpdate::Range(crate::DateRange)
 glassmere-core   variant kernel::ControlUpdate::RichOps(Vec<crate::rich_editor::RichOp>)
 glassmere-core   variant kernel::ControlUpdate::Text(String)
 glassmere-core   variant kernel::ControlUpdate::TextOps(Vec<crate::text_area::TextOp>)
@@ -2524,6 +2532,7 @@ glassmere-core struct Context (private fields)
 glassmere-core struct ContrastIssue #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core struct CustomWidget #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-core struct Date #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+glassmere-core struct DateRange #[derive(Clone, Copy, Debug, Eq, PartialEq)] (private fields)
 glassmere-core struct Diagnostic #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct DialogOptions #[derive(Clone, Debug, PartialEq)] #[must_use]
 glassmere-core struct Dirty #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] (private fields)
@@ -2700,6 +2709,7 @@ glassmere-core use Corners = glassmere_scene::Corners
 glassmere-core use Cursor = style::Cursor
 glassmere-core use CustomWidget = widget::CustomWidget
 glassmere-core use Date = locale_format::Date
+glassmere-core use DateRange = locale_format::DateRange
 glassmere-core use DateStyle = locale_format::DateStyle
 glassmere-core use Diagnostic = text_area::Diagnostic
 glassmere-core use DiagnosticKind = tree::diagnostics::DiagnosticKind
@@ -2961,6 +2971,13 @@ glassmere-widgets   fn Progress::new(label: impl Into<String>) -> Self
 glassmere-widgets   fn Progress::style(mut self, style: Style) -> Self
 glassmere-widgets   fn Radio::new(label: impl Into<String>) -> Self
 glassmere-widgets   fn Radio::style(mut self, style: Style) -> Self
+glassmere-widgets   fn RangeCalendar::first_weekday(mut self, weekday: Weekday) -> Self
+glassmere-widgets   fn RangeCalendar::max(mut self, max: Date) -> Self
+glassmere-widgets   fn RangeCalendar::min(mut self, min: Date) -> Self
+glassmere-widgets   fn RangeCalendar::months(mut self, months: usize) -> Self
+glassmere-widgets   fn RangeCalendar::new(label: impl Into<String>) -> Self
+glassmere-widgets   fn RangeCalendar::style(mut self, style: Style) -> Self
+glassmere-widgets   fn RangeCalendar::today(mut self, today: Date) -> Self
 glassmere-widgets   fn RangeSlider::new(label: impl Into<String>) -> Self
 glassmere-widgets   fn RangeSlider::style(mut self, style: Style) -> Self
 glassmere-widgets   fn Slider::new(label: impl Into<String>) -> Self
@@ -2975,6 +2992,7 @@ glassmere-widgets   fn TimeInput::seconds(mut self, seconds: bool) -> Self
 glassmere-widgets   fn TimeInput::step(mut self, minutes: u16) -> Self
 glassmere-widgets   fn TimeInput::style(mut self, style: Style) -> Self
 glassmere-widgets   fn UiWidgets::calendar(&mut self, calendar: impl Into<Calendar>, selected: Option<Date>, on_pick: impl Fn(Date) -> M + 'static) -> Response<'a> #[track_caller]
+glassmere-widgets   fn UiWidgets::calendar_month(&mut self, calendar: impl Into<Calendar>, selected: Option<Date>, month: Date, on_pick: impl Fn(Date) -> M + 'static, on_month: impl Fn(Date) -> M + 'static) -> Response<'a> where Self: core::borrow::BorrowMut<Ui<'a, M>>, M: 'static (provided) #[track_caller]
 glassmere-widgets   fn UiWidgets::checkbox(&mut self, label: impl Into<String>, checked: bool, on_toggle: impl Fn(bool) -> M) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::checkbox_with(&mut self, checkbox: impl Into<crate::Checkbox>, checked: bool, on_toggle: impl Fn(bool) -> M) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::collapsible(&mut self, section: impl Into<Collapsible>, open: bool, on_toggle: impl Fn(bool) -> M + 'static, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller]
@@ -2985,6 +3003,7 @@ glassmere-widgets   fn UiWidgets::date_picker(&mut self, picker: impl Into<DateP
 glassmere-widgets   fn UiWidgets::progress(&mut self, progress: impl Into<Progress>, value: Option<f64>) #[track_caller]
 glassmere-widgets   fn UiWidgets::radio(&mut self, label: impl Into<String>, selected: usize, option: usize, on_select: impl Fn(usize) -> M) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::radio_with(&mut self, radio: impl Into<crate::Radio>, selected: usize, option: usize, on_select: impl Fn(usize) -> M) -> Response<'a> #[track_caller]
+glassmere-widgets   fn UiWidgets::range_calendar(&mut self, calendar: impl Into<RangeCalendar>, range: Option<DateRange>, on_pick: impl Fn(DateRange) -> M + 'static) -> Response<'a> where Self: core::borrow::BorrowMut<Ui<'a, M>>, M: 'static (provided) #[track_caller]
 glassmere-widgets   fn UiWidgets::range_slider(&mut self, slider: impl Into<RangeSlider>, value: RangeInclusive<f64>, range: RangeInclusive<f64>, step: f64, on_change: impl Fn(RangeInclusive<f64>) -> M + 'static) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::slider(&mut self, label: impl Into<String>, value: f64, range: RangeInclusive<f64>, step: f64, on_change: impl Fn(f64) -> M + 'static) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::slider_with(&mut self, slider: impl Into<Slider>, value: f64, range: RangeInclusive<f64>, step: f64, on_change: impl Fn(f64) -> M + 'static) -> Response<'a> #[track_caller]
@@ -3001,6 +3020,7 @@ glassmere-widgets impl From<&alloc::string::String> for ColorPicker
 glassmere-widgets impl From<&alloc::string::String> for DatePicker
 glassmere-widgets impl From<&alloc::string::String> for Progress
 glassmere-widgets impl From<&alloc::string::String> for Radio
+glassmere-widgets impl From<&alloc::string::String> for RangeCalendar
 glassmere-widgets impl From<&alloc::string::String> for RangeSlider
 glassmere-widgets impl From<&alloc::string::String> for Slider
 glassmere-widgets impl From<&alloc::string::String> for Spinner
@@ -3013,6 +3033,7 @@ glassmere-widgets impl From<&str> for ColorPicker
 glassmere-widgets impl From<&str> for DatePicker
 glassmere-widgets impl From<&str> for Progress
 glassmere-widgets impl From<&str> for Radio
+glassmere-widgets impl From<&str> for RangeCalendar
 glassmere-widgets impl From<&str> for RangeSlider
 glassmere-widgets impl From<&str> for Slider
 glassmere-widgets impl From<&str> for Spinner
@@ -3025,6 +3046,7 @@ glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for ColorPicker
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for DatePicker
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for Progress
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for Radio
+glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for RangeCalendar
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for RangeSlider
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for Slider
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for Spinner
@@ -3037,6 +3059,7 @@ glassmere-widgets impl From<alloc::string::String> for ColorPicker
 glassmere-widgets impl From<alloc::string::String> for DatePicker
 glassmere-widgets impl From<alloc::string::String> for Progress
 glassmere-widgets impl From<alloc::string::String> for Radio
+glassmere-widgets impl From<alloc::string::String> for RangeCalendar
 glassmere-widgets impl From<alloc::string::String> for RangeSlider
 glassmere-widgets impl From<alloc::string::String> for Slider
 glassmere-widgets impl From<alloc::string::String> for Spinner
@@ -3050,6 +3073,7 @@ glassmere-widgets struct ColorPicker #[derive(Clone, Debug, PartialEq)] #[must_u
 glassmere-widgets struct DatePicker #[derive(Clone, Debug, Default)] #[must_use] (private fields)
 glassmere-widgets struct Progress #[derive(Clone, Debug, Default)] #[must_use] (private fields)
 glassmere-widgets struct Radio #[derive(Clone, Debug, Default)] #[must_use] (private fields)
+glassmere-widgets struct RangeCalendar #[derive(Clone, Debug, Default)] #[must_use] (private fields)
 glassmere-widgets struct RangeSlider #[derive(Clone, Debug, Default)] #[must_use] (private fields)
 glassmere-widgets struct Slider #[derive(Clone, Debug, Default)] #[must_use] (private fields)
 glassmere-widgets struct Spinner #[derive(Clone, Debug, Default)] #[must_use] (private fields)
@@ -3064,6 +3088,7 @@ glassmere-widgets use DEFAULT_SWATCHES = color::DEFAULT_SWATCHES
 glassmere-widgets use DatePicker = calendar::DatePicker
 glassmere-widgets use Progress = progress::Progress
 glassmere-widgets use Radio = radio::Radio
+glassmere-widgets use RangeCalendar = calendar::RangeCalendar
 glassmere-widgets use RangeSlider = slider::RangeSlider
 glassmere-widgets use Slider = slider::Slider
 glassmere-widgets use Spinner = spinner::Spinner
