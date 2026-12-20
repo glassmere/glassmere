@@ -369,6 +369,10 @@ struct Declaration {
     /// The Taffy nodes of removed nodes, each with no parent and no child,
     /// for the nodes made next: see `Context::keep_layout`.
     layout_spare: Vec<taffy::NodeId>,
+    /// For each node that holds an overlay and is sized by measuring, the leaf
+    /// the layout measures in its place: see `Context::measure_anchor`. Never
+    /// more than the overlays open.
+    measures: Vec<(taffy::NodeId, taffy::NodeId)>,
     /// The value and the placeholder of each text field the last reconcile
     /// replaced, in the order it met them, which is the order the next
     /// declaration writes its own in.
