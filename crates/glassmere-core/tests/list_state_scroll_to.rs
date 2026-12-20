@@ -8,8 +8,8 @@ mod support;
 
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
-    Action, GridColumn, GridModel, GridState, ItemId, ListModel, ListState, SortDirection, Ui,
-    VirtualListOptions,
+    Action, GridColumn, GridModel, GridState, ItemId, Length, ListModel, ListState, SortDirection,
+    Style, Ui, VirtualListOptions,
 };
 use glassmere_scene::Size;
 use support::Driven;
@@ -228,4 +228,70 @@ fn a_tree_follows_scroll_to_of_its_rows() {
         driven.context.node(node).unwrap().scroll.unwrap().offset,
         60.0
     );
+}
+
+/// A selection the application starts with is in view in the first frame, and
+/// is not a request that the user's first scroll is undone by.
+#[test]
+fn a_selection_from_the_start_is_in_view_at_once_and_the_first_scroll_stays() {
+    type View = fn(&Rows, &mut Ui<'_, Message<Rows>>);
+    for (view, path) in [
+        (list_view as View, &["list"][..]),
+        (grid_view, &["grid", "$rows"]),
+    ] {
+        for (selected, first) in [(0, 0.0), (500, 501.0 * 30.0 - 300.0)] {
+            let mut state = rows(1000);
+            state.list.select(Some(ItemId(selected)));
+            state.grid.rows.select(Some(ItemId(selected)));
+            let mut driven = Driven::new(ROOT, state, view);
+            let start = offset(&driven, path);
+            if path.len() == 1 {
+                assert_eq!(start, first, "{path:?} {selected}");
+            }
+            let rows = driven.context.find(path).unwrap();
+            driven.context.action(rows, Action::ScrollTo(6000.0));
+            driven.frame();
+            assert_eq!(offset(&driven, path), 6000.0, "{path:?} {selected}");
+            // A request made after that is honoured.
+            driven.state_mut().list.select(Some(ItemId(3)));
+            driven.state_mut().grid.rows.select(Some(ItemId(3)));
+            driven.frame();
+            assert_eq!(offset(&driven, path), 90.0, "{path:?} {selected}");
+        }
+    }
+}
+
+/// So is one in a list that fills its parent, taller or shorter than the
+/// height it assumes, once it knows its own: in the frame it asks for, not at
+/// the user's first scroll.
+#[test]
+fn a_filling_list_settles_on_its_selection_before_the_user_scrolls() {
+    for (height, selected) in [(450.0, 0), (450.0, 500), (150.0, 0), (150.0, 500)] {
+        let mut state = rows(1000);
+        state.list.select(Some(ItemId(selected)));
+        let mut driven = Driven::new(ROOT, state, move |state: &Rows, ui| {
+            let page = Style::default().height(Length::Px(height));
+            ui.keyed("page", |ui| {
+                ui.column(page, |ui| {
+                    ui.keyed("list", |ui| {
+                        ui.virtual_list(state, &state.list, options().filling(), |_| {
+                            support::act(|_: &mut Rows| {})
+                        });
+                    });
+                });
+            });
+        });
+        driven.frame();
+        let path = ["page", "list"];
+        let list = driven.context.find(&path).unwrap();
+        assert_eq!(driven.context.node(list).unwrap().bounds.height, height);
+        let (top, row) = (offset(&driven, &path), selected as f32 * 30.0);
+        assert!(
+            top <= row && row + 30.0 <= top + height,
+            "row {selected} is out of a list {height} high at {top}"
+        );
+        driven.context.action(list, Action::ScrollTo(6000.0));
+        driven.frame();
+        assert_eq!(offset(&driven, &path), 6000.0, "{height} {selected}");
+    }
 }

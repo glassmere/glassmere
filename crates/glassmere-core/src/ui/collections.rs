@@ -130,6 +130,35 @@ impl<Msg: 'static> Ui<'_, Msg> {
         );
     }
 
+    /// The rows of a command palette: the commands at `matches`, indices
+    /// into its commands in order, as a list that declares only the rows in
+    /// view and shows `highlighted` as its selected row. `row` declares the
+    /// content of one, from the command's index and whether it is
+    /// highlighted. `search` is another number for each search, whose first
+    /// match is scrolled to even if it was the highlighted one. The list takes no input of its own: the query field keeps
+    /// the keyboard, and the widget in a row the pointer.
+    pub(super) fn command_rows(
+        &mut self,
+        matches: &[usize],
+        (highlighted, search): (Option<usize>, u32),
+        mut options: VirtualListOptions,
+        mut row: impl FnMut(&mut Ui<'_, Msg>, usize, bool),
+    ) {
+        let mut state = ListState::default();
+        let selected = highlighted.map(|command| crate::ItemId(command as u64));
+        state.select_as(selected, search);
+        options.style.focusable = false;
+        self.rows(
+            WidgetKey::named("matches"),
+            &Matches(matches),
+            &state,
+            options,
+            CollectionKind::List,
+            |_, _| None,
+            |ui, model, index, highlighted| row(ui, model.0[index], highlighted),
+        );
+    }
+
     /// A list or a tree: its rows, then its handler. `seen` is what `row`
     /// reads apart from the model, as [`Ui::rows`] takes it for each row.
     #[expect(clippy::too_many_arguments, reason = "one declaration, four callers")]
@@ -284,5 +313,29 @@ impl<Msg: 'static> Ui<'_, Msg> {
             None,
             row,
         );
+    }
+}
+
+/// The commands a palette shows, by their indices. A row is the command, so
+/// that what typing filters out leaves the others where they were.
+struct Matches<'a>(&'a [usize]);
+
+impl ListModel for Matches<'_> {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    fn item_id(&self, index: usize) -> crate::ItemId {
+        crate::ItemId(self.0[index] as u64)
+    }
+
+    fn index_of(&self, id: crate::ItemId) -> Option<usize> {
+        let command = usize::try_from(id.0).ok()?;
+        self.0.binary_search(&command).ok()
+    }
+
+    // The button in the row is named; two nodes of one name are one too many.
+    fn label(&self, _index: usize) -> alloc::string::String {
+        alloc::string::String::new()
     }
 }

@@ -371,7 +371,15 @@ impl Context {
                 return typed
                     .then(|| self.collection_queue(id, CollectionInput::Type(text.clone())));
             }
-            Event::KeyDown { key, repeat, .. } => return self.collection_key_down(key, *repeat),
+            Event::KeyDown {
+                key,
+                modifiers,
+                repeat,
+            } => {
+                return self
+                    .palette_key(*key, *modifiers)
+                    .or_else(|| self.collection_key_down(key, *repeat));
+            }
             _ => {}
         }
         None
