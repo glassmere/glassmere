@@ -50,8 +50,8 @@ impl Context {
     fn baseline_of(&self, id: NodeId, measurer: &mut impl TextMeasurer) -> Option<f32> {
         let node = self.nodes.get(&id)?;
         if !node.text.is_empty() && node.kind.text_leaf(&node.control) {
-            let padding = node.style.inset();
-            return Some(padding + measurer.ascent(&node.text_style()));
+            let top = self.text_place(node).0.y - node.bounds.y;
+            return Some(top + measurer.ascent(&node.text_style()));
         }
         node.children.iter().find_map(|child| {
             let inside = self.nodes.get(child)?.bounds.y - node.bounds.y;
@@ -354,10 +354,7 @@ impl Context {
         self.paint_drop_outline(id, node.bounds, shown.radius, scene);
         if let Some(editor) = node.editor.as_ref().filter(|_| !node.read_only()) {
             let content = node.content_box();
-            let origin = Point {
-                x: content.x - editor.scroll_x + editor.align_x,
-                y: content.y,
-            };
+            let origin = node.field_origin(editor);
             scene.primitives.push(Primitive::PushClip(content));
             if node.enabled && !editor.composing() {
                 let range = editor.shown_range(editor.selection.range());
@@ -504,13 +501,9 @@ impl Context {
         let node = self.nodes.get(&self.focus.current?)?;
         let editor = node.editor.as_ref().filter(|_| !node.read_only())?;
         let caret = editor.caret()?;
-        let padding = node.style.inset();
         Some(
             caret
-                .translated(Point {
-                    x: node.bounds.x + padding - editor.scroll_x + editor.align_x,
-                    y: node.bounds.y + padding,
-                })
+                .translated(node.field_origin(editor))
                 .intersect(node.clip),
         )
     }

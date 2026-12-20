@@ -323,7 +323,7 @@ impl Style {
         align_content,
         Justify,
         some,
-        "Sets how the lines of a wrapping container share the room left across it.",
+        "Sets how the lines of a wrapping container share the room left across it, and where a control puts its text across a taller box.",
     );
     setter!(
         align_self,

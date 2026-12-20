@@ -221,6 +221,44 @@ impl Node {
         }
     }
 
+    /// How far below the top of its room a line of text starts when the box
+    /// has `spare` more height than the line. A control centres its line, and
+    /// text (a label, a link) starts at the top. `align_content` places either,
+    /// as it places the lines of a wrapping container; `align_items` is read
+    /// where `align_content` is not set, as it was before controls centred.
+    pub(super) fn line_share(&self, spare: f32) -> f32 {
+        use crate::{Align, Justify};
+        match self.style.align_content {
+            Some(Justify::Center | Justify::SpaceAround | Justify::SpaceEvenly) => spare / 2.0,
+            Some(Justify::End) => spare,
+            Some(Justify::Start | Justify::Stretch | Justify::SpaceBetween) => 0.0,
+            None => match self.style.align_items {
+                Align::Center => spare / 2.0,
+                Align::End => spare,
+                _ if matches!(self.kind, Kind::Label | Kind::Link | Kind::RichText) => 0.0,
+                _ => spare / 2.0,
+            },
+        }
+    }
+
+    /// Where the first line of an editor's text starts: the content box, moved
+    /// by the scroll and the alignment along the line, and down by what
+    /// `line_share` gives across it. The caret, the selection, the text and
+    /// the pointer all measure from here.
+    pub(super) fn field_origin(&self, editor: &Editor) -> Point {
+        let content = self.content_box();
+        let line = editor.geometry.size.height;
+        Point {
+            x: content.x - editor.scroll_x + editor.align_x,
+            y: content.y
+                + if line > 0.0 {
+                    self.line_share((content.height - line).max(0.0))
+                } else {
+                    0.0
+                },
+        }
+    }
+
     pub(super) fn text_style(&self) -> TextStyle {
         self.resolved.text_style(self.style.wrap)
     }
