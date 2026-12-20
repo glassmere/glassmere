@@ -3006,7 +3006,7 @@ glassmere-widgets   fn UiWidgets::color_button(&mut self, picker: impl Into<Colo
 glassmere-widgets   fn UiWidgets::color_picker(&mut self, picker: impl Into<ColorPicker>, color: Color, on_change: impl Fn(Color) -> M + 'static) #[track_caller]
 glassmere-widgets   fn UiWidgets::date_input(&mut self, picker: impl Into<DatePicker>, value: Option<Date>, on_change: impl Fn(Option<Date>) -> M + 'static) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::date_picker(&mut self, picker: impl Into<DatePicker>, value: Option<Date>, on_change: impl Fn(Date) -> M + 'static) -> Response<'a> #[track_caller]
-glassmere-widgets   fn UiWidgets::key_cap(&mut self, cap: impl Into<KeyCap>) #[track_caller]
+glassmere-widgets   fn UiWidgets::key_cap(&mut self, cap: impl Into<KeyCap>) where Self: core::borrow::BorrowMut<Ui<'a, M>>, M: 'static (provided) #[track_caller]
 glassmere-widgets   fn UiWidgets::progress(&mut self, progress: impl Into<Progress>, value: Option<f64>) #[track_caller]
 glassmere-widgets   fn UiWidgets::radio(&mut self, label: impl Into<String>, selected: usize, option: usize, on_select: impl Fn(usize) -> M) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::radio_with(&mut self, radio: impl Into<crate::Radio>, selected: usize, option: usize, on_select: impl Fn(usize) -> M) -> Response<'a> #[track_caller]
