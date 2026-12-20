@@ -20,7 +20,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
-use glassmere_scene::{Color, FontFamily, TextAlign, TextWrap};
+use glassmere_scene::{Color, Corners, FontFamily, TextAlign, TextWrap};
 
 /// A parsed stylesheet: named style classes, an optional base theme and
 /// theme token overrides. [`StyleSheet::parse`] reads the text format below,
@@ -72,7 +72,7 @@ use glassmere_scene::{Color, FontFamily, TextAlign, TextWrap};
 /// | --- | --- |
 /// | Size | `width`, `height`, `min-width`, `max-width`, `min-height`, `max-height` (`auto`, `50%`, `120`), `aspect-ratio`, `grow`, `shrink`, `basis`, `flex` |
 /// | Spacing | `padding`, `padding-top`, `padding-right`, `padding-bottom`, `padding-left`, `margin`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`, `gap`, `row-gap`, `column-gap` (`gap` sets both) |
-/// | Border and shape | `border`, `border-width`, `border-color`, `border-top-width`, `border-right-width`, `border-bottom-width`, `border-left-width`, `radius`, `shadow`, `gradient` |
+/// | Border and shape | `border`, `border-width`, `border-color`, `border-top-width`, `border-right-width`, `border-bottom-width`, `border-left-width`, `radius` (one to four numbers, as CSS's `border-radius` reads them), `radius-top-left`, `radius-top-right`, `radius-bottom-right`, `radius-bottom-left`, `shadow`, `gradient` |
 /// | Alignment | `align-items`, `align-self`, `justify-self` (`start`, `center`, `end`, `stretch`, `baseline`), `align-content`, `justify-content` (`start`, `center`, `end`, `stretch`, `space-between`, `space-around`, `space-evenly`) |
 /// | Flow | `wrap-items`, `reverse`, `blocks-pointer`, `overflow` (`visible`, `hidden`), `visibility` (`visible`, `hidden`), `z-index`, `direction` (`ltr`, `rtl`) |
 /// | Grid | `columns`, `rows`, `auto-columns`, `auto-rows` (`120 50% 1fr auto minmax(100, 1fr) repeat(3, 1fr) repeat(auto-fill, minmax(120, 1fr))`), `auto-flow` (`row`, `column`, `row dense`, `column dense`), `areas` (`"header header" "nav main"`, `.` for an empty cell), `area` (`column row [colspan rowspan]`, `auto` for a line left to auto-flow, or the name of an area) |
@@ -748,11 +748,12 @@ fn closing_paren(text: &str) -> Option<usize> {
 /// it was.
 type PropertyGroup = fn(&mut Style, &str, &str) -> Result<bool, String>;
 
-const GROUPS: [PropertyGroup; 6] = [
+const GROUPS: [PropertyGroup; 7] = [
     apply_size,
     apply_grid,
     apply_motion,
     apply_box,
+    apply_radius,
     apply_paint,
     apply_text,
 ];
@@ -1031,10 +1032,36 @@ fn apply_box(style: &mut Style, key: &str, value: &str) -> Result<bool, String> 
     Ok(true)
 }
 
+/// The radius, as one number or a corner at a time. Returns whether `key` is one of them.
+fn apply_radius(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
+    match key {
+        // One to four numbers, in the order CSS's `border-radius` gives them:
+        // all corners; top left and bottom right, then top right and bottom
+        // left; top left, top right and bottom left, then bottom right; top
+        // left, top right, bottom right and bottom left.
+        "radius" => {
+            let corners = corners(value)?;
+            if value.split_whitespace().count() == 1 {
+                style.radius = corners.top_left;
+                style.radius_corners = None;
+            } else {
+                style.radius_corners = Some(Box::new(corners));
+            }
+        }
+        "radius-top-left" => radius_corner(style, value, |corners| &mut corners.top_left)?,
+        "radius-top-right" => radius_corner(style, value, |corners| &mut corners.top_right)?,
+        "radius-bottom-right" => {
+            radius_corner(style, value, |corners| &mut corners.bottom_right)?;
+        }
+        "radius-bottom-left" => radius_corner(style, value, |corners| &mut corners.bottom_left)?,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
 /// Corners, colours, shadows, gradients and background images. Returns whether `key` is one of them.
 fn apply_paint(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
     match key {
-        "radius" => style.radius = number(value)?,
         "background" => style.background = Some(color(value)?),
         "foreground" => style.foreground = Some(color(value)?),
         // `shadow: 0 4 12 #0008` is offset x, offset y, blur and colour,
@@ -1574,6 +1601,44 @@ fn border_side(
     *side(&mut sides) = number(value)?;
     style.border_sides = Some(sides);
     Ok(())
+}
+
+/// One corner of the radius, the others being what they were.
+fn radius_corner(
+    style: &mut Style,
+    value: &str,
+    corner: impl Fn(&mut Corners) -> &mut f32,
+) -> Result<(), String> {
+    let mut corners = style
+        .radius_corners
+        .as_deref()
+        .copied()
+        .unwrap_or_else(|| Corners::all(style.radius));
+    *corner(&mut corners) = number(value)?;
+    style.radius_corners = Some(Box::new(corners));
+    Ok(())
+}
+
+/// One to four radii, as CSS's `border-radius` reads them.
+fn corners(value: &str) -> Result<Corners, String> {
+    let numbers = value
+        .split_whitespace()
+        .map(number)
+        .collect::<Result<Vec<f32>, String>>()?;
+    match numbers.as_slice() {
+        [all] => Ok(Corners::all(*all)),
+        [first, second] => Ok(Corners::new(*first, *second, *first, *second)),
+        [top_left, diagonal, bottom_right] => {
+            Ok(Corners::new(*top_left, *diagonal, *bottom_right, *diagonal))
+        }
+        [top_left, top_right, bottom_right, bottom_left] => Ok(Corners::new(
+            *top_left,
+            *top_right,
+            *bottom_right,
+            *bottom_left,
+        )),
+        _ => Err(format!("radius is one to four numbers, got `{value}`")),
+    }
 }
 
 fn edges(value: &str) -> Result<crate::Edges, String> {

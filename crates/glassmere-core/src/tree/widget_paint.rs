@@ -98,10 +98,11 @@ impl<'a> PaintCx<'a> {
         self.context.config.high_contrast
     }
 
-    /// The corner radius as it is shown, mid-transition included.
+    /// The corner radius as it is shown, mid-transition included: the smallest
+    /// of the four when the style gives each corner its own.
     #[must_use]
     pub fn radius(&self) -> f32 {
-        self.shown.radius
+        self.shown.radius.smallest()
     }
 
     /// The text colour as it is shown, mid-transition included.

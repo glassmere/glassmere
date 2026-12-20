@@ -10,7 +10,7 @@ use crate::float::FloatExt as _;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::time::Duration;
-use glassmere_scene::{Affine, Color, Point, Rect};
+use glassmere_scene::{Affine, Color, Corners, Point, Rect};
 
 /// A timing curve that turns linear progress through a duration into eased
 /// progress. [`Easing::apply`] evaluates it.
@@ -526,7 +526,7 @@ pub fn lerp_color(from: Color, to: Color, t: f32) -> Color {
 pub(crate) struct Shown {
     pub background: Option<Color>,
     pub foreground: Color,
-    pub radius: f32,
+    pub radius: Corners,
     pub opacity: f32,
     pub transform: Transform,
     /// How far a switch's thumb has travelled from its off position, 0 to 1.
@@ -546,7 +546,12 @@ impl Shown {
         Self {
             background,
             foreground: lerp_color(self.foreground, to.foreground, t),
-            radius: lerp(self.radius, to.radius, t),
+            radius: Corners::new(
+                lerp(self.radius.top_left, to.radius.top_left, t),
+                lerp(self.radius.top_right, to.radius.top_right, t),
+                lerp(self.radius.bottom_right, to.radius.bottom_right, t),
+                lerp(self.radius.bottom_left, to.radius.bottom_left, t),
+            ),
             opacity: lerp(self.opacity, to.opacity, t),
             transform: self.transform.lerp(to.transform, t),
             knob: lerp(self.knob, to.knob, t),

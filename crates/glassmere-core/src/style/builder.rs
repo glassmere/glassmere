@@ -307,6 +307,13 @@ impl Style {
         "Sets the corner radius, in logical pixels."
     );
     setter!(
+        radius_corners,
+        radius_corners,
+        Corners,
+        boxed,
+        "Sets a corner radius for each corner, in logical pixels, which replaces `radius`: `Corners::top(8.0)` rounds the top two and leaves the bottom two square."
+    );
+    setter!(
         align_items,
         align_items,
         Align,

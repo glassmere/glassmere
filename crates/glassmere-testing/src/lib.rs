@@ -6,7 +6,8 @@ use glassmere_core::{
     NodeSnapshot, PointerButton, TextEdit,
 };
 use glassmere_scene::{
-    Brush, Cap, Fill, FillRule, GradientStop, Join, Point, Primitive, Rect, Size, Stroke,
+    Brush, Cap, Color, Corners, Fill, FillRule, GradientStop, Join, Point, Primitive, Rect, Size,
+    Stroke,
 };
 use std::{
     any::Any,
@@ -425,6 +426,10 @@ impl<S> Harness<S> {
 }
 
 /// One line that tells a primitive apart from the others in a snapshot.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one arm for each kind of primitive, and a new kind is one more"
+)]
 fn describe(primitive: &Primitive) -> String {
     match primitive {
         Primitive::Quad {
@@ -432,6 +437,11 @@ fn describe(primitive: &Primitive) -> String {
             color,
             radius,
         } => format!("Quad {} {} r={radius:.1}", rect(*r), color.hex()),
+        Primitive::RoundedQuad {
+            rect: r,
+            color,
+            corners,
+        } => rounded_quad_line(*r, *color, *corners),
         Primitive::Gradient {
             rect: r,
             radius,
@@ -576,6 +586,19 @@ fn more_fields(node: &NodeSnapshot) -> String {
         out += &format!(" selection={}..{}", selection.anchor, selection.cursor);
     }
     out
+}
+
+/// The line for a rounded quad: its four radii, clockwise from the top left.
+fn rounded_quad_line(r: Rect, color: Color, corners: Corners) -> String {
+    format!(
+        "RoundedQuad {} {} r={:.1},{:.1},{:.1},{:.1}",
+        rect(r),
+        color.hex(),
+        corners.top_left,
+        corners.top_right,
+        corners.bottom_right,
+        corners.bottom_left
+    )
 }
 
 /// The line of a gradient.
@@ -887,7 +910,7 @@ pub fn assert_snapshot(dir: impl AsRef<Path>, name: &str, actual: &str) {
 mod tests {
     use super::*;
     use glassmere_core::{Effects, MessageSender, Ui};
-    use glassmere_scene::{Affine, Color, Dash, Image, Path, TextSpan, TextStyle};
+    use glassmere_scene::{Affine, Dash, Image, Path, TextSpan, TextStyle};
 
     fn at(x: f32, y: f32, width: f32, height: f32) -> Rect {
         Rect {
@@ -907,6 +930,19 @@ mod tests {
             .line_to(Point { x: 5.0, y: 8.0 })
             .close();
         path
+    }
+
+    #[test]
+    fn a_rounded_quad_prints_its_four_radii_clockwise_from_the_top_left() {
+        let quad = Primitive::RoundedQuad {
+            rect: at(1.0, 2.0, 30.0, 40.0),
+            color: RED,
+            corners: Corners::new(1.0, 2.0, 3.0, 4.0),
+        };
+        assert_eq!(
+            describe(&quad),
+            "RoundedQuad 1.0,2.0 30.0×40.0 #ff0000 r=1.0,2.0,3.0,4.0"
+        );
     }
 
     #[test]

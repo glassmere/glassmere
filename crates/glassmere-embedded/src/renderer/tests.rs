@@ -3,7 +3,7 @@
 use super::*;
 use crate::{Gray8, Rgb565, Rgb888};
 use alloc::{format, vec};
-use glassmere_scene::{Size, TextWrap};
+use glassmere_scene::{Corners, Size, TextWrap};
 
 fn scene(primitives: Vec<Primitive>) -> Scene {
     Scene {
@@ -59,6 +59,33 @@ fn an_opaque_quad_is_exact_and_stays_inside_its_clip() {
                 "({x}, {y})"
             );
         }
+    }
+}
+
+#[test]
+fn a_rounded_quad_is_round_at_the_corners_with_a_radius_and_a_quad_when_they_are_equal() {
+    let rect = Rect {
+        x: 2.0,
+        y: 2.0,
+        width: 30.0,
+        height: 16.0,
+    };
+    let rounded = |corners| Primitive::RoundedQuad {
+        rect,
+        color: RED,
+        corners,
+    };
+    let header = draw(vec![rounded(Corners::top(8.0))]);
+    // The top corners give way and the bottom ones are square.
+    assert_eq!(at(&header, 2, 2), [255; 3]);
+    assert_eq!(at(&header, 31, 2), [255; 3]);
+    assert_eq!(at(&header, 2, 17), [255, 0, 0]);
+    assert_eq!(at(&header, 31, 17), [255, 0, 0]);
+    assert_eq!(at(&header, 16, 2), [255, 0, 0]);
+    // Four equal corners are the quad of that radius, pixel for pixel.
+    for radius in [0.0, 5.0, 40.0] {
+        let quad = draw(vec![quad(2.0, 2.0, 30.0, 16.0, RED, radius)]);
+        assert_eq!(draw(vec![rounded(Corners::all(radius))]), quad, "{radius}");
     }
 }
 

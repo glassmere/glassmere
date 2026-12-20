@@ -6,8 +6,8 @@
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_render_wgpu::Renderer;
 use glassmere_scene::{
-    Affine, Brush, Cap, Color, Dash, Fill, FillRule, GradientStop, Image, Join, Path, Point,
-    Primitive, Rect, Scene, Size, Stroke, TextStyle, VectorImage,
+    Affine, Brush, Cap, Color, Corners, Dash, Fill, FillRule, GradientStop, Image, Join, Path,
+    Point, Primitive, Rect, Scene, Size, Stroke, TextStyle, VectorImage,
 };
 use glassmere_text::TextSystem;
 
@@ -956,5 +956,130 @@ fn pixelated_images_look_the_same_on_both_renderers() {
         // (measured: none).
         let worst = differences.iter().max().unwrap();
         assert!(*worst <= 8, "pixelated images differ by {worst}");
+    }
+}
+
+/// A card with a header that is round on top and a body that is square, at
+/// whole and fractional positions, every corner of its own, a radius too big
+/// for its box, a translucent one, and the ramp and the border the kernel
+/// draws for corners that differ.
+fn corner_radii() -> Scene {
+    let at = |x: f32, y: f32| Point { x, y };
+    let page = Color::rgb(30, 41, 59);
+    let card = Color::rgb(51, 65, 85);
+    let header = Color::rgb(14, 116, 144);
+    let quad = |rect, color, corners| Primitive::RoundedQuad {
+        rect,
+        color,
+        corners,
+    };
+    let ramp = |rect: Rect, corners| Primitive::Path {
+        path: Path::rounded_rect_corners(rect, corners),
+        fill: Some(Fill {
+            brush: Brush::Linear {
+                from: at(0.0, 0.0),
+                to: at(1.0, 1.0),
+                stops: vec![
+                    GradientStop {
+                        at: 0.0,
+                        color: Color::rgb(250, 204, 21),
+                    },
+                    GradientStop {
+                        at: 1.0,
+                        color: Color::rgb(220, 38, 38),
+                    },
+                ],
+            },
+            rule: FillRule::NonZero,
+        }),
+        stroke: None,
+    };
+    let primitives = vec![
+        // The issue's card: a rounded card, a header on top of it and a body.
+        Primitive::Quad {
+            rect: rect(16.0, 16.0, 104.0, 100.0),
+            color: card,
+            radius: 12.0,
+        },
+        quad(rect(16.0, 16.0, 104.0, 32.0), header, Corners::top(12.0)),
+        Primitive::Path {
+            path: Path::rounded_rect_corners(rect(16.5, 16.5, 103.0, 99.0), Corners::all(11.5)),
+            fill: None,
+            stroke: Some(Stroke {
+                width: 1.0,
+                color: Color::rgb(148, 163, 184),
+                ..Stroke::default()
+            }),
+        },
+        // The footer, round at the bottom.
+        quad(
+            rect(136.0, 16.0, 104.0, 32.0),
+            header,
+            Corners::bottom(12.0),
+        ),
+        // Each corner of its own, at fractional positions.
+        quad(
+            rect(136.5, 60.25, 50.5, 40.5),
+            Color::rgb(34, 197, 94),
+            Corners::new(16.0, 4.0, 12.0, 0.0),
+        ),
+        quad(
+            rect(196.25, 60.75, 44.0, 40.0),
+            Color(244, 63, 94, 160),
+            Corners::new(0.0, 14.0, 0.0, 14.0),
+        ),
+        // Radii that do not fit the box: scaled together.
+        quad(
+            rect(16.0, 132.0, 60.0, 30.0),
+            Color::rgb(168, 85, 247),
+            Corners::new(40.0, 40.0, 10.0, 0.0),
+        ),
+        // One corner far past the box.
+        quad(
+            rect(88.0, 132.0, 40.0, 40.0),
+            Color::rgb(56, 189, 248),
+            Corners::new(500.0, 0.0, 0.0, 0.0),
+        ),
+        // The ramp and the border of a header with its own corners.
+        ramp(rect(140.0, 132.0, 100.0, 40.0), Corners::top(14.0)),
+        Primitive::Path {
+            path: Path::rounded_rect_corners(rect(140.5, 188.5, 99.0, 39.0), Corners::top(13.5)),
+            fill: None,
+            stroke: Some(Stroke {
+                width: 1.0,
+                color: Color::rgb(226, 232, 240),
+                ..Stroke::default()
+            }),
+        },
+        // Four equal corners, which the kernel would send as a quad.
+        quad(rect(16.0, 188.0, 80.0, 40.0), card, Corners::all(10.0)),
+    ];
+    let mut scene = Scene {
+        size: Size::new(SIDE as f32, SIDE as f32),
+        primitives,
+    };
+    scene.primitives.insert(
+        0,
+        Primitive::Quad {
+            rect: rect(0.0, 0.0, SIDE as f32, SIDE as f32),
+            color: page,
+            radius: 0.0,
+        },
+    );
+    scene
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn corner_radii_look_the_same_on_both_renderers() {
+    let scene = corner_radii();
+    for scale in [1.0, 1.25, 2.0] {
+        compare(
+            "corner-radii-",
+            &scene,
+            scale,
+            &mut CpuRenderer::new(),
+            USUAL,
+        );
     }
 }

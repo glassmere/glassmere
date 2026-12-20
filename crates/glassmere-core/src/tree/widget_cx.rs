@@ -74,10 +74,11 @@ impl<'a> NodeRef<'a> {
         self.node.bounds
     }
 
-    /// The corner radius its style gives it.
+    /// The corner radius its style gives it: the smallest of the four when the
+    /// style gives each corner its own.
     #[must_use]
     pub fn radius(&self) -> f32 {
-        self.node.style.radius
+        self.node.style.corners().smallest()
     }
 
     #[must_use]

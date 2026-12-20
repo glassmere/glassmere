@@ -415,6 +415,7 @@ pub(crate) fn date_input<'a, M: 'static>(
     row.gap = 4.0;
     row.background = None;
     row.radius = 0.0;
+    row.radius_corners = None;
     let field_style = Style {
         width: Length::Auto,
         grow: 1.0,

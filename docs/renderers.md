@@ -16,6 +16,7 @@ Primitives are drawn in order. They are:
 | Primitive | What it means |
 | --- | --- |
 | `Quad` | A rounded rectangle in one colour. `radius` is limited to half the shorter side, which on a square is a circle. |
+| `RoundedQuad` | A rectangle in one colour with a radius of its own at each corner, limited as `Corners::limited` says: as CSS limits them, and no more than half the shorter side. The kernel sends a `Quad` where the four are equal, and the renderers draw four equal corners as the `Quad` is drawn. Its square edges are tiled like a `Quad`'s when both corners at the ends of an edge are square, and anti-aliased along the whole edge otherwise. |
 | `Gradient` | A rounded rectangle filled with a ramp, linear or radial, in the rectangle's own units. At most eight stops: a ramp given more keeps the first eight, in both renderers. |
 | `Path` | Lines and curves, filled by the non-zero or even-odd rule with a colour or a linear or radial ramp laid over the path's bounds, and stroked with a width, joins, caps and a dash pattern. The outline is drawn over the fill. |
 | `Shadow` | A blurred rounded rectangle, outside the shape or inset. `blur` is a Gaussian standard deviation in logical pixels. |

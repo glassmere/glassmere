@@ -6,6 +6,7 @@ use crate::FocusRing;
 use alloc::borrow::ToOwned;
 use alloc::vec;
 use alloc::vec::Vec;
+use glassmere_scene::{Brush, Fill, FillRule, Path};
 
 /// How many primitives the chunk of a node has room for from the start. Most
 /// nodes draw fewer, the pops that close them included. A vector that starts
@@ -311,7 +312,7 @@ impl Context {
                 .as_ref()
                 .is_some_and(|field| field.error.is_some())
         {
-            stroke_inside(
+            stroke_corners(
                 node.bounds,
                 radius,
                 1.5,
@@ -448,14 +449,16 @@ impl Context {
         }
         // A shadow is behind the node, so it is drawn before the clip that
         // bounds the node's own painting.
-        paint_shadow(node, self.shadow_of(node).as_ref(), radius, false, scene);
+        // A shadow and an image have one radius, the smallest of the corners.
+        let round = radius.smallest();
+        paint_shadow(node, self.shadow_of(node).as_ref(), round, false, scene);
         scene.primitives.push(Primitive::PushClip(node.bounds));
         self.paint_fill(node, background, radius, scene);
-        self.paint_background_image(node, scene, foreground, radius);
+        self.paint_background_image(node, scene, foreground, round);
         if node.kind == Kind::RichText {
             self.paint_rich_text(id, scene, foreground);
         } else if node.kind == Kind::Image {
-            self.paint_image(id, scene, foreground, radius, frame);
+            self.paint_image(id, scene, foreground, round, frame);
         } else if matches!(
             node.control,
             Control::MinimizeButton | Control::MaximizeButton | Control::CloseButton
@@ -468,7 +471,7 @@ impl Context {
         let fill = background.filter(|fill| fill.3 > 0);
         self.paint_hint(node, fill.map(|_| foreground), scene);
         self.paint_lead(node, foreground, scene);
-        paint_shadow(node, node.style.shadow.as_deref(), radius, true, scene);
+        paint_shadow(node, node.style.shadow.as_deref(), round, true, scene);
         if let Some(widget) = &node.custom {
             let offset = Point {
                 x: node.bounds.x,
@@ -501,34 +504,62 @@ impl Context {
     }
 
     /// The node's flat colour and gradient, with the border over them.
-    fn paint_fill(&self, node: &Node, background: Option<Color>, radius: f32, scene: &mut Scene) {
+    fn paint_fill(
+        &self,
+        node: &Node,
+        background: Option<Color>,
+        radius: Corners,
+        scene: &mut Scene,
+    ) {
         if let Some(background) = background
             && background.3 > 0
         {
-            scene.primitives.push(Primitive::Quad {
-                rect: node.bounds,
-                color: background,
-                radius,
-            });
+            scene
+                .primitives
+                .push(corner_quad(node.bounds, background, radius));
         }
         // A ramp fills the node over whatever flat colour it has.
         if let Some(gradient) = &node.style.gradient
             && gradient.stops.len() >= 2
         {
-            scene.primitives.push(Primitive::Gradient {
-                rect: node.bounds,
-                radius,
-                from: Point {
+            let (from, to) = (
+                Point {
                     x: gradient.from.0,
                     y: gradient.from.1,
                 },
-                to: Point {
+                Point {
                     x: gradient.to.0,
                     y: gradient.to.1,
                 },
-                stops: gradient.stops.clone(),
-                radial: gradient.radial,
-            });
+            );
+            let stops = gradient.stops.clone();
+            let bounds = node.bounds;
+            if radius == Corners::all(radius.top_left) {
+                scene.primitives.push(Primitive::Gradient {
+                    rect: bounds,
+                    radius: radius.top_left,
+                    from,
+                    to,
+                    stops,
+                    radial: gradient.radial,
+                });
+            } else if bounds.width > 0.0 && bounds.height > 0.0 {
+                // `Gradient` has one radius: a ramp over corners that differ
+                // is a path, which has as many as it needs.
+                let brush = if gradient.radial {
+                    Brush::Radial { from, to, stops }
+                } else {
+                    Brush::Linear { from, to, stops }
+                };
+                scene.primitives.push(Primitive::Path {
+                    path: Path::rounded_rect_corners(bounds, radius),
+                    fill: Some(Fill {
+                        brush,
+                        rule: FillRule::default(),
+                    }),
+                    stroke: None,
+                });
+            }
         }
         if node.style.border_sides.is_some() && node.kind.holds_nodes() {
             self.paint_border_sides(node, scene);
@@ -538,7 +569,7 @@ impl Context {
             && node.style.border_color.is_none()
         {
             // Drawn over the edge of the padding, so it takes no room.
-            stroke_inside(
+            stroke_corners(
                 node.bounds,
                 radius,
                 1.0,
@@ -563,7 +594,7 @@ impl Context {
                 crate::animation::lerp_color(theme.track, theme.control_disabled, 0.5)
             };
             let width = if self.config.high_contrast { 2.0 } else { 1.0 };
-            stroke_inside(node.bounds, radius, width, color, 0.0, scene);
+            stroke_corners(node.bounds, radius, width, color, 0.0, scene);
         }
     }
 
@@ -585,7 +616,7 @@ impl Context {
         &self,
         id: NodeId,
         node: &Node,
-        radius: f32,
+        radius: Corners,
         fill: Option<Color>,
         scene: &mut Scene,
     ) {
@@ -602,17 +633,26 @@ impl Context {
         if let Some(around) = self.ring_around(node) {
             // Out of the node's own clip for the ring, and back into it.
             scene.primitives.push(Primitive::PopClip);
-            let radius = if radius > 0.0 {
-                radius + ring.width
-            } else {
-                0.0
+            // A corner that is square stays square.
+            let grow = |radius: f32| {
+                if radius > 0.0 {
+                    radius + ring.width
+                } else {
+                    0.0
+                }
             };
-            stroke_inside(around, radius, ring.width, color, 0.0, scene);
+            let radius = Corners::new(
+                grow(radius.top_left),
+                grow(radius.top_right),
+                grow(radius.bottom_right),
+                grow(radius.bottom_left),
+            );
+            stroke_corners(around, radius, ring.width, color, 0.0, scene);
             scene.primitives.push(Primitive::PushClip(node.bounds));
             return;
         }
         let inset = ring.inset.max(0.0) + node.style.border.max(0.0) + self.drop_ring_inset(id);
-        stroke_inside(node.bounds, radius, ring.width, color, inset, scene);
+        stroke_corners(node.bounds, radius, ring.width, color, inset, scene);
         // A custom widget may have painted the ring's own colour under it, and
         // an opaque fill may be it (a button in the accent, which is the ring's
         // colour in the dark and light themes) or too near it to stand out: a
@@ -624,7 +664,7 @@ impl Context {
             let inside = inset + ring.width;
             let window = self.config.theme.window;
             let gap = if blends { 2.0 } else { 1.0 };
-            stroke_inside(node.bounds, radius, gap, window, inside, scene);
+            stroke_corners(node.bounds, radius, gap, window, inside, scene);
         }
     }
 
@@ -650,9 +690,9 @@ impl Context {
     }
 
     /// The node's border: a stroke along its rounded edge, inside its box.
-    fn paint_border(&self, node: &Node, radius: f32, scene: &mut Scene) {
+    fn paint_border(&self, node: &Node, radius: Corners, scene: &mut Scene) {
         let color = node.style.border_color.unwrap_or(self.config.theme.track);
-        stroke_inside(node.bounds, radius, node.style.border, color, 0.0, scene);
+        stroke_corners(node.bounds, radius, node.style.border, color, 0.0, scene);
     }
 
     /// The border of a node that holds nodes, each side as wide as it says,
@@ -1205,12 +1245,42 @@ fn close_clip_for_children(node: &Node, scene: &mut Scene) -> usize {
     split
 }
 
-/// A stroke `width` thick along the rounded edge of `bounds`, `inset` in from
-/// it and inside it. Square corners are drawn as four bars, which land exactly
-/// on pixels; round ones as a stroked path.
+/// A filled rectangle with `corners`: a `Quad` where they are equal, which
+/// every renderer draws, and a `RoundedQuad` where they differ.
+pub(super) fn corner_quad(rect: Rect, color: Color, corners: Corners) -> Primitive {
+    if corners == Corners::all(corners.top_left) {
+        Primitive::Quad {
+            rect,
+            color,
+            radius: corners.top_left,
+        }
+    } else {
+        Primitive::RoundedQuad {
+            rect,
+            color,
+            corners,
+        }
+    }
+}
+
+/// `stroke_corners` with the same radius on every corner.
 pub(super) fn stroke_inside(
     bounds: Rect,
     radius: f32,
+    width: f32,
+    color: Color,
+    inset: f32,
+    scene: &mut Scene,
+) {
+    stroke_corners(bounds, Corners::all(radius), width, color, inset, scene);
+}
+
+/// A stroke `width` thick along the rounded edge of `bounds`, `inset` in from
+/// it and inside it. Square corners are drawn as four bars, which land exactly
+/// on pixels; round ones as a stroked path.
+pub(super) fn stroke_corners(
+    bounds: Rect,
+    corners: Corners,
     width: f32,
     color: Color,
     inset: f32,
@@ -1228,7 +1298,14 @@ pub(super) fn stroke_inside(
     }
     let stroke = width.min(inner_width / 2.0).min(inner_height / 2.0);
     let (x, y) = (x + inset, y + inset);
-    if radius <= inset {
+    let corners = corners.limited(box_width, box_height);
+    if corners
+        .top_left
+        .max(corners.top_right)
+        .max(corners.bottom_right)
+        .max(corners.bottom_left)
+        <= inset
+    {
         for rect in [
             Rect {
                 x,
@@ -1272,8 +1349,15 @@ pub(super) fn stroke_inside(
         width: inner_width - stroke,
         height: inner_height - stroke,
     };
+    let inward = inset + half;
+    let corners = Corners::new(
+        corners.top_left - inward,
+        corners.top_right - inward,
+        corners.bottom_right - inward,
+        corners.bottom_left - inward,
+    );
     scene.primitives.push(Primitive::Path {
-        path: glassmere_scene::Path::rounded_rect(rect, radius - inset - half),
+        path: glassmere_scene::Path::rounded_rect_corners(rect, corners),
         fill: None,
         stroke: Some(glassmere_scene::Stroke {
             width: stroke,

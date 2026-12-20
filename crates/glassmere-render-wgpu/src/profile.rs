@@ -47,7 +47,7 @@ pub struct GpuProfile {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct MemoryStats {
-    /// The retained vertex buffers: quads, images, gradients, shadows and paths.
+    /// The retained vertex buffers: quads, rounded quads, images, gradients, shadows and paths.
     pub buffers: u64,
     /// glyphon does not expose the size of its glyph atlas, its text vertex
     /// buffers or its uniform buffers, so this is `None`: unknown, not zero.
