@@ -17,18 +17,32 @@ use std::time::{Duration, Instant};
 /// Held while a test measures, so that the tests do not slow each other down.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
-/// The shortest of up to seven times `run` reports, stopping at the first one
-/// below `enough` or after ten seconds. A busy machine only makes a run slower,
-/// so a run below the limit proves the answer and a slow one is tried again.
+/// The shortest of the times `run` reports, trying until one is below `enough`
+/// or ten seconds have passed, or seven times when `enough` is zero. A busy
+/// machine only makes a run slower, so a run below the limit proves the answer
+/// and a slow one is tried again.
 fn fastest(enough: Duration, mut run: impl FnMut() -> Duration) -> Duration {
-    let (mut fastest, begun) = (Duration::MAX, Instant::now());
-    for _ in 0..7 {
+    let (mut fastest, mut runs, begun) = (Duration::MAX, 0, Instant::now());
+    loop {
         fastest = fastest.min(run());
-        if fastest < enough || begun.elapsed() > Duration::from_secs(10) {
-            break;
+        runs += 1;
+        if fastest < enough
+            || (enough.is_zero() && runs == 7)
+            || begun.elapsed() > Duration::from_secs(10)
+        {
+            return fastest;
         }
     }
-    fastest
+}
+
+#[test]
+fn a_run_slowed_by_a_busy_machine_is_tried_again() {
+    let mut runs = 0;
+    let time = fastest(Duration::from_millis(20), || {
+        runs += 1;
+        Duration::from_millis(if runs <= 50 { 60 } else { 10 })
+    });
+    assert_eq!((time, runs), (Duration::from_millis(10), 51));
 }
 
 /// How long one parse of `input` takes.
