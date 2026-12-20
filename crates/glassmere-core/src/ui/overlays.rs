@@ -154,6 +154,9 @@ impl<M: 'static> Ui<'_, M> {
                 let highlighted =
                     ui.context
                         .highlight_command(&palette_name, opened, query, enabled);
+                if ui.context.palette_picked(&palette_name) {
+                    ui.request_redraw();
+                }
                 let label = ui.context.tr("glassmere-palette-query", &[]);
                 let key = ui.at("query").next_key();
                 let style = Style {

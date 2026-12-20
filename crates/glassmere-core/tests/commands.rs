@@ -5,7 +5,7 @@ use glassmere_core::{
     MenuEntry, MenuItem, Modifiers, MonospaceMeasurer, PopoverOptions, Shortcut, ShortcutKey,
     Style, Ui,
 };
-use glassmere_scene::Size;
+use glassmere_scene::{Point, Size};
 use support::{Driven, act, key, on};
 
 const ROOT: Size = Size::new(600.0, 500.0);
@@ -488,6 +488,54 @@ fn typing_puts_the_highlight_on_the_first_match_that_can_run() {
     key(&mut driven.context, Key::Enter);
     driven.frame();
     assert_eq!(driven.state().picks, [10, 12, 2]);
+}
+
+#[test]
+fn enter_in_the_same_batch_as_typed_text_picks_from_the_new_matches() {
+    let mut driven = open_palette(30, &[]);
+    driven
+        .context
+        .event(Event::Text(glassmere_core::TextEdit::Insert("7".into())));
+    key(&mut driven.context, Key::Enter);
+    driven.frame();
+    driven.frame();
+    assert_eq!(driven.state().query, "7");
+    // Not 0, the first match of the query before.
+    assert_eq!(driven.state().picks, [7]);
+    // It is sent once.
+    driven.frame();
+    assert_eq!(driven.state().picks, [7]);
+}
+
+#[test]
+fn typing_scrolls_a_list_the_wheel_moved_back_to_the_highlight() {
+    let mut driven = open_palette(200, &[]);
+    let list = driven
+        .context
+        .find(&["$dialog:palette", "$panel", "matches"])
+        .unwrap();
+    let bounds = driven.context.node(list).unwrap().bounds;
+    let shown = |driven: &Driven<Palette>| {
+        labels(&driven.context)
+            .iter()
+            .any(|label| label == "Command 0")
+    };
+    let middle = Point {
+        x: bounds.x + bounds.width / 2.0,
+        y: bounds.y + bounds.height / 2.0,
+    };
+    driven.context.event(Event::pointer_moved(middle));
+    assert!(driven.context.event(Event::scroll(0.0, 2000.0)));
+    driven.frame();
+    driven.frame();
+    assert!(!shown(&driven), "the wheel scrolled the first row away");
+    // "Command 0" is still the first match, and Enter would pick it.
+    driven
+        .context
+        .event(Event::Text(glassmere_core::TextEdit::Insert("0".into())));
+    driven.frame();
+    driven.frame();
+    assert!(shown(&driven), "the highlighted row is in view again");
 }
 
 #[test]

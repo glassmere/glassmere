@@ -156,6 +156,7 @@ impl Context {
     pub(crate) fn resolve<M: Clone + 'static>(&mut self, out: &mut Vec<M>) {
         self.dispatch.text_typed.clear();
         self.flush_grid_pending();
+        self.flush_palette_picks();
         // Grid filter delays that have passed: queued before anything else, so
         // the declaration that follows the batch does not drop them.
         for rows in self.due_grid_filters() {

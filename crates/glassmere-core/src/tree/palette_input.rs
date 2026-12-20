@@ -16,20 +16,28 @@ pub(super) struct Palette {
     enabled: Vec<usize>,
     /// The highlighted command.
     at: Option<usize>,
+    /// How often the highlight has started over.
+    searches: u32,
+    /// The query field, when Enter came after text that no declaration has
+    /// seen: the next one picks from the matches of that text.
+    entered: Option<NodeId>,
+    /// What that declaration picked, for the next batch to send.
+    picked: Option<(NodeId, usize)>,
 }
 
 impl Context {
     /// The command the palette `name` highlights as it is declared, from the
     /// commands that can be picked: the one it had, unless the palette has
     /// just opened, the query changed or the command can no longer be
-    /// picked, else the first.
+    /// picked, else the first. With it is the number of the search it is for.
+    /// An Enter that waited for this declaration picks it.
     pub(crate) fn highlight_command(
         &self,
         name: &str,
         opened: bool,
         query: &str,
         enabled: Vec<usize>,
-    ) -> Option<usize> {
+    ) -> (Option<usize>, u32) {
         let first = enabled.first().copied();
         let mut palettes = self.collections.palettes.borrow_mut();
         let palette = palettes.entry(name.into()).or_default();
@@ -43,9 +51,29 @@ impl Context {
         }
         if !kept {
             palette.at = first;
+            palette.searches = palette.searches.wrapping_add(1);
         }
         palette.enabled = enabled;
-        palette.at
+        if let Some(field) = palette.entered.take() {
+            palette.picked = palette.at.map(|at| (field, at));
+        }
+        (palette.at, palette.searches)
+    }
+
+    /// Whether a declaration of the palette `name` picked a command that the
+    /// next batch is to send.
+    pub(crate) fn palette_picked(&self, name: &str) -> bool {
+        let palettes = self.collections.palettes.borrow();
+        palettes.get(name).is_some_and(|it| it.picked.is_some())
+    }
+
+    /// Moves what declarations picked into the palettes' input.
+    pub(super) fn flush_palette_picks(&mut self) {
+        let palettes = self.collections.palettes.get_mut().values_mut();
+        let picked: Vec<_> = palettes.filter_map(|it| it.picked.take()).collect();
+        for (field, at) in picked {
+            self.queue_update(field, ControlUpdate::Choice(at));
+        }
     }
 
     /// The palette `name` is closed: it keeps nothing.
@@ -100,13 +128,14 @@ impl Context {
                 Some(true)
             }
             Key::Enter => {
-                let at = palette.at?;
                 // What was typed since the last declaration is not in the
                 // query that the highlight is for.
-                if self.dispatch.updates.contains_key(&id) {
-                    return None;
+                if let Some(ControlUpdate::Text(_)) = self.dispatch.updates.get(&id) {
+                    palette.entered = Some(id);
+                } else {
+                    let at = palette.at?;
+                    self.queue_update(id, ControlUpdate::Choice(at));
                 }
-                self.queue_update(id, ControlUpdate::Choice(at));
                 Some(true)
             }
             _ => None,

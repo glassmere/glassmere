@@ -134,17 +134,19 @@ impl<Msg: 'static> Ui<'_, Msg> {
     /// into its commands in order, as a list that declares only the rows in
     /// view and shows `highlighted` as its selected row. `row` declares the
     /// content of one, from the command's index and whether it is
-    /// highlighted. The list takes no input of its own: the query field keeps
+    /// highlighted. `search` is another number for each search, whose first
+    /// match is scrolled to even if it was the highlighted one. The list takes no input of its own: the query field keeps
     /// the keyboard, and the widget in a row the pointer.
     pub(super) fn command_rows(
         &mut self,
         matches: &[usize],
-        highlighted: Option<usize>,
+        (highlighted, search): (Option<usize>, u32),
         mut options: VirtualListOptions,
         mut row: impl FnMut(&mut Ui<'_, Msg>, usize, bool),
     ) {
         let mut state = ListState::default();
-        state.select(highlighted.map(|command| crate::ItemId(command as u64)));
+        let selected = highlighted.map(|command| crate::ItemId(command as u64));
+        state.select_as(selected, search);
         options.style.focusable = false;
         self.rows(
             WidgetKey::named("matches"),
