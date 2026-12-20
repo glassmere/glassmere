@@ -117,8 +117,23 @@ impl<'a> PaintCx<'a> {
         self.shown.knob
     }
 
-    /// What a busy indicator is drawn in: the style's foreground or the
-    /// theme's accent, or the disabled text colour.
+    /// The colour of what shows the widget's state, such as the fill of a
+    /// checked box: the style's `accent_color`, else the theme's `accent`.
+    #[must_use]
+    pub fn accent(&self) -> Color {
+        self.context.accent_of(self.node)
+    }
+
+    /// The colour of a mark drawn on [`accent`](Self::accent), such as a tick
+    /// or a switch's knob: the window's colour, unless that cannot be seen on
+    /// the accent (under 3:1) and the text colour can be seen better.
+    #[must_use]
+    pub fn on_accent(&self) -> Color {
+        crate::contrast::on_accent(self.theme(), self.accent())
+    }
+
+    /// What a busy indicator is drawn in: the style's foreground, else its
+    /// accent, or the disabled text colour.
     #[must_use]
     pub fn busy_color(&self) -> Color {
         self.context.busy_color(self.node)

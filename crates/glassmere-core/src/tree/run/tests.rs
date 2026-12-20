@@ -426,6 +426,19 @@ impl crate::GridModel for Table {
     fn sort(&mut self, _: usize, _: crate::SortDirection) -> bool {
         false
     }
+    fn column_align(&self, column: usize) -> crate::TextAlign {
+        use crate::TextAlign::{Center, End, Start};
+        [Start, End, Center][column % 3]
+    }
+    fn cell_style(&self, row: usize, column: usize) -> crate::CellStyle {
+        let look = crate::CellStyle::default();
+        match (row + column) % 5 {
+            0 => look.background(glassmere_scene::Color::rgb(200, 30, 30)),
+            1 => look.foreground(glassmere_scene::Color::rgb(30, 30, 200)),
+            2 => look.align(crate::TextAlign::End),
+            _ => look,
+        }
+    }
 }
 
 /// Everything about where the nodes are and what is drawn.
