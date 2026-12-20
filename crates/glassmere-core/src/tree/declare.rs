@@ -107,7 +107,7 @@ impl Context {
 
     /// The collection just declared as element `seq`, which has no node yet,
     /// scrolled to `target`.
-    pub(crate) fn note_reveal(&self, seq: u32, target: (Option<crate::ItemId>, u32)) {
+    pub(crate) fn note_reveal(&self, seq: u32, target: RevealTarget) {
         self.declaration
             .reveals_new
             .borrow_mut()
