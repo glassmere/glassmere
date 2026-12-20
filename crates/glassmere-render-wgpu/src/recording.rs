@@ -3,9 +3,9 @@
 
 use crate::{
     image, path,
-    vertex::{GradientVertex, PathVertex, ShadowVertex, UNIT_QUAD, Vertex, ramp},
+    vertex::{GradientVertex, PathVertex, RoundedVertex, ShadowVertex, UNIT_QUAD, Vertex, ramp},
 };
-use glassmere_scene::{Brush, Color, Primitive, Rect, pixel_rect};
+use glassmere_scene::{Brush, Color, Corners, Primitive, Rect, pixel_rect};
 use std::collections::HashSet;
 
 pub(crate) enum Draw {
@@ -37,6 +37,11 @@ pub(crate) enum Draw {
         clip: [u32; 4],
     },
     Shadow {
+        start: u32,
+        clip: [u32; 4],
+    },
+    /// A quad whose corners differ, as six vertices of the rounded quad buffer.
+    Rounded {
         start: u32,
         clip: [u32; 4],
     },
@@ -97,6 +102,7 @@ pub(crate) struct Recording {
     pub(crate) image_vertices: Vec<image::ImageVertex>,
     pub(crate) gradient_vertices: Vec<GradientVertex>,
     pub(crate) shadow_vertices: Vec<ShadowVertex>,
+    pub(crate) rounded_vertices: Vec<RoundedVertex>,
     pub(crate) path_vertices: Vec<PathVertex>,
     /// Tessellation output, kept between paths.
     pub(crate) corners: Vec<path::Corner>,
@@ -136,6 +142,47 @@ impl Recording {
             });
         }
         surface.draws.push(Draw::Quad {
+            start,
+            clip: scissor,
+        });
+    }
+
+    /// A quad with a radius at each corner. Four equal ones are a plain quad;
+    /// so is a side thinner than a device pixel, which has no corners to see.
+    pub(crate) fn rounded_quad(&mut self, clip: Rect, rect: Rect, color: Color, corners: Corners) {
+        let surface = &mut self.surfaces[self.current];
+        let corners = corners.limited(rect.width, rect.height);
+        let thin = rect.width.min(rect.height) * surface.scale < 1.0;
+        if thin || corners == Corners::all(corners.top_left) {
+            let radius = if thin { 0.0 } else { corners.top_left };
+            return self.quad(clip, rect, color, radius);
+        }
+        let scissor = scissor(clip.intersect(rect), surface);
+        if scissor[2] == 0 || scissor[3] == 0 {
+            return;
+        }
+        let color = color.linear();
+        let radii = [
+            corners.top_left,
+            corners.top_right,
+            corners.bottom_right,
+            corners.bottom_left,
+        ];
+        let (origin, scale, size) = (surface.origin, surface.scale, surface.size);
+        let start = self.rounded_vertices.len() as u32;
+        for [x, y] in UNIT_QUAD {
+            self.rounded_vertices.push(RoundedVertex {
+                position: [
+                    ((rect.x - origin[0]) + x * rect.width) * scale / size[0] as f32 * 2.0 - 1.0,
+                    1.0 - ((rect.y - origin[1]) + y * rect.height) * scale / size[1] as f32 * 2.0,
+                ],
+                local: [x * rect.width, y * rect.height],
+                size: [rect.width, rect.height],
+                color,
+                radii,
+            });
+        }
+        surface.draws.push(Draw::Rounded {
             start,
             clip: scissor,
         });

@@ -1,6 +1,6 @@
 //! Shapes of straight and curved segments.
 
-use crate::{Color, GradientStop, Point, Rect};
+use crate::{Color, Corners, GradientStop, Point, Rect};
 use alloc::vec::Vec;
 
 mod svg;
@@ -244,52 +244,75 @@ impl Path {
     /// gives square corners.
     #[must_use]
     pub fn rounded_rect(rect: Rect, radius: f32) -> Self {
+        Self::rounded_rect_corners(rect, Corners::all(radius))
+    }
+
+    /// A rectangle with a radius of its own at each corner, wound clockwise from
+    /// the top edge. The radii are limited by [`Corners::limited`], so that
+    /// four equal ones give what [`Path::rounded_rect`] does; a corner of zero
+    /// radius is square.
+    #[must_use]
+    pub fn rounded_rect_corners(rect: Rect, corners: Corners) -> Self {
         // The control-point distance that makes a cubic follow a quarter
         // circle to within a fraction of a percent.
         const ARC: f32 = 0.552_284_7;
-        let radius = radius.max(0.0).min(rect.width / 2.0).min(rect.height / 2.0);
+        let Corners {
+            top_left,
+            top_right,
+            bottom_right,
+            bottom_left,
+        } = corners.limited(rect.width, rect.height);
         let (left, top) = (rect.x, rect.y);
         let (right, bottom) = (rect.x + rect.width, rect.y + rect.height);
         let at = |x, y| Point { x, y };
-        // Ten segments with round corners, five without: one allocation.
+        // Ten segments with four round corners, five with none: one allocation.
         let mut path = Self {
-            segments: Vec::with_capacity(if radius > 0.0 { 10 } else { 5 }),
+            segments: Vec::with_capacity(
+                if top_left + top_right + bottom_right + bottom_left > 0.0 {
+                    10
+                } else {
+                    5
+                },
+            ),
         };
-        if radius <= 0.0 {
-            path.move_to(at(left, top))
-                .line_to(at(right, top))
-                .line_to(at(right, bottom))
-                .line_to(at(left, bottom))
-                .close();
-            return path;
+        path.move_to(at(left + top_left, top))
+            .line_to(at(right - top_right, top));
+        if top_right > 0.0 {
+            let k = top_right * ARC;
+            path.cubic_to(
+                at(right - top_right + k, top),
+                at(right, top + top_right - k),
+                at(right, top + top_right),
+            );
         }
-        let k = radius * ARC;
-        path.move_to(at(left + radius, top))
-            .line_to(at(right - radius, top))
-            .cubic_to(
-                at(right - radius + k, top),
-                at(right, top + radius - k),
-                at(right, top + radius),
-            )
-            .line_to(at(right, bottom - radius))
-            .cubic_to(
-                at(right, bottom - radius + k),
-                at(right - radius + k, bottom),
-                at(right - radius, bottom),
-            )
-            .line_to(at(left + radius, bottom))
-            .cubic_to(
-                at(left + radius - k, bottom),
-                at(left, bottom - radius + k),
-                at(left, bottom - radius),
-            )
-            .line_to(at(left, top + radius))
-            .cubic_to(
-                at(left, top + radius - k),
-                at(left + radius - k, top),
-                at(left + radius, top),
-            )
-            .close();
+        path.line_to(at(right, bottom - bottom_right));
+        if bottom_right > 0.0 {
+            let k = bottom_right * ARC;
+            path.cubic_to(
+                at(right, bottom - bottom_right + k),
+                at(right - bottom_right + k, bottom),
+                at(right - bottom_right, bottom),
+            );
+        }
+        path.line_to(at(left + bottom_left, bottom));
+        if bottom_left > 0.0 {
+            let k = bottom_left * ARC;
+            path.cubic_to(
+                at(left + bottom_left - k, bottom),
+                at(left, bottom - bottom_left + k),
+                at(left, bottom - bottom_left),
+            );
+        }
+        // Square at the top left, the close is the run up the left edge.
+        if top_left > 0.0 {
+            let k = top_left * ARC;
+            path.line_to(at(left, top + top_left)).cubic_to(
+                at(left, top + top_left - k),
+                at(left + top_left - k, top),
+                at(left + top_left, top),
+            );
+        }
+        path.close();
         path
     }
 

@@ -55,7 +55,7 @@ impl Style {
                 offset_end, area, area_name)
             && unset_or_eq!(Option::is_none, self, other;
                 gradient, shadow, background_image, states, transition, layout_transition,
-                enter, exit, animation)
+                enter, exit, animation, radius_corners)
             && unset_or_eq!(Vec::is_empty, self, other;
                 columns, rows, auto_columns, auto_rows, areas)
     }
@@ -133,7 +133,7 @@ mod tests {
     use super::*;
     use crate::BackgroundImage;
     use crate::testing_rng::next_random;
-    use glassmere_scene::Image;
+    use glassmere_scene::{Corners, Image};
 
     /// Sets a field to a value other than its default.
     type Setter<'a> = Box<dyn Fn(&mut Style) + 'a>;
@@ -178,6 +178,7 @@ mod tests {
             basis = Length::Px(1.0),
             shrink = 1.0,
             radius = 1.0,
+            radius_corners = Some(Box::new(Corners::top(1.0))),
             align_items = Align::Center,
             justify_content = Justify::Center,
             align_content = Some(Justify::Start),

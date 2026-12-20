@@ -602,6 +602,7 @@ glassmere-core   field Style::opacity: f32
 glassmere-core   field Style::padding: f32
 glassmere-core   field Style::padding_sides: Option<Edges>
 glassmere-core   field Style::radius: f32
+glassmere-core   field Style::radius_corners: Option<Box<Corners>>
 glassmere-core   field Style::reverse: bool
 glassmere-core   field Style::row_gap: Option<f32>
 glassmere-core   field Style::rows: Vec<Track>
@@ -1345,6 +1346,7 @@ glassmere-core   fn Style::opacity(mut self, value: f32) -> Self
 glassmere-core   fn Style::padding(mut self, value: f32) -> Self
 glassmere-core   fn Style::padding_sides(mut self, value: Edges) -> Self
 glassmere-core   fn Style::radius(mut self, value: f32) -> Self
+glassmere-core   fn Style::radius_corners(mut self, value: Corners) -> Self
 glassmere-core   fn Style::resolve_text(&self, inherited: &ResolvedText) -> ResolvedText #[must_use]
 glassmere-core   fn Style::reverse(mut self, value: bool) -> Self
 glassmere-core   fn Style::row_gap(mut self, value: f32) -> Self
@@ -2704,6 +2706,7 @@ glassmere-core use Component = app::Component
 glassmere-core use Context = tree::Context
 glassmere-core use ContrastIssue = contrast::ContrastIssue
 glassmere-core use CoreError = error::CoreError
+glassmere-core use Corners = glassmere_scene::Corners
 glassmere-core use Cursor = style::Cursor
 glassmere-core use CustomWidget = widget::CustomWidget
 glassmere-core use Date = locale_format::Date
@@ -3095,8 +3098,13 @@ glassmere-widgets use TimeInput = time::TimeInput
 glassmere-scene   const Affine::IDENTITY: Self
 glassmere-scene   const Color::TRANSPARENT: Self
 glassmere-scene   const Color::WHITE: Self
+glassmere-scene   const Corners::ZERO: Self
 glassmere-scene   const Dash::MAX_COUNT: usize
 glassmere-scene   const fn Color::rgb(r: u8, g: u8, b: u8) -> Self #[must_use]
+glassmere-scene   const fn Corners::all(radius: f32) -> Self #[must_use]
+glassmere-scene   const fn Corners::bottom(radius: f32) -> Self #[must_use]
+glassmere-scene   const fn Corners::new(top_left: f32, top_right: f32, bottom_right: f32, bottom_left: f32) -> Self #[must_use]
+glassmere-scene   const fn Corners::top(radius: f32) -> Self #[must_use]
 glassmere-scene   const fn Size::new(width: f32, height: f32) -> Self #[must_use]
 glassmere-scene   const fn filter::Premultiply::new() -> Self #[cfg(feature = "std")] #[must_use]
 glassmere-scene   field Affine::a: f32
@@ -3111,6 +3119,10 @@ glassmere-scene   field Color::0: u8
 glassmere-scene   field Color::1: u8
 glassmere-scene   field Color::2: u8
 glassmere-scene   field Color::3: u8
+glassmere-scene   field Corners::bottom_left: f32
+glassmere-scene   field Corners::bottom_right: f32
+glassmere-scene   field Corners::top_left: f32
+glassmere-scene   field Corners::top_right: f32
 glassmere-scene   field Dash::lengths: Vec<f32>
 glassmere-scene   field Dash::offset: f32
 glassmere-scene   field Fill::brush: Brush
@@ -3175,6 +3187,8 @@ glassmere-scene   fn Color::contrast_ratio(self, other: Color) -> f32 #[must_use
 glassmere-scene   fn Color::hex(self) -> String #[must_use] #[doc(hidden)]
 glassmere-scene   fn Color::linear(self) -> [f32; 4] #[must_use]
 glassmere-scene   fn Color::relative_luminance(self) -> f32 #[must_use]
+glassmere-scene   fn Corners::limited(self, width: f32, height: f32) -> Self #[must_use]
+glassmere-scene   fn Corners::smallest(self) -> f32 #[must_use]
 glassmere-scene   fn Dash::new(lengths: impl Into<Vec<f32>>) -> Self
 glassmere-scene   fn Dash::pattern(&self) -> Option<Vec<f32>> #[must_use]
 glassmere-scene   fn Image::animated(frames: Vec<ImageFrame>, loops: Option<NonZeroU32>) -> Option<Self> #[must_use]
@@ -3201,6 +3215,7 @@ glassmere-scene   fn Path::move_to(&mut self, to: Point) -> &mut Self
 glassmere-scene   fn Path::new() -> Self #[must_use]
 glassmere-scene   fn Path::quad_to(&mut self, control: Point, to: Point) -> &mut Self
 glassmere-scene   fn Path::rounded_rect(rect: Rect, radius: f32) -> Self #[must_use]
+glassmere-scene   fn Path::rounded_rect_corners(rect: Rect, corners: Corners) -> Self #[must_use]
 glassmere-scene   fn Path::segments(&self) -> &[Segment] #[must_use]
 glassmere-scene   fn Path::translated(&self, offset: Point) -> Self #[must_use]
 glassmere-scene   fn Primitive::translated(&self, offset: Point) -> Self #[must_use]
@@ -3261,6 +3276,7 @@ glassmere-scene   variant Primitive::PushClip(Rect)
 glassmere-scene   variant Primitive::PushLayer { bounds: Rect, opacity: f32, transform: Affine }
 glassmere-scene   variant Primitive::Quad { rect: Rect, color: Color, radius: f32 }
 glassmere-scene   variant Primitive::RichText { rect: Rect, spans: Vec<TextSpan>, style: TextStyle, color: Color }
+glassmere-scene   variant Primitive::RoundedQuad { rect: Rect, color: Color, corners: Corners }
 glassmere-scene   variant Primitive::Shadow { rect: Rect, radius: f32, color: Color, blur: f32, spread: f32, offset: Point, inset: bool }
 glassmere-scene   variant Primitive::StyledText { rect: Rect, text: String, style: TextStyle, color: Color }
 glassmere-scene   variant Primitive::Text { rect: Rect, text: String, font_size: f32, color: Color }
@@ -3308,6 +3324,7 @@ glassmere-scene mod filter #[cfg(feature = "std")] #[doc(hidden)]
 glassmere-scene struct Affine #[derive(Clone, Copy, Debug, PartialEq)]
 glassmere-scene struct CaretStop #[derive(Clone, Copy, Debug, PartialEq)]
 glassmere-scene struct Color #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+glassmere-scene struct Corners #[derive(Clone, Copy, Debug, Default, PartialEq)]
 glassmere-scene struct Dash #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-scene struct Fill #[derive(Clone, Debug, PartialEq)]
 glassmere-scene struct GradientStop #[derive(Clone, Copy, Debug, PartialEq)]

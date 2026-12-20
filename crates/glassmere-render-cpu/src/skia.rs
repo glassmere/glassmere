@@ -1,42 +1,66 @@
 //! Scene geometry as tiny-skia takes it: paths, strokes, dashes and
 //! transforms. No pixels are touched here.
-use glassmere_scene::{Affine, Dash, Path, Point, Rect, Segment, Stroke};
+use glassmere_scene::{Affine, Corners, Dash, Path, Point, Rect, Segment, Stroke};
 use tiny_skia::{PathBuilder, Transform};
 
 /// A rectangle with corners of `radius`, in logical coordinates.
 pub(crate) fn rounded(rect: Rect, radius: f32) -> Option<tiny_skia::Path> {
+    rounded_corners(rect, Corners::all(radius))
+}
+
+/// A rectangle with its own radius at each corner, in logical coordinates,
+/// limited to what the rectangle holds.
+pub(crate) fn rounded_corners(rect: Rect, corners: Corners) -> Option<tiny_skia::Path> {
     let bounds = tiny_skia::Rect::from_xywh(rect.x, rect.y, rect.width, rect.height)?;
-    let radius = radius.clamp(0.0, rect.width.min(rect.height) / 2.0);
-    if radius <= 0.0 {
+    let corners = corners.limited(rect.width, rect.height);
+    if corners == Corners::ZERO {
         return Some(PathBuilder::from_rect(bounds));
     }
+    let Corners {
+        top_left,
+        top_right,
+        bottom_right,
+        bottom_left,
+    } = corners;
     // The cubic that stands in for a quarter circle.
-    let bend = radius * 0.447_715_2;
+    let bend = |radius: f32| radius * 0.447_715_2;
     let (left, top, right, bottom) = (rect.x, rect.y, rect.x + rect.width, rect.y + rect.height);
     let mut path = PathBuilder::new();
-    path.move_to(left + radius, top);
-    path.line_to(right - radius, top);
-    path.cubic_to(right - bend, top, right, top + bend, right, top + radius);
-    path.line_to(right, bottom - radius);
-    path.cubic_to(
-        right,
-        bottom - bend,
-        right - bend,
-        bottom,
-        right - radius,
-        bottom,
-    );
-    path.line_to(left + radius, bottom);
-    path.cubic_to(
-        left + bend,
-        bottom,
-        left,
-        bottom - bend,
-        left,
-        bottom - radius,
-    );
-    path.line_to(left, top + radius);
-    path.cubic_to(left, top + bend, left + bend, top, left + radius, top);
+    path.move_to(left + top_left, top);
+    path.line_to(right - top_right, top);
+    if top_right > 0.0 {
+        let bend = bend(top_right);
+        path.cubic_to(right - bend, top, right, top + bend, right, top + top_right);
+    }
+    path.line_to(right, bottom - bottom_right);
+    if bottom_right > 0.0 {
+        let bend = bend(bottom_right);
+        path.cubic_to(
+            right,
+            bottom - bend,
+            right - bend,
+            bottom,
+            right - bottom_right,
+            bottom,
+        );
+    }
+    path.line_to(left + bottom_left, bottom);
+    if bottom_left > 0.0 {
+        let bend = bend(bottom_left);
+        path.cubic_to(
+            left + bend,
+            bottom,
+            left,
+            bottom - bend,
+            left,
+            bottom - bottom_left,
+        );
+    }
+    if top_left > 0.0 {
+        path.line_to(left, top + top_left);
+        let bend = bend(top_left);
+        path.cubic_to(left, top + bend, left + bend, top, left + top_left, top);
+    }
     path.close();
     path.finish()
 }

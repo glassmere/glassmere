@@ -34,7 +34,7 @@ These are the ones to set on purpose, or the first screen looks off.
 | `padding` | `padding` (one value), `padding_sides(Edges)` on containers |
 | `margin` | `margin`, `margin_edges(Edges::new(top, right, bottom, left))` |
 | `border` | `border(width)`, `border_color(color)` |
-| `border-radius` | `radius` |
+| `border-radius` | `radius`, or `radius_corners` for a radius at each corner |
 | `accent-color` | `accent_color(color)`: check box, radio button, switch, slider, progress bar, spinner and the bar of a selected row; not inherited |
 | `position: absolute; left; top` | `offset(x, y)`: the node leaves the flow and sits at that place in its parent |
 | `z-index` | `Style::z_index`, among siblings; later siblings are on top at the same value |

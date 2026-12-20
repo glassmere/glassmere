@@ -3,7 +3,7 @@
 //! payload on release. Also what a host calls to hand a drag to the
 //! operating system or carry it between windows.
 
-use super::paint::stroke_inside;
+use super::paint::stroke_corners;
 use super::*;
 use crate::{DragPayload, DropKind, drag::DragState};
 use alloc::boxed::Box;
@@ -36,12 +36,12 @@ impl Context {
         &self,
         id: NodeId,
         bounds: Rect,
-        radius: f32,
+        radius: Corners,
         scene: &mut Scene,
     ) {
         if self.drop_marked(id) {
             let accent = self.config.theme.accent;
-            stroke_inside(bounds, radius, DROP_OUTLINE, accent, 0.0, scene);
+            stroke_corners(bounds, radius, DROP_OUTLINE, accent, 0.0, scene);
         }
     }
 

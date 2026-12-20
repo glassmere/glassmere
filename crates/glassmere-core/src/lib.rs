@@ -65,7 +65,7 @@ pub use collection::{
     TreeItem, TreeModel, VirtualListOptions, text_matches,
 };
 pub use command::{Command, Shortcut, ShortcutKey};
-pub use glassmere_scene::GradientStop;
+pub use glassmere_scene::{Corners, GradientStop};
 mod events;
 pub use app::{App, AppDriver, Component, Effects, Pacing};
 pub use contrast::{ContrastIssue, MIN_NON_TEXT_CONTRAST, MIN_TEXT_CONTRAST};

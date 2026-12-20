@@ -19,10 +19,10 @@ impl Context {
             .background
             .or(self.default_background(node, hovered, pressed));
         let mut foreground = node.resolved.foreground;
-        let mut radius = node.style.radius;
+        let mut radius = node.style.corners();
         // A drop-down list or menu is rounded unless its style says.
-        if node.kind == Kind::Popup && radius == 0.0 {
-            radius = 6.0;
+        if node.kind == Kind::Popup && radius == Corners::ZERO {
+            radius = Corners::all(6.0);
         }
         let mut opacity = node.style.opacity;
         let mut transform = node.style.transform;
@@ -80,7 +80,7 @@ impl Context {
                     foreground = color;
                 }
                 if let Some(value) = paint.radius {
-                    radius = value;
+                    radius = Corners::all(value);
                 }
                 if let Some(value) = paint.opacity {
                     opacity = value;

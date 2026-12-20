@@ -371,6 +371,16 @@ impl CpuRenderer {
                     self.quad(surface, visible, *rect, *color, *radius);
                 }
             }
+            Primitive::RoundedQuad {
+                rect,
+                color,
+                corners,
+            } => {
+                let visible = surface.pixels(clip.intersect(*rect));
+                if visible[2] > 0 && visible[3] > 0 && color.3 > 0 {
+                    self.rounded_quad(surface, visible, *rect, *color, *corners);
+                }
+            }
             Primitive::Image {
                 rect,
                 image,
