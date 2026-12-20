@@ -396,10 +396,12 @@ impl WidgetKind for SliderWidget {
                 width: size * 2.0,
                 height: size * 2.0,
             },
-            color: if enabled {
-                theme.thumb
-            } else {
+            color: if !enabled {
                 theme.text_muted
+            } else if theme.thumb == theme.accent {
+                cx.accent()
+            } else {
+                theme.thumb
             },
             radius: size,
         });

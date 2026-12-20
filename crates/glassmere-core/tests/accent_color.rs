@@ -520,3 +520,30 @@ fn a_list_that_hides_its_bar_does_not_hide_the_ticks_in_its_rows() {
         "one fill in each row"
     );
 }
+
+#[test]
+fn a_thumb_that_is_the_themes_accent_takes_the_accent_color() {
+    // The thumb of the light theme is its accent; the dark theme's is white.
+    for (theme, follows) in [(Theme::light(), true), (Theme::dark(), false)] {
+        let name = theme.name.clone();
+        let context = drawn(theme.clone(), |ui| {
+            let style = Style {
+                accent_color: Some(BRIGHT),
+                width: Length::Px(280.0),
+                height: Length::Px(64.0),
+                padding: glassmere_core::kernel::SLIDER_INSET,
+                ..Style::button()
+            };
+            ui.slider_with(
+                Slider::new("Volume").style(style),
+                50.0,
+                0.0..=100.0,
+                1.0,
+                |_| (),
+            );
+        });
+        let (thumb, filled) = if follows { (0, 2) } else { (1, 1) };
+        assert_eq!(quads(&context, theme.thumb).len(), thumb, "{name}");
+        assert_eq!(quads(&context, BRIGHT).len(), filled, "{name}");
+    }
+}
