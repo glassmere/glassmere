@@ -136,8 +136,9 @@ impl WidgetKind for SwitchWidget {
             width,
             height,
         };
-        // On the accent the knob takes the window's colour, as the tick of a
-        // checkbox does: `thumb` may be the accent itself.
+        // On the accent the knob takes the colour the tick of a checkbox
+        // does, the window's unless that is lost on it: `thumb` may be the
+        // accent itself.
         let theme = cx.theme();
         let (off, on, thumb, thumb_on) = if cx.enabled() {
             // Off, a knob in the accent reads as on, so where `thumb` is the
@@ -147,7 +148,7 @@ impl WidgetKind for SwitchWidget {
             } else {
                 theme.thumb
             };
-            (theme.track, theme.accent, thumb, theme.window)
+            (theme.track, cx.accent(), thumb, cx.on_accent())
         } else {
             (
                 theme.control_disabled,

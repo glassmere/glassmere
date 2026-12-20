@@ -544,6 +544,7 @@ glassmere-core   field StateStyles::disabled: Paint
 glassmere-core   field StateStyles::focused: Paint
 glassmere-core   field StateStyles::hover: Paint
 glassmere-core   field StateStyles::pressed: Paint
+glassmere-core   field Style::accent_color: Option<Color>
 glassmere-core   field Style::align_content: Option<Justify>
 glassmere-core   field Style::align_items: Align
 glassmere-core   field Style::align_self: Option<Align>
@@ -1261,6 +1262,7 @@ glassmere-core   fn Store::memo<T>(&self, name: impl Into<String>, compute: impl
 glassmere-core   fn Store::new() -> Self #[must_use]
 glassmere-core   fn Store::signal<T>(&self, name: impl Into<String>, value: T) -> Signal<T>
 glassmere-core   fn Store::version(&self) -> u64 #[must_use]
+glassmere-core   fn Style::accent_color(mut self, value: Color) -> Self
 glassmere-core   fn Style::align_content(mut self, value: Justify) -> Self
 glassmere-core   fn Style::align_items(mut self, value: Align) -> Self
 glassmere-core   fn Style::align_self(mut self, value: Align) -> Self
@@ -1619,6 +1621,7 @@ glassmere-core   fn kernel::NodeRef::radius(&self) -> f32 #[must_use] [impl<'a> 
 glassmere-core   fn kernel::NodeRef::rtl(&self) -> bool #[must_use] [impl<'a> NodeRef<'a>]
 glassmere-core   fn kernel::NodeRef::state<T: 'static>(&self) -> Option<&'a T> #[must_use] [impl<'a> NodeRef<'a>]
 glassmere-core   fn kernel::NodeRef::widget<T: 'static>(&self) -> Option<&'a T> #[must_use] [impl<'a> NodeRef<'a>]
+glassmere-core   fn kernel::PaintCx::accent(&self) -> Color #[must_use] [impl<'a> PaintCx<'a>]
 glassmere-core   fn kernel::PaintCx::bounds(&self) -> Rect #[must_use] [impl<'a> PaintCx<'a>]
 glassmere-core   fn kernel::PaintCx::busy_color(&self) -> Color #[must_use] [impl<'a> PaintCx<'a>]
 glassmere-core   fn kernel::PaintCx::busy_phase(&self, period: Duration) -> f32 #[must_use] [impl<'a> PaintCx<'a>]
@@ -1630,6 +1633,7 @@ glassmere-core   fn kernel::PaintCx::foreground(&self) -> Color #[must_use] [imp
 glassmere-core   fn kernel::PaintCx::high_contrast(&self) -> bool #[must_use] [impl<'a> PaintCx<'a>]
 glassmere-core   fn kernel::PaintCx::hovered(&self) -> bool #[must_use] [impl<'a> PaintCx<'a>]
 glassmere-core   fn kernel::PaintCx::knob(&self) -> f32 #[must_use] [impl<'a> PaintCx<'a>]
+glassmere-core   fn kernel::PaintCx::on_accent(&self) -> Color #[must_use] [impl<'a> PaintCx<'a>]
 glassmere-core   fn kernel::PaintCx::radius(&self) -> f32 #[must_use] [impl<'a> PaintCx<'a>]
 glassmere-core   fn kernel::PaintCx::reduced_motion(&self) -> bool #[must_use] [impl<'a> PaintCx<'a>]
 glassmere-core   fn kernel::PaintCx::rtl(&self) -> bool #[must_use] [impl<'a> PaintCx<'a>]

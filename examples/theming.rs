@@ -3,9 +3,9 @@
 //! Run it with `cargo run -p glassmere-examples --example theming`.
 use glassmere::UiWidgets;
 use glassmere::{
-    Align, App, AppOptions, Button, Color, ColorPicker, Effects, FocusRing, Font, FontFamily,
-    Gradient, Label, Length, Paint, Shadow, Size, Style, TextInput, TextWrap, Theme, Ui, run,
-    zoom_step,
+    Align, App, AppOptions, Button, Checkbox, Color, ColorPicker, Effects, FocusRing, Font,
+    FontFamily, Gradient, Label, Length, Paint, Shadow, Size, Style, Switch, TextInput, TextWrap,
+    Theme, Transition, Ui, run, zoom_step,
 };
 use std::path::PathBuf;
 
@@ -270,10 +270,27 @@ impl Theming {
             });
             ui.checkbox("Notifications", self.notify, Msg::Notify);
             ui.slider("Volume", self.volume, 0.0..=100.0, 5.0, Msg::Volume);
+            // `accent_color` replaces the theme's accent for one widget, as CSS's
+            // `accent-color` does. A builder's `style` replaces the widget's own,
+            // so these start from the toggle's, and the tick and the knob are
+            // drawn in whichever colour shows on the amber.
+            let amber = Style::toggle().accent_color(Color::rgb(245, 158, 11));
+            ui.row(Style::default().gap(12.0).wrap_items(true), |ui| {
+                ui.checkbox_with(
+                    Checkbox::new("Amber check box").style(amber.clone()),
+                    self.notify,
+                    Msg::Notify,
+                );
+                ui.switch(
+                    Switch::new("Amber switch").style(amber.transition(Transition::new(120))),
+                    self.notify,
+                    Msg::Notify,
+                );
+            });
             ui.label(
                 Label::new(
                     "Built-in controls paint from theme tokens: control, hover, pressed, focus, \
-                         accent, track and selection.",
+                         accent, track and selection; `accent_color` sets the accent of one widget.",
                 )
                 .style(Style {
                     wrap: TextWrap::Word,
@@ -527,6 +544,47 @@ mod tests {
             assert_eq!(ink_of(&harness, label), "#2563eb", "{label}");
         }
         assert!(harness.query_label(before).is_none());
+    }
+
+    #[test]
+    fn the_amber_toggles_are_filled_in_amber_and_their_marks_show_on_it() {
+        use glassmere::Primitive;
+        let amber = Color::rgb(245, 158, 11);
+        for (button, theme) in [
+            ("Dark theme", Theme::dark()),
+            ("Light theme", Theme::light()),
+        ] {
+            let mut harness = theming();
+            let button = harness.by_label(button);
+            harness.click(button);
+            assert_eq!(harness.context().theme().name, theme.name);
+            // They are far down the page.
+            let toggle = harness.by_label("Amber check box");
+            harness.focus(toggle);
+            // The box of the check box and the track of the switch.
+            let scene = harness.context().scene();
+            let fills = scene
+                .primitives
+                .iter()
+                .filter(|primitive| matches!(primitive, Primitive::Quad { color, .. } if *color == amber))
+                .count();
+            assert_eq!(fills, 2, "{}", theme.name);
+            // On it, the window's colour or the text's, whichever is seen.
+            let mark = if theme.window.contrast_ratio(amber) >= 3.0 {
+                theme.window
+            } else {
+                theme.text
+            };
+            assert!(mark.contrast_ratio(amber) >= 3.0, "{}", theme.name);
+            assert!(
+                scene.primitives.iter().any(|primitive| matches!(
+                    primitive,
+                    Primitive::Path { stroke: Some(stroke), .. } if stroke.color == mark
+                )),
+                "{}",
+                theme.name
+            );
+        }
     }
 
     #[test]

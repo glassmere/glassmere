@@ -47,6 +47,8 @@ pub struct Theme {
     /// spinner, and the text of a link. It also marks what is selected: the
     /// bar by the start edge of a selected row of a list, tree or grid and the
     /// underline of the selected tab of the default tab style.
+    /// [`Style::accent_color`](crate::Style::accent_color) replaces it for one
+    /// widget.
     pub accent: Color,
     /// The focus ring.
     pub focus: Color,
