@@ -485,7 +485,13 @@ pub trait UiWidgets<'a, M> {
     /// # });
     /// ```
     #[track_caller]
-    fn key_cap(&mut self, cap: impl Into<KeyCap>);
+    fn key_cap(&mut self, cap: impl Into<KeyCap>)
+    where
+        Self: core::borrow::BorrowMut<Ui<'a, M>>,
+        M: 'static,
+    {
+        key_cap::key_cap(core::borrow::BorrowMut::<Ui<'a, M>>::borrow_mut(self), cap);
+    }
 
     /// An on/off switch showing `on`: a click, Space or Enter sends
     /// `on_toggle(!on)`. The label is written beside it and names it.
@@ -685,11 +691,6 @@ impl<'a, M: 'static> UiWidgets<'a, M> for Ui<'a, M> {
         on_change: impl Fn(f64) -> M + 'static,
     ) -> Response<'a> {
         slider::slider_with(self, slider, value, range, step, on_change)
-    }
-
-    #[track_caller]
-    fn key_cap(&mut self, cap: impl Into<KeyCap>) {
-        key_cap::key_cap(self, cap);
     }
 
     #[track_caller]
