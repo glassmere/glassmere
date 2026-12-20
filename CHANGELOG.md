@@ -4,7 +4,16 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a breaking change raises the minor version; see [API stability](docs/api-stability.md).
 
-## [Unreleased]
+## [0.2.1] - 2026-12-20
+
+The API only grows in this release. These changes in behaviour need no edit to compile, but an application or its tests may notice them; the entries are under Changed:
+
+- A time, date or colour hex field sends `on_change` on Enter, when it loses focus or on a pick, not for every prefix typed.
+- Text that does not fit ends in an ellipsis unless its style says `TextOverflow::Clip`, which was the default.
+- A check box, radio button or switch is 4 px wider, and text in a control taller than its line is centred.
+- On Unix, SIGINT, SIGTERM and SIGHUP run `App::exiting` and end with status 0.
+- Accessible names no longer have the shortcut in them.
+- The tree, layout and accessibility snapshots of `glassmere-testing` have no `$space` line for a tree row, and a command palette row is at `item-N/pick`.
 
 ### Added
 
@@ -23,12 +32,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The `dialogs` example has a command palette.
 - `Harness::press_with` presses a key with modifiers, and `Harness::press_shortcut` presses a `Shortcut`, which can be a character such as Ctrl+S.
 - `NodeSnapshot::labelled_by` is the label a form field shows for its control.
+- `MenuButton` with `Ui::menu_with` and `Ui::command_menu_with` gives the button of a menu a style and its popup a width; `Ui::menu` and `Ui::command_menu` keep the 220 px button.
+- `GestureBuilder::mouse_pans` lets the mouse pan a gesture area: a drag with the primary button, and the wheel (Shift for sideways).
+- `Image::smooth(false)` draws an enlarged image as sharp blocks, the same on the CPU, wgpu and embedded renderers.
+- `NodeSnapshot::shortcut` is the shortcut written beside a menu item, a command palette row or a command button.
+- `Effects::request_focus` takes the key of a container: the focus goes to the text of an editor, else to the first widget inside that Tab reaches.
+- `tools/linux-check` has scripts that check the examples on a Linux machine with a real GPU.
 
 ### Changed
 
 - `examples/ide.rs` has a Find, Replace and theme command with a shortcut in its toolbar, and shows the shortcuts in key caps: its accessibility snapshot and its toolbar look differ.
 - A program made from the template has a release profile that makes it much smaller: a minimal Windows program is 10.0 MB instead of 15.0 MB, and a Linux one 12.9 MB instead of 27.0 MB ([performance](docs/performance.md#footprint)). The link takes longer. An existing program gets it by copying `[profile.release]` and `[profile.release.package]` from `templates/app/Cargo.toml`.
-- `TextOverflow::default()` is `Ellipsis`, the text overflow `Style::default()` already has; it was `Clip`.
+- `TextOverflow::default()` is `Ellipsis`, as in `Style::default()`; it was `Clip`.
 
 - A time or date field (`time_input`, `date_input`) sends `on_change` when you press Enter, leave the field or pick from its list, no longer for every prefix you type. Typing `25:99` used to commit 2:00, and `2026-02-30` a day in February; now text that is not a valid time or date sends nothing and reverts. A valid one is rewritten in the locale's form.
 - The check box, radio button and switch have 6 px of padding instead of 4, so the focus ring leaves room between itself and the label. A toggle is 4 px wider.
@@ -55,6 +70,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A row `tree_view` builds stands in from the left by the margin of its label, or of the row that holds its picture, where it had a spacer before it: a node less to make, lay out and remove for each row, with the same scene, hit testing and bounds. A tree scrolling ten rows a frame takes 15% fewer instructions and about 96 µs instead of 117. A row read from right to left and a row of `tree_view_with` keep the spacer. The row's `$space` node is gone from `Context::snapshots` and from the tree, layout and accessibility snapshots of `glassmere-testing`, which have a line less for each such row; the paths of the other nodes are as they were.
 - The rows of a command palette are a list that declares only the rows in view: each is 40 px high with no gap and square corners, the highlighted one is filled with the theme's selection colour, and a window under 670 px high shows fewer than twelve. A row is at `item-N/pick`, not `matchN`, in a node path.
 - A button, combo box, menu button, tab or single-line text field taller than its line puts the line in the middle, with a field's caret, selection and IME rectangle; it stayed at the top. `Style::align_content` `Start` or `End` still places it at the top or bottom, and a label, link or text area stays at the top. A 44 px field with 10 px padding drops its text 0.8 px (0 or 1 device pixels), which a test that reads a control's text rectangle sees.
+- The hex field of `color_picker` and of a property grid's colour row sends a colour when you press Enter or leave the field, no longer for every prefix you type: typing `#ff00zz` used to commit yellow. A colour is rewritten in full (`#08f` as `#0088ff`), and text that is not one sends nothing and reverts.
+- A `date_input` or `time_input` whose text is refused on Enter keeps it while it has the focus, outlined in the error colour and described as an error, and reverts when you leave.
+- On Unix an application ends cleanly on SIGINT, SIGTERM and SIGHUP: `App::exiting` runs, the windows and the tray icon go, and the exit status is 0 instead of 130, 143 or 129. `close_requested` is not asked, and a second signal ends the process at once. This adds the dependency `signal-hook` on Unix.
+- A style without a `text_overflow` ends text that does not fit in an ellipsis, and one line of text is held to its container, where it ran past it or was cut inside a letter. `TextOverflow::Clip` cuts it as before.
+- A menu opened with the pointer starts with no row highlighted; one opened with the keyboard highlights its first row.
+- Rows of a list, tree or grid have a hover colour, and sliders, splitters and dividers look different when hovered and when pressed. The wheel steps a focused slider under the pointer.
+- Page Up, Page Down, Home and End move the focus in a focus scope with `arrows`, where they scrolled the view away from the focused row.
+- The accessible name of a menu item, palette row or command button is its text without the shortcut, and the popup of a combo box or menu is named by the control that opens it. A test that finds one by a name with the shortcut in it needs the text alone.
+- `tree_view` starts the name of a file where a folder's mark starts, not after a blank one.
+- The items of `Ui::status_bar` wrap onto a second line in a narrow window.
 
 ### Fixed
 
@@ -96,6 +121,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The query field of `Ui::command_palette` is as wide as the rows below it, not 280 px, and narrows with a window under 560 px.
 - `Ui::command_palette`: Up and Down move a highlight over the commands that can be picked while the query field keeps the keyboard, Enter picks the highlighted one, and the list scrolls through every match. It showed the first twelve, Enter picked the first, and the arrows did nothing.
 - A list, tree or data grid that starts with a selected row shows it in the first frame, and the first scroll after that is no longer undone.
+- An SVG nested over 32 elements deep is an `ImageError::TooLarge` error; 100,000 nested elements overflowed the stack and aborted the process.
+- `TextDocument::is_modified` is false again when undo returns to the saved text.
+- A dialog is never wider than its window, and a split view whose minimum sizes do not fit lowers them in proportion instead of pushing the second pane out.
+- A window destroyed from outside on X11 (`xdotool windowclose`) closes instead of panicking.
+- A tray icon on Linux has a title: the window's, or the tooltip.
+- On Wayland a window whose frame is turned off, as with a custom title bar, keeps the size it asked for; KWin made it 36 px taller.
+- The GPU renderer anti-aliases a path whose edges cross, such as a star drawn as one outline, and two lines that cross in one stroked path.
+- The CPU renderer no longer repaints the window when it wakes and the scene did not change: the idle `embedded` example used 54% of a core on Linux and uses 2%.
+- The caption buttons of a custom title bar are drawn as paths; on Linux they were characters of a font that was not there.
+- Docking: the drop indicators show above floating panels, a click on a divider no longer moves it, and the panel menu is as wide as its labels.
+- Data grid: a header that does not sort no longer looks disabled, and resetting the columns brings back the application's frozen columns. A click on the stepper of a number field keeps the focus in the field, and a scroll thumb is at least 32 px long.
+- A drop target is outlined along its rounded corners, and the source of a drag is dimmed while it is dragged.
+- The focus ring of a scroll area goes around it, not over its content, and the owner of a native modal window drops its hover when the modal opens.
+- A disabled text field, text area or number field is reported read-only to assistive technology.
+- The find bar says "1 result", not "1 results", in English and German.
+- The inspector's tabs scroll when they do not fit, and a long diagnostic title ends in an ellipsis.
+- Examples: their pages scroll and wrap in a small window.
 
 ## [0.2.0] - 2026-12-11
 
@@ -703,7 +745,8 @@ First release. What does not work yet is listed in [docs/limitations.md](docs/li
 - `AppOptions::gpu` and `Primitive::Custom` hand a rectangle to an application's own wgpu drawing.
 - `Primitive::Path`: filled and stroked shapes of lines and curves, tessellated by lyon on the GPU and rasterized by tiny-skia on the CPU.
 
-[Unreleased]: https://github.com/glassmere/glassmere/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/glassmere/glassmere/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/glassmere/glassmere/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/glassmere/glassmere/compare/v0.1.9...v0.2.0
 [0.1.9]: https://github.com/glassmere/glassmere/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/glassmere/glassmere/compare/v0.1.7...v0.1.8
