@@ -1,0 +1,15 @@
+[package]
+name = "glassmere-perf-minimal"
+description = "The minimal application the desktop performance measurements start."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+license.workspace = true
+
+[dependencies]
+# The default features, as an application made from templates/app has them.
+glassmere = { path = "../../crates/glassmere" }
+
+[lints]
+workspace = true

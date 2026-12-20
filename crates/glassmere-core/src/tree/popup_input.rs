@@ -29,6 +29,11 @@ impl Context {
             .chain(self.overlays.popup)
     }
 
+    /// Whether a menu or a list is open anywhere.
+    pub(crate) fn any_popup(&self) -> bool {
+        self.overlays.popup.is_some()
+    }
+
     /// The open popup `owner` owns, at whatever depth.
     pub(crate) fn popup_of(&self, owner: NodeId) -> Option<PopupState> {
         self.popup_levels().find(|popup| popup.owner == owner)
@@ -165,13 +170,13 @@ impl Context {
         let Some(popup) = self.overlays.popup_parents.drain(..).next().or(innermost) else {
             return false;
         };
-        if self.nodes.get(&popup.owner).is_some_and(Node::focusable) {
-            self.focus_control(popup.owner);
-        } else if let Some(previous) = popup
-            .return_focus
-            .filter(|id| self.nodes.get(id).is_some_and(Node::focusable))
-        {
-            self.focus_control(previous);
+        let focusable = |id: &NodeId| self.nodes.get(id).is_some_and(Node::focusable);
+        let previous = popup.return_focus.filter(focusable);
+        // The panel menu of a tab strip is the strip's button, but it is the
+        // tab that asked for it that gets focus back.
+        let asked = previous.filter(|id| self.strip_menu(*id) == Some(popup.owner));
+        if let Some(target) = asked.or(Some(popup.owner).filter(focusable)).or(previous) {
+            self.focus_control(target);
         }
         true
     }
@@ -188,8 +193,8 @@ impl Context {
         // A calendar has no rows to highlight: its own cursor is the one.
         let calendar = node.free_popup();
         let selected = match &node.control {
-            Control::Combo { selected, .. } => *selected,
-            _ => 0,
+            Control::Combo { selected, .. } => Some(*selected),
+            _ => None,
         };
         let highlighted = if calendar {
             0
@@ -197,12 +202,16 @@ impl Context {
             let Some(items) = self.popup_items(owner) else {
                 return false;
             };
-            if items.get(selected).is_some_and(|item| item.enabled) {
-                selected
-            } else if let Some(index) = items.iter().position(|item| item.enabled) {
-                index
-            } else {
+            let Some(first) = items.iter().position(|item| item.enabled) else {
                 return false;
+            };
+            // A combo shows its value however it opened. A menu the pointer
+            // opened starts with no row lit: the pointer lights the one it
+            // goes to, and the first arrow key the first row.
+            match selected {
+                Some(selected) if items.get(selected).is_some_and(|item| item.enabled) => selected,
+                _ if self.focus.keyboard_modality => first,
+                _ => usize::MAX,
             }
         };
         // A row of an open menu opens its own beside it, and that menu stays.
@@ -235,6 +244,9 @@ impl Context {
             anchor,
             return_focus,
         });
+        // The menu is what is looked at now: no help comes up over it, and
+        // none already up takes the Escape that is meant for the menu.
+        self.blur_tooltip();
         if self.nodes[&owner].focusable() {
             self.focus_control(owner);
         } else {

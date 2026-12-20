@@ -26,6 +26,13 @@ sed -i \
   -e "s#^glassmere = \".*\"#glassmere = { path = \"$root/crates/glassmere\" }#" \
   -e "s#^glassmere-testing = \".*\"#glassmere-testing = { path = \"$root/crates/glassmere-testing\" }#" \
   Cargo.toml
+# Without both path dependencies the build would use crates.io, not this checkout.
+for crate in glassmere glassmere-testing; do
+  grep -q "^$crate = { path = \"$root/crates/$crate\" }" Cargo.toml || {
+    echo "templates/app does not depend on $crate by a line this script rewrites" >&2
+    exit 1
+  }
+done
 printf '\n[workspace]\n' >> Cargo.toml
 # Same dependency versions as the workspace, so that this builds what CI already built.
 cp "$root/Cargo.lock" Cargo.lock

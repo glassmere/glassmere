@@ -147,7 +147,7 @@ mod markup {
 data { count: 3 }
 
 column { padding: 24; gap: 12
-    label \"Clicked {count} times\"
+    label \"Clicks: {count}\"
     row { gap: 8
         button \"Decrease\" { on-click: decrease; enabled: count > 0 }
         button \"Increase\" { on-click: increase }

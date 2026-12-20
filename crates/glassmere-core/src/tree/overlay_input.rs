@@ -288,6 +288,8 @@ impl Context {
         } else if self.focus.noted != before
             // Escape leaves what it dismissed, and focus goes back to where it was.
             && matches!(event, Event::KeyDown { key, .. } if *key != Key::Escape)
+            // A menu the key opened has focus on its owner, and says nothing of it.
+            && self.overlays.popup.is_none()
         {
             self.focus.since = self.focus.noted.map(|id| (id, self.now));
         }

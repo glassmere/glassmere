@@ -132,9 +132,9 @@ pub struct NumberOptions {
     /// committed values snap to (counted from `min`, or from zero without
     /// one). Zero or less disables snapping.
     pub step: f64,
-    /// Digits after the decimal point. `None` shows the fewest that write
-    /// `step` exactly, at most nine: a step that needs more, or is below 1e-9,
-    /// gets nine, and a step of zero gets none.
+    /// Digits after the decimal point, at most a hundred are shown. `None`
+    /// shows the fewest that write `step` exactly, at most nine: a step that
+    /// needs more, or is below 1e-9, gets nine, and a step of zero gets none.
     pub decimals: Option<usize>,
     /// Shown after the number, such as `" px"`; typing it is optional.
     pub suffix: String,
@@ -183,7 +183,8 @@ impl NumberOptions {
     }
 
     /// Sets the number of digits shown after the decimal separator, instead of
-    /// the fewest that write the step exactly (at most nine).
+    /// the fewest that write the step exactly (at most nine). At most a
+    /// hundred are shown.
     pub fn decimals(mut self, decimals: usize) -> Self {
         self.decimals = Some(decimals);
         self
@@ -222,20 +223,25 @@ impl NumberOptions {
     }
 
     fn places(&self) -> usize {
-        self.decimals.unwrap_or_else(|| {
-            // The fewest digits that write the step exactly, up to nine. A
-            // step that rounds to nothing at some count of digits is not
-            // written by it: only a step of zero gets none.
-            if self.step == 0.0 {
-                return 0;
-            }
-            (0..9)
-                .find(|places| {
-                    let scaled = self.step.abs() * 10f64.powi(*places);
-                    scaled.round() >= 1.0 && (scaled - scaled.round()).abs() < 1e-9
-                })
-                .unwrap_or(9) as usize
-        })
+        // `format!` panics past 65535 digits, and markup reads `1 / 0` as
+        // `usize::MAX`; a number has no use for a hundred.
+        const MOST: usize = 100;
+        self.decimals
+            .unwrap_or_else(|| {
+                // The fewest digits that write the step exactly, up to nine. A
+                // step that rounds to nothing at some count of digits is not
+                // written by it: only a step of zero gets none.
+                if self.step == 0.0 {
+                    return 0;
+                }
+                (0..9)
+                    .find(|places| {
+                        let scaled = self.step.abs() * 10f64.powi(*places);
+                        scaled.round() >= 1.0 && (scaled - scaled.round()).abs() < 1e-9
+                    })
+                    .unwrap_or(9) as usize
+            })
+            .min(MOST)
     }
 
     /// Clamps to the range, snaps to the step and drops floating-point dust:
@@ -374,6 +380,10 @@ pub enum Control {
         /// Number fields: the text is what the user is typing, not a value
         /// the field formatted. Only such text is ever parsed back.
         draft: bool,
+        /// The typed text is held until Enter or leaving the field, then sent
+        /// to the handler to be read as a value, as a number field's is. A
+        /// pick from the suggestions still sends at once.
+        commit: bool,
         password: bool,
     },
     /// A row of a menu that opens a menu of its own beside it. It is an
@@ -557,6 +567,14 @@ pub enum Control {
         checked: Option<bool>,
         /// The room the icon takes before the text.
         lead: f32,
+        /// The button holds the children its declaration gave it, not text
+        /// of its own: see `Control::holds_content`.
+        content: bool,
+    },
+    /// A button that holds children, with no command: `label` is its
+    /// accessible name, and nothing of it is drawn as text.
+    Content {
+        label: String,
     },
     DragSource {
         label: String,
@@ -566,9 +584,23 @@ pub enum Control {
         label: String,
         accepts: crate::DropKind,
     },
+    /// A gesture area whose declaration asked for the mouse to pan it.
+    GestureArea {
+        mouse_pans: bool,
+    },
 }
 
 impl Control {
+    /// Whether this is a button whose declaration gave it children to draw,
+    /// not text: they are laid out in a row, painted in the button's colours
+    /// and reported to assistive technology as nothing but the button.
+    pub(crate) fn holds_content(&self) -> bool {
+        matches!(
+            self,
+            Self::Content { .. } | Self::Command { content: true, .. }
+        )
+    }
+
     /// The room at the start of a menu row or a tab for an icon or a check
     /// mark, which the text comes after.
     pub(crate) fn lead(&self) -> f32 {
@@ -624,6 +656,11 @@ pub enum ControlUpdate {
     Choice(usize),
     /// A day picked in a calendar.
     Date(crate::Date),
+    /// The days picked in a range calendar, once both ends are.
+    Range(crate::DateRange),
+    /// The month a calendar with a month of the application's turned to: the
+    /// first day of it.
+    Month(crate::Date),
     /// A pick inside a submenu: the index at each level, from the menu's own
     /// items down to the item picked.
     Path(Vec<usize>),

@@ -3,10 +3,96 @@
 
 use crate::{
     RenderStats, Renderer, TextSystem, image,
-    vertex::{GradientVertex, PathVertex, ShadowVertex, Vertex},
+    vertex::{GradientVertex, PathVertex, RoundedVertex, ShadowVertex, Vertex},
 };
 use glyphon::{Cache, SwashCache, TextAtlas, Viewport};
 use std::collections::HashMap;
+
+/// The compiled pipelines of a `Renderer` for targets of one format, which are
+/// most of the time `Renderer::new` takes. Unlike a `Renderer` they are
+/// `Send`: a host that has a window to keep painting compiles them on another
+/// thread and hands them to `Renderer::with_pipelines`.
+pub struct Pipelines {
+    format: wgpu::TextureFormat,
+    quad: wgpu::RenderPipeline,
+    rounded: wgpu::RenderPipeline,
+    clear: wgpu::RenderPipeline,
+    layer: wgpu::RenderPipeline,
+    image: wgpu::RenderPipeline,
+    gradient: wgpu::RenderPipeline,
+    shadow: wgpu::RenderPipeline,
+    path: wgpu::RenderPipeline,
+}
+
+impl Pipelines {
+    /// Compiles the pipelines on `device` for targets of `format`.
+    #[must_use]
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+        let pipeline =
+            |label, source: &str, blend, stride: usize, attributes: &[wgpu::VertexAttribute]| {
+                build_pipeline(device, format, label, source, blend, stride, attributes)
+            };
+        let quad_attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Float32x4, 4 => Float32];
+        let quad_stride = std::mem::size_of::<Vertex>();
+        Self {
+            format,
+            clear: clear_pipeline(device, format, quad_stride, &quad_attributes),
+            // Image textures hold premultiplied colour, like layers.
+            image: pipeline(
+                "glassmere images",
+                include_str!("../image.wgsl"),
+                wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
+                std::mem::size_of::<image::ImageVertex>(),
+                &image::ImageVertex::ATTRIBUTES,
+            ),
+            // Gradients and shadows leave straight alpha, as quads do.
+            gradient: pipeline(
+                "glassmere gradients",
+                include_str!("../gradient.wgsl"),
+                wgpu::BlendState::ALPHA_BLENDING,
+                std::mem::size_of::<GradientVertex>(),
+                &GradientVertex::ATTRIBUTES,
+            ),
+            shadow: pipeline(
+                "glassmere shadows",
+                include_str!("../shadow.wgsl"),
+                wgpu::BlendState::ALPHA_BLENDING,
+                std::mem::size_of::<ShadowVertex>(),
+                &ShadowVertex::ATTRIBUTES,
+            ),
+            // Coverage rides in the alpha, which stays straight as quads' does.
+            path: pipeline(
+                "glassmere paths",
+                include_str!("../path.wgsl"),
+                wgpu::BlendState::ALPHA_BLENDING,
+                std::mem::size_of::<PathVertex>(),
+                &PathVertex::ATTRIBUTES,
+            ),
+            rounded: pipeline(
+                "glassmere rounded quads",
+                include_str!("../rounded.wgsl"),
+                wgpu::BlendState::ALPHA_BLENDING,
+                std::mem::size_of::<RoundedVertex>(),
+                &RoundedVertex::ATTRIBUTES,
+            ),
+            quad: pipeline(
+                "glassmere quads",
+                include_str!("../quad.wgsl"),
+                wgpu::BlendState::ALPHA_BLENDING,
+                quad_stride,
+                &quad_attributes,
+            ),
+            // Alpha blending into a transparent layer leaves premultiplied color.
+            layer: pipeline(
+                "glassmere layers",
+                include_str!("../layer.wgsl"),
+                wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
+                quad_stride,
+                &quad_attributes,
+            ),
+        }
+    }
+}
 
 impl Renderer {
     /// A renderer for targets of `format`, with a default `TextSystem`. Colours
@@ -24,13 +110,20 @@ impl Renderer {
         format: wgpu::TextureFormat,
         text_system: TextSystem,
     ) -> Self {
-        let pipeline =
-            |label, source: &str, blend, stride: usize, attributes: &[wgpu::VertexAttribute]| {
-                build_pipeline(device, format, label, source, blend, stride, attributes)
-            };
-        let quad_attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Float32x4, 4 => Float32];
-        let quad_stride = std::mem::size_of::<Vertex>();
-        let clear_pipeline = clear_pipeline(device, format, quad_stride, &quad_attributes);
+        let pipelines = Pipelines::new(device, format);
+        Self::with_pipelines(device, queue, pipelines, text_system)
+    }
+
+    /// Like `with_text_system`, with pipelines compiled beforehand, on the
+    /// `device` given here. The renderer draws into targets of their format.
+    #[must_use]
+    pub fn with_pipelines(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pipelines: Pipelines,
+        text_system: TextSystem,
+    ) -> Self {
+        let format = pipelines.format;
         let cache = Cache::new(device);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("glassmere layers"),
@@ -38,47 +131,23 @@ impl Renderer {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        // Image textures hold premultiplied colour, like layers.
-        let image_pipeline = pipeline(
-            "glassmere images",
-            include_str!("../image.wgsl"),
-            wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
-            std::mem::size_of::<image::ImageVertex>(),
-            &image::ImageVertex::ATTRIBUTES,
-        );
         Self {
             images: image::ImageCache::new(
                 device,
-                image_pipeline.get_bind_group_layout(0),
+                pipelines.image.get_bind_group_layout(0),
                 sampler.clone(),
             ),
-            image_pipeline,
+            image_pipeline: pipelines.image,
             image_buffer: None,
             image_buffer_bytes: 0,
             image_vertices: Vec::new(),
-            // Gradients and shadows leave straight alpha, as quads do.
-            gradient_pipeline: pipeline(
-                "glassmere gradients",
-                include_str!("../gradient.wgsl"),
-                wgpu::BlendState::ALPHA_BLENDING,
-                std::mem::size_of::<GradientVertex>(),
-                &GradientVertex::ATTRIBUTES,
-            ),
-            shadow_pipeline: pipeline(
-                "glassmere shadows",
-                include_str!("../shadow.wgsl"),
-                wgpu::BlendState::ALPHA_BLENDING,
-                std::mem::size_of::<ShadowVertex>(),
-                &ShadowVertex::ATTRIBUTES,
-            ),
-            // Coverage rides in the alpha, which stays straight as quads' does.
-            path_pipeline: pipeline(
-                "glassmere paths",
-                include_str!("../path.wgsl"),
-                wgpu::BlendState::ALPHA_BLENDING,
-                std::mem::size_of::<PathVertex>(),
-                &PathVertex::ATTRIBUTES,
-            ),
+            gradient_pipeline: pipelines.gradient,
+            shadow_pipeline: pipelines.shadow,
+            rounded_pipeline: pipelines.rounded,
+            rounded_buffer: None,
+            rounded_buffer_bytes: 0,
+            rounded_vertices: Vec::new(),
+            path_pipeline: pipelines.path,
             path_buffer: None,
             path_buffer_bytes: 0,
             path_vertices: Vec::new(),
@@ -90,21 +159,8 @@ impl Renderer {
             shadow_buffer_bytes: 0,
             shadow_vertices: Vec::new(),
             custom: HashMap::new(),
-            pipeline: pipeline(
-                "glassmere quads",
-                include_str!("../quad.wgsl"),
-                wgpu::BlendState::ALPHA_BLENDING,
-                quad_stride,
-                &quad_attributes,
-            ),
-            // Alpha blending into a transparent layer leaves premultiplied color.
-            layer_pipeline: pipeline(
-                "glassmere layers",
-                include_str!("../layer.wgsl"),
-                wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
-                quad_stride,
-                &quad_attributes,
-            ),
+            pipeline: pipelines.quad,
+            layer_pipeline: pipelines.layer,
             sampler,
             format,
             text_system,
@@ -120,7 +176,7 @@ impl Renderer {
             canvas: None,
             canvas_holds: None,
             blit: 0,
-            clear_pipeline,
+            clear_pipeline: pipelines.clear,
             clear_quad: None,
             prepared_target: None,
             stats: RenderStats::default(),

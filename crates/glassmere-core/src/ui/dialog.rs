@@ -74,6 +74,11 @@ impl<M: 'static> Ui<'_, M> {
         let popup = self.context.theme().popup;
         let mut panel = options.style;
         panel.width = options.width;
+        // A window narrower than the panel gets one that fits, short of its
+        // edges by the layer's padding.
+        if panel.max_width == crate::Length::Auto {
+            panel.max_width = crate::Length::Percent(1.0);
+        }
         if panel.background.is_none() {
             panel.background = Some(popup);
         }
@@ -94,6 +99,8 @@ impl<M: 'static> Ui<'_, M> {
         let index = self.layers.len();
         let enabled = self.enabled;
         let mut child = self.scope(layer);
+        // The layer is a child of the root, whatever it is declared in.
+        child.text = child.context.inherited_at_root();
         let title = options.title.clone();
         child.group(WidgetKey::named("$panel"), Kind::Container, panel, |ui| {
             if !title.is_empty() {
@@ -115,6 +122,7 @@ impl<M: 'static> Ui<'_, M> {
                 height: crate::Length::Percent(1.0),
                 align_items: crate::Align::Center,
                 justify_content: crate::Justify::Center,
+                padding: 12.0,
                 gap: 0.0,
                 ..Style::default()
             },

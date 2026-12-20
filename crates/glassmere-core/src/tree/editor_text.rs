@@ -211,14 +211,10 @@ impl Context {
             Kind::TextInput => {
                 let editor = node.editor.as_ref()?;
                 let (text, geometry, selection) = editor.readable()?;
-                let content = node.content_box();
                 let paragraph = Paragraph {
                     text,
                     geometry,
-                    origin: Point {
-                        x: content.x - editor.scroll_x + editor.align_x,
-                        y: content.y,
-                    },
+                    origin: node.field_origin(editor),
                     breaks: false,
                 };
                 let point = |byte| EditorPoint { paragraph: 0, byte };

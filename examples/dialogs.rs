@@ -1,12 +1,13 @@
 //! Dialogs and focus: a modal confirm dialog that holds the focus, one nested
 //! in it, a preferences dialog that is not modal and a native modal window that
-//! blocks its owner. `--open` starts with the confirm dialog showing.
+//! blocks its owner, and a command palette driven by Up, Down and Enter.
+//! `--open` starts with the confirm dialog showing.
 //! Run it with `cargo run -p glassmere-examples --example dialogs`.
 #![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::UiWidgets;
 use glassmere::{
-    App, AppOptions, Button, DialogOptions, Effects, FocusScope, Label, Length, Size, Style,
-    TextWrap, Theme, Ui, WindowId, WindowRequest, run,
+    App, AppOptions, Button, Command, CommandPalette, DialogOptions, Effects, FocusScope, Label,
+    Length, Shortcut, Size, Style, TextWrap, Theme, Ui, WindowId, WindowRequest, run,
 };
 
 /// The window `run` opens first. Its id is 0 by construction; the native
@@ -30,7 +31,21 @@ enum Msg {
     CloseNative {
         ok: bool,
     },
+    /// The command palette opened or closed.
+    Palette(bool),
+    Query(String),
+    /// The command at this index of `COMMANDS` was picked.
+    Pick(usize),
 }
+
+/// What the palette offers; Rename cannot run, and Up and Down skip it.
+const COMMANDS: [(&str, bool); 5] = [
+    ("Open file", true),
+    ("Rename file", false),
+    ("Delete file", true),
+    ("Toggle autosave", true),
+    ("Show preferences", true),
+];
 
 struct Dialogs {
     smoke: bool,
@@ -43,6 +58,9 @@ struct Dialogs {
     autosave: bool,
     native: Option<WindowId>,
     native_results: u32,
+    palette: bool,
+    query: String,
+    picked: Option<&'static str>,
 }
 
 impl Dialogs {
@@ -85,6 +103,23 @@ impl App for Dialogs {
             Msg::ClosePreferences => self.preferences = false,
             Msg::Name(name) => self.name = name,
             Msg::Autosave(on) => self.autosave = on,
+            Msg::Palette(open) => {
+                self.palette = open;
+                self.query.clear();
+            }
+            Msg::Query(query) => self.query = query,
+            Msg::Pick(index) => {
+                let picked = COMMANDS[index].0;
+                self.picked = Some(picked);
+                self.palette = false;
+                self.query.clear();
+                match index {
+                    0 => {}
+                    2 => self.confirm = true,
+                    3 => self.autosave = !self.autosave,
+                    _ => self.preferences = true,
+                }
+            }
             Msg::OpenNative => self.open_native(effects),
             Msg::CloseNative { ok } => {
                 if ok {
@@ -106,12 +141,19 @@ impl App for Dialogs {
             .width(Length::Percent(1.0));
         let page = Style::default()
             .width(Length::Percent(1.0))
+            .height(Length::Percent(1.0))
             .padding(28.0)
             .gap(16.0);
-        ui.column(page, |ui| {
+        // A scroll view, so that a window smaller than the page can reach all of it.
+        ui.scroll(page, |ui| {
             ui.label(
-                Label::new("Dialogs and focus")
-                    .style(Style::default().font_size(28.0).font_weight(700)),
+                Label::new("Dialogs and focus").style(
+                    Style::default()
+                        .font_size(28.0)
+                        .font_weight(700)
+                        .width(Length::Percent(1.0))
+                        .wrap(TextWrap::Word),
+                ),
             );
             ui.label(
                 Label::new(
@@ -121,15 +163,28 @@ impl App for Dialogs {
                 )
                 .style(muted.clone()),
             );
-            ui.row(Style::default().gap(8.0), |ui| {
+            ui.row(wrapping(), |ui| {
                 ui.button(Button::new("Delete file…").on_click(Msg::Confirm(true)));
                 ui.button(Button::new("Preferences (non-modal)").on_click(Msg::Preferences(true)));
                 ui.button(Button::new("Native modal window…").on_click(Msg::OpenNative));
+                ui.button(Button::new("Command palette…").on_click(Msg::Palette(true)));
             });
-            ui.label(format!(
-                "Deleted {}  ·  dismissed {}  ·  native results {}  ·  name \"{}\"",
-                self.deleted, self.dismissed, self.native_results, self.name
-            ));
+            ui.label(
+                Label::new(format!(
+                    "Deleted {}  ·  dismissed {}  ·  native results {}  ·  name \"{}\"  ·  \
+                     palette {}",
+                    self.deleted,
+                    self.dismissed,
+                    self.native_results,
+                    self.name,
+                    self.picked.unwrap_or("-"),
+                ))
+                .style(
+                    Style::default()
+                        .width(Length::Percent(1.0))
+                        .wrap(TextWrap::Word),
+                ),
+            );
 
             focus_scopes(ui);
             ui.label(
@@ -143,6 +198,7 @@ impl App for Dialogs {
 
         self.confirm_dialog(ui, &theme);
         self.preferences_dialog(ui);
+        self.command_palette(ui);
     }
 
     fn window_closed(&mut self, window: WindowId, _effects: &mut Effects<'_, Msg>) {
@@ -220,6 +276,27 @@ impl Dialogs {
         );
     }
 
+    /// Type to filter, Up and Down to move the highlight over the commands
+    /// that can run, Enter or a click to pick, Escape to close.
+    fn command_palette(&self, ui: &mut Ui<'_, Msg>) {
+        let commands: Vec<Command> = COMMANDS
+            .iter()
+            .enumerate()
+            .map(|(index, (label, enabled))| {
+                let shortcut = (index == 0).then(|| Shortcut::primary('o'));
+                Command::with_id(format!("command{index}"), *label, shortcut).enabled(*enabled)
+            })
+            .collect();
+        ui.command_palette(
+            self.palette,
+            &self.query,
+            &commands,
+            CommandPalette::new(Msg::Query)
+                .on_open(Msg::Palette)
+                .on_pick(Msg::Pick),
+        );
+    }
+
     fn preferences_dialog(&self, ui: &mut Ui<'_, Msg>) {
         ui.dialog(
             "preferences",
@@ -238,20 +315,31 @@ impl Dialogs {
     }
 }
 
+/// A row of buttons that starts a new line when the window is too narrow for one.
+fn wrapping() -> Style {
+    Style::default()
+        .width(Length::Percent(1.0))
+        .gap(8.0)
+        .wrap_items(true)
+}
+
 fn focus_scopes(ui: &mut Ui<'_, Msg>) {
-    let heading = Style::default().font_weight(700);
+    let heading = Style::default()
+        .font_weight(700)
+        .width(Length::Percent(1.0))
+        .wrap(TextWrap::Word);
     let arrows = FocusScope {
         arrows: true,
         ..FocusScope::default()
     };
     ui.label(Label::new("Arrow-key toolbar  ·  focus_scope(arrows: true)").style(heading.clone()));
     ui.focus_scope(arrows, Style::default(), |ui| {
-        ui.row(Style::default().gap(8.0), |ui| {
+        ui.row(wrapping(), |ui| {
             for tool in ["Cut", "Copy", "Paste", "Find"] {
                 ui.keyed(tool.to_lowercase(), |ui| ui.button(tool));
             }
         });
-        ui.row(Style::default().gap(8.0), |ui| {
+        ui.row(wrapping(), |ui| {
             for tool in ["Undo", "Redo", "Format"] {
                 ui.keyed(tool.to_lowercase(), |ui| ui.button(tool));
             }
@@ -262,7 +350,7 @@ fn focus_scopes(ui: &mut Ui<'_, Msg>) {
             .style(heading),
     );
     ui.focus_scope(FocusScope::default(), Style::default(), |ui| {
-        ui.row(Style::default().gap(8.0), |ui| {
+        ui.row(wrapping(), |ui| {
             for choice in ["Alpha", "Beta", "Gamma"] {
                 ui.keyed(choice.to_lowercase(), |ui| ui.button(choice));
             }
@@ -271,13 +359,16 @@ fn focus_scopes(ui: &mut Ui<'_, Msg>) {
     ui.button("A button after the scopes");
 }
 
+/// The window the example opens in.
+const SIZE: Size = Size::new(900.0, 720.0);
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|arg| arg == "--smoke");
     let open = std::env::args().any(|arg| arg == "--open");
     run(
         AppOptions {
             title: "Glassmere / Dialogs and focus".into(),
-            size: Size::new(900.0, 720.0),
+            size: SIZE,
             frame_limit: smoke.then_some(4),
             ..AppOptions::default()
         },
@@ -292,10 +383,68 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             autosave: true,
             native: None,
             native_results: 0,
+            palette: false,
+            query: String::new(),
+            picked: None,
         },
     )?;
     if smoke {
         println!("DIALOGS_SMOKE_OK");
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[path = "support/small_window.rs"]
+mod small_window;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::small_window::{SMALL, assert_page_reachable, page_scroll};
+    use glassmere_testing::Harness;
+
+    fn dialogs(size: Size) -> Harness<Dialogs> {
+        Harness::app(
+            size,
+            Dialogs {
+                smoke: false,
+                confirm: false,
+                nested: false,
+                preferences: false,
+                deleted: 0,
+                dismissed: 0,
+                name: "Untitled".into(),
+                autosave: true,
+                native: None,
+                native_results: 0,
+                palette: false,
+                query: String::new(),
+                picked: None,
+            },
+        )
+    }
+
+    #[test]
+    fn the_default_window_shows_the_whole_page() {
+        assert_eq!(page_scroll(&dialogs(SIZE)).maximum, 0.0);
+    }
+
+    #[test]
+    fn the_palette_picks_the_highlighted_command_that_can_run() {
+        use glassmere::Key;
+        let mut harness = dialogs(SIZE);
+        harness.click(harness.by_label("Command palette…"));
+        // Rename file cannot run: Down goes from Open file to Delete file.
+        harness.press(Key::ArrowDown);
+        harness.press(Key::Enter);
+        assert_eq!(harness.state().picked, Some("Delete file"));
+        assert!(!harness.state().palette);
+        assert!(harness.state().confirm);
+    }
+
+    #[test]
+    fn a_small_window_scrolls_to_the_focus_scopes() {
+        assert_page_reachable(&mut dialogs(SMALL), SMALL);
+    }
 }

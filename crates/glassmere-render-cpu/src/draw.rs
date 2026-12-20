@@ -1,9 +1,9 @@
 //! The draws that fill pixels with colour: quads, covered shapes, gradients
 //! and glyphs. Each takes a surface and the pixels of it that the clip leaves.
-use crate::skia::{rounded, toward};
+use crate::skia::{rounded, rounded_corners, toward};
 use crate::surface::Surface;
 use crate::{CpuRenderer, MAX_GRADIENT_STOPS};
-use glassmere_scene::{Color, GradientStop, Point, Rect};
+use glassmere_scene::{Color, Corners, GradientStop, Point, Rect};
 use glassmere_text::TextKey;
 use glassmere_text::cosmic_text::SwashContent;
 use tiny_skia::{FillRule, Mask};
@@ -88,6 +88,24 @@ impl CpuRenderer {
             return;
         }
         if let Some(path) = rounded(rect, radius) {
+            self.cover(surface, visible, &path, FillRule::Winding, color);
+        }
+    }
+
+    /// Fills `rect` with a radius of its own at each corner. Four equal radii
+    /// are drawn as `quad` draws them.
+    pub(crate) fn rounded_quad(
+        &mut self,
+        surface: &mut Surface,
+        visible: [u32; 4],
+        rect: Rect,
+        color: Color,
+        corners: Corners,
+    ) {
+        let corners = corners.limited(rect.width, rect.height);
+        if corners == Corners::all(corners.top_left) {
+            self.quad(surface, visible, rect, color, corners.top_left);
+        } else if let Some(path) = rounded_corners(rect, corners) {
             self.cover(surface, visible, &path, FillRule::Winding, color);
         }
     }

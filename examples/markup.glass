@@ -23,23 +23,24 @@ component Task(title, done) {
     }
 }
 
-column { padding: 28; gap: 16; width: 100%
-    label "Hello, {name}" { font-size: 28; font-weight: 700 }
-    label "A view written in markup. Clicked {count} {count == 1 ? "time" : "times"}." { foreground: #8a97a8 }
+// A scroll, so that a window smaller than the view can reach all of it.
+scroll { padding: 28; gap: 16; width: 100%; height: 100%
+    label "Hello, {name}" { font-size: 28; font-weight: 700; width: 100%; wrap: word }
+    label "A view written in markup. Clicked {count} {count == 1 ? "time" : "times"}." { foreground: #8a97a8; width: 100%; wrap: word }
 
-    row { gap: 8
+    row { gap: 8; width: 100%; wrap-items: true
         button "Decrease" { on-click: decrease; enabled: count > 0 }
         button "Increase" { on-click: increase; background: #16695f; hover.background: #1b8076 }
         button "Reset" { on-click: reset; enabled: count != 0; tooltip: "Back to zero" }
     }
 
     box { padding: 16; gap: 12; radius: 12; background: #182331; width: 100%
-        input "Name" { bind: name; placeholder: "Who are you?" }
+        input "Name" { bind: name; placeholder: "Who are you?"; width: 280; max-width: 100%; height: 44; padding: 10; radius: 8 }
         slider "Volume" { bind: volume; max: 100 }
-        progress "Volume level" { value: volume / 100 }
+        progress "Volume level" { value: volume / 100; width: 280; max-width: 100%; height: 8; radius: 4 }
         switch "Notifications" { bind: notify }
         if notify {
-            row { gap: 12
+            row { gap: 12; width: 100%; wrap-items: true
                 radio "Daily" { bind: plan; option: 0 }
                 radio "Weekly" { bind: plan; option: 1 }
                 radio "Never" { bind: plan; option: 2 }

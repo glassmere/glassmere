@@ -20,12 +20,14 @@ fn also_set(style: &Style) -> String {
         )+};
     }
     differs!(
+        radius_corners,
         padding_sides,
         margin,
         margin_auto,
         border,
         border_color,
         border_sides,
+        accent_color,
         row_gap,
         column_gap,
         wrap_items,

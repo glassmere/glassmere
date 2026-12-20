@@ -111,7 +111,8 @@ enum Mode {
 /// What happened in a `Ui::gesture_area` since its handler last ran. Moves
 /// add up, scales multiply and turns add up over what happened in between. One
 /// finger pans; two also scale and turn; a pinch on a trackpad and Ctrl with
-/// the wheel scale about the pointer.
+/// the wheel scale about the pointer. The mouse pans only where
+/// `GestureBuilder::mouse_pans` asked it to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GestureResponse {
@@ -198,6 +199,12 @@ pub(super) struct Touch {
     focus: Option<Option<NodeId>>,
 }
 
+/// A drag of the primary mouse button in a gesture area that lets the mouse pan.
+pub(super) struct MousePan {
+    area: NodeId,
+    last: Point,
+}
+
 pub(super) struct Fling {
     /// Where the finger lifted; the scroll view under it keeps moving.
     at: Point,
@@ -270,6 +277,7 @@ impl Context {
 
     pub(super) fn stop_touches(&mut self) {
         self.touch.fling = None;
+        self.touch.mouse_pan = None;
         for (_, mut touch) in core::mem::take(&mut self.touch.touches) {
             self.take_away(&mut touch);
         }
@@ -687,7 +695,10 @@ impl Context {
         let vertical = y != 0.0 && self.scroll_at_pointer(y);
         let horizontal = x != 0.0 && self.scroll_x_at_pointer(x);
         self.pointer.position = mouse;
-        self.pointer.hovered = mouse.and_then(|position| self.hit_test(position));
+        // The rows went by under the mouse: the one it was over and the one
+        // it is over now are painted again, which a row that only moved is
+        // not.
+        self.update_hover();
         // A list declares its rows by its offset: without a declaration a
         // fling would run past the rows there are.
         if !self.take_plain_scroll() && (vertical || horizontal) {
@@ -885,6 +896,62 @@ impl Context {
         })
     }
 
+    /// What the mouse does to a gesture area that it pans: the primary button
+    /// pans while it is held, and the wheel pans. Whether the area heard of it,
+    /// which makes the view stale.
+    pub(super) fn mouse_pan(&mut self, event: &Event) -> bool {
+        let under = |context: &Self| {
+            let at = context.pointer.position?;
+            let area = context.gesture_area_at(at, context.hit_test(at))?;
+            let pans = context.nodes[&area].control == Control::GestureArea { mouse_pans: true };
+            pans.then_some((area, at))
+        };
+        let heard = match *event {
+            Event::PointerDown {
+                button: PointerButton::Primary,
+                ..
+            } => {
+                let Some((area, at)) = under(self) else {
+                    return false;
+                };
+                self.touch.mouse_pan = Some(MousePan { area, last: at });
+                // The area reports that the button is down, even before it moves.
+                self.gesture(area, at, |_, _| {})
+            }
+            Event::PointerMoved { position, .. } => {
+                let Some(pan) = &mut self.touch.mouse_pan else {
+                    return false;
+                };
+                let (area, from) = (pan.area, core::mem::replace(&mut pan.last, position));
+                from != position && self.gesture_moved(area, from, position, None)
+            }
+            Event::PointerUp {
+                button: PointerButton::Primary,
+                ..
+            } => {
+                let Some(pan) = self.touch.mouse_pan.take() else {
+                    return false;
+                };
+                self.gesture(pan.area, pan.last, |_, _| {})
+            }
+            Event::Scroll {
+                delta_x, delta_y, ..
+            } if delta_x.is_finite() && delta_y.is_finite() && (delta_x, delta_y) != (0.0, 0.0) => {
+                let Some((area, at)) = under(self) else {
+                    return false;
+                };
+                // Content follows the wheel as a page does: down moves it up.
+                self.gesture(area, at, |gesture, _| {
+                    gesture.pan_x -= delta_x;
+                    gesture.pan_y -= delta_y;
+                })
+            }
+            _ => false,
+        };
+        self.redeclare.view_stale |= heard;
+        heard
+    }
+
     /// Whether fingers are down in the area, and the firmest of them.
     pub(crate) fn gesture_contacts(&self, area: NodeId) -> (bool, Option<f32>) {
         let mut contacts = self
@@ -893,8 +960,13 @@ impl Context {
             .values()
             .filter(|touch| touch.mode == Mode::Gesture(area))
             .peekable();
+        let mouse = self
+            .touch
+            .mouse_pan
+            .as_ref()
+            .is_some_and(|pan| pan.area == area);
         (
-            contacts.peek().is_some(),
+            mouse || contacts.peek().is_some(),
             contacts.filter_map(|touch| touch.force).reduce(f32::max),
         )
     }

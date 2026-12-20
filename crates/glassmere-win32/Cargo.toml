@@ -26,6 +26,7 @@ windows-sys = { version = "0.101", features = [
     "Win32_System_LibraryLoader",
     "Win32_System_Registry",
     "Win32_System_SystemInformation",
+    "Win32_System_Threading",
     "Win32_UI_Accessibility",
     "Win32_UI_Controls",
     "Win32_UI_Shell",
@@ -38,7 +39,7 @@ default-target = "x86_64-pc-windows-msvc"
 targets = ["x86_64-pc-windows-msvc"]
 
 # Deliberately not `workspace = true`: this crate exists to hold the unsafe
-# the rest of the workspace forbids. Everything here is one window procedure,
+# the rest of the workspace forbids. Everything here is two window procedures,
 # a few single calls and the menu bar.
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

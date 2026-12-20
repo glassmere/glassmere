@@ -107,7 +107,7 @@ pub struct Diagnostic {
 pub enum EditorCommand {
     /// Open the find bar, searching for the selected text when it is on one line.
     Find,
-    /// Open the find bar with its replace row, searching for the selected text when it is on one line.
+    /// Open the find bar with its replace controls, searching for the selected text when it is on one line.
     Replace,
     /// Select the next match after the primary selection, wrapping at the end.
     FindNext,
@@ -143,7 +143,7 @@ pub enum EditorCommand {
 pub struct FindState {
     /// Whether the find bar is showing. `EditorCommand::Find` and `Replace` set it and `CloseFind` clears it.
     pub open: bool,
-    /// Also show the replace row.
+    /// Also show the replace field and buttons.
     pub replace: bool,
     /// What to search for: plain text, or a pattern when `regex` is set. `EditorCommand::Find` and `Replace` fill it with the selected text when that is not empty and has no line break.
     pub query: String,

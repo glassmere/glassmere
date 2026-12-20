@@ -169,6 +169,8 @@ impl Context {
                 due.push(*id);
             }
         }
+        // The table's order is another in every run, and each sends a message.
+        due.sort_unstable_by_key(|id| id.0);
         due
     }
 
@@ -369,7 +371,15 @@ impl Context {
                 return typed
                     .then(|| self.collection_queue(id, CollectionInput::Type(text.clone())));
             }
-            Event::KeyDown { key, repeat, .. } => return self.collection_key_down(key, *repeat),
+            Event::KeyDown {
+                key,
+                modifiers,
+                repeat,
+            } => {
+                return self
+                    .palette_key(*key, *modifiers)
+                    .or_else(|| self.collection_key_down(key, *repeat));
+            }
             _ => {}
         }
         None

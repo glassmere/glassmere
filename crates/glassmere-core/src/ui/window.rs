@@ -215,9 +215,6 @@ impl<'a, M: 'static> Ui<'a, M> {
                     radius: 0.0,
                     background: Some(Color(0, 0, 0, 0)),
                     foreground: Some(foreground),
-                    font_family: caption::FONT
-                        .map(|name| glassmere_scene::FontFamily::Named((*name).into())),
-                    font_size: Some(caption::SIZE),
                     ..Style::default()
                 }
                 .on_hover(over(if closing { caption::CLOSE_HOVER } else { hover }))

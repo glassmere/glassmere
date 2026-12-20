@@ -16,6 +16,7 @@ exclude = [
     "tests/calendar_widget.rs",
     "tests/color_picker.rs",
     "tests/date_picker.rs",
+    "tests/key_cap.rs",
     "tests/radio_reselect.rs",
     "tests/typed_dates.rs",
     "tests/widget_styles.rs",

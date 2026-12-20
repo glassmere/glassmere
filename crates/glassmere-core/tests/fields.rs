@@ -3,8 +3,8 @@ mod support;
 use glassmere_core::MonospaceMeasurer;
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Action, Autocomplete, Context, Event, Key, Length, Modifiers, NodeId, NumberOptions, Role,
-    Style, TextEdit, TextInput, TextMove, Ui, suggest,
+    Action, App, AppDriver, Autocomplete, Context, Effects, Event, Key, Length, Modifiers, NodeId,
+    NumberOptions, Role, Style, TextEdit, TextInput, TextMove, Ui, suggest,
 };
 use glassmere_scene::{Point, Primitive, Size, TextMeasurer};
 use std::time::Duration;
@@ -116,6 +116,54 @@ fn typing_commits_on_enter_and_on_blur_and_text_that_is_no_number_reverts() {
     assert_eq!((app.state().value, text(&app).as_str()), (30.0, "30"));
 }
 
+/// A number field in an app whose view reads nothing that a message changes,
+/// so input that sends nothing declares nothing.
+struct Steady;
+
+impl App for Steady {
+    type Message = f64;
+
+    fn update(&mut self, _: f64, _: &mut Effects<'_, f64>) {}
+
+    fn view(&self, ui: &mut Ui<'_, f64>) {
+        ui.keyed("amount", |ui| {
+            ui.number_input("Amount", 10.0, NumberOptions::default(), |value| value);
+        });
+    }
+
+    fn view_state(&self) -> Option<u64> {
+        Some(0)
+    }
+}
+
+#[test]
+fn a_draft_that_reverts_without_a_declaration_is_shaped_as_the_number_again() {
+    let (mut driver, mut context) = (AppDriver::new(|| true), Context::new());
+    let mut frame =
+        |context: &mut Context| driver.frame(&mut Steady, context, ROOT, &mut MonospaceMeasurer);
+    frame(&mut context);
+    let field = context.find(&["amount", "$field"]).unwrap();
+    context.action(field, Action::Focus);
+    frame(&mut context);
+    frame(&mut context);
+    let caret = context.ime_cursor_rect().unwrap();
+
+    // A draft far wider than the field scrolls it to keep the caret in view,
+    // and the field has settled by the second frame.
+    retype(&mut context, &"x".repeat(200));
+    frame(&mut context);
+    frame(&mut context);
+    assert_ne!(context.ime_cursor_rect().unwrap(), caret);
+
+    // Nothing is sent, so nothing is declared, and the caret is back at the
+    // end of "10" in a field that no longer scrolls.
+    key(&mut context, Key::Enter);
+    let stats = frame(&mut context);
+    assert!(!stats.declared && stats.messages == 0);
+    assert_eq!(context.node(field).unwrap().value.unwrap(), "10");
+    assert_eq!(context.ime_cursor_rect().unwrap(), caret);
+}
+
 #[test]
 fn arrows_pages_buttons_the_wheel_and_assistive_technology_step_the_value() {
     let mut app = numbers(
@@ -157,6 +205,9 @@ fn arrows_pages_buttons_the_wheel_and_assistive_technology_step_the_value() {
     assert_eq!(app.state().value, 1.75);
 
     // The wheel steps only with keyboard focus and the pointer on the field.
+    // Tab passes the steppers to the button after them.
+    key(&mut app.context, Key::Tab);
+    app.frame();
     let bounds = app.context.node(field).unwrap().bounds;
     let over = Point {
         x: bounds.x + 10.0,
@@ -190,6 +241,32 @@ fn arrows_pages_buttons_the_wheel_and_assistive_technology_step_the_value() {
     app.context.action(field, Action::SetNumber(0.3));
     app.frame();
     assert_eq!((app.state().value, text(&app).as_str()), (0.25, "0.25 m"));
+}
+
+#[test]
+fn a_click_on_a_stepper_leaves_the_keyboard_in_its_field() {
+    let mut app = numbers(1.0, NumberOptions::default().range(0.0, 10.0));
+    let field = field(&app);
+    let more = app.context.find(&["amount", "$more"]).unwrap();
+    app.context.action(field, Action::Focus);
+    click(&mut app.context, more);
+    app.frame();
+    assert_eq!((app.state().value, text(&app).as_str()), (2.0, "2"));
+    assert_eq!(app.context.focused(), Some(field));
+    // The arrow keys go on stepping from there.
+    key(&mut app.context, Key::ArrowUp);
+    app.frame();
+    assert_eq!((app.state().value, text(&app).as_str()), (3.0, "3"));
+
+    // A stepper of a field without focus gives it the keyboard.
+    // Tab passes the steppers to the button after them.
+    key(&mut app.context, Key::Tab);
+    app.frame();
+    let less = app.context.find(&["amount", "$less"]).unwrap();
+    click(&mut app.context, less);
+    app.frame();
+    assert_eq!(app.state().value, 2.0);
+    assert_eq!(app.context.focused(), Some(field));
 }
 
 #[test]
@@ -649,7 +726,25 @@ fn a_password_field_and_its_reveal_button_fill_the_width_of_a_plain_field() {
         app.context.node(field).unwrap().bounds,
         app.context.node(reveal).unwrap().bounds,
     );
-    assert_eq!(row.width, 280.0);
+    // The width and height of a plain field, as the application declares one.
+    let plain = Driven::new(
+        ROOT,
+        Login::default(),
+        |state: &Login, ui: &mut Ui<'_, Msg<Login>>| {
+            ui.keyed("password", |ui| {
+                ui.text_input(
+                    TextInput::new("Password").password(),
+                    &state.password,
+                    on(|s: &mut Login, text: String| s.password = text),
+                );
+            });
+        },
+    );
+    let plain = plain
+        .context
+        .node(plain.context.find(&["password"]).unwrap());
+    let plain = plain.unwrap().bounds;
+    assert_eq!((row.width, row.height), (plain.width, plain.height));
     assert_eq!(field.height, reveal.height);
     assert_eq!(field.width + 4.0 + reveal.width, row.width);
     assert!(

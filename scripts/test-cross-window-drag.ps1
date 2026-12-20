@@ -59,7 +59,7 @@ try {
     $main = Wait-Window 'Glassmere / Application workbench'
     Start-Sleep -Seconds 2
     # The details window is opened from the toolbar.
-    $open = Find-Element $main 'Details window   F4'
+    $open = Find-Element $main 'Details window'
     ([System.Windows.Automation.InvokePattern]$open.GetCurrentPattern(
         [System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
     $details = Wait-Window 'Glassmere / Ticket details'

@@ -1,6 +1,6 @@
 //! Shapes of straight and curved segments.
 
-use crate::{Color, GradientStop, Point, Rect};
+use crate::{Color, Corners, GradientStop, Point, Rect};
 use alloc::vec::Vec;
 
 mod svg;
@@ -244,52 +244,75 @@ impl Path {
     /// gives square corners.
     #[must_use]
     pub fn rounded_rect(rect: Rect, radius: f32) -> Self {
+        Self::rounded_rect_corners(rect, Corners::all(radius))
+    }
+
+    /// A rectangle with a radius of its own at each corner, wound clockwise from
+    /// the top edge. The radii are limited by [`Corners::limited`], so that
+    /// four equal ones give what [`Path::rounded_rect`] does; a corner of zero
+    /// radius is square.
+    #[must_use]
+    pub fn rounded_rect_corners(rect: Rect, corners: Corners) -> Self {
         // The control-point distance that makes a cubic follow a quarter
         // circle to within a fraction of a percent.
         const ARC: f32 = 0.552_284_7;
-        let radius = radius.max(0.0).min(rect.width / 2.0).min(rect.height / 2.0);
+        let Corners {
+            top_left,
+            top_right,
+            bottom_right,
+            bottom_left,
+        } = corners.limited(rect.width, rect.height);
         let (left, top) = (rect.x, rect.y);
         let (right, bottom) = (rect.x + rect.width, rect.y + rect.height);
         let at = |x, y| Point { x, y };
-        // Ten segments with round corners, five without: one allocation.
+        // Ten segments with four round corners, five with none: one allocation.
         let mut path = Self {
-            segments: Vec::with_capacity(if radius > 0.0 { 10 } else { 5 }),
+            segments: Vec::with_capacity(
+                if top_left + top_right + bottom_right + bottom_left > 0.0 {
+                    10
+                } else {
+                    5
+                },
+            ),
         };
-        if radius <= 0.0 {
-            path.move_to(at(left, top))
-                .line_to(at(right, top))
-                .line_to(at(right, bottom))
-                .line_to(at(left, bottom))
-                .close();
-            return path;
+        path.move_to(at(left + top_left, top))
+            .line_to(at(right - top_right, top));
+        if top_right > 0.0 {
+            let k = top_right * ARC;
+            path.cubic_to(
+                at(right - top_right + k, top),
+                at(right, top + top_right - k),
+                at(right, top + top_right),
+            );
         }
-        let k = radius * ARC;
-        path.move_to(at(left + radius, top))
-            .line_to(at(right - radius, top))
-            .cubic_to(
-                at(right - radius + k, top),
-                at(right, top + radius - k),
-                at(right, top + radius),
-            )
-            .line_to(at(right, bottom - radius))
-            .cubic_to(
-                at(right, bottom - radius + k),
-                at(right - radius + k, bottom),
-                at(right - radius, bottom),
-            )
-            .line_to(at(left + radius, bottom))
-            .cubic_to(
-                at(left + radius - k, bottom),
-                at(left, bottom - radius + k),
-                at(left, bottom - radius),
-            )
-            .line_to(at(left, top + radius))
-            .cubic_to(
-                at(left, top + radius - k),
-                at(left + radius - k, top),
-                at(left + radius, top),
-            )
-            .close();
+        path.line_to(at(right, bottom - bottom_right));
+        if bottom_right > 0.0 {
+            let k = bottom_right * ARC;
+            path.cubic_to(
+                at(right, bottom - bottom_right + k),
+                at(right - bottom_right + k, bottom),
+                at(right - bottom_right, bottom),
+            );
+        }
+        path.line_to(at(left + bottom_left, bottom));
+        if bottom_left > 0.0 {
+            let k = bottom_left * ARC;
+            path.cubic_to(
+                at(left + bottom_left - k, bottom),
+                at(left, bottom - bottom_left + k),
+                at(left, bottom - bottom_left),
+            );
+        }
+        // Square at the top left, the close is the run up the left edge.
+        if top_left > 0.0 {
+            let k = top_left * ARC;
+            path.line_to(at(left, top + top_left)).cubic_to(
+                at(left, top + top_left - k),
+                at(left + top_left - k, top),
+                at(left + top_left, top),
+            );
+        }
+        path.close();
         path
     }
 
@@ -390,6 +413,19 @@ impl Path {
 
 #[cfg(test)]
 mod tests {
+    /// Where each segment of `path` ends, or none for the close.
+    fn ends(path: &Path) -> Vec<Option<(f32, f32)>> {
+        path.segments()
+            .iter()
+            .map(|segment| match *segment {
+                Segment::Move(to) | Segment::Line(to) | Segment::Cubic(_, _, to) => {
+                    Some((to.x, to.y))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     #[test]
     fn a_rounded_rect_stays_inside_its_rectangle_and_clamps_the_radius() {
         let rect = Rect {
@@ -398,14 +434,88 @@ mod tests {
             width: 40.0,
             height: 12.0,
         };
-        let path = Path::rounded_rect(rect, 100.0);
+        let stadium = |(left, top, right, bottom): (f32, f32, f32, f32)| {
+            let (width, height) = (right - left, bottom - top);
+            let radius = width.min(height) / 2.0;
+            [
+                Some((left + radius, top)),
+                Some((right - radius, top)),
+                Some((right, top + radius)),
+                Some((right, bottom - radius)),
+                Some((right - radius, bottom)),
+                Some((left + radius, bottom)),
+                Some((left, bottom - radius)),
+                Some((left, top + radius)),
+                Some((left + radius, top)),
+                None,
+            ]
+        };
+        // Clamped to a stadium: the straight runs along the top and bottom are as
+        // long as the difference of the sides, and none are left at the ends.
+        for radius in [100.0, 6.0, f32::INFINITY] {
+            let path = Path::rounded_rect(rect, radius);
+            assert_eq!(path.bounds(), rect, "{radius}");
+            assert_eq!(
+                ends(&path),
+                stadium((10.0, 20.0, 50.0, 32.0)),
+                "radius {radius}"
+            );
+        }
+        // The other way round, taller than wide.
+        let tall = Rect {
+            x: 10.0,
+            y: 20.0,
+            width: 12.0,
+            height: 40.0,
+        };
+        let path = Path::rounded_rect(tall, 100.0);
+        assert_eq!(path.bounds(), tall);
+        assert_eq!(ends(&path), stadium((10.0, 20.0, 22.0, 60.0)));
+        // Under the limit it is the radius asked for.
+        let path = Path::rounded_rect(rect, 3.0);
         assert_eq!(path.bounds(), rect);
-        // Clamped to a stadium: the straight runs along the top and bottom
-        // are as long as the difference of the sides.
         assert_eq!(path.segments().len(), 10);
-        let square = Path::rounded_rect(rect, 0.0);
-        assert_eq!(square.segments().len(), 5);
-        assert_eq!(square.bounds(), rect);
+        assert_eq!(
+            ends(&path)[..3],
+            [Some((13.0, 20.0)), Some((47.0, 20.0)), Some((50.0, 23.0))]
+        );
+        // The corner is a quarter circle to a fraction of a percent: the middle of
+        // the curve is `radius * (1 - 1/sqrt(2))` in from the corner.
+        let Segment::Cubic(a, b, to) = path.segments()[2] else {
+            panic!("a corner is a cubic")
+        };
+        let middle = |p: f32, q: f32, r: f32, s: f32| (p + 3.0 * q + 3.0 * r + s) / 8.0;
+        let (x, y) = (middle(47.0, a.x, b.x, to.x), middle(20.0, a.y, b.y, to.y));
+        let inset = 3.0 * (1.0 - core::f32::consts::FRAC_1_SQRT_2);
+        assert!(
+            (50.0 - x - inset).abs() < 0.01 && (y - 20.0 - inset).abs() < 0.01,
+            "{x} {y}"
+        );
+        // A square is a circle, with no straight run at all.
+        let square = Rect {
+            width: 12.0,
+            ..rect
+        };
+        assert_eq!(
+            ends(&Path::rounded_rect(square, 50.0)),
+            stadium((10.0, 20.0, 22.0, 32.0))
+        );
+        // No radius, a negative one, or one that is not a number: square corners.
+        for radius in [0.0, -3.0, f32::NEG_INFINITY, f32::NAN] {
+            let path = Path::rounded_rect(rect, radius);
+            assert_eq!(path.bounds(), rect, "{radius}");
+            assert_eq!(
+                ends(&path),
+                [
+                    Some((10.0, 20.0)),
+                    Some((50.0, 20.0)),
+                    Some((50.0, 32.0)),
+                    Some((10.0, 32.0)),
+                    None,
+                ],
+                "radius {radius}"
+            );
+        }
     }
 
     use super::*;

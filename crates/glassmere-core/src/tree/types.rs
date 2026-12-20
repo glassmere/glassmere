@@ -264,14 +264,24 @@ pub struct NodeSnapshot {
     /// A modal dialog layer; assistive technology treats it as modal.
     pub modal: bool,
     /// The accessible description: the error or help of the form field the
-    /// node is the control of, else its tooltip text.
+    /// node is the control of, else its tooltip text, else the hint written
+    /// beside a menu item or the shortcut of a command button.
     pub description: Option<String>,
+    /// The keys that run the node from anywhere, as written beside it: a
+    /// menu item's hint, a command palette row's or a command button's
+    /// shortcut. It is not part of the label.
+    pub shortcut: Option<String>,
     /// The node is the control of a form field with an error; see
     /// [`FormField::error`](crate::FormField::error).
     pub invalid: bool,
     /// The node is the control of a form field that must be filled in; see
     /// [`FormField::required`](crate::FormField::required).
     pub required: bool,
+    /// The label a form field shows for the node, when the node is the control
+    /// of a [`FormField`](crate::FormField) that has one: the label names the
+    /// control unless it has a name of its own. `None` for every other node,
+    /// the label itself included.
+    pub labelled_by: Option<NodeId>,
     /// Splitter dividers report the axis their panes are laid out along, and
     /// a data grid column sizer reports `Horizontal`.
     pub orientation: Option<crate::Axis>,

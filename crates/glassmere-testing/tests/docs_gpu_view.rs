@@ -323,7 +323,7 @@ fn pointer_events_arrive_in_the_views_own_coordinates() {
 }
 
 #[test]
-fn a_view_without_a_handler_hears_nothing_and_the_wheel_scrolls_what_it_is_in() {
+fn the_wheel_over_a_view_without_a_handler_scrolls_what_it_is_in() {
     let mut ui = started(Page {
         label: true,
         scrolling: true,
@@ -337,7 +337,9 @@ fn a_view_without_a_handler_hears_nothing_and_the_wheel_scrolls_what_it_is_in() 
     ui.run();
     ui.event(Event::pointer_up());
     ui.run();
-    assert!(ui.state().heard.is_empty());
+    // That the view hears nothing is not asserted: with no handler there is
+    // nothing that could send a message, so `heard` is empty whatever the
+    // view does with the events.
     assert_eq!(scrolled(&ui), 30.0);
 }
 

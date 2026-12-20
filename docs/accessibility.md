@@ -28,13 +28,13 @@ An enabled button, text field, check box, radio button, slider, combo box, menu 
 ## Naming things
 
 - A control's text is its name. An icon button has none, so give it one: give the button text a label, or a tooltip, which becomes the name whenever the text has no letter or digit in it.
-- A control in a `Ui::form_field` with no name of its own is named by the field's label, as a web form's `<label for>` names its input. The field's error, or else its help, is the control's description, and `NodeSnapshot::invalid` and `NodeSnapshot::required` report an error and a required field; the desktop host passes them on as AccessKit's invalid and required states.
+- A control in a `Ui::form_field` with no name of its own is named by the field's label, as a web form's `<label for>` names its input, and `NodeSnapshot::labelled_by` of the control is that label; `Harness::by_label` finds the control, not the label, when both have the name. The field's error, or else its help, is the control's description, and `NodeSnapshot::invalid` and `NodeSnapshot::required` report an error and a required field; the desktop host passes them on as AccessKit's invalid and required states.
 - `VirtualListOptions::label`, `CodeEditorOptions::label` and the other options structs carry the name for controls that have no text of their own.
 - Labels are translated through `Ui::tr`; identities are not, which is why `Command::with_id` separates the two.
 
 ## The keyboard
 
-Tab and Shift+Tab move between focusable nodes in declaration order. A focus scope (`Ui::focus_scope`) can trap Tab inside a panel, restore the focus to what had it when the scope goes away, and turn on arrow-key navigation among its widgets; a modal dialog traps Tab as well and keeps the commands and shortcuts outside it from firing. Arrow keys move within a group: a radio set, a list, a menu, a tab strip. Escape dismisses a popup, a menu or a dialog.
+Tab and Shift+Tab move between focusable nodes in declaration order. A focus scope (`Ui::focus_scope`) can trap Tab inside a panel, restore the focus to what had it when the scope goes away, and turn on arrow-key navigation among its widgets (Page Up and Page Down move about a page of the scroll view around it, Home and End to its first and last widget, so the focus stays on a row in view); a modal dialog traps Tab as well and keeps the commands and shortcuts outside it from firing. Arrow keys move within a group: a radio set, a list, a menu, a tab strip. Escape dismisses a popup, a menu or a dialog: a modal dialog wherever focus is, and a dialog that is not modal only while focus is inside it, as Escape in a window closes that window and not another.
 
 Tab and Escape are never consumed by an event area or a widget of the application's own, so nothing can trap the keyboard.
 
@@ -72,7 +72,7 @@ harness.action(harness.by_label("Save"), Action::Activate);
 harness.run(); // an action is handled by the next batch
 ```
 
-`snapshot_accessibility` prints the whole tree with roles, names, values, numbers, checked, selected and expanded states, live regions, descriptions, the invalid, required and modal marks, the place in a list, grid or tree, drag state, a text selection and what has focus, which is what a snapshot test should assert on rather than pixels. `by_label` finds a node the way assistive technology would, so a test that cannot find a control is a control a screen reader cannot find either.
+`snapshot_accessibility` prints the whole tree with roles, names, values, numbers, checked, selected and expanded states, live regions, descriptions, keyboard shortcuts, the invalid, required and modal marks, the place in a list, grid or tree, drag state, a text selection and what has focus, which is what a snapshot test should assert on rather than pixels. `by_label` finds a node the way assistive technology would, so a test that cannot find a control is a control a screen reader cannot find either.
 
 `Action` is the platform's vocabulary: `Focus`, `Activate`, `Increment`, `Decrement`, `Expand`, `Collapse`, `SetText`, `SetNumber`, `SetSelection`, `ScrollBy`, `ScrollTo`, `ScrollByX`, `ScrollToX`, `ScrollIntoView`, `StartDrag`, `Drop`. It is how assistive technology drives the window and how the tests do.
 
@@ -83,6 +83,8 @@ assert_eq!(my_theme.contrast_issues(), []);
 ```
 
 `Theme::contrast_issues` checks the token pairs the built-in controls draw one on the other against the WCAG 2 AA minimums: text on every background it appears on, a link's `accent` and the `window` colour on `danger` (the text of a refused grid edit) at 4.5:1, the focus ring, the `track` (the groove of a slider or progress bar, an off switch, a field's edge) and the `thumb` on the window and surfaces, and the `track` on popups, at 3:1, the accent bar of a selected row on `selection`, `row` and `row-alternate` (see [styling](styling.md#theme)), the focus ring on popups and rows and the toast marks `success`, `warning` and `danger` on a popup at 3:1, and `danger` as a field's error message on the window and surfaces at 4.5:1. Each `ContrastIssue` names the two tokens, their ratio and the minimum. The built-in themes have none; a test like the one above keeps a custom theme or a stylesheet's `token` lines from drifting below them. For colours of your own, `Color::contrast_ratio` gives the ratio of any two.
+
+Text is never drawn on `track` itself. The fill behind inline code, a rich editor's code block, the header of a property grid's group and an image that has not loaded is `track` half way from the window (from `control` in a rich editor), which keeps the text on it at 4.5:1 in the light and dark themes and 7:1 in the high-contrast ones; a test renders them in all four themes and checks the text on each fill.
 
 ### High contrast
 

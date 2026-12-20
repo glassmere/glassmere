@@ -1,7 +1,8 @@
 use glassmere_render_wgpu::{CustomDraw, RenderFrame, Renderer, TextSystem, wgpu};
 use glassmere_scene::{
-    Affine, Brush, Color, Dash, Fill, FillRule, FontFamily, GradientStop, Image, Path, Point,
-    Primitive, Rect, Scene, Size, Stroke, TextMeasurer, TextSpan, TextStyle, TextWrap, VectorImage,
+    Affine, Brush, Color, Corners, Dash, Fill, FillRule, FontFamily, GradientStop, Image, Path,
+    Point, Primitive, Rect, Scene, Size, Stroke, TextMeasurer, TextSpan, TextStyle, TextWrap,
+    VectorImage,
 };
 
 /// GPU tests take turns. The test harness starts one thread per core, and many
@@ -399,8 +400,11 @@ fn pixel_snapshot_matches_reference_with_bundled_font() {
     });
 }
 
-/// Compares `actual`, `width` by `height` pixels, with the reference picture, or
-/// writes the reference when `UPDATE_SNAPSHOTS` is set or there is none.
+/// Compares `actual`, `width` by `height` pixels, with the reference picture:
+/// no channel may be more than 4 levels off, which the adapters tried (an
+/// NVIDIA GPU and Mesa's lavapipe) are within 1 of; a missing or moved glyph
+/// is far more. Writes the reference when `UPDATE_SNAPSHOTS` is set or there
+/// is none.
 fn assert_matches_reference(actual: &[u8], width: usize, height: usize) {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots");
     let reference = dir.join("reference.rgba");
@@ -411,7 +415,10 @@ fn assert_matches_reference(actual: &[u8], width: usize, height: usize) {
         ppm.extend(actual.chunks(4).flat_map(|p| p[..3].iter().copied()));
         std::fs::write(dir.join("reference.ppm"), ppm).unwrap();
     };
-    if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
+    let updating = std::env::var_os("UPDATE_SNAPSHOTS").is_some_and(|value| {
+        !(value.is_empty() || value == "0" || value.eq_ignore_ascii_case("false"))
+    });
+    if updating {
         write();
         return;
     }
@@ -423,16 +430,15 @@ fn assert_matches_reference(actual: &[u8], width: usize, height: usize) {
         );
     };
     assert_eq!(expected.len(), actual.len(), "reference size changed");
-    let close = expected
+    let worst = expected
         .iter()
         .zip(actual)
-        .filter(|(a, b)| a.abs_diff(**b) <= 2)
-        .count();
-    let ratio = close as f64 / actual.len() as f64;
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap_or(0);
     assert!(
-        ratio >= 0.995,
-        "{:.2}% of channels within tolerance; set UPDATE_SNAPSHOTS=1 if the change is intended",
-        ratio * 100.0
+        worst <= 4,
+        "a channel is {worst} levels off the reference; set UPDATE_SNAPSHOTS=1 if the change is intended"
     );
 }
 
@@ -1350,6 +1356,12 @@ fn profiled_frames_report_gpu_pass_times_where_the_adapter_has_timestamps() {
         gpu.render(1.0, &scene, frame == 0);
     }
     if !gpu.renderer.timestamps_supported() {
+        // Mesa's lavapipe, which the CI job runs on, has them: there a pass
+        // without them would leave the timestamp path untested.
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "the adapter has no TIMESTAMP_QUERY, so no GPU time was measured"
+        );
         println!("timestamp path: adapter has no TIMESTAMP_QUERY, no GPU times");
         assert!(gpu.renderer.gpu_profile().is_none());
         assert_eq!(gpu.renderer.stats().memory.profiling, 0);
@@ -1996,6 +2008,15 @@ fn shadow_blurs_around_its_rectangle_and_ends_three_deviations_out() {
     let near = grey(&pixels, 64, 86);
     assert!(near > grey(&pixels, 64, 64) && near < 240, "{near}");
     assert!(near < grey(&pixels, 64, 94));
+    // And it fades over the deviation of 6, not faster or slower: past the
+    // edge of the rectangle (at 84) the blurred edge is the Gaussian's tail,
+    // 1 - cdf(d / 6) of the black, blended in linear light and shown in sRGB.
+    // That is about 213 at 2.5 px and 239 at 6.5 px; a deviation of 3 gives 231
+    // and 252 there, and one of 12, 201 and 219.
+    for (y, shown) in [(86, 213), (90, 239)] {
+        let got = grey(&pixels, 64, y);
+        assert!(got.abs_diff(shown) <= 6, "at {y}: {got}, not about {shown}");
+    }
     assert!(grey(&pixels, 64, 94) <= grey(&pixels, 64, 100));
     // Three standard deviations out the Gaussian is spent; nothing is drawn
     // past it, and the corners of the target never hear about it.
@@ -2018,6 +2039,25 @@ fn shadow_blurs_around_its_rectangle_and_ends_three_deviations_out() {
         );
     }
     assert!(grey(&moved, 42, 64) > grey(&pixels, 42, 64) + 20);
+
+    // The corners follow the radius: rounded to a circle, the rectangle's
+    // corner is further from the shadow than the square one's.
+    let round = gpu.render(
+        1.0,
+        &[Primitive::Shadow {
+            rect: rect(44.0, 44.0, 40.0, 40.0),
+            radius: 20.0,
+            color: Color(0, 0, 0, 255),
+            blur: 6.0,
+            spread: 0.0,
+            offset: point(0.0, 0.0),
+            inset: false,
+        }],
+        true,
+    );
+    // The corner pixel is 184 for the square shadow and 226 for the round one.
+    assert!(grey(&round, 47, 47) > grey(&pixels, 47, 47) + 30);
+    assert!(grey(&round, 64, 64) < 20, "{}", grey(&round, 64, 64));
 }
 
 /// An inset shadow is the same blur inverted: the inside edge darkens, the
@@ -2185,4 +2225,298 @@ fn what_a_damaged_rectangle_held_is_gone_when_nothing_replaces_it() {
     );
     assert_pixel(&bare, 40, 30, [255; 3]);
     assert_pixel(&bare, 40, 100, [0, 0, 255]);
+}
+
+/// How much of each device pixel `inside` takes as inside, sampled on a
+/// 16 by 16 grid: the exact coverage the CPU renderer draws, near enough.
+fn exact_coverage(scale: f32, inside: &dyn Fn(Point) -> bool) -> Vec<f32> {
+    const GRID: usize = 16;
+    let mut coverage = Vec::with_capacity(SIDE * SIDE);
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let mut hits = 0;
+            for sy in 0..GRID {
+                for sx in 0..GRID {
+                    let at = point(
+                        (x as f32 + (sx as f32 + 0.5) / GRID as f32) / scale,
+                        (y as f32 + (sy as f32 + 0.5) / GRID as f32) / scale,
+                    );
+                    hits += usize::from(inside(at));
+                }
+            }
+            coverage.push(hits as f32 / (GRID * GRID) as f32);
+        }
+    }
+    coverage
+}
+
+/// Fills `path` black on white at `scale` and checks it against the exact
+/// coverage of the shape `inside` describes: every pixel the outline
+/// passes through is a shade between, as it is on the CPU, and none is far
+/// from what the CPU draws there.
+#[track_caller]
+fn assert_fill_is_anti_aliased(
+    gpu: &mut Gpu,
+    scale: f32,
+    path: Path,
+    rule: FillRule,
+    inside: &dyn Fn(Point) -> bool,
+) {
+    let pixels = gpu.render(
+        scale,
+        &[Primitive::Path {
+            path,
+            fill: Some(Fill {
+                rule,
+                ..Color::rgb(0, 0, 0).into()
+            }),
+            stroke: None,
+        }],
+        true,
+    );
+    let exact = exact_coverage(scale, inside);
+    let linear = |value: u8| {
+        let value = f32::from(value) / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let (mut edge, mut shaded, mut total) = (0, 0, 0.0);
+    for (at, exact) in exact.iter().enumerate() {
+        let drawn = 1.0 - linear(pixels[at * 4]);
+        let off = (drawn - exact).abs();
+        // Where edges cross, their fringes overlap; measured up to 0.57.
+        assert!(
+            off < 0.65,
+            "{rule:?} at {scale}x: pixel ({}, {}) covered {drawn:.2}, exactly {exact:.2}",
+            at % SIDE,
+            at / SIDE
+        );
+        if (0.1..=0.9).contains(exact) {
+            edge += 1;
+            total += off;
+            shaded += usize::from((0.03..=0.97).contains(&drawn));
+        }
+    }
+    assert!(edge > 0, "the shape has no outline in view");
+    let mean = total / edge as f32;
+    assert!(
+        shaded * 100 >= edge * 95,
+        "{rule:?} at {scale}x: {shaded} of {edge} outline pixels are shaded"
+    );
+    // A flattened curve runs a little inside the curve, so a circle's
+    // outline pixels are drawn a shade lighter than exactly; measured on
+    // Direct3D 12: at most 0.11 on a circle, 0.04 on straight edges.
+    assert!(
+        mean < 0.15,
+        "{rule:?} at {scale}x: mean difference {mean:.3}"
+    );
+}
+
+/// The fill of a circle, a rounded rectangle and a pentagram whose edges
+/// cross, by either rule, shades the pixels along its outline as the CPU
+/// renderer does, whatever the adapter's multisampling.
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn filled_paths_are_anti_aliased_like_the_cpu_draws_them() {
+    // How far along the tangent a cubic's handles reach to draw a quarter circle.
+    const HANDLE: f32 = 0.552_284_8;
+    let mut gpu = Gpu::new();
+    for scale in [1.0, 1.5] {
+        let (cx, cy, r) = (40.0, 40.0, 30.3);
+        let mut circle = Path::new();
+        circle.move_to(point(cx + r, cy));
+        for quarter in 0..4 {
+            let angle = |turns: f32| std::f32::consts::FRAC_PI_2 * turns;
+            let (from, to) = (angle(quarter as f32), angle(quarter as f32 + 1.0));
+            let on = |angle: f32| point(cx + r * angle.cos(), cy + r * angle.sin());
+            let (a, b) = (on(from), on(to));
+            circle.cubic_to(
+                point(a.x - HANDLE * r * from.sin(), a.y + HANDLE * r * from.cos()),
+                point(b.x + HANDLE * r * to.sin(), b.y - HANDLE * r * to.cos()),
+                b,
+            );
+        }
+        circle.close();
+        assert_fill_is_anti_aliased(&mut gpu, scale, circle, FillRule::NonZero, &|at| {
+            (at.x - cx).hypot(at.y - cy) < r
+        });
+
+        // A rectangle 8.3 units from each side, its corners rounded 12.
+        let (low, high, radius) = (8.3, 75.7, 12.0);
+        let mut rounded = Path::new();
+        rounded
+            .move_to(point(low + radius, low))
+            .line_to(point(high - radius, low))
+            .cubic_to(
+                point(high - radius * (1.0 - HANDLE), low),
+                point(high, low + radius * (1.0 - HANDLE)),
+                point(high, low + radius),
+            )
+            .line_to(point(high, high - radius))
+            .cubic_to(
+                point(high, high - radius * (1.0 - HANDLE)),
+                point(high - radius * (1.0 - HANDLE), high),
+                point(high - radius, high),
+            )
+            .line_to(point(low + radius, high))
+            .cubic_to(
+                point(low + radius * (1.0 - HANDLE), high),
+                point(low, high - radius * (1.0 - HANDLE)),
+                point(low, high - radius),
+            )
+            .line_to(point(low, low + radius))
+            .cubic_to(
+                point(low, low + radius * (1.0 - HANDLE)),
+                point(low + radius * (1.0 - HANDLE), low),
+                point(low + radius, low),
+            )
+            .close();
+        assert_fill_is_anti_aliased(&mut gpu, scale, rounded, FillRule::NonZero, &|at| {
+            let dx = (low + radius - at.x).max(at.x - (high - radius)).max(0.0);
+            let dy = (low + radius - at.y).max(at.y - (high - radius)).max(0.0);
+            (low..high).contains(&at.x) && (low..high).contains(&at.y) && dx.hypot(dy) < radius
+        });
+
+        let tips: Vec<Point> = (0..5)
+            .map(|index| {
+                let angle = std::f32::consts::PI * 0.8 * index as f32;
+                point(42.0 + 36.0 * angle.sin(), 44.0 - 36.0 * angle.cos())
+            })
+            .collect();
+        let star = polygon(&tips.iter().map(|at| (at.x, at.y)).collect::<Vec<_>>());
+        let winding = |at: Point| {
+            let mut winding = 0;
+            for (index, a) in tips.iter().enumerate() {
+                let b = tips[(index + 1) % tips.len()];
+                let side = (b.x - a.x) * (at.y - a.y) - (at.x - a.x) * (b.y - a.y);
+                if a.y <= at.y && b.y > at.y && side > 0.0 {
+                    winding += 1;
+                } else if a.y > at.y && b.y <= at.y && side < 0.0 {
+                    winding -= 1;
+                }
+            }
+            winding
+        };
+        assert_fill_is_anti_aliased(&mut gpu, scale, star.clone(), FillRule::NonZero, &|at| {
+            winding(at) != 0
+        });
+        assert_fill_is_anti_aliased(&mut gpu, scale, star, FillRule::EvenOdd, &|at| {
+            winding(at) % 2 != 0
+        });
+    }
+}
+
+fn rounded(rect: Rect, color: Color, corners: Corners) -> Primitive {
+    Primitive::RoundedQuad {
+        rect,
+        color,
+        corners,
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn a_rounded_quad_is_round_only_at_the_corners_that_have_a_radius() {
+    let mut gpu = Gpu::new();
+    // A header, round on top and square below, with a square body under it:
+    // at 125% the two meet between device pixels.
+    let page = [
+        rounded(rect(10.0, 10.0, 60.0, 21.0), RED, Corners::top(10.0)),
+        quad(rect(10.0, 31.0, 60.0, 21.0), RED),
+    ];
+    for scale in [1.0, 1.25] {
+        let pixels = gpu.render(scale, &page, true);
+        let at = |x: f32, y: f32| ((x * scale) as usize, (y * scale) as usize);
+        for (x, y) in [(10.5, 10.5), (69.0, 10.5)] {
+            let (x, y) = at(x, y);
+            assert_pixel(&pixels, x, y, [255; 3]);
+        }
+        // A pixel in from the edge, which a feathered edge leaves whole.
+        for (x, y) in [(11.5, 29.5), (68.5, 29.5), (40.0, 20.0)] {
+            let (x, y) = at(x, y);
+            assert_pixel(&pixels, x, y, [255, 0, 0]);
+        }
+        // No seam where the header's square edge meets the body.
+        let (x, _) = at(40.0, 0.0);
+        for y in (31.0 * scale) as usize - 1..=(31.0 * scale) as usize + 1 {
+            assert_pixel(&pixels, x, y, [255, 0, 0]);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn the_side_of_a_header_is_as_soft_above_the_square_corner_as_it_is_beside_the_round_one() {
+    let mut gpu = Gpu::new();
+    // A side with a round corner at one end and a square one at the other is
+    // softened along all of it, as a quad's is: no step where the corners meet.
+    let header = [rounded(
+        rect(10.25, 10.0, 60.0, 80.0),
+        RED,
+        Corners::top(10.0),
+    )];
+    for scale in [1.0, 1.25] {
+        let pixels = gpu.render(scale, &header, true);
+        let at = |y: f32| ((10.25 * scale) as usize, (y * scale) as usize);
+        let (x, upper) = at(35.0);
+        let (_, lower) = at(65.0);
+        let pixel = |y: usize| &pixels[(y * SIDE + x) * 4..][..3];
+        assert_eq!(pixel(upper), pixel(lower), "scale {scale}");
+        // And the bottom edge, square at both ends, is whole.
+        let (x, bottom) = at(89.5);
+        assert_pixel(&pixels, x + 8, bottom, [255, 0, 0]);
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn four_equal_corners_are_drawn_as_a_quad_of_that_radius_is() {
+    let mut gpu = Gpu::new();
+    for scale in [1.0, 1.25, 2.0] {
+        for radius in [0.0, 6.0, 40.0] {
+            let area = rect(10.25, 10.5, 50.5, 40.25);
+            let plain = gpu.render(
+                scale,
+                &[Primitive::Quad {
+                    rect: area,
+                    color: RED,
+                    radius,
+                }],
+                true,
+            );
+            let corners = gpu.render(scale, &[rounded(area, RED, Corners::all(radius))], true);
+            assert!(plain == corners, "radius {radius} at scale {scale}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn rounded_quads_share_a_draw_list_with_quads_and_replay_from_the_cache() {
+    let mut gpu = Gpu::new();
+    let page = [
+        quad(rect(0.0, 0.0, 128.0, 128.0), BLUE),
+        rounded(
+            rect(10.0, 10.0, 60.0, 40.0),
+            RED,
+            Corners::new(8.0, 0.0, 16.0, 0.0),
+        ),
+        quad(rect(80.0, 80.0, 30.0, 30.0), RED),
+        rounded(rect(10.0, 70.0, 40.0, 40.0), RED, Corners::bottom(12.0)),
+    ];
+    let first = gpu.render(1.0, &page, true);
+    let again = gpu.render(1.0, &page, false);
+    assert!(first == again, "a replay draws the same picture");
+    assert_eq!(
+        gpu.renderer.stats().quads,
+        4,
+        "a rounded quad is a quad draw"
+    );
+    // The square corner is red, the round one lets the blue page through.
+    assert_pixel(&first, 10, 10, [0, 0, 255]);
+    assert_pixel(&first, 69, 10, [255, 0, 0]);
+    assert_pixel(&first, 10, 109, [0, 0, 255]);
 }

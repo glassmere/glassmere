@@ -181,6 +181,49 @@ fn arrow_keys_scroll_a_focused_view_and_focus_reveals_sideways() {
 }
 
 #[test]
+fn home_and_end_scroll_a_view_that_only_scrolls_sideways() {
+    let mut context = Context::new();
+    let sideways = |ui: &mut Ui<'_>| {
+        ui.keyed("view", |ui| {
+            ui.scroll(sized(300.0, 200.0), |ui| {
+                ui.keyed("strip", |ui| {
+                    ui.row(Style::default().gap(0.0), |ui| {
+                        for key in ["first", "second", "third"] {
+                            ui.keyed(key, |ui| {
+                                ui.button(Button::new(key).enabled(true).style(sized(300.0, 40.0)))
+                            });
+                        }
+                    });
+                });
+            });
+        });
+    };
+    frame(&mut context, sideways);
+    let view = find(&context, &["view"]);
+    let scroll = |context: &Context| context.node(view).unwrap().scroll.unwrap();
+    assert_eq!(
+        (scroll(&context).maximum, scroll(&context).maximum_x),
+        (0.0, 600.0)
+    );
+    context.action(view, Action::Focus);
+    key(&mut context, Key::End);
+    frame(&mut context, sideways);
+    assert_eq!(scroll(&context).offset_x, 600.0);
+    key(&mut context, Key::Home);
+    frame(&mut context, sideways);
+    assert_eq!(scroll(&context).offset_x, 0.0);
+
+    // A view that scrolls both ways keeps Home and End for the vertical one.
+    frame(&mut context, wide);
+    let view = find(&context, &["view"]);
+    context.action(view, Action::Focus);
+    key(&mut context, Key::End);
+    frame(&mut context, wide);
+    let moved = context.node(view).unwrap().scroll.unwrap();
+    assert_eq!((moved.offset, moved.offset_x), (moved.maximum, 0.0));
+}
+
+#[test]
 fn the_innermost_view_that_can_still_move_takes_the_wheel() {
     let mut context = Context::new();
     let nested = |ui: &mut Ui<'_>| {
@@ -345,7 +388,9 @@ fn a_right_to_left_scrollbar_drags_toward_the_start() {
     frame(&mut context, wide);
     let view = context.node(find(&context, &["view"])).unwrap().bounds;
     let right = view.x + view.width;
-    // The thumb starts at the right; dragging it left goes toward the end.
+    // The thumb starts at the right; dragging it left goes toward the end. A
+    // quarter of its 286 * 2 / 3 of travel is a quarter of the way along, not
+    // the half that mirrors onto itself.
     press(
         &mut context,
         Point {
@@ -354,11 +399,11 @@ fn a_right_to_left_scrollbar_drags_toward_the_start() {
         },
     );
     context.event(Event::pointer_moved(Point {
-        x: right - 50.0 - 286.0 / 3.0,
+        x: right - 50.0 - 286.0 / 6.0,
         y: 198.0,
     }));
     context.event(Event::pointer_up());
-    assert!((offsets(&context).0 - 300.0).abs() < 0.01);
+    assert!((offsets(&context).0 - 150.0).abs() < 0.01);
     // The vertical bar is on the left edge.
     press(
         &mut context,

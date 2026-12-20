@@ -188,8 +188,7 @@ impl Context {
             _ => return None,
         };
         self.nodes[&strip]
-            .children_by_key
-            .get(&WidgetKey::named(STRIP_MENU))
+            .child_by_key(&self.nodes, &WidgetKey::named(STRIP_MENU))
             .copied()
             .filter(|menu| self.nodes[menu].enabled)
     }
@@ -205,6 +204,10 @@ impl Context {
             .is_some_and(|(_, selected)| !selected)
         {
             self.widget_activate(hit);
+        }
+        // The tab is the one that asked: focus goes back to it, not to the button.
+        if self.nodes[&hit].focusable() {
+            self.focus_in_place(hit);
         }
         Some(self.open_popup_at(menu, Some(point)))
     }
@@ -259,7 +262,7 @@ impl Context {
                 if !drag.active && dx * dx + dy * dy < DRAG_SLOP * DRAG_SLOP {
                     return None;
                 }
-                let (group, target) = self.dock_target(drag.dock, *point);
+                let (group, target) = self.dock_target(drag.dock, drag.group, *point);
                 let drag = self.pointer.dock_drag.as_mut().unwrap();
                 drag.active = true;
                 drag.group = group;
@@ -327,10 +330,13 @@ impl Context {
 
     /// Where a tab dragged to `point` would land if released there: the
     /// group under the pointer, and the target with the rectangle that
-    /// previews it.
+    /// previews it. The indicators of `shown`, the group whose compass is
+    /// shown, are drawn above everything, floats included, so the one under
+    /// the pointer keeps that group.
     fn dock_target(
         &self,
         dock: NodeId,
+        shown: Option<NodeId>,
         point: Point,
     ) -> (Option<NodeId>, Option<(DockTarget, Rect)>) {
         let Some(node) = self.nodes.get(&dock) else {
@@ -355,9 +361,19 @@ impl Context {
         }
         let mut order = Vec::new();
         self.order(dock, &mut order);
-        let group = order.into_iter().rev().find(|id| {
-            let node = &self.nodes[id];
-            node.kind == Kind::DockGroup && node.clip.contains(point)
+        let on_compass = shown.filter(|id| {
+            self.nodes.get(id).is_some_and(|node| {
+                let float = matches!(node.control, Control::DockGroup { float: true, .. });
+                compass(node.bounds, float)
+                    .iter()
+                    .any(|(_, rect)| rect.contains(point))
+            })
+        });
+        let group = on_compass.or_else(|| {
+            order.into_iter().rev().find(|id| {
+                let node = &self.nodes[id];
+                node.kind == Kind::DockGroup && node.clip.contains(point)
+            })
         });
         if let Some((zone, _)) = edges(bounds)
             .into_iter()
@@ -396,9 +412,7 @@ impl Context {
             .children
             .first()
             .and_then(|tabs| {
-                self.nodes[tabs]
-                    .children_by_key
-                    .get(&WidgetKey::Named("$strip".into()))
+                self.nodes[tabs].child_by_key(&self.nodes, &WidgetKey::Named("$strip".into()))
             })
             .map(|strip| &self.nodes[strip]);
         if let Some(strip) = strip.filter(|strip| strip.bounds.contains(point)) {
@@ -508,10 +522,22 @@ impl Context {
         let pointer = self.pointer.position.unwrap_or_default();
         for (zone, rect) in indicators {
             painted.push(rect);
+            // The edge sets an indicator apart from a floating group's frame,
+            // which is in the same colour.
             scene.primitives.push(Primitive::Quad {
                 rect,
-                color: theme.popup,
+                color: theme.popup_border,
                 radius: 6.0,
+            });
+            scene.primitives.push(Primitive::Quad {
+                rect: Rect {
+                    x: rect.x + 1.0,
+                    y: rect.y + 1.0,
+                    width: rect.width - 2.0,
+                    height: rect.height - 2.0,
+                },
+                color: theme.popup,
+                radius: 5.0,
             });
             let inner = Rect {
                 x: rect.x + 6.0,

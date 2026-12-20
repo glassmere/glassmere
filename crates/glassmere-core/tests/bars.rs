@@ -5,10 +5,11 @@ mod support;
 
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Command, Event, FocusScope, Icon, Key, Label, Modifiers, Role, Shortcut, Style, Ui,
+    Command, Event, FocusScope, Icon, Key, Label, Modifiers, Role, Shortcut, Style, TOOLTIP_DELAY,
+    Ui,
 };
 use glassmere_scene::{Image, Primitive, Size};
-use support::{Driven, act};
+use support::{Driven, act, center};
 
 const ROOT: Size = Size::new(600.0, 400.0);
 
@@ -73,6 +74,55 @@ fn the_bars_say_what_they_are() {
     assert_eq!(status.semantics.role, Role::StatusBar);
 }
 
+/// A status bar too long for a narrow window: about 600 px of items.
+fn crowded(_: &State, ui: &mut Ui<'_, Msg<State>>) {
+    ui.keyed("status", |ui| {
+        ui.status_bar(|ui| {
+            let items = [
+                "Ln 120, byte 4096",
+                "3 cursors",
+                "12 problems",
+                "modified",
+                "last link: https://example.org/docs",
+            ];
+            for (index, item) in items.into_iter().enumerate() {
+                ui.keyed(format!("item-{index}"), |ui| ui.label(item));
+            }
+        });
+    });
+}
+
+#[test]
+fn a_status_bar_wraps_its_items_in_a_narrow_window_instead_of_cutting_them() {
+    let item =
+        |app: &Driven<State>, index: usize| node(app, &["status", &format!("item-{index}")]).bounds;
+    let wide = Driven::new(Size::new(900.0, 240.0), State::default(), crowded);
+    let one_line = item(&wide, 0).y;
+    for index in 0..5 {
+        assert_eq!(
+            item(&wide, index).y,
+            one_line,
+            "item {index} in a wide window"
+        );
+    }
+    let one_line_height = node(&wide, &["status"]).bounds.height;
+
+    let narrow = Driven::new(Size::new(320.0, 240.0), State::default(), crowded);
+    for index in 0..5 {
+        let bounds = item(&narrow, index);
+        assert!(
+            bounds.x + bounds.width <= 320.0,
+            "item {index} is cut: {bounds:?}"
+        );
+    }
+    let bar = node(&narrow, &["status"]).bounds;
+    assert!(
+        bar.height > one_line_height,
+        "the bar has a second line: {bar:?}"
+    );
+    assert!(item(&narrow, 4).y > one_line, "the longest item moved down");
+}
+
 #[test]
 fn an_icon_tool_button_draws_its_icon_alone_and_keeps_its_label_as_its_name() {
     let app = Driven::new(ROOT, State::default(), view);
@@ -105,6 +155,38 @@ fn a_tool_button_is_its_commands_declaration() {
     assert!(app.context.event(Event::Command("save".into())));
     app.frame();
     assert_eq!(app.state().saved, 2, "a menu pick of the command");
+}
+
+#[test]
+fn a_tool_buttons_tooltip_is_its_label_and_adds_its_shortcut() {
+    let mut app = Driven::new(ROOT, State::default(), view);
+    let drawn = |app: &Driven<State>, needle: &str| {
+        app.context
+            .scene()
+            .primitives
+            .iter()
+            .filter(|primitive| {
+                matches!(primitive, Primitive::Text { text, .. } | Primitive::StyledText { text, .. } if text == needle)
+            })
+            .count()
+    };
+    let save = format!("Save ({})", Shortcut::primary('s').describe());
+    for (key, tooltip) in [("save", save.as_str()), ("wrap", "Wrap")] {
+        // A fresh pointer position and the time of a dwell on it.
+        app.context.set_now(std::time::Duration::ZERO);
+        app.context
+            .event(Event::pointer_moved(glassmere_scene::Point {
+                x: 590.0,
+                y: 390.0,
+            }));
+        app.frame();
+        let before = drawn(&app, tooltip);
+        let at = center(&app.context, &["tools", "$row", key]);
+        app.context.event(Event::pointer_moved(at));
+        app.context.set_now(TOOLTIP_DELAY);
+        app.frame();
+        assert_eq!(drawn(&app, tooltip), before + 1, "the tooltip of {key}");
+    }
 }
 
 #[test]
@@ -150,15 +232,88 @@ fn panel(_: &State, ui: &mut Ui<'_, Msg<State>>) {
             ui.keyed("other", |ui| ui.button("Other"));
         });
     });
+    ui.keyed("outside", |ui| ui.button("Outside"));
 }
 
 #[test]
 fn a_toolbar_command_belongs_to_the_panel_around_it() {
     let mut app = Driven::new(ROOT, State::default(), panel);
+    let save = Shortcut::primary('s');
+    // Nothing has the focus, and then what is outside the panel has it.
+    assert!(!app.context.event(Event::Shortcut(save.clone())));
+    let outside = app.context.find(&["outside"]).unwrap();
+    assert!(app.context.action(outside, glassmere_core::Action::Focus));
+    app.frame();
+    assert!(!app.context.event(Event::Shortcut(save.clone())));
+    app.frame();
+    assert_eq!(app.state().saved, 0, "outside the panel");
     let other = app.context.find(&["panel", "other"]).unwrap();
     assert!(app.context.action(other, glassmere_core::Action::Focus));
     app.frame();
-    assert!(app.context.event(Event::Shortcut(Shortcut::primary('s'))));
+    assert!(app.context.event(Event::Shortcut(save)));
     app.frame();
     assert_eq!(app.state().saved, 1);
+}
+
+/// Two toolbars with `s` in two panels, or twice in one.
+fn panels(count: usize) -> impl Fn(&State, &mut Ui<'_, Msg<State>>) {
+    move |_, ui| {
+        for index in 0..count {
+            ui.keyed(format!("panel-{index}"), |ui| {
+                ui.focus_scope(FocusScope::default(), Style::default(), |ui| {
+                    ui.toolbar(|ui| {
+                        let save = Command {
+                            scoped: true,
+                            ..Command::with_id("save", "Save", Some(Shortcut::primary('s')))
+                        };
+                        ui.tool_button(&save, act(|s: &mut State| s.saved += 1));
+                    });
+                    ui.keyed("other", |ui| ui.button("Other"));
+                });
+            });
+        }
+    }
+}
+
+#[test]
+fn two_panels_may_bind_the_same_keys_and_each_hears_its_own() {
+    let mut app = Driven::new(ROOT, State::default(), panels(2));
+    for (index, expected) in [(0, 1), (1, 2)] {
+        let other = app
+            .context
+            .find(&[&format!("panel-{index}"), "other"])
+            .unwrap();
+        assert!(app.context.action(other, glassmere_core::Action::Focus));
+        app.frame();
+        assert!(app.context.event(Event::Shortcut(Shortcut::primary('s'))));
+        app.frame();
+        assert_eq!(app.state().saved, expected, "panel {index}");
+    }
+    assert!(!support::misuse_reported(&app.context, "duplicate"));
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "duplicate enabled command shortcut in one scope")
+)]
+fn the_same_shortcut_twice_in_one_panel_is_reported() {
+    // Two toolbars, one panel: both commands answer to it.
+    let twice = |_: &State, ui: &mut Ui<'_, Msg<State>>| {
+        ui.focus_scope(FocusScope::default(), Style::default(), |ui| {
+            for name in ["first", "second"] {
+                ui.keyed(name, |ui| {
+                    ui.toolbar(|ui| {
+                        let save = Command::with_id(name, "Save", Some(Shortcut::primary('s')));
+                        ui.tool_button(&save, act(|s: &mut State| s.saved += 1));
+                    });
+                });
+            }
+        });
+    };
+    let app = Driven::new(ROOT, State::default(), twice);
+    assert!(support::misuse_reported(
+        &app.context,
+        "duplicate enabled command shortcut in one scope"
+    ));
 }

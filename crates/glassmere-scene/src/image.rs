@@ -48,13 +48,18 @@ struct Inner {
 }
 
 /// A cheaply cloned, immutable image. Two handles are equal when they are the
-/// same image, which is what style and scene comparisons need.
+/// same image drawn the same way, which is what style and scene comparisons
+/// need.
 #[derive(Clone)]
-pub struct Image(Arc<Inner>);
+pub struct Image(
+    Arc<Inner>,
+    /// Whether it is drawn smoothly at another size; see [`Image::smooth`].
+    bool,
+);
 
 impl PartialEq for Image {
     fn eq(&self, other: &Self) -> bool {
-        self.0.id == other.0.id
+        self.0.id == other.0.id && self.1 == other.1
     }
 }
 
@@ -65,7 +70,7 @@ impl core::fmt::Debug for Image {
         let size = self.size();
         write!(
             f,
-            "Image#{} {}x{}{}",
+            "Image#{} {}x{}{}{}",
             self.0.id,
             size.width,
             size.height,
@@ -75,7 +80,8 @@ impl core::fmt::Debug for Image {
                 " animated"
             } else {
                 ""
-            }
+            },
+            if self.1 { "" } else { " pixelated" }
         )
     }
 }
@@ -95,6 +101,28 @@ fn next_id() -> u64 {
 }
 
 impl Image {
+    fn new(inner: Inner) -> Self {
+        Self(Arc::new(inner), true)
+    }
+
+    /// Whether the image is drawn smoothly at another size than its own, as
+    /// a photo wants: `true` unless set. `false` gives each pixel of the
+    /// image the screen pixels whose centres fall in it, so an enlarged
+    /// image shows as sharp blocks, as pixel art and a magnified display
+    /// want. The handle it returns shows the same pixels and is not equal to
+    /// this one.
+    #[must_use]
+    pub fn smooth(mut self, smooth: bool) -> Self {
+        self.1 = smooth;
+        self
+    }
+
+    /// Whether the image is drawn smoothly; see [`smooth`](Self::smooth).
+    #[must_use]
+    pub fn is_smooth(&self) -> bool {
+        self.1
+    }
+
     /// From straight (not premultiplied) RGBA8, as decoders produce. `None`
     /// when the buffer does not hold `width * height` pixels or a side is zero.
     #[must_use]
@@ -116,24 +144,24 @@ impl Image {
             .checked_mul(height as usize)?
             .checked_mul(4)?;
         (width > 0 && height > 0 && rgba.len() == expected).then(|| {
-            Self(Arc::new(Inner {
+            Self::new(Inner {
                 id: next_id(),
                 source: Source::Pixels {
                     width,
                     height,
                     rgba,
                 },
-            }))
+            })
         })
     }
 
     /// An image drawn from a vector source, which a renderer rasterizes at the
     /// size it is drawn.
     pub fn from_vector(vector: impl VectorImage + 'static) -> Self {
-        Self(Arc::new(Inner {
+        Self::new(Inner {
             id: next_id(),
             source: Source::Vector(Box::new(vector)),
-        }))
+        })
     }
 
     /// Stills shown in turn, each for its delay, the whole sequence `loops`
@@ -154,10 +182,10 @@ impl Image {
         let uniform = frames.iter().all(|frame| size(frame) == Some(first));
         let lasting = frames.iter().any(|frame| !frame.delay.is_zero());
         (uniform && lasting).then(|| {
-            Self(Arc::new(Inner {
+            Self::new(Inner {
                 id: next_id(),
                 source: Source::Animated { frames, loops },
-            }))
+            })
         })
     }
 
@@ -259,6 +287,22 @@ mod tests {
         assert!(vector.is_vector() && vector.pixels().is_none());
         assert_eq!(vector.size(), Size::new(24.0, 12.0));
         assert_eq!(vector.vector().unwrap().rasterize(2, 1).len(), 8);
+    }
+
+    #[test]
+    fn an_image_drawn_without_smoothing_shares_the_pixels_and_differs() {
+        let image = Image::from_rgba8(1, 1, vec![9, 8, 7, 255]).unwrap();
+        assert!(image.is_smooth());
+        let blocky = image.clone().smooth(false);
+        assert!(!blocky.is_smooth());
+        assert_eq!(blocky.id(), image.id());
+        assert!(core::ptr::eq(
+            blocky.pixels().unwrap().2,
+            image.pixels().unwrap().2
+        ));
+        // A scene that changes only how the image is sampled is drawn again.
+        assert_ne!(blocky, image);
+        assert_eq!(blocky.clone().smooth(true), image);
     }
 
     #[test]

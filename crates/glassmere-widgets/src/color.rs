@@ -347,7 +347,8 @@ fn color_code<M: 'static>(
                 );
             });
             // What was typed stays while the field has focus, whether
-            // or not it is a colour yet; leaving the field drops it.
+            // or not it is a colour yet, and is read on Enter or when the
+            // field is left; the field then shows the colour in full.
             let field = ui
                 .node_under(&[(&WidgetKey::named("$hex"), Kind::TextInput)])
                 .and_then(|id| ui.field_draft(id));
@@ -371,10 +372,11 @@ fn color_code<M: 'static>(
                 style,
                 FieldExtra {
                     draft: drafting,
+                    commit: true,
                     ..FieldExtra::default()
                 },
             );
-            // Text that is not a colour yet sends nothing.
+            // Text that is no colour sends nothing.
             ui.set_handler(Handler::Field {
                 change: Some(Box::new(move |update| match update {
                     ControlUpdate::Text(text) => {

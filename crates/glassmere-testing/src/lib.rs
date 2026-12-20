@@ -3,10 +3,11 @@
 
 use glassmere_core::{
     Action, App, AppDriver, Context, Event, FrameStats, Key, Modifiers, MonospaceMeasurer, NodeId,
-    NodeSnapshot, PointerButton, TextEdit,
+    NodeSnapshot, PointerButton, Shortcut, ShortcutKey, TextEdit,
 };
 use glassmere_scene::{
-    Brush, Cap, Fill, FillRule, GradientStop, Join, Point, Primitive, Rect, Size, Stroke,
+    Brush, Cap, Color, Corners, Fill, FillRule, GradientStop, Join, Point, Primitive, Rect, Size,
+    Stroke,
 };
 use std::{
     any::Any,
@@ -134,7 +135,9 @@ impl<S> Harness<S> {
     }
 
     /// The unique node whose semantic label is exactly `label`; the root is
-    /// not searched.
+    /// not searched. The label a [`form_field`](glassmere_core::Ui::form_field)
+    /// shows does not count when the field's control has the label too: the
+    /// control is the node.
     ///
     /// # Panics
     ///
@@ -164,9 +167,16 @@ impl<S> Harness<S> {
         let matches = self.labelled(label);
         (matches.len() == 1).then(|| matches[0].0)
     }
+    /// The nodes labelled `label`, but for a form field's label when the
+    /// control it names is one too: the control is the match.
     fn labelled(&self, label: &str) -> Vec<(NodeId, String)> {
-        self.snapshots()
+        let found: Vec<_> = self
+            .snapshots()
             .filter(|node| node.semantics.label == label)
+            .collect();
+        found
+            .iter()
+            .filter(|node| !found.iter().any(|named| named.labelled_by == Some(node.id)))
             .map(|node| (node.id, self.path(node.id)))
             .collect()
     }
@@ -241,25 +251,66 @@ impl<S> Harness<S> {
         self.context.event(Event::PointerUp { button, modifiers });
         self.run()
     }
-    /// Delivers a key down (not a repeat, Shift not held) and a key up for
-    /// `key`, and runs one batch.
+    /// Presses and releases `key` as the winit host does, and runs one batch.
+    /// The press is offered first as an [`Event::Shortcut`], so a command bound
+    /// to the key runs; only if nothing takes it does the focused widget get a
+    /// key down (not a repeat, no modifier held). The key up follows either way.
+    /// While an input method composes text it has the keys: no command is
+    /// offered one, and only Escape and Tab reach the widget.
     pub fn press(&mut self, key: Key) -> FrameStats {
-        self.press_with(key, false)
+        self.press_with(key, Modifiers::default())
     }
     /// [`press`](Self::press) with Shift held.
     pub fn press_shift(&mut self, key: Key) -> FrameStats {
-        self.press_with(key, true)
-    }
-    fn press_with(&mut self, key: Key, shift: bool) -> FrameStats {
-        self.context.event(Event::KeyDown {
+        self.press_with(
             key,
-            modifiers: Modifiers {
-                shift,
+            Modifiers {
+                shift: true,
                 ..Modifiers::default()
             },
-            repeat: false,
-        });
-        self.context.event(Event::KeyUp(key));
+        )
+    }
+    /// [`press`](Self::press) with `modifiers` held: Alt and F4, or a command
+    /// bound to Ctrl and an arrow key. Shift and F10 is the context menu key. A
+    /// character key, which `Key` does not name, goes through
+    /// [`press_shortcut`](Self::press_shortcut).
+    ///
+    /// The keys that a host turns into an edit of the focused field, such as
+    /// Ctrl and an arrow to move by a word, are not translated here: deliver the
+    /// [`Event::Text`] or [`Event::Editor`] with [`event`](Self::event).
+    pub fn press_with(&mut self, key: Key, modifiers: Modifiers) -> FrameStats {
+        self.press_shortcut(&Shortcut {
+            key: ShortcutKey::Named(key),
+            control: modifiers.control,
+            alt: modifiers.alt,
+            shift: modifiers.shift,
+            super_key: modifiers.super_key,
+        })
+    }
+    /// Presses the key and the modifiers of `shortcut` as
+    /// [`press_with`](Self::press_with) does, and runs one batch: pass
+    /// `Shortcut::primary('s')` to press Ctrl+S (Command+S on macOS), which no
+    /// `Key` names. A character key has no key events, so when no command
+    /// takes it nothing else happens; [`type_text`](Self::type_text) types.
+    pub fn press_shortcut(&mut self, shortcut: &Shortcut) -> FrameStats {
+        let menu = shortcut.shift && shortcut.key == ShortcutKey::Named(Key::F(10));
+        let composing = self.context.composing_text();
+        let taken = !menu && !composing && self.context.event(Event::Shortcut(shortcut.clone()));
+        if let ShortcutKey::Named(key) = shortcut.key {
+            if menu || (!taken && (!composing || matches!(key, Key::Escape | Key::Tab))) {
+                self.context.event(Event::KeyDown {
+                    key: if menu { Key::ContextMenu } else { key },
+                    modifiers: Modifiers {
+                        control: shortcut.control,
+                        alt: shortcut.alt,
+                        shift: shortcut.shift,
+                        super_key: shortcut.super_key,
+                    },
+                    repeat: false,
+                });
+            }
+            self.context.event(Event::KeyUp(key));
+        }
         self.run()
     }
     /// Delivers `text` as one `TextEdit::Insert` for the focused text field,
@@ -321,7 +372,7 @@ impl<S> Harness<S> {
     /// One line per node, indented as in [`snapshot_tree`](Self::snapshot_tree)
     /// but without the key and kind: `Role "label"`, then `value="…"`,
     /// `checked=`, `selected=`, `expanded=`, `number=` (one decimal), `live=`,
-    /// `description="…"`, `orientation=`, `collection=index/total` (with
+    /// `description="…"`, `shortcut="…"`, `orientation=`, `collection=index/total` (with
     /// `level=` below the top level, `column=`, `columns=` and `sort=`),
     /// `drag=` (`source`, `drop` and `dragging`, joined by `+`) and
     /// `selection=anchor..cursor` for the fields the node has, then
@@ -425,6 +476,10 @@ impl<S> Harness<S> {
 }
 
 /// One line that tells a primitive apart from the others in a snapshot.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one arm for each kind of primitive, and a new kind is one more"
+)]
 fn describe(primitive: &Primitive) -> String {
     match primitive {
         Primitive::Quad {
@@ -432,6 +487,11 @@ fn describe(primitive: &Primitive) -> String {
             color,
             radius,
         } => format!("Quad {} {} r={radius:.1}", rect(*r), color.hex()),
+        Primitive::RoundedQuad {
+            rect: r,
+            color,
+            corners,
+        } => rounded_quad_line(*r, *color, *corners),
         Primitive::Gradient {
             rect: r,
             radius,
@@ -538,6 +598,9 @@ fn more_fields(node: &NodeSnapshot) -> String {
     if let Some(description) = &node.description {
         out += &format!(" description={description:?}");
     }
+    if let Some(shortcut) = &node.shortcut {
+        out += &format!(" shortcut={shortcut:?}");
+    }
     if let Some(axis) = node.orientation {
         out += &format!(" orientation={axis:?}");
     }
@@ -573,6 +636,19 @@ fn more_fields(node: &NodeSnapshot) -> String {
         out += &format!(" selection={}..{}", selection.anchor, selection.cursor);
     }
     out
+}
+
+/// The line for a rounded quad: its four radii, clockwise from the top left.
+fn rounded_quad_line(r: Rect, color: Color, corners: Corners) -> String {
+    format!(
+        "RoundedQuad {} {} r={:.1},{:.1},{:.1},{:.1}",
+        rect(r),
+        color.hex(),
+        corners.top_left,
+        corners.top_right,
+        corners.bottom_right,
+        corners.bottom_left
+    )
 }
 
 /// The line of a gradient.
@@ -819,18 +895,18 @@ fn app_frame<A: App>(
 
 /// Compares `actual` with the file `<dir>/<name>.snap`.
 ///
-/// When the environment variable `UPDATE_SNAPSHOTS` is set, to any value
-/// (`0` and the empty string included), the file is written with `actual`
-/// instead, creating `dir` if need be, and nothing is compared. Without it, a
-/// missing file is written and then the call panics, so that the test fails
-/// until the new snapshot has been reviewed and the test is run again. An
-/// existing file is compared line by line after `\r\n` in it becomes `\n`;
-/// on a difference the call panics naming the first line that differs, as
-/// counted from one, with the expected and actual text of that line (`<end>`
-/// where one side has no such line). Texts whose lines are all equal but which
-/// differ in their line breaks, such as a final line break one has and the
-/// other lacks, or `\r\n` in `actual`, also fail, and the panic says that
-/// only the line endings differ.
+/// When the environment variable `UPDATE_SNAPSHOTS` is set to a true value,
+/// anything but the empty string, `0` and `false` (in any case), the file is
+/// written with `actual` instead, creating `dir` if need be, and nothing is
+/// compared. Without it, or with a false value, a missing file is written and
+/// then the call panics, so that the test fails until the new snapshot has
+/// been reviewed and the test is run again. An existing file is compared line
+/// by line after `\r\n` in it becomes `\n`; on a difference the call panics
+/// naming the first line that differs, as counted from one, with the expected
+/// and actual text of that line (`<end>` where one side has no such line).
+/// Texts whose lines are all equal but which differ in their line breaks, such
+/// as a final line break one has and the other lacks, or `\r\n` in `actual`,
+/// also fail, and the panic says that only the line endings differ.
 ///
 /// # Panics
 ///
@@ -844,7 +920,10 @@ pub fn assert_snapshot(dir: impl AsRef<Path>, name: &str, actual: &str) {
             .unwrap_or_else(|error| panic!("{}: {error}", dir.as_ref().display()));
         std::fs::write(&path, actual).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     };
-    if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
+    let updating = std::env::var_os("UPDATE_SNAPSHOTS").is_some_and(|value| {
+        !(value.is_empty() || value == "0" || value.eq_ignore_ascii_case("false"))
+    });
+    if updating {
         return write();
     }
     let Ok(expected) = std::fs::read_to_string(&path) else {
@@ -881,7 +960,7 @@ pub fn assert_snapshot(dir: impl AsRef<Path>, name: &str, actual: &str) {
 mod tests {
     use super::*;
     use glassmere_core::{Effects, MessageSender, Ui};
-    use glassmere_scene::{Affine, Color, Dash, Image, Path, TextSpan, TextStyle};
+    use glassmere_scene::{Affine, Dash, Image, Path, TextSpan, TextStyle};
 
     fn at(x: f32, y: f32, width: f32, height: f32) -> Rect {
         Rect {
@@ -901,6 +980,19 @@ mod tests {
             .line_to(Point { x: 5.0, y: 8.0 })
             .close();
         path
+    }
+
+    #[test]
+    fn a_rounded_quad_prints_its_four_radii_clockwise_from_the_top_left() {
+        let quad = Primitive::RoundedQuad {
+            rect: at(1.0, 2.0, 30.0, 40.0),
+            color: RED,
+            corners: Corners::new(1.0, 2.0, 3.0, 4.0),
+        };
+        assert_eq!(
+            describe(&quad),
+            "RoundedQuad 1.0,2.0 30.0×40.0 #ff0000 r=1.0,2.0,3.0,4.0"
+        );
     }
 
     #[test]

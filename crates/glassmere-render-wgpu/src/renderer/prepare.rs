@@ -126,6 +126,14 @@ impl Renderer {
         upload(
             device,
             queue,
+            "glassmere retained rounded quad vertices",
+            &mut self.rounded_buffer,
+            &mut self.rounded_buffer_bytes,
+            bytemuck::cast_slice(&rec.rounded_vertices),
+        );
+        upload(
+            device,
+            queue,
             "glassmere retained path vertices",
             &mut self.path_buffer,
             &mut self.path_buffer_bytes,
@@ -135,6 +143,7 @@ impl Renderer {
         self.image_vertices = std::mem::take(&mut rec.image_vertices);
         self.gradient_vertices = std::mem::take(&mut rec.gradient_vertices);
         self.shadow_vertices = std::mem::take(&mut rec.shadow_vertices);
+        self.rounded_vertices = std::mem::take(&mut rec.rounded_vertices);
         self.path_vertices = std::mem::take(&mut rec.path_vertices);
         self.corners = std::mem::take(&mut rec.corners);
     }
@@ -153,7 +162,7 @@ impl Renderer {
         self.stats.gradients = count(|draw| matches!(draw, Draw::Gradient { .. }));
         self.stats.shadows = count(|draw| matches!(draw, Draw::Shadow { .. }));
         self.stats.paths = count(|draw| matches!(draw, Draw::Path { .. }));
-        self.stats.quads = count(|draw| matches!(draw, Draw::Quad { .. }));
+        self.stats.quads = count(|draw| matches!(draw, Draw::Quad { .. } | Draw::Rounded { .. }));
         self.stats.draw_calls = count(|_| true);
         self.stats.passes = surfaces.len();
         self.stats.image_uploads = self.images.uploads;
@@ -175,6 +184,7 @@ impl Renderer {
             + self.image_buffer_bytes
             + self.gradient_buffer_bytes
             + self.shadow_buffer_bytes
+            + self.rounded_buffer_bytes
             + self.path_buffer_bytes;
         (memory.image_atlas, memory.image_textures) = self.images.bytes_by_kind();
         memory.layers = self.stats.layer_texture_bytes;
@@ -305,6 +315,7 @@ fn fit_buffers(rec: &mut Recording, limit: u64) {
         cut(&mut rec.image_vertices, limit, 0),
         cut(&mut rec.gradient_vertices, limit, 0),
         cut(&mut rec.shadow_vertices, limit, 0),
+        cut(&mut rec.rounded_vertices, limit, 0),
         cut(&mut rec.path_vertices, limit, 0),
     ];
     if !trimmed.contains(&true) {
@@ -314,6 +325,7 @@ fn fit_buffers(rec: &mut Recording, limit: u64) {
     let images = rec.image_vertices.len() as u32;
     let gradients = rec.gradient_vertices.len() as u32;
     let shadows = rec.shadow_vertices.len() as u32;
+    let rounded = rec.rounded_vertices.len() as u32;
     let paths = rec.path_vertices.len() as u32;
     for surface in &mut rec.surfaces {
         surface.draws.retain(|draw| match *draw {
@@ -321,6 +333,7 @@ fn fit_buffers(rec: &mut Recording, limit: u64) {
             Draw::Image { start, count, .. } => start + count <= images,
             Draw::Gradient { start, count, .. } => start + count <= gradients,
             Draw::Shadow { start, .. } => start + 6 <= shadows,
+            Draw::Rounded { start, .. } => start + 6 <= rounded,
             Draw::Path { start, count, .. } => start + count <= paths,
             Draw::Text(_) | Draw::Custom { .. } => true,
         });
@@ -362,14 +375,17 @@ mod tests {
     use super::*;
     use crate::{image::ImageVertex, recording::Surface};
     use bytemuck::Zeroable;
-    use glassmere_scene::{Brush, Color, Fill, FillRule, GradientStop, Path, Point, Primitive};
+    use glassmere_scene::{
+        Brush, Color, Corners, Fill, FillRule, GradientStop, Path, Point, Primitive,
+    };
     use std::collections::HashSet;
 
     /// Each kind of draw is recorded this many times, which is more than the
     /// buffers hold at `LIMIT`.
     const DRAWS: usize = 20;
-    /// Holds 39 quad vertices of 44 bytes with 6 left for the blit, 27 image and
-    /// 27 shadow vertices of 72, 9 gradient vertices of 216 and 83 path vertices of 24.
+    /// Holds 39 quad vertices of 44 bytes with 6 left for the blit, 26 image
+    /// vertices of 76, 27 shadow vertices of 72, 35 rounded quad vertices of
+    /// 56, 9 gradient vertices of 216 and 83 path vertices of 24.
     const LIMIT: u64 = 2_000;
 
     const RED: Color = Color(255, 0, 0, 255);
@@ -392,6 +408,7 @@ mod tests {
             image_vertices: Vec::new(),
             gradient_vertices: Vec::new(),
             shadow_vertices: Vec::new(),
+            rounded_vertices: Vec::new(),
             path_vertices: Vec::new(),
             corners: Vec::new(),
             text_items: Vec::new(),
@@ -456,6 +473,7 @@ mod tests {
                     radial: false,
                 },
             );
+            rec.rounded_quad(frame, frame, RED, Corners::top(8.0));
             rec.shadow(
                 frame,
                 &Primitive::Shadow {
@@ -502,9 +520,10 @@ mod tests {
         );
         fit_buffers(&mut rec, LIMIT);
         assert_eq!(rec.vertices.len(), 39);
-        assert_eq!(rec.image_vertices.len(), 27);
+        assert_eq!(rec.image_vertices.len(), 26);
         assert_eq!(rec.gradient_vertices.len(), 9);
         assert_eq!(rec.shadow_vertices.len(), 27);
+        assert_eq!(rec.rounded_vertices.len(), 35);
         assert_eq!(rec.path_vertices.len(), 83);
         let count =
             |kind: fn(&Draw) -> bool| rec.surfaces[0].draws.iter().filter(|d| kind(d)).count();
@@ -515,6 +534,7 @@ mod tests {
         assert_eq!(count(|d| matches!(d, Draw::Image { .. })), 4);
         assert_eq!(count(|d| matches!(d, Draw::Gradient { .. })), 1);
         assert_eq!(count(|d| matches!(d, Draw::Shadow { .. })), 4);
+        assert_eq!(count(|d| matches!(d, Draw::Rounded { .. })), 5);
         assert_eq!(count(|d| matches!(d, Draw::Path { .. })), 83 / corners);
         // Neither reads vertices.
         assert_eq!(

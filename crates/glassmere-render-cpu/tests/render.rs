@@ -1028,7 +1028,6 @@ fn a_shadow_falls_around_its_rectangle_and_an_inset_one_stays_inside() {
 fn an_image_source_or_a_shadow_that_is_not_a_number_draws_nothing() {
     let mut renderer = renderer();
     let blank = render(&mut renderer, 1.0, vec![]);
-    let (nan, inf) = (f32::NAN, f32::INFINITY);
     let image = |image: Image, source: Rect| Primitive::Image {
         rect: rect(8.0, 8.0, 32.0, 32.0),
         image,
@@ -1056,26 +1055,34 @@ fn an_image_source_or_a_shadow_that_is_not_a_number_draws_nothing() {
         offset: at(0.0, 0.0),
         inset,
     };
-    let primitives = [
-        image(four(), rect(nan, 0.0, 1.0, 1.0)),
-        image(four(), rect(0.0, nan, 1.0, 1.0)),
-        image(four(), rect(0.0, 0.0, nan, 1.0)),
-        image(four(), rect(inf, 0.0, 1.0, 1.0)),
-        image(Image::from_vector(Probe), rect(nan, 0.0, 5.0, 5.0)),
-        shadow(card, 3.0, at(0.0, nan), false),
-        shadow(card, 3.0, at(0.0, nan), true),
-        shadow(card, 3.0, at(nan, 0.0), false),
-        shadow(card, 0.0, at(0.0, nan), false),
-        shadow(card, 3.0, at(0.0, inf), false),
-        shadow(rect(8.0, nan, 48.0, 48.0), 3.0, at(0.0, 0.0), false),
-        rounded(nan, 0.0, false),
-        rounded(nan, 0.0, true),
-        rounded(4.0, nan, false),
-        rounded(4.0, nan, true),
-    ];
-    for primitive in primitives {
-        let scene = vec![primitive.clone()];
-        assert_eq!(render(&mut renderer, 1.0, scene), blank, "{primitive:?}");
+    // `nan` and `inf` stand in for the numbers that are not, or not finite.
+    let primitives = |nan: f32, inf: f32| {
+        [
+            image(four(), rect(nan, 0.0, 1.0, 1.0)),
+            image(four(), rect(0.0, nan, 1.0, 1.0)),
+            image(four(), rect(0.0, 0.0, nan, 1.0)),
+            image(four(), rect(inf, 0.0, 1.0, 1.0)),
+            image(Image::from_vector(Probe), rect(nan, 0.0, 5.0, 5.0)),
+            shadow(card, 3.0, at(0.0, nan), false),
+            shadow(card, 3.0, at(0.0, nan), true),
+            shadow(card, 3.0, at(nan, 0.0), false),
+            shadow(card, 0.0, at(0.0, nan), false),
+            shadow(card, 3.0, at(0.0, inf), false),
+            shadow(rect(8.0, nan, 48.0, 48.0), 3.0, at(0.0, 0.0), false),
+            rounded(nan, 0.0, false),
+            rounded(nan, 0.0, true),
+            rounded(4.0, nan, false),
+            rounded(4.0, nan, true),
+        ]
+    };
+    let bad = primitives(f32::NAN, f32::INFINITY);
+    // The same primitives with numbers in place of them: each draws.
+    let good = primitives(1.0, 1.0);
+    for (bad, good) in bad.into_iter().zip(good) {
+        let scene = vec![bad.clone()];
+        assert_eq!(render(&mut renderer, 1.0, scene), blank, "{bad:?}");
+        let scene = vec![good.clone()];
+        assert_ne!(render(&mut renderer, 1.0, scene), blank, "{good:?}");
     }
 }
 
@@ -1338,7 +1345,13 @@ fn a_closed_line_is_joined_at_its_ends_not_capped() {
             ..Stroke::default()
         },
     );
-    // A square cap would reach 4 past the end; a bevel does not.
+    // The line is drawn, to its ends.
+    let ink = [0, 0, 255, 255];
+    assert_near(pixel(&pixels, 32, 32), ink);
+    assert_near(pixel(&pixels, 17, 32), ink);
+    assert_near(pixel(&pixels, 47, 32), ink);
+    // A square cap would reach 4 past either end; a bevel does not.
+    assert_near(pixel(&pixels, 14, 32), WHITE);
     assert_near(pixel(&pixels, 50, 32), WHITE);
 }
 
@@ -2342,6 +2355,34 @@ fn square_quads_that_abut_leave_no_seam() {
                 [255, 0, 0, 255],
                 "{scale} column {x}"
             );
+        }
+    }
+}
+
+#[test]
+fn an_image_drawn_without_smoothing_enlarges_into_blocks() {
+    // Red and blue over blue and red, 25 pixels a texel from 1.25, so
+    // that no pixel centre falls on a texel edge: texel 0 takes 0 to 25.
+    let texels = [[255, 0, 0, 255], [0, 0, 255, 255]];
+    let rgba: Vec<u8> = [0, 1, 1, 0].iter().flat_map(|at| texels[*at]).collect();
+    let image = Image::from_rgba8(2, 2, rgba).unwrap();
+    let draw = |image: Image| Primitive::Image {
+        rect: rect(1.25, 1.25, 50.0, 50.0),
+        image,
+        source: rect(0.0, 0.0, 2.0, 2.0),
+        tint: None,
+        radius: 0.0,
+    };
+    let mut renderer = renderer();
+    let smooth = render(&mut renderer, 1.0, vec![draw(image.clone())]);
+    let blocky = render(&mut renderer, 1.0, vec![draw(image.smooth(false))]);
+    // Smooth sampling blends where the texels meet; nearest does not.
+    let seam = pixel(&smooth, 26, 10);
+    assert!(seam[0] > 20 && seam[2] > 20, "{seam:?}");
+    for y in 2..=50 {
+        for x in 2..=50 {
+            let expected = texels[usize::from((x < 26) != (y < 26))];
+            assert_eq!(pixel(&blocky, x, y), expected, "at {x},{y}");
         }
     }
 }

@@ -184,7 +184,12 @@ impl Context {
             frame_at(image, now.saturating_sub(play.start))
         };
         play.next = next.map(|after| play.start + after);
-        Some(image.frames()[index].image.clone())
+        Some(
+            image.frames()[index]
+                .image
+                .clone()
+                .smooth(image.is_smooth()),
+        )
     }
 
     /// Whether any of the node shows; animations off screen do not run.
@@ -312,7 +317,7 @@ impl Context {
             // Still loading, or failed: a quiet box, with the name if loading failed.
             scene.primitives.push(Primitive::Quad {
                 rect: node.bounds,
-                color: self.config.theme.track,
+                color: self.config.theme.text_fill(self.config.theme.window),
                 radius,
             });
             if *failed && !node.text.is_empty() {

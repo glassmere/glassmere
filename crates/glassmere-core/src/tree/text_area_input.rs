@@ -4,8 +4,10 @@
 //! text assistive technology reads. The tree keeps only view state; the
 //! document stays with the application.
 
+use super::paint::stroke_inside;
 use super::rich_text::selection_boxes;
 use super::*;
+use crate::contrast::{legible, over};
 use crate::text_area::{AreaLine, Granularity, MarkKind, TextOp};
 use crate::{EditorCommand, Modifiers, Motion, TextEdit, TextMove};
 use alloc::string::String;
@@ -114,6 +116,16 @@ pub(crate) struct AreaView {
     pub primary: Option<(usize, usize)>,
 }
 
+/// The room a text area keeps below its last line for the bar it shows when it
+/// scrolls sideways (`maximum_x` above zero).
+fn bar_below(maximum_x: f32) -> f32 {
+    if maximum_x > 0.0 {
+        super::scrollbar_input::BAR_ROOM
+    } else {
+        0.0
+    }
+}
+
 fn text_style(font_size: f32, base: Option<bool>) -> TextStyle {
     TextStyle {
         font_size,
@@ -178,7 +190,9 @@ impl Context {
         let node = self.nodes.get(&id)?;
         Some(AreaView {
             scroll_y: node.scroll.offset,
-            viewport: node.content_box().height,
+            // What a bar along the bottom covers is not part of the view, so
+            // that the last line and the caret scroll clear of it.
+            viewport: node.content_box().height - bar_below(node.scroll.maximum_x),
             primary: node.area.as_ref().and_then(|area| area.primary),
         })
     }
@@ -218,8 +232,7 @@ impl Context {
             let node = self.nodes.get(&id)?;
             if node.kind == Kind::CodeEditor {
                 return node
-                    .children_by_key
-                    .get(&WidgetKey::Named("$area".into()))
+                    .child_by_key(&self.nodes, &WidgetKey::Named("$area".into()))
                     .copied();
             }
             next = node.parent;
@@ -557,7 +570,10 @@ impl Context {
             .into_iter()
             .try_fold(self.nodes.get(&area)?.parent?, |id, key| {
                 let key = WidgetKey::Named(key.into());
-                self.nodes.get(&id)?.children_by_key.get(&key).copied()
+                self.nodes
+                    .get(&id)?
+                    .child_by_key(&self.nodes, &key)
+                    .copied()
             })
     }
 
@@ -569,11 +585,7 @@ impl Context {
             return;
         }
         self.focus_control(id);
-        if let Some(editor) = self
-            .nodes
-            .get_mut(&id)
-            .and_then(|node| node.editor.as_mut())
-        {
+        if let Some(editor) = self.editor_mut(id) {
             editor.apply(TextEdit::SelectAll);
         }
     }
@@ -795,7 +807,9 @@ impl Context {
                 height: line_height,
             });
             area.primary = Some(*primary);
-            let maximum = (*total_lines as f32 * line_height - content.height).max(0.0);
+            let maximum = (*total_lines as f32 * line_height + bar_below(maximum_x)
+                - content.height)
+                .max(0.0);
             changed |= node.scroll.maximum != maximum;
             node.scroll.maximum = maximum;
             node.scroll.offset = node.scroll.offset.clamp(0.0, maximum);
@@ -807,7 +821,13 @@ impl Context {
         }
     }
 
-    pub(super) fn paint_text_area(&self, id: NodeId, ink: Color, scene: &mut Scene) {
+    pub(super) fn paint_text_area(
+        &self,
+        id: NodeId,
+        ink: Color,
+        background: Option<Color>,
+        scene: &mut Scene,
+    ) {
         let node = &self.nodes[&id];
         let (
             Control::TextArea {
@@ -844,14 +864,22 @@ impl Context {
         let caret_only = selections
             .iter()
             .all(|selection| selection.start == selection.end);
+        // What the text of a line is drawn on besides the editor's own fill.
+        let mut underlays = Vec::new();
         if focused && caret_only && view.visible(primary.0) {
-            let text = theme.text;
+            let band = tint(theme, 16);
             scene.primitives.push(Primitive::Quad {
                 rect: view.line_rect(primary.0, content.x, content.width),
-                color: Color(text.0, text.1, text.2, 16),
+                color: band,
                 radius: 0.0,
             });
+            underlays.push(Underlay {
+                line: primary.0,
+                range: 0..usize::MAX,
+                color: band,
+            });
         }
+        let base = over(background.unwrap_or(Color::TRANSPARENT), theme.window);
         if *line_numbers {
             let current = focused.then_some(primary.0);
             let muted = if node.enabled { theme.text_muted } else { ink };
@@ -867,10 +895,12 @@ impl Context {
         // they are interaction state, so a disabled editor has none. Its
         // diagnostics describe the content and stay.
         if node.enabled {
-            view.paint_marks(scene, marks, theme);
-            view.paint_selections(scene, selections, theme, focused);
+            view.paint_marks(scene, marks, theme, false, &mut underlays);
+            view.paint_selections(scene, selections, theme, focused, &mut underlays);
+            // The current match is the selection, and is drawn over it.
+            view.paint_marks(scene, marks, theme, true, &mut underlays);
         }
-        view.paint_lines(scene, &style, ink, theme.text);
+        view.paint_lines(scene, &style, (ink, theme.text), base, &underlays);
         view.paint_diagnostics(scene, marks);
         if focused {
             view.paint_carets(scene, selections, theme.text);
@@ -878,6 +908,83 @@ impl Context {
         scene.primitives.push(Primitive::PopClip);
         scene.primitives.push(Primitive::PopClip);
     }
+}
+
+/// A fill drawn under the text of one line, on the bytes `range`.
+struct Underlay {
+    line: usize,
+    range: core::ops::Range<usize>,
+    color: Color,
+}
+
+/// The text colour drawn at `alpha` over the editor: the fills of the caret's
+/// line, the find matches and the matching brackets.
+fn tint(theme: &crate::Theme, alpha: u8) -> Color {
+    let Color(r, g, b, _) = theme.text;
+    Color(r, g, b, alpha)
+}
+
+/// `spans` of `line` made readable (see [`legible`]) on what they are drawn
+/// on: `base` and the underlays that cover them, which cut a span where one
+/// starts or ends. A span without a colour is drawn in `plain`, which is
+/// moved only where an underlay is. `memo` keeps the results, as a few colours
+/// come up again and again.
+fn legible_spans(
+    spans: &[TextSpan],
+    line: usize,
+    (plain, base): (Color, Color),
+    underlays: &[Underlay],
+    memo: &mut Vec<(Color, Color, Color)>,
+) -> Vec<TextSpan> {
+    let on_line: Vec<&Underlay> = underlays
+        .iter()
+        .filter(|underlay| underlay.line == line)
+        .collect();
+    let mut shown = Vec::with_capacity(spans.len());
+    let mut at = 0;
+    for span in spans {
+        let end = at + span.text.len();
+        let mut cuts: Vec<usize> = on_line
+            .iter()
+            .flat_map(|underlay| [underlay.range.start, underlay.range.end])
+            .filter(|cut| *cut > at && *cut < end && span.text.is_char_boundary(cut - at))
+            .collect();
+        cuts.sort_unstable();
+        cuts.dedup();
+        let mut from = at;
+        for to in cuts.into_iter().chain([end]) {
+            let (mut under, mut covered) = (base, false);
+            for underlay in &on_line {
+                if underlay.range.start <= from && to <= underlay.range.end {
+                    under = over(underlay.color, under);
+                    covered = true;
+                }
+            }
+            let color = match span.color {
+                Some(ink) => Some(readable(memo, ink, under)),
+                None if covered => Some(readable(memo, plain, under)),
+                None => None,
+            };
+            shown.push(TextSpan {
+                text: span.text[from - at..to - at].to_owned(),
+                color,
+                ..span.clone()
+            });
+            from = to;
+        }
+        at = end;
+    }
+    shown
+}
+
+/// [`legible`] of `ink` on `under`, through `memo`.
+fn readable(memo: &mut Vec<(Color, Color, Color)>, ink: Color, under: Color) -> Color {
+    if let Some((_, _, color)) = memo.iter().find(|(i, u, _)| (*i, *u) == (ink, under)) {
+        return *color;
+    }
+    let color = legible(ink, under);
+    memo.push((ink, under, color));
+    color
 }
 
 /// Where the lines of one text area are on screen while it paints: the
@@ -980,29 +1087,48 @@ impl AreaPainter<'_> {
         }
     }
 
-    /// Search matches and bracket marks, under the selection and the text.
+    /// The matches and bracket marks, under the selection and the text, or
+    /// with `current` the current match, over the selection: a fill and an
+    /// outline, which the selection that is on it would hide.
     fn paint_marks(
         &self,
         scene: &mut Scene,
         marks: &[crate::text_area::AreaMark],
         theme: &crate::Theme,
+        current: bool,
+        underlays: &mut Vec<Underlay>,
     ) {
-        let accent = theme.accent;
+        // Dark text stays readable on a far stronger fill than light text does,
+        // and a light editor needs it to show the marks at all.
+        let strength = if theme.text.relative_luminance() < 0.5 {
+            3
+        } else {
+            1
+        };
         for mark in marks {
             let color = match mark.kind {
-                MarkKind::Match => theme.selection_inactive,
-                MarkKind::CurrentMatch => Color(accent.0, accent.1, accent.2, 120),
-                MarkKind::Bracket => Color(theme.text.0, theme.text.1, theme.text.2, 56),
-                MarkKind::Diagnostic(..) => continue,
+                MarkKind::Match if !current => tint(theme, 24 * strength),
+                MarkKind::Bracket if !current => tint(theme, 28 * strength),
+                MarkKind::CurrentMatch if current => theme.selection,
+                _ => continue,
             };
             let Some(layout) = self.shown(mark.line) else {
                 continue;
             };
             for rect in selection_boxes(&layout.geometry, mark.from..mark.to) {
+                let rect = self.line_rect(mark.line, self.origin_x + rect.x, rect.width);
                 scene.primitives.push(Primitive::Quad {
-                    rect: self.line_rect(mark.line, self.origin_x + rect.x, rect.width),
+                    rect,
                     color,
                     radius: 2.0,
+                });
+                if current {
+                    stroke_inside(rect, 2.0, 1.5, theme.accent, 0.0, scene);
+                }
+                underlays.push(Underlay {
+                    line: mark.line,
+                    range: mark.from..mark.to,
+                    color,
                 });
             }
         }
@@ -1015,6 +1141,7 @@ impl AreaPainter<'_> {
         selections: &[crate::text_area::AreaSelection],
         theme: &crate::Theme,
         focused: bool,
+        underlays: &mut Vec<Underlay>,
     ) {
         let color = if focused {
             theme.highlight
@@ -1063,6 +1190,11 @@ impl AreaPainter<'_> {
                         radius: 0.0,
                     });
                 }
+                underlays.push(Underlay {
+                    line,
+                    range: from..to,
+                    color,
+                });
             }
         }
     }
@@ -1073,9 +1205,11 @@ impl AreaPainter<'_> {
         &self,
         scene: &mut Scene,
         style: &TextStyle,
-        foreground: Color,
-        underline: Color,
+        (foreground, underline): (Color, Color),
+        base: Color,
+        underlays: &[Underlay],
     ) {
+        let mut readable = Vec::new();
         for (index, layout) in self.area.layouts.iter().enumerate() {
             let line = self.first_line + index;
             if !self.visible(line) || layout.line.text.is_empty() && layout.preedit.is_none() {
@@ -1083,7 +1217,13 @@ impl AreaPainter<'_> {
             }
             scene.primitives.push(Primitive::RichText {
                 rect: self.line_rect(line, self.origin_x, layout.geometry.size.width + 2.0),
-                spans: layout.line.spans.clone(),
+                spans: legible_spans(
+                    &layout.line.spans,
+                    line,
+                    (foreground, base),
+                    underlays,
+                    &mut readable,
+                ),
                 style: style.clone(),
                 color: foreground,
             });

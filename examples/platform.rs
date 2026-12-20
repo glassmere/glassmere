@@ -5,7 +5,8 @@
 //! buttons. `--separate-menu` leaves the menu out of the app bar and draws it
 //! with `Ui::menu_bar` in the body, as a second bar under it. `--native-menu`
 //! has no app bar at all: the window keeps the system's title bar and, on
-//! Windows, the menu is its own menu bar.
+//! Windows, the menu is its own menu bar. Linux has no native menu bar, so
+//! there the menu is only behind the Menu button, a right click and the tray.
 //!
 //! ```sh
 //! cargo run -p glassmere-examples --example platform --features platform
@@ -15,8 +16,8 @@
 #![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
     App, AppBar, AppOptions, Color, Command, Effects, FileRequest, Image, Label, Length, Menu,
-    MenuEntry, Notification, Shortcut, Size, Style, TextWrap, Toast, Tray, Ui, WindowCommand,
-    WindowId, run,
+    MenuButton, MenuEntry, Notification, Shortcut, Size, Style, TextWrap, Toast, Tray, Ui,
+    WindowCommand, WindowId, run,
 };
 use std::path::PathBuf;
 
@@ -116,7 +117,10 @@ enum Msg {
     Save,
     Say,
     Quit,
+    /// What the open dialog returned.
     Chosen(Vec<PathBuf>),
+    /// What the save dialog returned.
+    Saved(Vec<PathBuf>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -155,13 +159,20 @@ impl App for Platform {
                 }
             }
             Msg::Save => {
-                self.saved = true;
-                if !self.smoke {
+                if self.smoke {
+                    // No dialog without a person to answer it.
+                    self.saved = true;
+                } else {
                     effects.choose_files(
                         FileRequest::save("Save the notes").named("notes.txt"),
-                        Msg::Chosen,
+                        Msg::Saved,
                     );
                 }
+            }
+            Msg::Saved(paths) => {
+                // A cancelled dialog saved nothing.
+                self.saved |= !paths.is_empty();
+                self.show(&paths);
             }
             Msg::Say => {
                 self.said += 1;
@@ -178,12 +189,7 @@ impl App for Platform {
                     effects.window_command(WindowCommand::Close);
                 }
             }
-            Msg::Chosen(paths) => {
-                self.chosen = paths
-                    .iter()
-                    .map(|path| path.display().to_string())
-                    .collect();
-            }
+            Msg::Chosen(paths) => self.show(&paths),
         }
     }
 
@@ -225,6 +231,11 @@ impl App for Platform {
                     ..Style::default()
                 }),
             );
+            if self.bar == Bar::Native && cfg!(all(unix, not(target_os = "macos"))) {
+                ui.label(
+                    "Linux has no native menu bar: use the Menu button, a right click or the tray.",
+                );
+            }
             self.menu_buttons(ui);
             self.command_buttons(ui);
             self.file_lists(ui);
@@ -237,6 +248,16 @@ impl App for Platform {
 }
 
 impl Platform {
+    /// Lists what a dialog returned; a cancelled one leaves the last choice.
+    fn show(&mut self, paths: &[PathBuf]) {
+        if !paths.is_empty() {
+            self.chosen = paths
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect();
+        }
+    }
+
     fn desktop_menus(&self, ui: &mut Ui<'_, Msg>) {
         // The platform's own menu where there is one, and a tray icon
         // everywhere. Both send the commands declared below.
@@ -265,8 +286,15 @@ impl Platform {
             // A `Menu` is not only a bar: a button can drop one down, and
             // a right click, the menu key or a long press can open one
             // where the pointer is. Submenus nest in both, and choosing a
-            // command activates the same commands as below.
-            ui.command_menu("Menu", &more(self.saved));
+            // command activates the same commands as below. The button is
+            // as wide as its label, like the buttons under it, over a popup
+            // with room for the items and their shortcuts.
+            ui.command_menu_with(
+                MenuButton::new("Menu")
+                    .style(Style::button())
+                    .popup_width(Length::Px(220.0)),
+                &more(self.saved),
+            );
             ui.command_context_menu(
                 &more(self.saved),
                 Style::default()
@@ -366,4 +394,114 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere::{AppDriver, Context, FileKind, MonospaceMeasurer};
+    use glassmere_testing::Harness;
+
+    fn platform() -> Harness<Platform> {
+        Harness::app(
+            Size::new(640.0, 460.0),
+            Platform {
+                smoke: false,
+                bar: Bar::Inside,
+                chosen: Vec::new(),
+                saved: false,
+                warned: false,
+                said: 0,
+            },
+        )
+    }
+
+    /// The file dialog the app puts up for `message`, if it does.
+    fn dialog_for(message: Msg, app: &mut Platform) -> Option<FileRequest> {
+        let mut context = Context::new();
+        let mut driver = AppDriver::<Msg>::new(|| true);
+        driver.send(message);
+        driver.frame(
+            app,
+            &mut context,
+            Size::new(640.0, 460.0),
+            &mut MonospaceMeasurer,
+        );
+        context.take_file_request()
+    }
+
+    fn app_with(smoke: bool) -> Platform {
+        Platform {
+            smoke,
+            bar: Bar::Inside,
+            chosen: Vec::new(),
+            saved: false,
+            warned: false,
+            said: 0,
+        }
+    }
+
+    #[test]
+    fn asking_to_save_saves_nothing_until_the_dialog_answers() {
+        let mut app = app_with(false);
+        let request = dialog_for(Msg::Save, &mut app).expect("a save dialog");
+        assert_eq!(request.kind, FileKind::Save);
+        assert_eq!(request.file_name.as_deref(), Some("notes.txt"));
+        assert!(!app.saved);
+        // The answer is what saves.
+        let mut harness = Harness::app(Size::new(640.0, 460.0), app);
+        harness.send(Msg::Saved(vec![PathBuf::from("notes.txt")]));
+        assert!(harness.state().saved);
+    }
+
+    #[test]
+    fn a_smoke_run_saves_without_a_dialog() {
+        let mut app = app_with(true);
+        assert!(dialog_for(Msg::Save, &mut app).is_none());
+        assert!(app.saved);
+    }
+
+    #[test]
+    fn asking_to_open_puts_up_a_dialog_for_several_files() {
+        let mut app = app_with(false);
+        let request = dialog_for(Msg::Open, &mut app).expect("an open dialog");
+        assert_eq!(request.kind, FileKind::OpenMany);
+        assert!(dialog_for(Msg::Open, &mut app_with(true)).is_none());
+    }
+
+    #[test]
+    fn a_cancelled_save_dialog_leaves_the_notes_unsaved() {
+        let mut harness = platform();
+        harness.send(Msg::Saved(Vec::new()));
+        assert!(!harness.state().saved);
+        harness.by_label("Chosen in a dialog: nothing");
+    }
+
+    #[test]
+    fn a_cancelled_save_dialog_keeps_the_notes_saved_before() {
+        let mut harness = platform();
+        harness.send(Msg::Saved(vec![PathBuf::from("a.txt")]));
+        harness.send(Msg::Saved(Vec::new()));
+        assert!(harness.state().saved);
+        harness.by_label("Chosen in a dialog: a.txt");
+    }
+
+    #[test]
+    fn a_save_to_a_path_saves_the_notes_and_enables_saying_so() {
+        let mut harness = platform();
+        harness.send(Msg::Saved(vec![PathBuf::from("notes.txt")]));
+        assert!(harness.state().saved);
+        harness.by_label("Chosen in a dialog: notes.txt");
+    }
+
+    #[test]
+    fn a_cancelled_open_dialog_keeps_the_files_shown() {
+        let mut harness = platform();
+        harness.send(Msg::Chosen(vec![
+            PathBuf::from("a.md"),
+            PathBuf::from("b.md"),
+        ]));
+        harness.send(Msg::Chosen(Vec::new()));
+        harness.by_label("Chosen in a dialog: a.md, b.md");
+    }
 }

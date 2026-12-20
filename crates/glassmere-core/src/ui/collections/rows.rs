@@ -14,12 +14,19 @@ use crate::{
     collection::{CollectionInput, CollectionKind},
 };
 use alloc::borrow::ToOwned;
-use alloc::format;
 
 impl<Msg: 'static> Ui<'_, Msg> {
     /// Declares the rows of a collection. The caller gives the collection its
     /// handler right after, with `set_handler(rows_handler(..))`, since that
     /// applies to the element declared last.
+    ///
+    /// `seen` answers, for an item and whether it is selected, with a hash of
+    /// everything `row` reads for it apart from the model, the index and the
+    /// selection, or with `None` when that cannot be told, as for a closure
+    /// of the application's. A row with a hash, of a model that gives it a
+    /// [revision](ListModel::row_revision), is not declared again while
+    /// neither moves.
+    #[expect(clippy::too_many_arguments, reason = "one declaration, three callers")]
     pub(super) fn rows<M: ListModel>(
         &mut self,
         key: WidgetKey,
@@ -27,6 +34,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
         state: &ListState,
         options: VirtualListOptions,
         kind: CollectionKind,
+        seen: impl Fn(crate::ItemId, bool) -> Option<u64>,
         row: impl FnMut(&mut Ui<'_, Msg>, &M, usize, bool),
     ) -> Nav {
         let mut options = options;
@@ -80,12 +88,13 @@ impl<Msg: 'static> Ui<'_, Msg> {
         // A row the user or the application just moved to, or asked to
         // reveal, is scrolled into view once; so is an offset it asked for
         // with `ListState::scroll_to`.
-        if let Some(owner) = owner
-            && self.context.reveal_selection(owner, state.reveal_target())
-        {
+        // The first declaration has no node to remember the request for: it is
+        // noted below for the one that is made.
+        let target = state.reveal_target();
+        if owner.is_none_or(|owner| self.context.reveal_selection(owner, target)) {
             if let Some(target) = state.scroll_target() {
                 offset = target.clamp(0.0, top);
-            } else if let Some(index) = state.reveal_target().0.and_then(|id| model.index_of(id)) {
+            } else if let Some(index) = target.0.and_then(|id| model.index_of(id)) {
                 let first = geometry.top(index);
                 let last = first + geometry.height(index);
                 if first < offset {
@@ -132,11 +141,26 @@ impl<Msg: 'static> Ui<'_, Msg> {
             geometry,
             pages,
         };
-        self.rows_body(key, model, window, options, kind, row);
+        // One that fills its parent has yet to learn its height: it scrolls to
+        // the row again in a frame of its own, before the user can scroll.
+        let again = options.fill && target.0.is_some();
+        self.rows_body(key, model, window, options, kind, seen, row);
+        if owner.is_none() {
+            if again {
+                self.request_redraw();
+            } else if let Some(seq) = self.declared().map(|element| element.seq) {
+                self.context.note_reveal(seq, target);
+            }
+        }
         nav
     }
 
     /// The rows of a collection, as `window` shows them.
+    #[expect(
+        clippy::too_many_arguments,
+        clippy::too_many_lines,
+        reason = "one declaration: its steps share the window's locals"
+    )]
     fn rows_body<M: ListModel>(
         &mut self,
         key: WidgetKey,
@@ -144,12 +168,16 @@ impl<Msg: 'static> Ui<'_, Msg> {
         window: Window<'_>,
         options: VirtualListOptions,
         kind: CollectionKind,
+        seen: impl Fn(crate::ItemId, bool) -> Option<u64>,
         mut row: impl FnMut(&mut Ui<'_, Msg>, &M, usize, bool),
     ) {
         let count = model.len();
         let selected = window.selected;
         let theme = self.context.theme();
         let (selection, even_row, odd_row) = (theme.selection, theme.row, theme.row_alternate);
+        // The bar of a selected row is painted from the row's own style, which
+        // takes the colour, and a kept row is compared by it too.
+        let accent = options.style.accent_color;
         let mut style = Style {
             height: Length::Px(options.height),
             gap: 0.0,
@@ -175,13 +203,53 @@ impl<Msg: 'static> Ui<'_, Msg> {
             for index in window.realized.clone() {
                 let item = model.item_id(index);
                 let is_selected = selected == Some(item);
+                let key = WidgetKey::named(ui.context.name_of(format_args!("item-{}", item.0)));
+                let height = window.geometry.height(index);
+                // Everything the row is declared from, or zero when the
+                // model or the caller cannot say. The colours are the
+                // theme's, and a new theme forgets every row's hash. Which
+                // model it is is where it is: two can give one identity and
+                // one revision for rows that differ. The text style a row
+                // inherits is the one declared above it.
+                let seen = seen(item, is_selected);
+                let hash = match (model.row_revision(index), seen) {
+                    (Some(revision), Some(seen)) => {
+                        use core::hash::{Hash, Hasher};
+                        let mut hasher = crate::collections::StableHasher::new();
+                        (revision, seen, index, count, is_selected, ui.enabled).hash(&mut hasher);
+                        accent
+                            .map(|Color(r, g, b, a)| [r, g, b, a])
+                            .hash(&mut hasher);
+                        (core::ptr::from_ref(model).cast::<()>(), kind as u8).hash(&mut hasher);
+                        ui.text.hash(&mut hasher);
+                        height.to_bits().hash(&mut hasher);
+                        // Never the zero that stands for no hash.
+                        hasher.finish() | 1
+                    }
+                    _ => 0,
+                };
+                // Input waiting inside the row has to reach the widget that
+                // owns it, as in `Ui::memo`.
+                if hash != 0
+                    && let Some(id) = ui.context.child(ui.parent, &key, Kind::CollectionRow)
+                    && ui.context.row_hash(id) == hash
+                    && !ui.context.awaits_declaration(id)
+                {
+                    ui.push(Element {
+                        control: Control::Memo(hash),
+                        ..Element::new(key, Kind::CollectionRow)
+                    });
+                    ui.context.count_skipped();
+                    continue;
+                }
                 ui.group(
-                    WidgetKey::named(format!("item-{}", item.0)),
+                    key,
                     Kind::CollectionRow,
                     Style {
                         width: Length::Percent(1.0),
-                        height: Length::Px(window.geometry.height(index)),
+                        height: Length::Px(height),
                         gap: 0.0,
+                        accent_color: accent,
                         background: Some(if is_selected {
                             selection
                         } else if index % 2 == 0 {
@@ -196,20 +264,38 @@ impl<Msg: 'static> Ui<'_, Msg> {
                             ui.row_at(
                                 "$indent",
                                 Style {
+                                    width: Length::Percent(1.0),
                                     gap: 0.0,
                                     ..Style::default()
                                 },
                                 |ui| {
-                                    ui.spacer_at(
-                                        "$space",
-                                        Style {
-                                            width: Length::Px(
-                                                (model.depth(index).min(100) * 18) as f32,
-                                            ),
-                                            ..Style::default()
-                                        },
-                                    );
+                                    let indent = (model.depth(index).min(100) * 18) as f32;
+                                    // A row the library builds (`seen` says
+                                    // what it reads) is one node, as wide as
+                                    // the row, and read from the left it
+                                    // stands in by its margin where a spacer
+                                    // would put it: a node less to make,
+                                    // place and remove for each row. A row of
+                                    // the application's keeps the spacer, so
+                                    // that its nodes are found where they were.
+                                    let margin =
+                                        seen.is_some() && ui.text & 1 == 0 && ui.context.placing();
+                                    if !margin {
+                                        ui.spacer_at(
+                                            "$space",
+                                            Style {
+                                                width: Length::Px(indent),
+                                                ..Style::default()
+                                            },
+                                        );
+                                    }
                                     row(ui, model, index, is_selected);
+                                    if margin {
+                                        debug_assert_eq!(ui.elements.len(), 1);
+                                        if let Some(node) = ui.elements.last_mut() {
+                                            node.style.margin.left = indent;
+                                        }
+                                    }
                                 },
                             );
                         } else {
@@ -227,6 +313,11 @@ impl<Msg: 'static> Ui<'_, Msg> {
                     depth: model.depth(index),
                     expanded: model.expanded(index),
                 });
+                if hash != 0
+                    && let Some(seq) = ui.declared().map(|element| element.seq)
+                {
+                    ui.context.note_row(seq, hash);
+                }
             }
             ui.spacer_at(
                 "$after",

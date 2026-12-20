@@ -5,6 +5,11 @@ use glassmere_scene::Size;
 
 /// The height of a column and of its one child, for a child of this style.
 fn heights(child: Style) -> (f32, f32) {
+    heights_holding(child, 0.0)
+}
+
+/// The same for a child that holds content this tall, if any.
+fn heights_holding(child: Style, content: f32) -> (f32, f32) {
     let mut context = Context::new();
     context.run(
         Size::new(400.0, 600.0),
@@ -12,7 +17,13 @@ fn heights(child: Style) -> (f32, f32) {
         |ui: &mut Ui<'_>| {
             ui.keyed("col", |ui| {
                 ui.column(Style::default().width(Length::Px(100.0)).gap(0.0), |ui| {
-                    ui.keyed("child", |ui| ui.container(child.clone(), |_| {}));
+                    ui.keyed("child", |ui| {
+                        ui.container(child.clone(), |ui| {
+                            if content > 0.0 {
+                                ui.container(Style::default().height(Length::Px(content)), |_| {});
+                            }
+                        });
+                    });
                 });
             });
         },
@@ -73,9 +84,22 @@ fn a_size_inside_its_limits_is_what_it_was() {
         ),
         (60.0, 60.0)
     );
-    // And a size that is not in pixels is left to the layout engine: content
-    // with a maximum height is as tall as the maximum.
-    assert_eq!(heights(base().max_height(Length::Px(40.0))).0, 0.0);
+    // And a size that is not in pixels is left to the layout engine, which
+    // holds it to the limits too: content taller than the maximum is cut to
+    // it, and a node with less than the minimum is raised to it.
+    assert_eq!(
+        heights_holding(base().max_height(Length::Px(40.0)), 100.0),
+        (40.0, 40.0)
+    );
+    assert_eq!(
+        heights_holding(base().max_height(Length::Px(40.0)), 25.0),
+        (25.0, 25.0),
+        "content within the maximum keeps its height"
+    );
+    assert_eq!(
+        heights_holding(base().min_height(Length::Px(30.0)), 10.0),
+        (30.0, 30.0)
+    );
 }
 
 #[test]

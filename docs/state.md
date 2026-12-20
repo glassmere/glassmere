@@ -103,6 +103,8 @@ Input taken between frames is turned into messages through the handlers the last
 
 What `update` wants done that is not a change to its own state goes through `Effects`: the clipboard (`copy`, `paste`), focus requests, a file dialog (`choose_files`), toasts, the theme, notifications, windows. Anything that answers later, such as a paste or a chosen file, answers with a message of the application's choosing.
 
+`request_focus(key)` moves the keyboard focus to what the view declared under `Ui::keyed(key, ..)`, once the view has run. The key does not have to be on the control itself: on a code editor, rich editor or text area it focuses the text, and on a column, a form or a panel it focuses the first widget inside that Tab would reach, past hidden and disabled ones. A focusable widget with the key wins over a container with it, and a key that names nothing focusable leaves the focus where it is. `examples/ide.rs` keys each code editor so that a click on a problem or an outline entry puts the caret, and the keyboard, there.
+
 ## Work on other threads
 
 ```rust
@@ -196,6 +198,8 @@ fn view_state(&self) -> Option<u64> {
 
 `App::view_state` is a promise: the view reads nothing from `self` but what the returned value hashes and the sources of its `bound_label`s. A message after which it is equal to what it was when the view last ran does not run the view. The label is then brought up to date in the retained tree: its text is replaced, measured again if that changes its size, and repainted, and the accessibility tree gets the new text. A message after which it differs runs the view as before, and so does everything else that always did: a resized window, a hover, focus or press the view asked about through a `Response`, a theme, locale or `Ui::request_redraw`, and input that no handler answered. The default, `None`, runs the view after every message.
 
+So the view of the `bound` example still runs on a resize and when Tab moves keyboard focus: Tab is input no handler answered, and fields, grids and custom widgets read focus while they declare, without a `Response`. That is by design: it runs once per such change, not per frame, and a message or timer that changes only bound values still does not run it.
+
 Return a hash of whatever the view reads that is not bound, or a counter that `update` bumps when it changes: the number of rows the view lists, say. A view that reads state it did not hash shows stale content after a message, which is the same mistake as the state of a `Ui::memo` that does not cover its content.
 
 A label is bound by key like any widget: keep its place in the view stable. A label that is declared without a source on a later run is an ordinary label again. Only the text of a plain label is bound in this release.
@@ -204,7 +208,7 @@ A label is bound by key like any widget: keep its place in the view stable. A la
 
 `DockLayout` is the layout of a docked workspace: a tree of splits and tab groups, floating groups and detached windows. It is plain data the application owns. `Ui::dock(&layout, &panels, options, Msg::Dock, |ui, id| ..)` draws it and sends a `DockAction` for every move, resize, selection, close and raise; `update` applies it with `layout.apply(action)`, which returns whether the layout changed (a raise of the frontmost float, or a float rectangle it already has, changes nothing). `Ui::dock_window` draws one detached window from `view_window`. A panel is a `DockPanel::new(id, title)`, or `pinned` when it cannot be closed. `DockLayout::show`, `move_panel(id, DockTarget)`, `redock` and `remove_window` change it from code.
 
-A tab dragged onto a drop indicator docks on the side of the screen the indicator and its preview are on, in left-to-right and right-to-left windows alike; the `DockZone` that the action carries is a side of the layout (`Left` is the first side of a split, which is on the right in a right-to-left window), and `move_panel` takes it the same way. A tab dropped on a tab strip sends a `DockTarget::Tab` whose `index` counts the group's full list of panels, so panels the application does not declare do not shift it.
+A tab dragged onto a drop indicator docks on the side of the screen the indicator and its preview are on, in left-to-right and right-to-left windows alike; the `DockZone` that the action carries is a side of the layout (`Left` is the first side of a split, which is on the right in a right-to-left window), and `move_panel` takes it the same way. A tab dropped on a tab strip sends a `DockTarget::Tab` whose `index` counts the group's full list of panels, so panels the application does not declare do not shift it. The indicators and the preview are drawn above floating groups, and an indicator under the pointer is the drop even where a float lies beneath it.
 
 ```rust
 let layout = DockLayout::new(DockNode::row(
@@ -214,7 +218,7 @@ let layout = DockLayout::new(DockNode::row(
 ));
 ```
 
-`to_text` and `DockLayout::parse` save and restore it, and the `serde` feature derives `Serialize` and `Deserialize` as well. The text form:
+`to_text` and `DockLayout::parse` save and restore it, and the `serde` feature derives `Serialize` and `Deserialize` as well. A divider or a float dragged by the pointer sends an action on every move; to save once per drag, put the dock in a capturing pointer `event_area` and save on its `UiEvent::PointerUp`, as the docking example does. The text form:
 
 ```text
 dock v1

@@ -4,7 +4,140 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a breaking change raises the minor version; see [API stability](docs/api-stability.md).
 
-## [Unreleased]
+## [0.2.1] - 2026-12-20
+
+The API only grows in this release. These changes in behaviour need no edit to compile, but an application or its tests may notice them; the entries are under Changed:
+
+- A time, date or colour hex field sends `on_change` on Enter, when it loses focus or on a pick, not for every prefix typed.
+- Text that does not fit ends in an ellipsis unless its style says `TextOverflow::Clip`, which was the default.
+- A check box, radio button or switch is 4 px wider, and text in a control taller than its line is centred.
+- On Unix, SIGINT, SIGTERM and SIGHUP run `App::exiting` and end with status 0.
+- Accessible names no longer have the shortcut in them.
+- The tree, layout and accessibility snapshots of `glassmere-testing` have no `$space` line for a tree row, and a command palette row is at `item-N/pick`.
+
+### Added
+
+- `Button::command` makes a button the button of a `Command` and keeps the style it was given: the command's label, enabled state and shortcut, and a menu pick of it, work as on `Ui::command_button`, which is now this with the default style.
+- `Ui::button_with` is a button that shows what a closure declares, laid out as a row by the button's own style and drawn in its colours, and `UiWidgets::key_cap` is a small bordered cap for a key, so a button can read `Edit [F2]`, `[F3] Filter` or `Search ... Ctrl K`. The button is one target and one named node to the pointer, the keyboard and assistive technology; a widget that takes input inside it is a misuse. `examples/ide.rs` has them.
+- `Style::radius_corners` gives each corner a radius of its own (`Corners::top(8.0)` for a header on a rounded card), and a stylesheet takes `radius: 8 8 0 0` and `radius-top-left` and the like. The scene has `Primitive::RoundedQuad` and `Path::rounded_rect_corners`, and the CPU, wgpu and embedded renderers draw them; where the four radii are equal the kernel still sends a `Quad`.
+- `Ui::range_calendar` with `RangeCalendar` and `DateRange` picks a range of days over one or more months (`months(2)`) with one pair of buttons; the first pick sets one end, the second sends the ordered `DateRange`, Escape drops the first, and the days between are drawn on a band. See `examples/dates.rs`.
+- `Ui::calendar_month` is `Ui::calendar` with the month shown owned by the application: the buttons and keys send `on_month`, so several calendars can turn together.
+- `glassmere_win32::show_filled` shows a window already filled with a colour.
+- `Style::accent_color` (stylesheet `accent-color`) sets the colour of a check box, radio button, switch, slider, range slider, progress bar, spinner, or the bar of a selected row of a list, tree or grid, in place of the theme's `accent`; `Color::TRANSPARENT` draws no bar. A check box tick or switch knob is drawn in the `text` colour when the `window` colour would not show on the accent.
+- `Context::set_misuse_panics` chooses whether a misuse of the API panics or is reported as a `DiagnosticKind::Misuse` diagnostic, so a test can check either outcome whichever way it was built.
+- `GraphicsBackend::Adaptive` in `GraphicsOptions::backend` starts desktop windows on the CPU renderer and gets a graphics device only once one is needed: at the first frame for an application that set `AppOptions::gpu`, otherwise after six of the last twelve frames take the CPU renderer over 4 ms (less on a display faster than 100 Hz). The device is made off the event loop's thread, every window moves to it, and none moves back. The minimal app then shows its first frame after about 60 ms instead of 500, holds 10 MiB private instead of 54 and is not woken while idle. `AppOptions::gpu` is then called when the device is made rather than when the window opens. The default stays `Auto`.
+- `glassmere_render_wgpu::Pipelines` with `Renderer::with_pipelines`, which compile a renderer's pipelines on another thread.
+- `GridModel::column_align` aligns a column's text, `End` for a number, in its header, body and footer alike, and `GridModel::cell_style` gives a body cell a text colour, a background and an alignment of its own through the new `CellStyle`. A colour that cannot be read on the cell is moved toward white or black until it can, and the selection and the cursor show through a background. A model that gives `ListModel::row_revision` must change a row's number when its styles change. The data grid example right-aligns its numbers and colours negative ones.
+- `ListModel::row_revision` lets a model say when a row changed. With `Some`, `virtual_list`, `tree_view` and `data_grid` leave a row they already show as it is until that number changes, or the row's index, its selection, the cell cursor, an edit, the columns or the theme does; `None`, the default, declares every row on every frame as before. `TreeModel` answers it for its rows. With it, scrolling a 1,000,000-row table ten rows a frame takes 23% fewer instructions, moving the cell cursor 61% and selecting a row 40%; scrolling a 100,000-node tree takes 16% fewer.
+- The `dialogs` example has a command palette.
+- `Harness::press_with` presses a key with modifiers, and `Harness::press_shortcut` presses a `Shortcut`, which can be a character such as Ctrl+S.
+- `NodeSnapshot::labelled_by` is the label a form field shows for its control.
+- `MenuButton` with `Ui::menu_with` and `Ui::command_menu_with` gives the button of a menu a style and its popup a width; `Ui::menu` and `Ui::command_menu` keep the 220 px button.
+- `GestureBuilder::mouse_pans` lets the mouse pan a gesture area: a drag with the primary button, and the wheel (Shift for sideways).
+- `Image::smooth(false)` draws an enlarged image as sharp blocks, the same on the CPU, wgpu and embedded renderers.
+- `NodeSnapshot::shortcut` is the shortcut written beside a menu item, a command palette row or a command button.
+- `Effects::request_focus` takes the key of a container: the focus goes to the text of an editor, else to the first widget inside that Tab reaches.
+- `tools/linux-check` has scripts that check the examples on a Linux machine with a real GPU.
+
+### Changed
+
+- `examples/ide.rs` has a Find, Replace and theme command with a shortcut in its toolbar, and shows the shortcuts in key caps: its accessibility snapshot and its toolbar look differ.
+- A program made from the template has a release profile that makes it much smaller: a minimal Windows program is 10.0 MB instead of 15.0 MB, and a Linux one 12.9 MB instead of 27.0 MB ([performance](docs/performance.md#footprint)). The link takes longer. An existing program gets it by copying `[profile.release]` and `[profile.release.package]` from `templates/app/Cargo.toml`.
+- `TextOverflow::default()` is `Ellipsis`, as in `Style::default()`; it was `Clip`.
+
+- A time or date field (`time_input`, `date_input`) sends `on_change` when you press Enter, leave the field or pick from its list, no longer for every prefix you type. Typing `25:99` used to commit 2:00, and `2026-02-30` a day in February; now text that is not a valid time or date sends nothing and reverts. A valid one is rewritten in the locale's form.
+- The check box, radio button and switch have 6 px of padding instead of 4, so the focus ring leaves room between itself and the label. A toggle is 4 px wider.
+- A frame without a declaration, such as a hover or a caret blink, no longer cuts every one-line label to its width and prepares every editor again: only a label or editor whose box, text or style changed is prepared. An idle frame of a 300-row form takes 99% fewer instructions.
+- A row of a list, tree or grid that a scroll only moved keeps its paint. What is in a row is painted from the row's corner and moved to its place as the scene is put together, so the scene is the same either way. Scrolling a table takes 9% fewer instructions and a tree 8%, and with `ListModel::row_revision` 32% and 25% fewer than before both changes (0.56 to 0.37 ms and 0.19 to 0.14 ms a frame on a Ryzen 9 3900X). A scroll area of other widgets takes 2 to 3% more.
+- A grid whose model gives `ListModel::row_revision` and whose handler captures nothing keeps its header while its columns, their labels and the sort stay; the handler must then make its message from its argument alone. A frame finds commands with shortcuts, caption buttons and event areas in one walk of the nodes, and a rectangle inside the region damaged last is not added to the damage. With these and the two changes above, scrolling a table with `ListModel::row_revision` takes 52% fewer instructions and a tree 29% fewer (14% and 11% with a model that gives none).
+- A wheel scroll places only what is inside the scrolled area, and the bounds walk costs less per node: scrolling a pane beside 1,000 other widgets takes 51% fewer instructions, scrolling a 300-row form 9%.
+- Removing a node no longer hashes its id for four per-node tables that are nearly always empty.
+- A declaration of more than 512 containers no longer allocates its element vectors again every frame: each container keeps the vector its children were declared in. A 10,000-widget form allocates 0.43 MB a frame instead of 23.6 MB, and holds up to 13 MB more between frames.
+- A container a declaration creates takes the child vector of a node the frame before removed, so a table or tree that shows other rows each frame no longer grows a new vector for each: a table jumping to a random row allocates 0.58 MB a frame instead of 1.2 MB and declares 5% faster.
+- A node painted for the first time paints into the chunk a removed node left, so a table that shows other rows each frame no longer allocates a chunk, its primitives and its text for each: a table jumping to a random row makes 3,355 allocations and 0.25 MB a frame instead of 4,049 and 0.58 MB, and paints in 86 µs instead of 121, and 186 in its first 600 frames on Windows.
+- A widget declared again with the style it had no longer copies that style into its node, and a node is 176 bytes smaller: a form declared again as it was takes about 7% fewer instructions, and a 10,000-widget form holds 2.9 MB less.
+- A widget declared again as it was allocates less: a scope of more than eight widgets reuses its key table, reconciling a container no longer copies its child list, an unchanged text input keeps its value and placeholder strings, a check box reuses its box, and a switch, radio button or collapsible header keeps one copy of its label. An unchanged form row makes 6 allocations instead of 9.
+- `TreeModel::set_expanded` works out only the rows under the item it opens or closes, not the visible order of the whole tree: collapsing a branch of a 100,000-node tree takes 94% fewer instructions.
+- A node keeps whether its text is one line, found when the text is set and only if it differs from the one it had, and the search tests sixteen bytes at a time. Every walk over the nodes used to look through every text for a line break one character after the other: a window of 40 wrapped paragraphs dragged narrower and wider takes 36% fewer instructions a frame, a form of 300 rows declared again 4%.
+- `MonospaceMeasurer` measures a line of ASCII that does not wrap by its length, without splitting it into graphemes: a table jumping to a random row in a headless run takes 7% fewer instructions.
+- A container makes the table of its children's keys when a child is first looked up by key, not whenever its children change, and a widget declared where it was last frame is found by its place: a table jumping to a random row takes 5% fewer instructions, and a form declared again 3% fewer.
+- A line with `TextOverflow::Ellipsis` that layout measured to fit is not measured a second time to find that out: a table jumping to a random row takes 4% fewer instructions, with shaped text too, and two allocations fewer for every cell.
+- A container that is new or removed costs less: its children are named to the layout engine from one list that is kept, the children of a new one are not looked up among old children it does not have, and a removed one is searched for exit effects without a copy of each list of children. A table jumping to a random row takes 2% fewer instructions and 350 fewer allocations a frame.
+- The layout node of a removed node is kept, up to 1,024 of them, and given to a node made later instead of being dropped and made again: a table jumping to a random row takes 4.5% fewer instructions.
+- A frame that declares a view again leaves a one-line label alone when no declaration changed it and its box is as wide as it was, where it worked out the room of every label and compared its text and style: a form of 300 rows declared again behind `Ui::memo` takes 11% fewer instructions. A label whose text changed is not measured again for its ellipsis when layout's measurement shows that it fits: a form whose 300 rows all change text takes 13% fewer.
+- The cells of a data grid's body rows are put where the column widths say, without asking the layout engine about each: a table jumping to a random row takes 28% fewer instructions and about 490 µs instead of 660, one scrolling a row at a time 11% fewer. A right-to-left grid, rows lower than 12 px and the row being edited are laid out as before.
+- The rows and cells of a list, tree or data grid write the names of their keys into the strings the keys let go of the frame before held, and allocate for none: a table jumping to a random row takes 1.6% fewer instructions and 348 fewer allocations a frame, one scrolling a row at a time 2% and 302.
+- A row `tree_view` builds stands in from the left by the margin of its label, or of the row that holds its picture, where it had a spacer before it: a node less to make, lay out and remove for each row, with the same scene, hit testing and bounds. A tree scrolling ten rows a frame takes 15% fewer instructions and about 96 µs instead of 117. A row read from right to left and a row of `tree_view_with` keep the spacer. The row's `$space` node is gone from `Context::snapshots` and from the tree, layout and accessibility snapshots of `glassmere-testing`, which have a line less for each such row; the paths of the other nodes are as they were.
+- The rows of a command palette are a list that declares only the rows in view: each is 40 px high with no gap and square corners, the highlighted one is filled with the theme's selection colour, and a window under 670 px high shows fewer than twelve. A row is at `item-N/pick`, not `matchN`, in a node path.
+- A button, combo box, menu button, tab or single-line text field taller than its line puts the line in the middle, with a field's caret, selection and IME rectangle; it stayed at the top. `Style::align_content` `Start` or `End` still places it at the top or bottom, and a label, link or text area stays at the top. A 44 px field with 10 px padding drops its text 0.8 px (0 or 1 device pixels), which a test that reads a control's text rectangle sees.
+- The hex field of `color_picker` and of a property grid's colour row sends a colour when you press Enter or leave the field, no longer for every prefix you type: typing `#ff00zz` used to commit yellow. A colour is rewritten in full (`#08f` as `#0088ff`), and text that is not one sends nothing and reverts.
+- A `date_input` or `time_input` whose text is refused on Enter keeps it while it has the focus, outlined in the error colour and described as an error, and reverts when you leave.
+- On Unix an application ends cleanly on SIGINT, SIGTERM and SIGHUP: `App::exiting` runs, the windows and the tray icon go, and the exit status is 0 instead of 130, 143 or 129. `close_requested` is not asked, and a second signal ends the process at once. This adds the dependency `signal-hook` on Unix.
+- A style without a `text_overflow` ends text that does not fit in an ellipsis, and one line of text is held to its container, where it ran past it or was cut inside a letter. `TextOverflow::Clip` cuts it as before.
+- A menu opened with the pointer starts with no row highlighted; one opened with the keyboard highlights its first row.
+- Rows of a list, tree or grid have a hover colour, and sliders, splitters and dividers look different when hovered and when pressed. The wheel steps a focused slider under the pointer.
+- Page Up, Page Down, Home and End move the focus in a focus scope with `arrows`, where they scrolled the view away from the focused row.
+- The accessible name of a menu item, palette row or command button is its text without the shortcut, and the popup of a combo box or menu is named by the control that opens it. A test that finds one by a name with the shortcut in it needs the text alone.
+- `tree_view` starts the name of a file where a folder's mark starts, not after a blank one.
+- The items of `Ui::status_bar` wrap onto a second line in a narrow window.
+
+### Fixed
+
+- `Harness::by_label` and `query_label` find the control of a `form_field` by the field's label: the label no longer makes the name ambiguous.
+- `Harness::press` and `press_shift` offer the key as a shortcut before they deliver it, as a window does, so a command bound to the key runs under a test; the key down goes to the focused widget only if no command took it.
+- On Windows a window no longer flashes white as it opens on the CPU renderer, and one without the system's frame no longer flashes black in a light theme.
+- A data grid with `Auto` or `grow` width shows its columns again after it had no rows; it stayed empty for good.
+- A widget that holds a popover or a popup keeps the size it has without it. A custom widget or an image collapsed to nothing while a popover was open on it (and what followed moved), and a check box, radio button or switch lost its `min_height`, a wrapped label its lines, and a label or button its explicit width or `min_width`.
+- A default field (`text_input`, password field with a reveal button, `combo_box`, `autocomplete`, `date_input`, `date_picker`) is never wider than its parent, so it fits a `PopoverOptions::default()` panel: `date_input` stuck out 24 px. A field a view gives its own `width` keeps it.
+- Where focus returns when several dock panels with popovers leave a layout at once is the same every run; it was random, and focus was sometimes lost. Grid filters whose delays pass together and the contacts of a touch screen are handled in the order of their ids too.
+- Focus is no longer lost when several popovers or dialogs go at once and the first of them would return it into another; it goes to the next one's target. Animated images that change frame together are repainted in the same order every run.
+- The tick of a check box or radio button and the knob of a switch can be seen on any accent: they were the `window` colour, which is lost on an accent close to it. The four built-in themes look as they did.
+- On Windows the first window honours the show command its launcher passes: a shortcut set to run minimized or maximized, `start /min`, or a launcher asking for `SW_SHOWNOACTIVATE` opens it minimized, maximized or without taking the foreground. The host used to show every window activated. `glassmere_win32::startup_show_command` reads the command.
+- Switching `Style::unclipped` on its own updates clips and hit testing in the same frame, not at the next layout.
+- A window drawn by the CPU renderer asks for its next animation frame one refresh interval after the last one started, not at once. On Windows, macOS and X11 presenting a CPU frame does not wait for the display, so an animating window redrew in a loop at about 75 % of a core.
+- A GPU surface that wgpu refuses to configure, at start or on a resize, falls back to the CPU renderer (for that window) instead of panicking on the first frame. A native Wayland compositor that rejects the buffer afterwards still closes the connection; `docs/limitations.md` says to set `GLASSMERE_RENDERER=cpu` there.
+- A notification posted with `platform::notify` is handed to a thread of its own. With a notification service that never answers, the window froze for the 25 s D-Bus timeout on every post.
+- A tray whose icon is built again with the same pixels is no longer reinstalled by every view run, and an installed tray changes only the tooltip, icon or menu that differ. A StatusNotifierItem used to get a new `Id` each time.
+- Escape closes a tab's panel menu opened with Shift+F10 or Enter on the strip's ▾ button at once, and focus returns to the tab. The "Panel options" tooltip no longer shows over an open menu.
+- Replace all in a code editor leaves one caret after the last replacement, not one per match, so typing afterwards no longer inserts at every replaced place.
+- Text on the code span and code block fills of the rich text and the rich editor, on the property grid's group headers and on a failed image's box meets 4.5:1 in every theme (7:1 in the high-contrast ones). Dark `theme.track` is lighter since 0.2.0, and text on it had fallen to 3.3:1.
+- The focus ring of an accent button (a "Delete" button) shows: where the fill is less than 3:1 from the ring colour, the ring has a 2 px gap in the window colour inside it.
+- The find bar keeps its height while you step through matches: the counter reserves the width of its longest form in the locale, and the replace field and buttons wrap with the search field, so the bar takes two lines where it took three.
+- The value column of a property grid keeps 230 px and the name column 80 px at both ends of the divider, so a number field no longer shrinks to a sliver with its steppers off the window. A name wider than its column ends in an ellipsis.
+- Comments and other syntax colours stay at 4.5:1 on the current-line band, the selection, find matches and bracket marks of a code editor. The current find match has an accent outline over the selection, so it is distinct in an editor that does not have focus.
+- An SVG whose patterns, masks, clip paths, filters or markers refer to each other in a chain deeper than 32, or that hides deep nesting in an SVG image data URL, is an `ImageError::TooLarge` error instead of a stack overflow that aborts the process.
+- An image over the side or byte limit reports `ImageError::TooLarge` instead of `ImageError::Decode`.
+- Markup nested to the 64-level limit is shown on a 1 MiB stack in an unoptimised build (`Ui::group`, tabs and collapsible take less stack per level). A show counts the levels through the components it uses too, and what is deeper than 64 is left out and reported in `Context::style_warnings` instead of overflowing the stack.
+- A reactive memo whose computation panics can be read again after the panic is caught, instead of reporting a false cycle.
+- Turning reduced motion on ends a running style transition at once, and a keyframe animation with `Repeat::Forever` holds its last keyframe.
+- `RichDocument::from_markdown` reads a lone `\r` as a line break.
+- `DockLayout::apply` no longer reports a change for a `Ratio` that leaves the stored share as it was (shares are kept between 0.05 and 0.95).
+- A `NumberOptions` with more than 100 `decimals` (markup `decimals: 1 / 0` reads as `usize::MAX`) panicked while formatting; at most 100 digits are shown.
+- The designer's Add property (and `edit::set_property`) ran the new property into one on the line of the opening brace (`column { padding: 12`), and the edit was refused as a parse error; it is now written before it.
+- Hot restart reads back the whole state from a state file with Windows line ends; the state started one byte early.
+- The inspector's Scene tab no longer runs past the bottom of the window when the scene has layers.
+- `UPDATE_SNAPSHOTS=0`, `false` or an empty value no longer rewrites snapshot references.
+- Examples: the `richtext` editors copy and cut to the clipboard (`apply_with`, not `apply`); a cancelled Save as in `platform` no longer counts as saved; `localization` has room for its find bar, and a few labels in `animations`, `controls`, `layout`, `memo`, `paths`, `embedded` and `ide` read correctly.
+- The query field of `Ui::command_palette` is as wide as the rows below it, not 280 px, and narrows with a window under 560 px.
+- `Ui::command_palette`: Up and Down move a highlight over the commands that can be picked while the query field keeps the keyboard, Enter picks the highlighted one, and the list scrolls through every match. It showed the first twelve, Enter picked the first, and the arrows did nothing.
+- A list, tree or data grid that starts with a selected row shows it in the first frame, and the first scroll after that is no longer undone.
+- An SVG nested over 32 elements deep is an `ImageError::TooLarge` error; 100,000 nested elements overflowed the stack and aborted the process.
+- `TextDocument::is_modified` is false again when undo returns to the saved text.
+- A dialog is never wider than its window, and a split view whose minimum sizes do not fit lowers them in proportion instead of pushing the second pane out.
+- A window destroyed from outside on X11 (`xdotool windowclose`) closes instead of panicking.
+- A tray icon on Linux has a title: the window's, or the tooltip.
+- On Wayland a window whose frame is turned off, as with a custom title bar, keeps the size it asked for; KWin made it 36 px taller.
+- The GPU renderer anti-aliases a path whose edges cross, such as a star drawn as one outline, and two lines that cross in one stroked path.
+- The CPU renderer no longer repaints the window when it wakes and the scene did not change: the idle `embedded` example used 54% of a core on Linux and uses 2%.
+- The caption buttons of a custom title bar are drawn as paths; on Linux they were characters of a font that was not there.
+- Docking: the drop indicators show above floating panels, a click on a divider no longer moves it, and the panel menu is as wide as its labels.
+- Data grid: a header that does not sort no longer looks disabled, and resetting the columns brings back the application's frozen columns. A click on the stepper of a number field keeps the focus in the field, and a scroll thumb is at least 32 px long.
+- A drop target is outlined along its rounded corners, and the source of a drag is dimmed while it is dragged.
+- The focus ring of a scroll area goes around it, not over its content, and the owner of a native modal window drops its hover when the modal opens.
+- A disabled text field, text area or number field is reported read-only to assistive technology.
+- The find bar says "1 result", not "1 results", in English and German.
+- The inspector's tabs scroll when they do not fit, and a long diagnostic title ends in an ellipsis.
+- Examples: their pages scroll and wrap in a small window.
 
 ## [0.2.0] - 2026-12-11
 
@@ -612,7 +745,8 @@ First release. What does not work yet is listed in [docs/limitations.md](docs/li
 - `AppOptions::gpu` and `Primitive::Custom` hand a rectangle to an application's own wgpu drawing.
 - `Primitive::Path`: filled and stroked shapes of lines and curves, tessellated by lyon on the GPU and rasterized by tiny-skia on the CPU.
 
-[Unreleased]: https://github.com/glassmere/glassmere/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/glassmere/glassmere/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/glassmere/glassmere/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/glassmere/glassmere/compare/v0.1.9...v0.2.0
 [0.1.9]: https://github.com/glassmere/glassmere/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/glassmere/glassmere/compare/v0.1.7...v0.1.8

@@ -73,7 +73,7 @@ impl Context {
             parent: Some(self.root),
             pending_key: None,
             clicks: &mut clicks,
-            elements: self.take_spare(),
+            elements: self.take_spare(Some(self.root)),
             keys: crate::ui::Keys::default(),
             declared: None,
             sites: crate::ui::Sites::default(),
@@ -85,6 +85,7 @@ impl Context {
             host: &mut host,
             layers: &mut layers,
             enabled: true,
+            text: self.inherited_at_root(),
             handlers,
             handler_base: 0,
         };
@@ -98,6 +99,7 @@ impl Context {
             ui.declare_toasts();
         });
         let mut elements = ui.elements;
+        self.give_keys(ui.keys);
         for message in refused {
             self.misuse(None, message);
         }
@@ -113,9 +115,13 @@ impl Context {
         self.apply_outbox(host);
         let size = Size::new(size.width.max(0.0), size.height.max(0.0));
         self.resize_root(size);
+        self.declaration.drop_spares();
         self.reconcile(self.root, elements, measurer);
         self.declaration.observed_new.borrow_mut().clear();
+        self.declaration.placed.get_mut().clear();
         self.declaration.bound_new.borrow_mut().clear();
+        self.declaration.rows_new.borrow_mut().clear();
+        self.declaration.reveals_new.borrow_mut().clear();
         self.refresh_bound(measurer);
         self.stats.skipped = self.declaration.skipped.get();
         self.after_reconcile(focus);
@@ -139,7 +145,10 @@ impl Context {
         // was resolved into messages already.
         self.dispatch.queued.clear();
         self.declaration.observed_new.borrow_mut().clear();
+        self.declaration.placed.get_mut().clear();
         self.declaration.bound_new.borrow_mut().clear();
+        self.declaration.rows_new.borrow_mut().clear();
+        self.declaration.reveals_new.borrow_mut().clear();
         self.redeclare.view_stale = false;
         self.redeclare.view_stale_handled = false;
         self.redeclare.reading_scroll.set(false);
@@ -221,7 +230,7 @@ impl Context {
             .is_some_and(|menu| host.drawn_menus.contains(menu));
         self.window.frameless = host.frameless;
         if let Some(tray) = host.tray
-            && self.host.tray_shown != tray
+            && !crate::platform::same_tray(self.host.tray_shown.as_ref(), tray.as_ref())
         {
             self.host.tray_shown.clone_from(&tray);
             self.host.tray_out = Some(tray);
@@ -246,7 +255,7 @@ impl Context {
         self.layout
             .set_style(
                 root.layout_id,
-                layout_style(&root.style, Kind::Column, direction),
+                layout_style(&root.style, Kind::Column, false, false, direction),
             )
             .expect(TAFFY_NODE);
         self.pending |= Dirty::LAYOUT | Dirty::PAINT;
@@ -255,19 +264,41 @@ impl Context {
     /// What the reconciled tree implies: command shortcuts, event areas,
     /// interaction state that pointed at removed nodes, modality and focus.
     fn after_reconcile(&mut self, focus: Option<(Option<NodeId>, WidgetKey)>) {
-        let commands: Vec<_> = self
-            .nodes
-            .iter()
-            .filter(|(_, node)| node.enabled)
-            .filter_map(|(id, node)| match &node.control {
+        // One walk finds the few nodes that are asked about by what they
+        // are: a long table has hundreds that are none of them.
+        let mut commands = Vec::new();
+        let mut contents = Vec::new();
+        let mut captions = [None; 3];
+        let mut areas = HashMap::default();
+        for (id, node) in &self.nodes {
+            if node.control.holds_content() {
+                contents.push(*id);
+            }
+            match &node.control {
                 Control::Command {
                     shortcut: Some(shortcut),
                     ..
-                } => Some((*id, shortcut.clone())),
-                _ => None,
-            })
-            .filter(|(id, _)| self.attached(*id))
-            .collect();
+                } if node.enabled && self.attached(*id) => {
+                    commands.push((*id, shortcut.clone()));
+                }
+                Control::MinimizeButton => _ = captions[0].get_or_insert(*id),
+                Control::MaximizeButton => _ = captions[1].get_or_insert(*id),
+                Control::CloseButton => _ = captions[2].get_or_insert(*id),
+                _ => {}
+            }
+            let area = match node.control {
+                Control::EventArea(area) => Some(area),
+                // A widget of the application's own hears what it asked to.
+                _ => node
+                    .custom
+                    .as_ref()
+                    .map(|widget| widget.input)
+                    .filter(|input| *input != crate::EventArea::default()),
+            };
+            if let Some(area) = area.filter(|_| self.attached(*id)) {
+                areas.insert(*id, area);
+            }
+        }
         let mut shortcuts = HashSet::new();
         for (id, shortcut) in commands {
             // Two scopes may bind the same keys; one scope may not.
@@ -279,32 +310,19 @@ impl Context {
                 );
             }
         }
-        let caption = |control: Control| {
-            self.nodes
-                .iter()
-                .find(|(_, node)| node.control == control)
-                .map(|(id, _)| *id)
-        };
-        self.window.caption_buttons = [
-            caption(Control::MinimizeButton),
-            caption(Control::MaximizeButton),
-            caption(Control::CloseButton),
-        ];
-        self.dispatch.areas = self
-            .nodes
-            .iter()
-            .filter_map(|(id, node)| match node.control {
-                Control::EventArea(area) => Some((*id, area)),
-                // A widget of the application's own hears what it asked to.
-                _ => node
-                    .custom
-                    .as_ref()
-                    .map(|widget| widget.input)
-                    .filter(|input| *input != crate::EventArea::default())
-                    .map(|input| (*id, input)),
-            })
-            .filter(|(id, _)| self.attached(*id))
-            .collect();
+        for id in contents {
+            if let Some(input) = self.input_inside(id) {
+                self.misuse(
+                    Some(input),
+                    String::from(
+                        "a button's content takes no input: the button is the one target, \
+                         so a widget that takes input inside it is never reached",
+                    ),
+                );
+            }
+        }
+        self.window.caption_buttons = captions;
+        self.dispatch.areas = areas;
         self.prune_side_tables();
         self.repair_interaction();
         self.enforce_modal();
@@ -314,7 +332,7 @@ impl Context {
             && let Some(target) = self
                 .nodes
                 .get(&parent.unwrap_or(self.root))
-                .and_then(|node| node.children_by_key.get(&key))
+                .and_then(|node| node.child_by_key(&self.nodes, &key))
                 .copied()
             && self.nodes[&target].focusable()
         {
@@ -322,6 +340,24 @@ impl Context {
         }
         self.update_tooltip();
         self.note_focus();
+    }
+
+    /// A node inside the button `id`, which holds content, that a press
+    /// could land on: the button is the one target, so it would hide the
+    /// button from the pointer, or never be reached.
+    fn input_inside(&self, id: NodeId) -> Option<NodeId> {
+        let mut inside = self.nodes[&id].children.clone();
+        while let Some(id) = inside.pop() {
+            let node = &self.nodes[&id];
+            if matches!(node.kind, Kind::Popup | Kind::Popover) {
+                continue;
+            }
+            if node.takes_pointer() {
+                return Some(id);
+            }
+            inside.extend_from_slice(&node.children);
+        }
+        None
     }
 
     /// Computes layout when something asked for it, then the bounds that
@@ -333,6 +369,7 @@ impl Context {
         self.diagnose_accessibility();
         if self.pending.contains(Dirty::LAYOUT) {
             let root = self.nodes[&self.root].layout_id;
+            self.sync_measures();
             self.layout_run += 1;
             let pass = self.layout_run;
             self.layout
@@ -452,6 +489,7 @@ impl Context {
         if hover != self.pointer.hovered {
             for id in [self.pointer.hovered, hover].into_iter().flatten() {
                 self.invalidate_paint(id);
+                self.invalidate_pointer_follower(id);
             }
             self.pointer.hovered = hover;
             self.pending |= Dirty::PAINT;
@@ -478,6 +516,7 @@ impl Context {
         // The chunks that nothing was written over, a removed node's among
         // them, are let go.
         self.paint.spare_chunks.clear();
+        self.paint.loose_chunks.clear();
         let mut over = Scene {
             size,
             primitives: Vec::new(),
@@ -520,6 +559,10 @@ impl Context {
         self.stats.paint = paint_started.elapsed();
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one pass over the children: its steps share what is matched so far"
+    )]
     pub(super) fn reconcile(
         &mut self,
         parent: NodeId,
@@ -528,8 +571,9 @@ impl Context {
     ) {
         // A dock's panels are found by id while its subtree is reconciled.
         let outer = (self.nodes[&parent].kind == Kind::Dock).then(|| self.enter_dock(Some(parent)));
-        let old_children = self.nodes[&parent].children.clone();
-        let inherited = self.nodes[&parent].resolved.clone();
+        let node = &self.nodes[&parent];
+        let old_children = self.declaration.copy_ids(&node.children);
+        let inherited = node.resolved.clone();
         let total = elements.len();
         // A child is nearly always where it was last time, so it is looked
         // for there first. Only when one is not is a map of the children
@@ -548,6 +592,11 @@ impl Context {
             let found = if in_place {
                 matched_in_place = place + 1;
                 Some(old_children[place])
+            } else if available.is_none() && place >= old_children.len() {
+                // Every old child matched in place, so there is none left to
+                // look among: a new container's children are all met here,
+                // and an empty map would still hash each of their keys.
+                None
             } else {
                 available
                     .get_or_insert_with(|| {
@@ -578,25 +627,72 @@ impl Context {
                     && matches!(element.control, Control::Memo(hash)
                         if self.memo_hash(id) == Some(hash))
             });
+            // The text style it inherits is not in the state a subtree was
+            // kept by: under another one it is declared by the next frame,
+            // which is asked for, as its hash is no longer the one it gives.
+            if let (true, Control::Memo(hash), Some(id)) = (kept, &mut element.control, existing)
+                && self.nodes[&id].resolved != resolved
+            {
+                *hash ^= 1;
+                self.host.redraw_requested = true;
+            }
+            // A row whose declaration read what its last one did arrives as
+            // its key and that hash, and its node keeps all it has. The text
+            // style it inherits is in the hash as `Ui::text` has it, from the
+            // styles declared above the row. Should one be kept under
+            // another all the same, it is declared in full by the next
+            // frame, which is asked for.
+            let row = element.kind == Kind::CollectionRow;
+            let key_alone = row && matches!(element.control, Control::Memo(_));
+            let same_row = match (&element.control, existing) {
+                (Control::Memo(hash), Some(id)) if row => {
+                    if self.declaration.row_hashes.get(&id) != Some(hash)
+                        || self.nodes[&id].resolved != resolved
+                    {
+                        self.declaration.row_hashes.remove(&id);
+                        self.host.redraw_requested = true;
+                    }
+                    true
+                }
+                _ => false,
+            };
             let handler = element.handler;
+            let seq = element.seq;
             let (id, grandchildren) = match existing {
+                Some(id) if same_row => {
+                    self.stats.reused += 1;
+                    (id, Vec::new())
+                }
                 Some(id) => {
                     self.stats.reused += 1;
                     (id, self.update_node(id, element, resolved, measurer))
                 }
                 None => {
                     created_here += 1;
-                    let element = core::mem::replace(
-                        element,
-                        Element::new(WidgetKey::Named(String::new()), Kind::Column),
-                    );
-                    self.create_node(parent, element, resolved, measurer)
+                    let made = self.create_node(parent, element, resolved, measurer);
+                    let reveals = self.declaration.reveals_new.get_mut();
+                    if let Some(at) = reveals.iter().position(|(of, _)| *of == seq) {
+                        let (_, target) = reveals.swap_remove(at);
+                        self.collections.revealed.get_mut().insert(made.0, target);
+                    }
+                    made
                 }
             };
-            if handler.is_some() || self.nodes[&id].handler.is_some() {
+            if row && !same_row {
+                let rows = self.declaration.rows_new.get_mut();
+                // Declared in order, so the sequence numbers only rise.
+                match rows.binary_search_by_key(&seq, |(seq, _)| *seq) {
+                    Ok(at) => self.declaration.row_hashes.insert(id, rows[at].1),
+                    Err(_) => self.declaration.row_hashes.remove(&id),
+                };
+                // A key alone always has the node it was compared with; one
+                // that did not would show an empty row until it is declared.
+                self.host.redraw_requested |= key_alone;
+            }
+            if !same_row && (handler.is_some() || self.nodes[&id].handler.is_some()) {
                 self.dispatch.handler_moves.push((id, handler));
             }
-            if !kept {
+            if !kept && !same_row {
                 self.reconcile(id, grandchildren, measurer);
             }
             match &mut children {
@@ -610,7 +706,7 @@ impl Context {
                 }
             }
         }
-        self.give_spare(elements);
+        self.give_spare(parent, elements);
         let unmatched = self.unmatched_children(available, &old_children, matched_in_place, total);
         for id in unmatched {
             // A dock panel another parent claimed is no longer a child here.
@@ -625,7 +721,11 @@ impl Context {
         }
         // With no new list made, the children are those there were, less
         // any that followed.
-        if children.is_some() || total != old_children.len() {
+        // A child that stays began or stopped being placed, which changes
+        // the children the layout has here. Whatever a child's own children
+        // noted is gone by now, so what is on top is about this node.
+        let replaced = self.declaration.replaced_under(parent);
+        if children.is_some() || total != old_children.len() || replaced {
             let children = children.unwrap_or_else(|| old_children[..total].to_vec());
             self.adopt_children(parent, children);
         }
@@ -634,6 +734,7 @@ impl Context {
             self.leave_dock(outer);
         }
         self.diagnose_children(parent, created_here, removed_here);
+        self.give_ids(old_children);
     }
 
     /// The old children that nothing declared matched.
@@ -760,6 +861,10 @@ impl Context {
     /// noting what changed. Returns the element's children. The kind, style
     /// and editor are changed only here and in `create_node`, and only by a
     /// declaration: see `Preparing::valid`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one pass over what a declared-again node can change"
+    )]
     fn update_node(
         &mut self,
         id: NodeId,
@@ -771,16 +876,44 @@ impl Context {
             self.compare_and_remeasure(id, element, &resolved, measurer);
         let node = live_mut(&mut self.nodes, id);
         self.declaration.attach_bound(id, node, element.seq);
-        // The layout style comes from the style, the kind, the direction
-        // and, for a text leaf that anchors an overlay, its measured size.
-        // With none of those changed it is the one the layout already has.
-        let anchors = (!element.children.is_empty() || !node.children.is_empty())
-            && element.kind.text_leaf(&element.control);
-        if !style_same || anchors || node.resolved.direction != resolved.direction {
-            let mut layout_style = layout_style(&element.style, element.kind, resolved.direction);
-            if let Some(measurement) = self.layout.get_node_context(node.layout_id) {
-                anchor_minimum(&mut layout_style, element, measurement.size);
+        let placed = self.declaration.place_of(element.seq, resolved.direction);
+        // A placed node has no layout style, so one that is placed no longer
+        // is given its own below.
+        let unplaced = node.placed && placed.is_none();
+        // Nearly every node is not placed and was not.
+        if node.placed != placed.is_some() {
+            node.placed = placed.is_some();
+            // Its parent's reconcile gives the layout other children.
+            if let Some(parent) = node.parent {
+                self.declaration.replaced.push(parent);
             }
+            self.paint.geometry_dirty = true;
+        }
+        if let Some(rect) = placed
+            && node.layout_rect != rect
+        {
+            node.layout_rect = rect;
+            // Where it is is read by the bounds walk.
+            self.paint.geometry_dirty = true;
+        }
+        // The layout style comes from the style, the kind and the direction.
+        // With none of those changed it is the one the layout already has.
+        let text_leaf = element.kind.text_leaf(&element.control);
+        // A text that gains or loses a line break is held to its box or not.
+        let lines_changed = node.update_one_line(&element.text) && text_leaf;
+        if placed.is_none()
+            && (!style_same
+                || lines_changed
+                || unplaced
+                || node.resolved.direction != resolved.direction)
+        {
+            let layout_style = layout_style(
+                &element.style,
+                element.kind,
+                text_leaf && node.one_line,
+                element.control.holds_content(),
+                resolved.direction,
+            );
             if *self.layout.style(node.layout_id).expect(TAFFY_NODE) != layout_style {
                 self.layout
                     .set_style(node.layout_id, layout_style)
@@ -788,9 +921,6 @@ impl Context {
                 self.pending |= Dirty::LAYOUT;
                 self.diagnostic.layout_cause.get_or_insert(id);
             }
-        }
-        if !style_same {
-            self.pending |= Dirty::STYLE | Dirty::PAINT;
         }
         if node.enabled != element.enabled {
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
@@ -814,14 +944,21 @@ impl Context {
         // custom widget, whose images the painted chunk holds until the
         // next paint anyway, are taken the same way to leave nothing
         // behind. The control and the children are taken last because they
-        // are read until then (the children by the anchor's layout style);
-        // nothing reads the others again. A None over a None is not written:
-        // the move would copy a whole widget or control to leave everything
-        // as it was.
+        // are read until then; nothing reads the others again. A None over a
+        // None is not written: the move would copy a whole widget or control
+        // to leave everything as it was. Nor is a style that is the same, which is half a
+        // kilobyte copied twice for every node of every frame: the one
+        // declared holds nothing the node's does not, so it goes with the
+        // elements and nothing is dropped for the last time there.
         node.text = core::mem::take(&mut element.text);
-        self.census.z_count -= usize::from(node.style.z_index != 0);
-        self.census.z_count += usize::from(element.style.z_index != 0);
-        node.style = core::mem::take(&mut element.style);
+        if !style_same {
+            self.pending |= Dirty::STYLE | Dirty::PAINT;
+            // What it cuts is worked out by the bounds walk.
+            self.paint.geometry_dirty |= node.style.unclipped != element.style.unclipped;
+            self.census.z_count -= usize::from(node.style.z_index != 0);
+            self.census.z_count += usize::from(element.style.z_index != 0);
+            node.style = core::mem::take(&mut element.style);
+        }
         node.resolved = resolved;
         node.tooltip = element.tooltip.take();
         if node.field.is_some() || element.field.is_some() {
@@ -829,7 +966,7 @@ impl Context {
         }
         node.enabled = element.enabled;
         if node.custom.is_some() || element.custom.is_some() {
-            node.custom = element.custom.take();
+            node.hold_custom(element.custom.take());
         }
         if let Control::Collection { offset, .. }
         | Control::TextArea {
@@ -856,6 +993,7 @@ impl Context {
             ) if old != new
         );
         if !(matches!(node.control, Control::None) && matches!(element.control, Control::None)) {
+            self.declaration.recycle(&mut node.control);
             node.control = core::mem::take(&mut element.control);
         }
         if gained_editor {
@@ -899,13 +1037,16 @@ impl Context {
         // out the same, and text resolved the same has the same text style.
         let style_same = node.style.same_as(&element.style);
         let control_same = node.control == element.control;
+        let field_same = node.field == element.field;
         let resolved_same = node.resolved == *resolved;
         let text_same = node.text == element.text;
         let paint_changed = !text_same
             || !style_same
             || !resolved_same
             || node.enabled != element.enabled
-            || node.custom != element.custom
+            || node.custom.as_deref() != element.custom.as_ref()
+            // The error outline is painted from it.
+            || !field_same
             || !control_same;
         // Colors repaint; only font and wrapping changes re-measure.
         let text_style_same = (resolved_same && node.style.wrap == element.style.wrap)
@@ -937,8 +1078,7 @@ impl Context {
         if node.enabled != element.enabled || !control_same || node.tooltip != element.tooltip {
             changed |= Dirty::ACCESSIBILITY;
         }
-        // The error outline is painted from it.
-        if node.field != element.field {
+        if !field_same {
             changed |= Dirty::ACCESSIBILITY | Dirty::PAINT;
         }
         if node.tooltip != element.tooltip {
@@ -965,7 +1105,7 @@ impl Context {
             }
             self.pending |= Dirty::TEXT | Dirty::PAINT | Dirty::ACCESSIBILITY;
         }
-        if node.custom != element.custom {
+        if node.custom.as_deref() != element.custom.as_ref() {
             if let Some(widget) = &element.custom
                 && self.layout.get_node_context(node.layout_id)
                     != Some(&Measurement::fixed(widget.size))
@@ -988,17 +1128,24 @@ impl Context {
         (style_same, paint_changed)
     }
 
-    /// Creates the node for an element declared for the first time.
-    /// Returns its identity and the element's children. Only a declaration
-    /// does this: see `Preparing::valid`.
+    /// Creates the node for an element declared for the first time, taking
+    /// out of the element what the node keeps: the element is a kilobyte,
+    /// and is not moved to be taken apart. Returns the node's identity and
+    /// the element's children. Only a declaration does this: see
+    /// `Preparing::valid`.
     fn create_node(
         &mut self,
         parent: NodeId,
-        element: Element,
+        element: &mut Element,
         resolved: ResolvedText,
         measurer: &mut impl TextMeasurer,
     ) -> (NodeId, Vec<Element>) {
-        let layout_id = self.new_leaf(&element, &resolved, measurer);
+        let placed = self.declaration.place_of(element.seq, resolved.direction);
+        debug_assert!(
+            placed.is_some() || !self.nodes[&parent].placed,
+            "what is inside a placed element is placed"
+        );
+        let layout_id = self.new_leaf(element, &resolved, placed.is_some(), measurer);
         let id = NodeId(self.next_id);
         self.next_id = self
             .next_id
@@ -1015,53 +1162,49 @@ impl Context {
         {
             self.census.reveal_tabs.push(id);
         }
-        let editor = new_editor(&element);
+        let editor = new_editor(element);
         let editable = editor.is_some();
-        self.count_created(&element);
-        self.nodes.insert(
-            id,
-            Node {
-                anim: animation_state::NodeAnim::entering(element.style.enter.as_deref().copied()),
-                observed: core::cell::Cell::new(
-                    element.seq != 0
-                        && self
-                            .declaration
-                            .observed_new
-                            .borrow()
-                            .contains(&element.seq),
-                ),
-                text: element.text,
-                enabled: element.enabled,
-                scroll: ScrollState {
-                    offset: if let Control::Collection { offset, .. } = element.control {
-                        offset
-                    } else {
-                        0.0
-                    },
-                    maximum: 0.0,
-                    ..ScrollState::default()
-                },
-                custom: element.custom,
-                editor,
-                control: element.control,
-                changed_frame: self.frame,
-                scope: matches!(
-                    element.kind,
-                    Kind::FocusScope | Kind::Dialog | Kind::Popover
-                )
-                .then(|| Box::new(ScopeState::default())),
-                tooltip: element.tooltip,
-                field: element.field,
-                ..Node::new(
-                    element.key,
-                    element.kind,
-                    Some(parent),
-                    element.style,
-                    layout_id,
-                    resolved,
-                )
-            },
+        self.count_created(element);
+        let mut node = Node::new(
+            core::mem::replace(&mut element.key, WidgetKey::Named(String::new())),
+            element.kind,
+            Some(parent),
+            core::mem::take(&mut element.style),
+            layout_id,
+            resolved,
         );
+        node.anim = animation_state::NodeAnim::entering(node.style.enter.as_deref().copied());
+        if let Some(rect) = placed {
+            node.placed = true;
+            node.layout_rect = rect;
+        }
+        node.observed.set(
+            element.seq != 0
+                && self
+                    .declaration
+                    .observed_new
+                    .borrow()
+                    .contains(&element.seq),
+        );
+        node.text = core::mem::take(&mut element.text);
+        node.one_line = ellipsis::one_line(&node.text);
+        node.enabled = element.enabled;
+        if let Control::Collection { offset, .. } = element.control {
+            node.scroll.offset = offset;
+        }
+        node.custom = element.custom.take().map(Box::new);
+        node.editor = editor;
+        node.control = core::mem::take(&mut element.control);
+        node.changed_frame = self.frame;
+        if matches!(
+            element.kind,
+            Kind::FocusScope | Kind::Dialog | Kind::Popover
+        ) {
+            node.scope = Some(Box::new(ScopeState::default()));
+        }
+        node.tooltip = element.tooltip.take();
+        node.field = element.field.take();
+        self.nodes.insert(id, node);
         if editable {
             self.census.editable.insert(id);
         }
@@ -1084,14 +1227,17 @@ impl Context {
         self.declaration.attach_bound(id, node, element.seq);
         self.stats.created += 1;
         self.pending |= Dirty::all();
-        (id, element.children)
+        (id, core::mem::take(&mut element.children))
     }
 
-    /// A leaf in the layout for a new node, measured as its element says.
+    /// A leaf in the layout for a new node, measured as its element says. A
+    /// `placed` node's is outside the layout and only holds what it measured,
+    /// with whatever style it had.
     fn new_leaf(
         &mut self,
         element: &Element,
         resolved: &ResolvedText,
+        placed: bool,
         measurer: &mut impl TextMeasurer,
     ) -> taffy::NodeId {
         let measured = if let Some(widget) = &element.custom {
@@ -1102,8 +1248,33 @@ impl Context {
         } else {
             Measurement::image(element).unwrap_or(Measurement::fixed(Size::default()))
         };
-        let mut leaf_style = layout_style(&element.style, element.kind, resolved.direction);
-        anchor_minimum(&mut leaf_style, element, measured.size);
+        if placed {
+            if let Some(id) = self.declaration.layout_spare.pop() {
+                self.layout
+                    .set_node_context(id, Some(measured))
+                    .expect(TAFFY_NODE);
+                return id;
+            }
+            return self
+                .layout
+                .new_leaf_with_context(taffy::Style::DEFAULT, measured)
+                .expect("Taffy adds a leaf without failing");
+        }
+        let leaf_style = layout_style(
+            &element.style,
+            element.kind,
+            element.kind.text_leaf(&element.control) && ellipsis::one_line(&element.text),
+            element.control.holds_content(),
+            resolved.direction,
+        );
+        if let Some(id) = self.declaration.layout_spare.pop() {
+            // Both mark it to be laid out, as a new leaf is.
+            self.layout.set_style(id, leaf_style).expect(TAFFY_NODE);
+            self.layout
+                .set_node_context(id, Some(measured))
+                .expect(TAFFY_NODE);
+            return id;
+        }
         self.layout
             .new_leaf_with_context(leaf_style, measured)
             .expect("Taffy adds a leaf without failing")
@@ -1136,19 +1307,89 @@ impl Context {
     /// Only a declaration does this: see `Preparing::valid`.
     fn adopt_children(&mut self, parent: NodeId, children: Vec<NodeId>) {
         self.paint.clips_valid = false;
-        let layout_children: Vec<_> = children.iter().map(|id| self.nodes[id].layout_id).collect();
-        self.layout
-            .set_children(self.nodes[&parent].layout_id, &layout_children)
-            .expect(TAFFY_NODE);
-        let children_by_key = children
-            .iter()
-            .map(|id| (self.nodes[id].key.clone(), *id))
-            .collect();
+        // The layout has the children it places: none of a placed node, and
+        // otherwise those that are not placed.
+        let mut layout_children = core::mem::take(&mut self.declaration.layout_ids);
+        layout_children.clear();
+        let node = &self.nodes[&parent];
+        if !node.placed {
+            layout_children.extend(
+                children
+                    .iter()
+                    .map(|id| &self.nodes[id])
+                    .filter(|child| !child.placed)
+                    .map(|child| child.layout_id),
+            );
+        }
+        self.measure_anchor(parent, &mut layout_children);
+        let node = &self.nodes[&parent];
+        if !layout_children.is_empty()
+            || taffy::TraversePartialTree::child_count(&self.layout, node.layout_id) > 0
+        {
+            self.layout
+                .set_children(node.layout_id, &layout_children)
+                .expect(TAFFY_NODE);
+        }
+        self.declaration.layout_ids = layout_children;
         let node = live_mut(&mut self.nodes, parent);
         node.children = children;
-        node.children_by_key = children_by_key;
+        node.children_by_key = core::cell::OnceCell::new();
         self.invalidate_paint(parent);
         self.pending |= Dirty::TREE | Dirty::LAYOUT | Dirty::PAINT | Dirty::ACCESSIBILITY;
+    }
+
+    /// Keeps a node that is sized by measuring sized so while it holds an
+    /// overlay. Taffy measures only a node with no children, and an overlay
+    /// (a popover, a popup) is one of its children: without this the node
+    /// would be as large as its padding, whatever it measures. So the node
+    /// is given a leaf of its own that carries the measurement, in flow and
+    /// first among its children, and the overlay stays out of flow beside
+    /// it; `sync_measures` keeps the measurement current. The node is then
+    /// the size it is without the overlay, with the same limits and wrapping.
+    /// `layout_children` are the node's children as Taffy has them.
+    fn measure_anchor(&mut self, parent: NodeId, layout_children: &mut Vec<taffy::NodeId>) {
+        let node = &self.nodes[&parent];
+        let owner = node.layout_id;
+        // Nearly no node holds an overlay.
+        let held = self
+            .declaration
+            .measures
+            .iter()
+            .position(|(held, _)| *held == owner);
+        let wanted = !layout_children.is_empty() && node.measured();
+        match (wanted, held) {
+            (true, Some(at)) => layout_children.insert(0, self.declaration.measures[at].1),
+            (true, None) => {
+                let measured = self.layout.get_node_context(owner).cloned();
+                let leaf = self
+                    .layout
+                    .new_leaf_with_context(
+                        taffy::Style::DEFAULT,
+                        measured.unwrap_or(Measurement::fixed(Size::default())),
+                    )
+                    .expect("Taffy adds a leaf without failing");
+                self.declaration.measures.push((owner, leaf));
+                layout_children.insert(0, leaf);
+            }
+            (false, Some(at)) => {
+                let (_, leaf) = self.declaration.measures.swap_remove(at);
+                self.layout.remove(leaf).expect(TAFFY_NODE);
+            }
+            (false, None) => {}
+        }
+    }
+
+    /// Gives each leaf that measures in place of a node that holds an overlay
+    /// what that node measures as now.
+    fn sync_measures(&mut self) {
+        for &(owner, leaf) in &self.declaration.measures {
+            let measured = self.layout.get_node_context(owner).cloned();
+            if self.layout.get_node_context(leaf) != measured.as_ref() {
+                self.layout
+                    .set_node_context(leaf, measured)
+                    .expect(TAFFY_NODE);
+            }
+        }
     }
 
     /// Drops what the tables keyed by node hold for nodes that are gone, and
@@ -1186,13 +1427,42 @@ impl Context {
             .retain(|id, _| self.dispatch.areas.contains_key(id));
     }
 
+    /// Keeps the Taffy node of a node that is being removed for one that is
+    /// made later, up to as many as the rows of a long table leave: a table
+    /// that jumps makes as many nodes as it drops, and giving one a style and
+    /// a measurement costs less than dropping it and adding a leaf. It is
+    /// kept with no parent and no child, which is how a new leaf starts.
+    fn keep_layout(&mut self, id: taffy::NodeId) {
+        const KEEP: usize = 1024;
+        if self.declaration.layout_spare.len() >= KEEP {
+            self.layout.remove(id).expect(TAFFY_NODE);
+            return;
+        }
+        if let Some(parent) = self.layout.parent(id) {
+            self.layout.remove_child(parent, id).expect(TAFFY_NODE);
+        }
+        // Its children are removed after it and a parked dock panel is not.
+        if taffy::TraversePartialTree::child_count(&self.layout, id) > 0 {
+            self.layout.set_children(id, &[]).expect(TAFFY_NODE);
+        }
+        // What it measured, which holds a copy of the text, is freed now.
+        if let Some(context) = self.layout.get_node_context_mut(id) {
+            context.wrapped = None;
+            context.spans = None;
+        }
+        self.declaration.layout_spare.push(id);
+    }
+
     /// Only a declaration removes nodes: see `Preparing::valid`.
     pub(super) fn remove(&mut self, id: NodeId) {
         self.paint.clips_valid = false;
         if self.park_panel(id) {
             return;
         }
-        let node = self.nodes.remove(&id).unwrap();
+        let mut node = self.nodes.remove(&id).unwrap();
+        if node.kind == Kind::CollectionRow {
+            self.declaration.row_hashes.remove(&id);
+        }
         if self
             .input
             .taken_range
@@ -1250,23 +1520,47 @@ impl Context {
                         ..
                     }
             )
-            && self.focus.pending_restore.is_none()
         {
-            self.focus.pending_restore = Some(target);
+            self.focus.pending_restore.push(target);
         }
         self.add_damage(self.painted_area(&node));
         self.forget_transformed(id);
+        self.keep_spare(node.spare.take());
+        self.declaration.keep_name(&mut node.key);
+        // Ahead of its children, which then have no parent to be taken from,
+        // one at a time and each with a walk to the root that marks the
+        // layout stale.
+        if let Some(at) = self
+            .declaration
+            .measures
+            .iter()
+            .position(|(held, _)| *held == node.layout_id)
+        {
+            let (_, leaf) = self.declaration.measures.swap_remove(at);
+            self.layout.remove(leaf).expect(TAFFY_NODE);
+        }
+        self.keep_layout(node.layout_id);
         for child in node.children {
             self.remove(child);
         }
-        self.layout.remove(node.layout_id).expect(TAFFY_NODE);
+        self.keep_chunk(node.paint_cache);
         if let Some(slot) = node.handler {
             self.dispatch.freed_handlers.push(slot);
         }
-        self.dispatch.clicks.remove(&id);
-        self.dispatch.updates.remove(&id);
-        self.widget_states.remove(&id);
-        self.dispatch.submitted.remove(&id);
+        // These tables are nearly always empty, and an empty one still hashes
+        // the id it is asked for before it finds that it holds nothing.
+        if !self.dispatch.clicks.is_empty() {
+            self.dispatch.clicks.remove(&id);
+        }
+        if !self.dispatch.updates.is_empty() {
+            self.dispatch.updates.remove(&id);
+        }
+        if !self.widget_states.is_empty() {
+            self.widget_states.remove(&id);
+        }
+        if !self.dispatch.submitted.is_empty() {
+            self.dispatch.submitted.remove(&id);
+        }
         self.stats.removed += 1;
         self.pending |= Dirty::TREE | Dirty::LAYOUT | Dirty::PAINT | Dirty::ACCESSIBILITY;
     }
@@ -1294,11 +1588,11 @@ impl Context {
             self.focus.current = None;
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
         }
-        let restored = self
-            .focus
-            .pending_restore
-            .take()
-            .filter(|target| self.focus.current.is_none() && valid(self, *target));
+        // The first target still there: one popover may have been opened from
+        // inside another that went with it.
+        let restored = core::mem::take(&mut self.focus.pending_restore)
+            .into_iter()
+            .find(|target| self.focus.current.is_none() && valid(self, *target));
         if restored.is_some() {
             self.focus.current = restored;
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;

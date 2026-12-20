@@ -316,8 +316,15 @@ impl<M: 'static> Effects<'_, M> {
         self.sink().files(window, Box::new(message));
     }
 
-    /// Moves keyboard focus to the widget declared with this key, once the
-    /// view has declared.
+    /// Moves keyboard focus to the widget declared with this key (see
+    /// [`Ui::keyed`](crate::Ui::keyed)), once the view has declared.
+    ///
+    /// A key on something that does not take focus itself, such as a column,
+    /// a form or a panel, focuses what it holds: the text of a code editor,
+    /// rich editor or text area with the key, or else the first widget inside
+    /// that Tab would reach, skipping hidden and disabled ones. A focusable
+    /// widget with the key wins over a container with it. A key that names
+    /// nothing focusable leaves the focus where it is.
     pub fn request_focus(&mut self, key: impl Into<String>) {
         let window = self.target();
         self.requests().focus.push((window, key.into()));

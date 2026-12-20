@@ -40,11 +40,13 @@ use crate::{
 };
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
+#[cfg(any(test, debug_assertions))]
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use glassmere_scene::{
-    Color, Point, Primitive, Rect, Scene, Size, TextAlign, TextMeasurer, TextStyle, TextWrap,
+    Color, Corners, Point, Primitive, Rect, Scene, Size, TextAlign, TextMeasurer, TextStyle,
+    TextWrap,
 };
 mod actions;
 mod animation_state;
@@ -65,8 +67,11 @@ mod editor_text;
 mod ellipsis;
 mod events;
 mod field_input;
+#[cfg(test)]
+pub(crate) use appearance::row_hover;
 #[doc(hidden)]
 pub use field_input::FieldState;
+pub(crate) use scrollbar_input::MIN_THUMB;
 mod focus_input;
 mod focus_state;
 mod handlers;
@@ -77,6 +82,7 @@ mod node;
 mod overlay_input;
 mod paint;
 mod paint_chunk;
+mod palette_input;
 mod pointer;
 mod popup_input;
 mod press_count;
@@ -229,6 +235,13 @@ struct PaintState {
     /// when nothing else holds it. A node is cached by its `paint_cache` alone;
     /// what is here is not, and is never looked at to tell.
     spare_chunks: crate::collections::FastMap<NodeId, Rc<PaintChunk>>,
+    /// The chunks of the nodes removed since the last paint, for nodes that
+    /// have none of their own to be written over, so that a list that shows
+    /// other rows paints them into what the rows it no longer shows left. A
+    /// node's comes after its children's, so the first taken is a row's,
+    /// which lets go of the chunks of its children for the children of the
+    /// row painted into it.
+    loose_chunks: Vec<Rc<PaintChunk>>,
     pending_damage: Vec<Rect>,
     damage: Vec<Rect>,
     /// Where each node painted with a transform was drawn: its box moved by
@@ -249,6 +262,20 @@ struct PaintState {
     /// Whether the bounds walk is the plain one the tests compare it with.
     #[cfg(test)]
     reference_walk: bool,
+    /// Whether the layout places every node, as the tests compare `Ui::place`
+    /// with.
+    #[cfg(test)]
+    reference_layout: bool,
+    /// Whether the node being painted is in a row of a list, tree or grid.
+    in_row: bool,
+    /// While the children of a button that holds content are painted: the
+    /// ink the button resolved to, and the ink it is shown in now, which
+    /// the text inside it that inherited the first is drawn in.
+    content_ink: Option<(Color, Color)>,
+    /// Whether every node is painted where it is, which the tests compare
+    /// painting from a node's corner with.
+    #[cfg(test)]
+    in_place: bool,
     /// Whether every clip was cut from its parent's by the last
     /// `refresh_bounds` and no node has been given another parent since.
     clips_valid: bool,
@@ -260,6 +287,7 @@ impl Default for PaintState {
             scene: Scene::default(),
             assembly: 1,
             spare_chunks: HashMap::default(),
+            loose_chunks: Vec::new(),
             pending_damage: Vec::new(),
             damage: Vec::new(),
             transformed: HashMap::default(),
@@ -269,6 +297,12 @@ impl Default for PaintState {
             has_unclipped: false,
             #[cfg(test)]
             reference_walk: false,
+            #[cfg(test)]
+            reference_layout: false,
+            in_row: false,
+            content_ink: None,
+            #[cfg(test)]
+            in_place: false,
             clips_valid: false,
         }
     }
@@ -301,6 +335,19 @@ struct Census {
     editable: crate::collections::FastSet<NodeId>,
     /// The nodes `prepare_controls` found last frame, kept for their room.
     preparing: Preparing,
+    /// A box has changed width since `prepare_controls` last ran, so the
+    /// lines cut and the editors shaped to a width are due again. The bounds
+    /// walk sets it; whatever else gives a node a width must too. Short of a
+    /// declaration, nothing but this and the two below has them done again.
+    resized: bool,
+    /// A text leaf's text or widget was changed outside a declaration since
+    /// `prepare_controls` last cut the lines that end with an ellipsis.
+    /// Whatever does that must set it.
+    ellipses_due: bool,
+    /// An editor was changed outside a declaration since `prepare_controls`
+    /// last prepared the editors, or that left one of them with more to do.
+    /// Whatever changes an editor must set it, as `Context::editor_mut` does.
+    editors_due: bool,
     /// Tabs that became selected in this declaration; layout scrolls their
     /// strips to show them.
     reveal_tabs: Vec<NodeId>,
@@ -321,18 +368,60 @@ struct Declaration {
     declared_bytes: core::cell::Cell<usize>,
     /// Font families the declaration named, for the host to check.
     families: core::cell::RefCell<alloc::collections::BTreeSet<String>>,
-    /// Element vectors from earlier declarations, waiting to be filled
-    /// again. A declaration is thrown away every frame; the memory it used
-    /// does not have to be.
-    spare: core::cell::RefCell<Vec<Vec<Element>>>,
     /// Emptied lists of node ids, which placing the children of a node copies
     /// them into.
     id_spare: Vec<Vec<NodeId>>,
+    /// The list a node's children are named to Taffy in, kept for its room.
+    layout_ids: Vec<taffy::NodeId>,
+    /// The Taffy nodes of removed nodes, each with no parent and no child,
+    /// for the nodes made next: see `Context::keep_layout`.
+    layout_spare: Vec<taffy::NodeId>,
+    /// For each node that holds an overlay and is sized by measuring, the leaf
+    /// the layout measures in its place: see `Context::measure_anchor`. Never
+    /// more than the overlays open.
+    measures: Vec<(taffy::NodeId, taffy::NodeId)>,
+    /// The value and the placeholder of each text field the last reconcile
+    /// replaced, in the order it met them, which is the order the next
+    /// declaration writes its own in.
+    text_spare: core::cell::RefCell<alloc::collections::VecDeque<(String, String)>>,
+    /// The emptied vectors the children of each node the last reconcile
+    /// removed were declared in, in the order it met them, which is the order
+    /// the next declaration creates containers in.
+    vector_spare: core::cell::RefCell<alloc::collections::VecDeque<Vec<Element>>>,
+    /// The boxes of the check boxes the last reconcile replaced.
+    check_spare: core::cell::RefCell<Vec<Box<dyn crate::widget_kind::WidgetKind>>>,
+    /// The emptied names of the keys the last reconcile let go of, which the
+    /// framework's own widgets write the names of their parts into.
+    name_spare: core::cell::RefCell<Vec<String>>,
+    /// How many names the declaration has taken, and how many the one
+    /// before it took: a reconcile keeps no more, so a view that takes none
+    /// pays nothing for them.
+    names_taken: core::cell::Cell<usize>,
+    names_wanted: usize,
+    /// The emptied tables of the scopes that told many siblings apart.
+    key_spare: core::cell::RefCell<Vec<crate::ui::KeyIndex>>,
     /// Elements whose hover or focus the view read before their node existed.
     observed_new: core::cell::RefCell<Vec<u32>>,
+    /// Where in its parent each element is that was declared with its place,
+    /// by which element of the declaration it is: see `Ui::place`.
+    placed: core::cell::RefCell<Vec<Option<Rect>>>,
+    /// The parent of each node that began or stopped being placed, until
+    /// that parent's reconcile ends.
+    replaced: Vec<NodeId>,
     /// Elements declared with a text source this frame, with the version of
     /// it they were declared at, in the order they were declared.
     bound_new: core::cell::RefCell<Vec<DeclaredBound>>,
+    /// The rows declared with a hash of what they read, by sequence number,
+    /// in the order they were declared.
+    rows_new: core::cell::RefCell<Vec<(u32, u64)>>,
+    /// What the collections declared for the first time scrolled to, by
+    /// sequence number.
+    reveals_new: core::cell::RefCell<Vec<(u32, RevealTarget)>>,
+    /// For each collection row whose model gave it a revision: the hash of
+    /// everything its last declaration read, which the next one compares its
+    /// own with to leave the row as it is. Here and not in the node, which
+    /// every widget has.
+    row_hashes: crate::collections::FastMap<NodeId, u64>,
     /// The nodes that follow a text source.
     bound_nodes: Vec<NodeId>,
     /// The dock being declared or reconciled, whose panels are found by id
@@ -341,8 +430,10 @@ struct Declaration {
     dock: core::cell::Cell<Option<NodeId>>,
     /// The node of each panel's content, by dock and panel id. The content
     /// of a panel whose tab is not selected stays here, parked: its nodes
-    /// have no parent and the tree does not reach them.
-    panels: HashMap<NodeId, HashMap<String, NodeId>>,
+    /// have no parent and the tree does not reach them. Ordered by id, so
+    /// that panels that go in one frame are removed in the same order in
+    /// every run: which scope is removed first decides where focus returns.
+    panels: HashMap<NodeId, alloc::collections::BTreeMap<String, NodeId>>,
 }
 
 /// What nodes send: the handler slab of the application, and what has reached
@@ -443,10 +534,13 @@ struct TouchState {
     /// A contact has just touched down: its press leaves the text being
     /// composed alone, since it may yet pan.
     may_pan: bool,
-    touches: HashMap<u64, touch_input::Touch>,
+    /// Ordered by id, so that what is done for each is done in one order.
+    touches: alloc::collections::BTreeMap<u64, touch_input::Touch>,
     /// When and where the last tap ended, for telling a double tap.
     last_tap: Option<(Duration, Point)>,
     fling: Option<touch_input::Fling>,
+    /// The primary button is down in a gesture area that the mouse pans.
+    mouse_pan: Option<touch_input::MousePan>,
 }
 
 /// What the host has been given and what it has said back, apart from files
@@ -586,9 +680,15 @@ struct AnimationState {
     animating_nodes: Vec<NodeId>,
     ghosts: Vec<animation_state::Ghost>,
     progress_memo: Option<animation_state::ProgressMemo>,
-    /// Animated images being shown, by the node that shows them.
-    image_plays: HashMap<NodeId, image::Play>,
+    /// Animated images being shown, by the node that shows them. They are
+    /// repainted in the order of the table, so it is one that is the same in
+    /// every run.
+    image_plays: crate::collections::FastMap<NodeId, image::Play>,
 }
+
+/// The row a list was last asked to scroll to, and which request that was; see
+/// `ListState::reveal_target`.
+type RevealTarget = (Option<crate::ItemId>, u32);
 
 /// What the grids and lists of the message form keep between declarations.
 #[derive(Default)]
@@ -603,12 +703,16 @@ struct CollectionState {
     /// Collection input a declaration queued for the next batch.
     grid_pending: core::cell::RefCell<Vec<(NodeId, crate::collection::CollectionInput)>>,
     /// The selection a message-form collection last scrolled into view.
-    revealed: core::cell::RefCell<HashMap<NodeId, (Option<crate::ItemId>, u32)>>,
+    revealed: core::cell::RefCell<HashMap<NodeId, RevealTarget>>,
     /// The top row of each message-form list, kept in place across a reorder.
     list_anchors: core::cell::RefCell<HashMap<NodeId, crate::collection::ListAnchor>>,
     /// The selection each message-form collection last reported as lost, so
     /// an application that keeps it is told once, not every batch.
     lost_selections: core::cell::RefCell<HashMap<NodeId, crate::ItemId>>,
+    /// The highlighted match of each command palette, by the name of its
+    /// dialog. The first declaration has no node to keep it for, and the
+    /// first key can come before the second.
+    palettes: core::cell::RefCell<HashMap<String, palette_input::Palette>>,
 }
 
 /// What decides whether the view is declared again.
@@ -634,6 +738,9 @@ struct Redeclare {
     /// offset only the kernel uses, and anything else, which the view reads.
     wheel_moved_plain: bool,
     wheel_moved_other: bool,
+    /// How many times a new theme or language had everything repainted: a
+    /// grid's header is kept by it, besides what the grid gives it.
+    looks: u64,
 }
 
 impl Default for Redeclare {
@@ -647,6 +754,7 @@ impl Default for Redeclare {
             last_viewports: Vec::new(),
             wheel_moved_plain: false,
             wheel_moved_other: false,
+            looks: 0,
         }
     }
 }

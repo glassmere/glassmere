@@ -654,7 +654,11 @@ fn a_focus_scope_with_arrows_leaves_the_arrows_to_a_focused_radio() {
     // The scope does move the focus between the controls that use no arrows.
     focus(&mut app, all[0]);
     key_down(&mut app.context, Key::ArrowDown);
-    assert_ne!(focused_path(&app, &all), Some(0), "the button gave it up");
+    assert_eq!(
+        focused_path(&app, &all),
+        Some(1),
+        "the focus went down to the group's selected radio"
+    );
     assert!(app.state().picks.is_empty());
     // A radio button keeps them for its group: the next one is chosen.
     focus(&mut app, all[1]);
@@ -849,14 +853,15 @@ fn a_section_header_held_down_by_a_key_is_filled_as_pressed() {
 }
 
 #[test]
-fn a_split_divider_is_filled_with_track_and_with_accent_under_the_pointer_or_pressed() {
+fn a_split_divider_is_filled_with_track_half_way_to_accent_under_the_pointer_and_accent_pressed() {
     let mut app = Driven::new(ROOT, Shares { share: 0.5 }, split_view);
     let divider = ["split", "$divider"];
     let (track, accent) = (app.context.theme().track, app.context.theme().accent);
+    let hovered = glassmere_core::kernel::lerp_color(track, accent, 0.5);
     assert_ne!(track, accent);
     assert_eq!(fills(&app, &divider), [track]);
     hover(&mut app, &divider);
-    assert_eq!(fills(&app, &divider), [accent]);
+    assert_eq!(fills(&app, &divider), [hovered]);
     app.context.event(Event::pointer_down());
     app.frame();
     assert_eq!(fills(&app, &divider), [accent], "pressed");
@@ -866,19 +871,44 @@ fn a_split_divider_is_filled_with_track_and_with_accent_under_the_pointer_or_pre
     assert_eq!(fills(&app, &divider), [track]);
 }
 
+/// A divider dragged by a pointer moves as far as the pointer, wherever on
+/// it the press was, and a press that does not move leaves it alone.
+#[test]
+fn a_split_divider_follows_the_pointer_from_where_it_was_taken() {
+    let mut app = Driven::new(ROOT, Shares { share: 0.3 }, split_view);
+    let divider = ["split", "$divider"];
+    let start = support::bounds(&app.context, &divider);
+    for (taken, moved) in [(1.0, 0.0), (2.0, 1.0), (8.0, 1.0), (5.0, -7.0)] {
+        let before = support::bounds(&app.context, &divider).x;
+        let from = at(before + taken, start.y + 20.0);
+        app.context.event(Event::pointer_moved(from));
+        app.context.event(Event::pointer_down());
+        app.context
+            .event(Event::pointer_moved(at(from.x + moved, from.y)));
+        app.context.event(Event::pointer_up());
+        app.frame();
+        let after = support::bounds(&app.context, &divider).x;
+        assert!(
+            (after - (before + moved)).abs() < 0.01,
+            "taken {taken} px in and moved {moved}: {before} to {after}"
+        );
+    }
+}
+
 #[test]
 fn the_handles_of_a_floating_group_are_filled_alike() {
     let mut app = floating();
     let (track, accent) = (app.context.theme().track, app.context.theme().accent);
+    let hovered = glassmere_core::kernel::lerp_color(track, accent, 0.5);
     for handle in [GRIP, RESIZE] {
         assert_eq!(fills(&app, &handle), [track], "{handle:?} at rest");
     }
     hover(&mut app, &GRIP);
-    assert_eq!(fills(&app, &GRIP), [accent]);
+    assert_eq!(fills(&app, &GRIP), [hovered]);
     assert_eq!(fills(&app, &RESIZE), [track]);
     app.context.event(Event::pointer_moved(at(5.0, 5.0)));
     hover(&mut app, &RESIZE);
-    assert_eq!(fills(&app, &RESIZE), [accent]);
+    assert_eq!(fills(&app, &RESIZE), [hovered]);
     assert_eq!(fills(&app, &GRIP), [track]);
     app.context.event(Event::pointer_down());
     app.frame();
@@ -889,13 +919,16 @@ fn the_handles_of_a_floating_group_are_filled_alike() {
 fn a_column_sizer_is_filled_alike() {
     let mut app = gridded();
     let (track, accent) = (app.context.theme().track, app.context.theme().accent);
+    let hovered = glassmere_core::kernel::lerp_color(track, accent, 0.5);
     assert_eq!(fills(&app, &SIZER), [track]);
     hover(&mut app, &SIZER);
-    assert_eq!(fills(&app, &SIZER), [accent]);
+    assert_eq!(fills(&app, &SIZER), [hovered]);
     app.context.event(Event::pointer_down());
     app.frame();
     assert_eq!(fills(&app, &SIZER), [accent], "pressed");
     app.context.event(Event::pointer_up());
+    app.frame();
+    assert_eq!(fills(&app, &SIZER), [hovered], "released under the pointer");
     app.context.event(Event::pointer_moved(at(5.0, 5.0)));
     app.frame();
     assert_eq!(fills(&app, &SIZER), [track]);

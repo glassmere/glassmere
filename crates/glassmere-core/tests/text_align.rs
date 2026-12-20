@@ -1,8 +1,8 @@
 //! `text_align`: where a line sits in a box wider than it, and the alignment
 //! the lines of wrapped text are shaped with.
 use glassmere_core::{
-    Context, Direction, Label, Length, MonospaceMeasurer, Style, StyleSheet, TextAlign, TextWrap,
-    Ui,
+    Align, Context, Direction, Label, Length, MonospaceMeasurer, Style, StyleSheet, TextAlign,
+    TextWrap, Ui,
 };
 use glassmere_scene::{Primitive, Size};
 
@@ -56,6 +56,16 @@ fn column() -> Style {
     Style::default().width(Length::Px(300.0))
 }
 
+/// The width of the text, as the box of a label with no width of its own.
+fn text_width() -> f32 {
+    let context = label_in(Style::default(), Style::default().align_items(Align::Start));
+    context
+        .node(context.find(&["box", "label"]).unwrap())
+        .unwrap()
+        .bounds
+        .width
+}
+
 #[test]
 fn a_line_sits_at_the_start_the_centre_or_the_end_of_a_wider_box() {
     let start = text_offset(&label_in(wide(), column()));
@@ -67,11 +77,12 @@ fn a_line_sits_at_the_start_the_centre_or_the_end_of_a_wider_box() {
     assert!(end > center, "{end} against {center}");
     // One line is never stretched: it stays at the start.
     assert_eq!(justify, 0.0);
-    // The centred text is as far from the right edge as from the left.
-    let width = 300.0;
-    let text = width - end;
-    assert!((center - (width - text) / 2.0).abs() < 0.5, "{center}");
-    assert!((end + text - width).abs() < 0.5);
+    // The room the line leaves is the box less the text as measured: the
+    // centred line has half of it on either side, the one at the end has it
+    // all before it.
+    let room = 300.0 - text_width();
+    assert!((center - room / 2.0).abs() < 0.01, "{center}");
+    assert!((end - room).abs() < 0.01, "{end}");
 }
 
 #[test]
@@ -85,7 +96,7 @@ fn in_right_to_left_text_the_end_is_the_left_and_a_single_line_justified_sits_at
     let end = offset(TextAlign::End);
     let justify = offset(TextAlign::Justify);
     // The start is the right edge, so the line has the room to its left.
-    assert!(start > 100.0, "{start}");
+    assert!((start - (300.0 - text_width())).abs() < 0.01, "{start}");
     assert!((center - start / 2.0).abs() < 0.5, "{center}");
     assert_eq!(end, 0.0);
     // One line is never stretched: it stays at the start, as in the other direction.

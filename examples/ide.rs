@@ -21,9 +21,9 @@ use glassmere::syntax::SyntectHighlighter;
 use glassmere::{
     Align, App, AppOptions, Button, CodeEditorOptions, Color, Command, Diagnostic, DockAction,
     DockLayout, DockNode, DockOptions, DockPanel, DockTarget, DockZone, EditorCommand, Effects,
-    FindState, GridMsg, HighlightSpan, Highlighter, ItemId, Label, Length, ListModel, ListState,
-    Severity, Shortcut, Size, Style, TextDocument, TextOp, TextWrap, Theme, Toast, TreeItem,
-    TreeModel, Ui, VirtualListOptions, run,
+    FindState, GridMsg, HighlightSpan, Highlighter, ItemId, Justify, Label, Length, ListModel,
+    ListState, Severity, Shortcut, Size, Style, TextDocument, TextOp, TextWrap, Theme, Toast,
+    TreeItem, TreeModel, Ui, UiWidgets, VirtualListOptions, run,
 };
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -773,15 +773,17 @@ impl Ide {
                 let modified = file
                     .and_then(|file| self.buffers.get(&file))
                     .is_some_and(|buffer| buffer.document.is_modified());
+                // A file has no mark, so one at the top level starts where a
+                // folder's mark does rather than under a folder's name.
                 let prefix = match model.expanded(index) {
-                    Some(true) => "▾",
-                    Some(false) => "▸",
-                    None => " ",
+                    Some(true) => "▾  ",
+                    Some(false) => "▸  ",
+                    None => "",
                 };
                 ui.keyed("label", |ui| {
                     ui.label(
                         Label::new(format!(
-                            "{prefix}  {}{}",
+                            "{prefix}{}{}",
                             model.label(index),
                             if modified { "  ●" } else { "" }
                         ))
@@ -893,22 +895,25 @@ impl Ide {
         let dark = ui.theme().is_dark();
         let highlighter: &RefCell<dyn Highlighter> =
             if dark { &buffer.dark } else { &buffer.light };
-        ui.code_editor(
-            &buffer.document,
-            CodeEditorOptions {
-                label: format!("{} editor", self.project[file].path),
-                style: Style::default()
-                    .width(Length::Percent(1.0))
-                    .grow(1.0)
-                    .shrink(1.0)
-                    .padding(4.0),
-                highlighter: Some(highlighter),
-                find: Some(&buffer.find),
-                diagnostics: &buffer.diagnostics,
-                ..CodeEditorOptions::default()
-            },
-            move |op| Msg::Edit(file, op),
-        );
+        // The key lets `Msg::Goto` ask for the focus with `request_focus`.
+        ui.keyed(editor_key(file), |ui| {
+            ui.code_editor(
+                &buffer.document,
+                CodeEditorOptions {
+                    label: format!("{} editor", self.project[file].path),
+                    style: Style::default()
+                        .width(Length::Percent(1.0))
+                        .grow(1.0)
+                        .shrink(1.0)
+                        .padding(4.0),
+                    highlighter: Some(highlighter),
+                    find: Some(&buffer.find),
+                    diagnostics: &buffer.diagnostics,
+                    ..CodeEditorOptions::default()
+                },
+                move |op| Msg::Edit(file, op),
+            );
+        });
     }
 
     fn panel(&self, ui: &mut Ui<'_, Msg>, id: &str) {
@@ -1028,6 +1033,7 @@ impl App for Ide {
                 if let Some(buffer) = self.buffers.get_mut(&file) {
                     buffer.document.set_selection(offset, offset);
                 }
+                effects.request_focus(editor_key(file));
             }
             Msg::Save => {
                 if let Some(file) = self.current {
@@ -1045,7 +1051,7 @@ impl App for Ide {
                 for file in &modified {
                     self.save(*file);
                 }
-                self.notice = format!("Saved {} files", modified.len());
+                self.notice = format!("Saved {}", plural(modified.len(), "file"));
                 effects.toast(Toast::success(self.notice.clone()));
             }
             Msg::Find { replace } => {
@@ -1106,17 +1112,43 @@ impl App for Ide {
                         })
                         .enabled(any_modified)
                         .while_editing();
-                    ui.command_button(&save, Msg::Save);
-                    ui.command_button(&save_all, Msg::SaveAll);
-                    ui.enabled(self.current.is_some(), |ui| {
-                        ui.button(Button::new("Find").on_click(Msg::Find { replace: false }));
-                        ui.button(Button::new("Replace").on_click(Msg::Find { replace: true }));
-                    });
-                    ui.button(Button::new("Reset layout").on_click(Msg::ResetLayout));
-                    ui.button(
-                        Button::new(if dark { "Light theme" } else { "Dark theme" })
-                            .on_click(Msg::Dark(!dark)),
+                    // The editor takes Ctrl+F and Ctrl+H itself while it has
+                    // the keyboard; these work from everywhere else.
+                    let editing = self.current.is_some();
+                    let find = Command::with_id("find", "Find", Some(Shortcut::primary('f')))
+                        .enabled(editing);
+                    let replace =
+                        Command::with_id("replace", "Replace", Some(Shortcut::primary('h')))
+                            .enabled(editing);
+                    let theme = Command::with_id(
+                        "theme",
+                        if dark { "Light theme" } else { "Dark theme" },
+                        Some(Shortcut::primary('t')),
                     );
+                    key_button(ui, &save, Msg::Save, Style::button(), false);
+                    key_button(ui, &save_all, Msg::SaveAll, Style::button(), false);
+                    key_button(
+                        ui,
+                        &find,
+                        Msg::Find { replace: false },
+                        Style::button(),
+                        true,
+                    );
+                    key_button(
+                        ui,
+                        &replace,
+                        Msg::Find { replace: true },
+                        Style::button(),
+                        true,
+                    );
+                    ui.button(Button::new("Reset layout").on_click(Msg::ResetLayout));
+                    // A wide button keeps its shortcut at the far end.
+                    let wide = Style {
+                        width: Length::Px(190.0),
+                        justify_content: Justify::SpaceBetween,
+                        ..Style::button()
+                    };
+                    key_button(ui, &theme, Msg::Dark(!dark), wide, false);
                 },
             );
             ui.dock(
@@ -1135,6 +1167,36 @@ impl App for Ide {
             self.status_bar(ui);
         });
     }
+}
+
+/// A button for `command` that shows its shortcut, as the user has bound it,
+/// in a key cap after the label, or before it when `cap_first`.
+fn key_button(
+    ui: &mut Ui<'_, Msg>,
+    command: &Command,
+    message: Msg,
+    style: Style,
+    cap_first: bool,
+) {
+    let shortcut = ui.command(command).shortcut;
+    let button = Button::new("")
+        .command(command)
+        .style(style.gap(8.0))
+        .on_click(message);
+    ui.button_with(button, |ui| {
+        let cap = |ui: &mut Ui<'_, Msg>| {
+            if let Some(shortcut) = &shortcut {
+                ui.key_cap(shortcut);
+            }
+        };
+        if cap_first {
+            cap(ui);
+        }
+        ui.label(command.label.clone());
+        if !cap_first {
+            cap(ui);
+        }
+    });
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -1157,10 +1219,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// The key of a file's code editor, which `request_focus` takes to it.
+fn editor_key(file: usize) -> String {
+    format!("editor:{file}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glassmere::{FindEdit, MIN_TEXT_CONTRAST, Primitive};
+    use glassmere::{Event, FindEdit, MIN_TEXT_CONTRAST, NodeId, Primitive, Role};
     use glassmere_testing::{Harness, assert_snapshot};
 
     const SNAPSHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/snapshots");
@@ -1172,6 +1239,17 @@ mod tests {
     /// The index in the project of a file.
     fn file(harness: &Harness<Ide>, path: &str) -> usize {
         harness.state().file_named(path)
+    }
+
+    /// The explorer's row of a file or folder.
+    fn tree_row(harness: &Harness<Ide>, name: &str) -> NodeId {
+        harness
+            .context()
+            .snapshots()
+            .into_iter()
+            .find(|node| node.semantics.role == Role::TreeItem && node.semantics.label == name)
+            .unwrap_or_else(|| panic!("no row {name}"))
+            .id
     }
 
     fn type_into_main(harness: &mut Harness<Ide>, text: &str) {
@@ -1195,7 +1273,7 @@ mod tests {
     #[test]
     fn clicking_a_file_in_the_explorer_opens_it_beside_the_other_tabs() {
         let mut harness = ide();
-        let row = harness.by_label("Cargo.toml");
+        let row = tree_row(&harness, "Cargo.toml");
         harness.click(row);
 
         let cargo = file(&harness, "Cargo.toml");
@@ -1210,6 +1288,24 @@ mod tests {
         assert_eq!(ide.explorer_state.selected(), Some(ItemId(cargo as u64)));
         harness.by_label("Cargo.toml editor");
         harness.by_label("TOML");
+    }
+
+    #[test]
+    fn a_file_at_the_top_level_starts_where_a_folder_does_and_one_inside_a_folder_further_in() {
+        let harness = ide();
+        // The text each row draws, and where it starts.
+        let label = |text: &str| {
+            let node = harness
+                .context()
+                .snapshots()
+                .into_iter()
+                .find(|node| node.semantics.role == Role::Label && node.semantics.label == text)
+                .unwrap_or_else(|| panic!("no label {text:?}"));
+            node.bounds.x
+        };
+        let (folder, top, inside) = (label("▾  src"), label("Cargo.toml"), label("main.rs"));
+        assert_eq!(top, folder);
+        assert_eq!(inside, folder + 18.0);
     }
 
     #[test]
@@ -1338,6 +1434,16 @@ mod tests {
     }
 
     #[test]
+    fn save_all_counts_the_files_it_saved() {
+        let mut harness = ide();
+        type_into_main(&mut harness, "// note\n");
+        harness.send(Msg::SaveAll);
+        assert_eq!(harness.state().notice, "Saved 1 file");
+        harness.send(Msg::SaveAll);
+        assert_eq!(harness.state().notice, "Saved 0 files");
+    }
+
+    #[test]
     fn closing_a_tab_keeps_unsaved_edits_for_the_next_time() {
         let mut harness = ide();
         let main = file(&harness, "src/main.rs");
@@ -1348,7 +1454,7 @@ mod tests {
         assert_eq!(harness.state().current, None, "no other file is open");
         harness.by_label("No file open");
 
-        let row = harness.by_label("main.rs");
+        let row = tree_row(&harness, "main.rs");
         harness.click(row);
         let buffer = &harness.state().buffers[&main];
         assert!(buffer.document.text().starts_with("// keep me\n"));
@@ -1359,7 +1465,7 @@ mod tests {
     #[test]
     fn a_problem_takes_the_caret_to_its_place() {
         let mut harness = ide();
-        let row = harness.by_label("lib.rs");
+        let row = tree_row(&harness, "lib.rs");
         harness.click(row);
         let lib = file(&harness, "src/lib.rs");
         let diagnostic = harness.state().buffers[&lib].diagnostics[0].clone();
@@ -1372,6 +1478,12 @@ mod tests {
         assert_eq!(document.primary().cursor, diagnostic.range.start);
         assert_eq!(document.position(document.primary().cursor).0, 39);
         harness.by_label("Ln 40, Col 8");
+
+        let editor = harness.by_label("src/lib.rs editor");
+        assert_eq!(harness.context().focused(), Some(editor));
+        harness.type_text("XYZ");
+        let document = &harness.state().buffers[&lib].document;
+        assert_eq!(&document.text()[diagnostic.range.start..][..3], "XYZ");
     }
 
     #[test]
@@ -1438,6 +1550,21 @@ mod tests {
         );
     }
 
+    /// A toolbar button is named by its command alone, and its shortcut works
+    /// though the key cap beside the label is not a node of its own.
+    #[test]
+    fn the_toolbar_buttons_show_their_shortcuts_and_the_shortcuts_work() {
+        let mut harness = ide();
+        let theme = harness.by_label("Light theme");
+        harness.click(theme);
+        harness.by_label("Dark theme");
+        assert!(harness.event(Event::Shortcut(Shortcut::primary('t'))));
+        harness.run();
+        harness.by_label("Light theme");
+        let (find, replace) = (harness.by_label("Find"), harness.by_label("Replace"));
+        assert!(harness.bounds(replace).x > harness.bounds(find).x);
+    }
+
     /// What a screen reader is given at startup: every control's role, label
     /// and state. A change here is a change users of assistive technology
     /// hear; accept it with `UPDATE_SNAPSHOTS=1` once it has been reviewed.
@@ -1447,7 +1574,11 @@ mod tests {
         assert_snapshot(
             SNAPSHOTS,
             "ide-accessibility",
-            &harness.snapshot_accessibility(),
+            // macOS writes the primary modifier as Cmd, after Shift; the recorded text is Ctrl.
+            &harness
+                .snapshot_accessibility()
+                .replace("Shift+Cmd+", "Ctrl+Shift+")
+                .replace("Cmd+", "Ctrl+"),
         );
     }
 }

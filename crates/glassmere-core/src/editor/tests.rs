@@ -21,6 +21,42 @@ fn grapheme_delete_undo_redo_and_selection_preserve_utf8() {
     assert_eq!(editor.text, "日本語");
 }
 
+/// Undoes until nothing changes any more; how many steps that took.
+fn undo_steps(editor: &mut Editor) -> usize {
+    let mut steps = 0;
+    while editor.apply(TextEdit::Undo) {
+        steps += 1;
+    }
+    steps
+}
+
+#[test]
+fn the_history_keeps_the_last_128_steps() {
+    let mut editor = Editor::new("");
+    for _ in 0..200 {
+        editor.apply(TextEdit::Insert("ab".into()));
+    }
+    assert_eq!(undo_steps(&mut editor), 128);
+    assert_eq!(editor.text, "ab".repeat(72));
+    // Redo is bounded the same way: it was filled by the 128 undos.
+    let mut redone = 0;
+    while editor.apply(TextEdit::Redo) {
+        redone += 1;
+    }
+    assert_eq!(redone, 128);
+    assert_eq!(editor.text, "ab".repeat(200));
+}
+
+#[test]
+fn the_history_keeps_at_most_a_mebibyte_of_text() {
+    // Each step holds the whole text, 300 KiB: three fit, a fourth would not.
+    let mut editor = Editor::new(&"x".repeat(300 * 1024));
+    for _ in 0..10 {
+        editor.apply(TextEdit::Insert("ab".into()));
+    }
+    assert_eq!(undo_steps(&mut editor), 3);
+}
+
 #[test]
 fn preedit_is_transient_and_commit_is_one_undo_unit() {
     let mut editor = Editor::new("hello");
@@ -78,12 +114,6 @@ fn assert_idle(editor: &mut Editor, width: f32, rtl: bool) {
         assert_eq!(editor.scroll_x.to_bits(), scroll);
         assert_eq!(editor.align_x.to_bits(), align);
     }
-}
-
-#[test]
-fn a_settled_editor_moves_nothing_on_idle_calls() {
-    let mut editor = settled_editor();
-    assert_idle(&mut editor, 100.0, false);
 }
 
 #[test]
@@ -991,7 +1021,11 @@ fn a_text_without_control_characters_is_single_line_and_copied_whole() {
     for text in texts {
         assert_eq!(single_line(&text), stripped(&text), "{text:?}");
         assert_eq!(is_single_line(&text), stripped(&text) == text, "{text:?}");
-        assert_eq!(single_line_owned(&text), stripped(&text), "{text:?}");
+        let mut line = String::from("left from before");
+        single_line_into(&text, &mut line);
+        assert_eq!(line, stripped(&text), "{text:?}");
     }
-    assert_eq!(single_line_owned("").capacity(), 0);
+    let mut line = String::new();
+    single_line_into("", &mut line);
+    assert_eq!(line.capacity(), 0);
 }

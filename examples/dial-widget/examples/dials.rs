@@ -90,7 +90,12 @@ impl App for Dials {
                 });
                 ui.keyed("changes", |ui| {
                     ui.label(
-                        Label::new(format!("{} changes", self.changes)).style(Style {
+                        Label::new(format!(
+                            "{} change{}",
+                            self.changes,
+                            if self.changes == 1 { "" } else { "s" }
+                        ))
+                        .style(Style {
                             foreground: Some(Color::rgb(103, 232, 206)),
                             ..Style::default()
                         }),

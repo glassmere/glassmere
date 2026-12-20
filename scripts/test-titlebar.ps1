@@ -28,6 +28,18 @@ function Move-Pointer([double]$X, [double]$Y) {
 function Press-Pointer { [BarNative]::mouse_event($LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 90 }
 function Release-Pointer { [BarNative]::mouse_event($LEFTUP, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 250 }
 function Get-Rect($Window) { $Window.Current.BoundingRectangle }
+# Restoring animates the window back to its size, and the state says Normal
+# before it ends; the rectangle is read once two reads 100 ms apart agree.
+function Get-SettledRect($Window) {
+    $last = Get-Rect $Window
+    for ($try = 0; $try -lt 30; $try++) {
+        Start-Sleep -Milliseconds 100
+        $now = Get-Rect $Window
+        if ($now -eq $last) { return $now }
+        $last = $now
+    }
+    $last
+}
 function Get-State($Window) {
     $pattern = $Window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)
     ([System.Windows.Automation.WindowPattern]$pattern).Current.WindowVisualState
@@ -68,13 +80,13 @@ try {
     if ((Get-State $window) -ne 'Normal') { throw 'the window did not restore' }
 
     # The bottom-right corner resizes it.
-    $before = Get-Rect $window
-    $corner = @{ X = $before.X + $before.Width - 3; Y = $before.Y + $before.Height - 3 }
+    $before = Get-SettledRect $window
+    $corner =@{ X = $before.X + $before.Width - 3; Y = $before.Y + $before.Height - 3 }
     Move-Pointer $corner.X $corner.Y
     Press-Pointer
     for ($step = 1; $step -le 6; $step++) { Move-Pointer ($corner.X - 20 * $step) ($corner.Y - 12 * $step) }
     Release-Pointer
-    $resized = Get-Rect $window
+    $resized = Get-SettledRect $window
     Write-Output ("RESIZED by {0},{1}" -f [int]($resized.Width - $before.Width), [int]($resized.Height - $before.Height))
     if ($resized.Width -ge $before.Width - 40 -or $resized.Height -ge $before.Height - 20) {
         throw 'the corner did not resize the window'
@@ -82,9 +94,9 @@ try {
 
     # Windows asks the window itself where its maximize button is, and only
     # an answer of HTMAXBUTTON (9) makes it offer the snap layouts there. The
-    # close button answers HTCLOSE (20).
+    # minimize button answers HTMINBUTTON (8) and the close button HTCLOSE (20).
     $handle = [IntPtr]$window.Current.NativeWindowHandle
-    foreach ($pair in @(@{ Name = 'Maximize'; Want = 9 }, @{ Name = 'Close'; Want = 20 })) {
+    foreach ($pair in @(@{ Name = 'Minimize'; Want = 8 }, @{ Name = 'Maximize'; Want = 9 }, @{ Name = 'Close'; Want = 20 })) {
         $condition = New-Object System.Windows.Automation.PropertyCondition -ArgumentList @(
             [System.Windows.Automation.AutomationElement]::NameProperty, $pair.Name)
         $button = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)

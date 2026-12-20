@@ -19,6 +19,12 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # As in ci.yml: only a run on a branch saves a cache, and nothing here reads
+  # debug information.
+  SAVE_CACHE: ${{ github.event_name != 'pull_request' }}
+  CARGO_PROFILE_DEV_DEBUG: 0
+
 jobs:
   # A workflow file that GitHub cannot parse is not run, and shows no check on
   # a pull request, so this job lives here and not in ci.yml: a broken ci.yml
@@ -49,6 +55,8 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ env.SAVE_CACHE }}
 
       # The runner's desktop starts at 1024x768, which cuts off the lower
       # part of the controls example and leaves no room to drag the title

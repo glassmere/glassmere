@@ -64,9 +64,19 @@ impl Context {
             }
             node.editor.is_some() || node.area.is_some() || node.rich_editor.is_some()
         });
+        // What a composition showed is gone from the text that was shaped.
+        self.census.editors_due |= !changed.is_empty();
         for id in changed {
             self.invalidate_paint(id);
         }
+    }
+
+    /// The editor of `id`, to change: the frame that follows prepares the
+    /// editors again.
+    pub(super) fn editor_mut(&mut self, id: NodeId) -> Option<&mut Editor> {
+        let editor = self.nodes.get_mut(&id)?.editor.as_deref_mut()?;
+        self.census.editors_due = true;
+        Some(editor)
     }
 
     /// In a test build, every node that holds an editor, a text area's state
@@ -99,6 +109,7 @@ impl Context {
         let Some(editor) = &mut node.editor else {
             return false;
         };
+        self.census.editors_due = true;
         editor.visual = self.config.caret_movement == crate::CaretMovement::Visual;
         let old_text = editor.text.clone();
         if !editor.apply(edit) {
@@ -145,10 +156,7 @@ impl Context {
                 y: text.y,
             }
         } else {
-            Point {
-                x: node.bounds.x + node.style.inset() - editor.scroll_x + editor.align_x,
-                y: node.bounds.y + node.style.inset(),
-            }
+            node.field_origin(editor)
         };
         let local = Point {
             x: position.x - origin.x,
@@ -173,10 +181,7 @@ impl Context {
         };
         let changed = self.edit(id, TextEdit::Select { anchor, cursor });
         // The caret shows on the side of the character that was clicked.
-        if let Some(editor) = self
-            .nodes
-            .get_mut(&id)
-            .and_then(|node| node.editor.as_mut())
+        if let Some(editor) = self.editor_mut(id)
             && editor.affinity != affinity
         {
             editor.affinity = affinity;
@@ -215,11 +220,7 @@ impl Context {
         // Home, End and Shift + Up and Down start from where the word is. The
         // range is empty only in text of nothing but line breaks, which has no
         // character for the caret to be on a side of.
-        if let Some(editor) = self
-            .nodes
-            .get_mut(&id)
-            .and_then(|node| node.editor.as_mut())
-        {
+        if let Some(editor) = self.editor_mut(id) {
             editor.affinity = Affinity::Upstream;
         }
     }
@@ -228,11 +229,7 @@ impl Context {
     /// line on. False when there is no line there, so that the key goes on to
     /// scroll the view as before.
     fn select_by_line(&mut self, id: NodeId, down: bool) -> bool {
-        let Some(editor) = self
-            .nodes
-            .get_mut(&id)
-            .and_then(|node| node.editor.as_mut())
-        else {
+        let Some(editor) = self.editor_mut(id) else {
             return false;
         };
         if !editor.move_vertically(down, true) {
@@ -290,16 +287,16 @@ impl Context {
         true
     }
 
-    /// The password field beside the reveal button `id`.
+    /// The password field beside the reveal button `id`, or the number field
+    /// beside the stepper `id`.
     pub(super) fn reveal_field(&self, id: NodeId) -> Option<NodeId> {
         let node = self.nodes.get(&id)?;
-        if !matches!(node.control, Control::Reveal { .. }) {
+        if !matches!(node.control, Control::Reveal { .. } | Control::Stepper) {
             return None;
         }
         self.nodes
             .get(&node.parent?)?
-            .children_by_key
-            .get(&WidgetKey::named("$field"))
+            .child_by_key(&self.nodes, &WidgetKey::named("$field"))
             .copied()
     }
 
@@ -310,11 +307,7 @@ impl Context {
         let Some(field) = self.reveal_field(id) else {
             return;
         };
-        if let Some(editor) = self
-            .nodes
-            .get_mut(&field)
-            .and_then(|node| node.editor.as_mut())
-        {
+        if let Some(editor) = self.editor_mut(field) {
             editor.revealed = !editor.revealed;
             editor.masked = !editor.revealed;
             self.invalidate_paint(field);
@@ -409,7 +402,7 @@ mod tests {
     }
 
     fn editor(context: &mut Context, id: NodeId) -> &mut Editor {
-        live_mut(&mut context.nodes, id).editor.as_mut().unwrap()
+        context.editor_mut(id).unwrap()
     }
 
     fn preedit(editor: &mut Editor) {
@@ -494,7 +487,7 @@ mod tests {
     }
 
     #[test]
-    fn a_field_holds_the_text_it_was_declared_with_less_its_control_characters() {
+    fn a_field_turns_tabs_and_line_breaks_into_spaces_and_drops_other_control_characters() {
         for (value, held) in [
             ("", ""),
             ("plain", "plain"),

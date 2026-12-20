@@ -83,6 +83,8 @@ $probe = [System.Diagnostics.Process]::Start($info)
 # than a pipe holds cannot stall.
 $null = $probe.StandardOutput.ReadToEndAsync()
 $errors = $probe.StandardError.ReadToEndAsync()
+$killed = $false
+$exitCode = 0
 try {
     $processCondition = New-Object System.Windows.Automation.PropertyCondition -ArgumentList @(
         [System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$probe.Id)
@@ -149,8 +151,15 @@ try {
     if ($Screenshot) { Save-Window $window 'controls' }
     Write-Output 'PASS: native text ValuePattern, stable identity, checkbox TogglePattern, radio SelectionItemPattern, slider RangeValuePattern, combo expansion/selection, menus and disabled states'
 } finally {
-    if (-not $probe.HasExited) { $null = $probe.CloseMainWindow(); if (-not $probe.WaitForExit(5000)) { $probe.Kill() } }
+    if (-not $probe.HasExited) {
+        $null = $probe.CloseMainWindow()
+        if (-not $probe.WaitForExit(5000)) { $probe.Kill(); $probe.WaitForExit(); $killed = $true }
+    }
+    $exitCode = $probe.ExitCode
     $text = $errors.Result
     if ($text) { Write-Output $text }
     $probe.Dispose()
 }
+# A panic after the last check, or a crash on close, is not a pass.
+if ($killed) { throw 'The app did not end when its window was closed' }
+if ($exitCode -ne 0) { throw "The app ended with exit code $exitCode" }

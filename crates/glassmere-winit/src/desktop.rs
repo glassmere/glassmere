@@ -6,12 +6,15 @@
 //!
 //! The submodules hold what each of those is made of: `hosting` the application
 //! run with `run`, `inspector` the inspector's window, `drag` a drag carried
-//! between windows and `attach` the making of a window.
+//! between windows, `attach` the making of a window and `upgrade` the move of
+//! an adaptive application to the GPU.
 
 mod attach;
 mod drag;
 mod hosting;
 mod inspector;
+mod startup_show;
+mod upgrade;
 
 pub(crate) use hosting::run_app;
 
@@ -27,7 +30,9 @@ use drag::{Crossing, PointerNews};
 use glassmere_core::Event;
 use hosting::Hosting;
 use inspector::InspectorLink;
+use startup_show::StartupShow;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
+use upgrade::Upgrade;
 use winit::{
     application::ApplicationHandler,
     event::{StartCause, WindowEvent},
@@ -79,6 +84,8 @@ pub(crate) fn run_single(
         // Once the loop has ended the start is not taken, and not answered.
         instance.serve(move |arrival| proxy.send_event(UserEvent::Launched(arrival)).is_ok());
     }
+    #[cfg(unix)]
+    crate::shutdown::end_on_signals(proxy.clone());
     let wake = WakeHandle::new(proxy.clone());
     // Linux: ask the desktop in the background while the adapter is
     // enumerated, so the first frame is normally right.
@@ -182,6 +189,8 @@ struct Desktop {
     wake: WakeHandle,
     next: Arc<AtomicU64>,
     graphics: GraphicsOptions,
+    /// An adaptive application's device, see `upgrade`.
+    upgrade: Upgrade,
     /// A drag being carried from the window it started in to another of this
     /// application's windows.
     crossing: Option<Crossing>,
@@ -214,6 +223,7 @@ impl Desktop {
             wake,
             next,
             graphics,
+            upgrade: Upgrade::Unneeded,
             crossing: None,
             focused: None,
             clipboard: Rc::new(RefCell::new(input::HostClipboard::default())),
@@ -237,7 +247,15 @@ impl Desktop {
     ) -> bool {
         options.graphics = self.graphics.clone();
         let owner = owner.filter(|owner| self.windows.contains_key(owner));
-        match self.attach(event_loop, &options, owner) {
+        // What the program that started this one asked of how the first window
+        // is shown; the windows the application opens later are not what it
+        // asked about.
+        let startup = if self.opened {
+            StartupShow::default()
+        } else {
+            StartupShow::requested()
+        };
+        match self.attach(event_loop, &options, owner, startup) {
             Ok(state) => {
                 let mut app = Application::new(
                     options,
@@ -273,16 +291,25 @@ impl Desktop {
                 // runs and for tools without keyboard focus.
                 app.inspector_requested =
                     app.options.devtools && std::env::var_os("GLASSMERE_INSPECT").is_some();
-                if app.options.decorations {
-                    app.show_settled(event_loop);
-                    if let Some(error) = app.error.take() {
-                        self.window_failed(event_loop, key, error);
-                        return false;
-                    }
+                app.show_settled(event_loop);
+                if let Some(error) = app.error.take() {
+                    self.window_failed(event_loop, key, error);
+                    return false;
+                }
+                // Shown by now.
+                if startup.minimized
+                    && let Some(state) = &app.state
+                {
+                    state.window.set_minimized(true);
                 }
                 self.windows.insert(key, app);
                 if let Some(owner) = owner {
                     self.modals.insert(key, owner);
+                    // The owner hears no pointer until the modal closes, so
+                    // what was under the pointer is not left looking hovered.
+                    if let Some(owner) = self.windows.get_mut(&owner) {
+                        owner.pointer_left();
+                    }
                 }
                 self.opened = true;
                 true
@@ -337,6 +364,7 @@ impl Desktop {
         // The app's answer to a window it was told is gone.
         self.apply_app_requests(event_loop);
         self.sync_inspectors(event_loop);
+        self.follow_upgrade(event_loop);
         // An application stops when its first window closes.
         let main_closed = self.hosting.is_some() && !self.app_windows.contains_key(&MAIN);
         if self.opened && (self.windows.is_empty() || main_closed) {
@@ -366,7 +394,7 @@ impl Desktop {
     /// A later start handed itself over: the main window comes to the front,
     /// out of the taskbar if it was minimized, and the application is told.
     fn launched_again(&mut self, arrival: crate::instance::Arrival) {
-        let main = self.app_windows.get(&MAIN).copied().unwrap_or(MAIN_KEY);
+        let main = self.main_key();
         if let Some(state) = self.windows.get(&main).and_then(|app| app.state.as_ref()) {
             state.window.set_minimized(false);
             state.window.focus_window();
@@ -507,7 +535,7 @@ impl ApplicationHandler<UserEvent> for Desktop {
             .map(|(key, app)| (*key, app.options.clone()))
             .collect();
         for (key, options) in restore {
-            match self.attach(event_loop, &options, None) {
+            match self.attach(event_loop, &options, None, StartupShow::default()) {
                 Ok(state) => self.windows.get_mut(&key).unwrap().state = Some(state),
                 Err(error) => {
                     self.window_failed(event_loop, key, error);
@@ -534,6 +562,13 @@ impl ApplicationHandler<UserEvent> for Desktop {
                 }
             }
             UserEvent::Launched(arrival) => self.launched_again(arrival),
+            // Not asked about, as an error ending the loop is not: `exiting`
+            // drops the windows and tells the application.
+            #[cfg(unix)]
+            UserEvent::Terminate => {
+                event_loop.exit();
+                return;
+            }
             UserEvent::Accessibility(event) => {
                 if let Some(key) = self.window_key(event.window_id) {
                     self.windows
@@ -663,6 +698,9 @@ impl ApplicationHandler<UserEvent> for Desktop {
         // by closing it, such as an error in another window.
         for app in self.windows.values() {
             app.remember_window();
+        }
+        if let Upgrade::Making(making) = std::mem::replace(&mut self.upgrade, Upgrade::Over) {
+            making.wait();
         }
         // The application's own end comes after its last window.
         self.windows.clear();

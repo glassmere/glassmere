@@ -129,6 +129,7 @@ fn facts<S: 'static>(app: &Driven<S>, path: &[&str]) -> String {
     snapshot.id = app.context.root();
     snapshot.parent = None;
     snapshot.children.clear();
+    snapshot.labelled_by = None;
     snapshot.bounds = Rect::default();
     snapshot.clip = Rect::default();
     format!("{snapshot:?}")
@@ -725,6 +726,11 @@ fn a_form_field_gives_a_scratch_switch_its_note_as_it_does_the_real_one() {
         assert_eq!(snapshot.invalid, error.is_some(), "{error:?}");
         assert_eq!(snapshot.description.as_deref(), Some(said), "{error:?}");
         assert_eq!(facts(&app, &scratch), facts(&app, &real), "{error:?}");
+        let labelled = |path| {
+            let node = app.context.find(path).unwrap();
+            app.context.node(node).unwrap().labelled_by.is_some()
+        };
+        assert!(labelled(&real) && labelled(&scratch), "{error:?}");
         assert_eq!(drawn(&app, &scratch), drawn(&app, &real), "{error:?}");
     }
 }
@@ -916,7 +922,14 @@ impl WidgetKind for Rail {
                 radius: halo,
             });
         }
-        let size = if dragged || hovered { 8.0 } else { 7.0 };
+        // It grows under the pointer and is pressed in while held.
+        let size = if dragged {
+            6.0
+        } else if hovered {
+            8.0
+        } else {
+            7.0
+        };
         scene.primitives.push(Primitive::Quad {
             rect: Rect {
                 x: centre.0 - size,

@@ -1,10 +1,10 @@
 //! Making a window: where it opens, its attributes, and the surface and renderer
 //! it gets, shared with another window's when there is one.
 
-use super::{AppOptions, Desktop, WindowKey};
+use super::{AppOptions, Desktop, StartupShow, WindowKey};
 use crate::{
     Placement, Result, RunError, diagnostics,
-    graphics::{self, LossLadder},
+    graphics::{self, Demand, LossLadder},
     hot, placement,
     window::{Painter, Surfaces, WindowState},
 };
@@ -24,7 +24,7 @@ fn window_icon(image: &glassmere_scene::Image) -> Option<winit::window::Icon> {
 }
 
 impl WindowState {
-    fn sharing(window: Arc<Window>, source: &Self) -> Result<Self> {
+    pub(super) fn sharing(window: Arc<Window>, source: &Self) -> Result<Self> {
         let Surfaces::Gpu {
             instance,
             adapter,
@@ -38,7 +38,9 @@ impl WindowState {
             let Surfaces::Cpu { context, .. } = &source.surfaces else {
                 unreachable!()
             };
-            return Self::cpu(window, context.clone(), Some(source.renderer.clone()));
+            let mut state = Self::cpu(window, context.clone(), Some(source.renderer.clone()))?;
+            state.demand = source.demand.as_ref().map(|_| Demand::default());
+            return Ok(state);
         };
         let surface = instance
             .create_surface(window.clone())
@@ -63,7 +65,10 @@ impl WindowState {
             ),
             ..config.clone()
         };
-        surface.configure(device, &config);
+        // A refused surface is found lost at the first frame, which recovers.
+        let configured = graphics::configure(&surface, device, &config)
+            .inspect_err(|error| tracing::warn!("{error}"))
+            .is_ok();
         #[cfg(feature = "diagnostics")]
         #[expect(
             clippy::print_stderr,
@@ -80,6 +85,7 @@ impl WindowState {
                 queue: queue.clone(),
                 surface,
                 config,
+                configured,
                 lost: lost.clone(),
             },
             renderer: source.renderer.clone(),
@@ -91,6 +97,7 @@ impl WindowState {
             zoom: 1.0,
             text_scale: 1.0,
             gpu_loss: LossLadder::default(),
+            demand: None,
         })
     }
 }
@@ -177,6 +184,7 @@ impl Desktop {
         event_loop: &ActiveEventLoop,
         options: &AppOptions,
         owner: Option<WindowKey>,
+        startup: StartupShow,
     ) -> Result<WindowState> {
         let mut attributes = Self::window_attributes(options);
         // Where the window opens, when the application asked for something
@@ -224,6 +232,12 @@ impl Desktop {
                 }
             }
         }
+        // What the program that started this one asked, which stands over what
+        // was remembered. A maximized window is not centred, as above.
+        if startup.maximized {
+            screen = None;
+        }
+        attributes = startup.apply(attributes);
         #[cfg(target_os = "windows")]
         if let Some(owner) = owner.and_then(|key| self.windows.get(&key)?.state.as_ref()) {
             use winit::platform::windows::WindowAttributesExtWindows;
@@ -265,11 +279,6 @@ impl Desktop {
             &state.window,
             self.proxy.clone(),
         ));
-        // A window with the system's frame waits for its first frame: its
-        // view may place a title bar of its own.
-        if !options.decorations {
-            state.window.set_visible(true);
-        }
         state.window.request_redraw();
         Ok(state)
     }
@@ -340,11 +349,14 @@ impl Desktop {
         event_loop: &ActiveEventLoop,
         options: &AppOptions,
     ) -> Result<WindowState> {
-        // A device that was lost is not shared: the window makes its own.
+        // A device that was lost is not shared: the window makes its own. Of
+        // the others, one that has the GPU comes first: a window can have
+        // stayed on the CPU renderer when the rest took the device.
         if let Some(source) = self
             .windows
             .values()
-            .find_map(|app| app.state.as_ref().filter(|state| !state.gpu_lost()))
+            .filter_map(|app| app.state.as_ref().filter(|state| !state.gpu_lost()))
+            .min_by_key(|state| matches!(state.surfaces, Surfaces::Cpu { .. }))
         {
             WindowState::sharing(window, source)
         } else {

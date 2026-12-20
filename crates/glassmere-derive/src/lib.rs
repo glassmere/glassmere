@@ -1012,8 +1012,11 @@ mod tests {
     fn an_unknown_property_option_lists_the_known_ones() {
         let message =
             properties(parse_quote! { struct Card { #[property(colour = "red")] on: bool } });
-        assert!(message.starts_with("unknown property option; expected name, group, "));
-        assert!(message.ends_with("with or skip"));
+        assert_eq!(
+            message,
+            "unknown property option; expected name, group, default, min, max, step, \
+             decimals, suffix, choices(...), readonly, flatten, many, with or skip"
+        );
     }
 
     #[test]

@@ -9,19 +9,38 @@ impl Context {
     /// Parent-first snapshots for platform accessibility adapters and inspectors.
     pub fn snapshots(&self) -> Vec<NodeSnapshot> {
         let mut order = Vec::with_capacity(self.nodes.len());
-        self.order(self.root, &mut order);
-        order
-            .into_iter()
-            .filter(|id| !self.nodes[id].parked())
-            .filter_map(|id| self.node(id))
-            .collect()
+        self.reported(self.root, &mut order);
+        order.into_iter().filter_map(|id| self.node(id)).collect()
+    }
+
+    /// `order` without the nodes that are parked and without what is inside
+    /// a button that holds content, which is presentational.
+    fn reported(&self, id: NodeId, result: &mut Vec<NodeId>) {
+        let node = &self.nodes[&id];
+        if !node.parked() {
+            result.push(id);
+        }
+        for child in &node.children {
+            if self.reports(node, *child) {
+                self.reported(*child, result);
+            }
+        }
+    }
+
+    /// Whether `child` is reported under `parent`: all but what a button that
+    /// holds content is made of. A popover or popup anchored to it is not part
+    /// of it.
+    fn reports(&self, parent: &Node, child: NodeId) -> bool {
+        !parent.control.holds_content()
+            || matches!(self.nodes[&child].kind, Kind::Popup | Kind::Popover)
     }
 
     /// The snapshot of one node, or `None` if no node has that id, as for a
     /// removed one. Its children leave out the ones that are not reported, as
-    /// [`Context::snapshots`] does. Dock panel content that is parked, because
-    /// its tab is not the selected one, is found here with no parent, though
-    /// `snapshots` leaves it out.
+    /// [`Context::snapshots`] does, and what a button that holds content is
+    /// made of. Dock panel content that is parked, because its tab is not the
+    /// selected one, is found here with no parent, though `snapshots` leaves
+    /// it out.
     pub fn node(&self, id: NodeId) -> Option<NodeSnapshot> {
         self.nodes.get(&id).map(|node| NodeSnapshot {
             id,
@@ -30,7 +49,7 @@ impl Context {
                 .children
                 .iter()
                 .copied()
-                .filter(|child| !self.nodes[child].parked())
+                .filter(|child| !self.nodes[child].parked() && self.reports(node, *child))
                 .collect(),
             bounds: node.bounds,
             semantics: self.semantics_of(node),
@@ -93,12 +112,18 @@ impl Context {
                 .as_ref()
                 .and_then(|field| field.description())
                 .map(alloc::borrow::ToOwned::to_owned)
-                .or_else(|| node.tooltip.as_ref().map(|tooltip| tooltip.text.clone())),
+                .or_else(|| node.tooltip.as_ref().map(|tooltip| tooltip.text.clone()))
+                // Assistive technology reads a description; the platform
+                // adapters do not pass a keyboard shortcut on yet.
+                .or_else(|| hint_of(node)),
+            shortcut: hint_of(node)
+                .filter(|_| !matches!(node.control, Control::Choice { menu: false, .. })),
             invalid: node
                 .field
                 .as_ref()
                 .is_some_and(|field| field.error.is_some()),
             required: node.field.as_ref().is_some_and(|field| field.required),
+            labelled_by: self.labelled_by_of(node),
             orientation: match node.control {
                 Control::Widget(ref widget) => widget.orientation(),
                 Control::Sizer { .. } => Some(crate::Axis::Horizontal),
@@ -107,6 +132,29 @@ impl Context {
             drag: self.drag_of(id, node),
             collection: collection_of(node),
         })
+    }
+
+    /// The `$label` of the form field that took the control, which is not the
+    /// nearest one when the control is the second in a field inside that field.
+    fn labelled_by_of(&self, node: &Node) -> Option<NodeId> {
+        let name = &node.field.as_ref()?.label;
+        if name.is_empty() {
+            return None;
+        }
+        let key = WidgetKey::Named("$label".into());
+        let mut ancestor = node.parent;
+        while let Some(parent) = ancestor.and_then(|id| self.nodes.get(&id)) {
+            if let Some(label) = parent.child_by_key(&self.nodes, &key)
+                && self.nodes.get(label).is_some_and(|shown| {
+                    shown.text.strip_suffix(" *").unwrap_or(&shown.text) == name
+                        || shown.text == *name
+                })
+            {
+                return Some(*label);
+            }
+            ancestor = parent.parent;
+        }
+        None
     }
 
     /// The node's semantics, with the label of a widget of the application's own
@@ -119,6 +167,14 @@ impl Context {
         };
         if let Some(key) = key {
             semantics.label = self.tr(key, &[]);
+        }
+        // A popup list or menu is named by what opens it, as a menu bar's
+        // menu is named by its title.
+        if node.kind == Kind::Popup
+            && semantics.label.is_empty()
+            && let Some(owner) = node.parent.and_then(|parent| self.nodes.get(&parent))
+        {
+            semantics.label = self.semantics_of(owner).label;
         }
         semantics
     }
@@ -171,6 +227,7 @@ impl Context {
                     .copied()
             })
             .or_else(|| self.widget_active_descendant(id))
+            .or_else(|| self.palette_active_descendant(id))
             .or_else(|| {
                 if let Control::Collection {
                     selected: Some(selected),
@@ -243,9 +300,7 @@ impl Context {
     pub fn find(&self, path: &[&str]) -> Option<NodeId> {
         let mut id = self.root;
         for key in path {
-            id = *self.nodes[&id]
-                .children_by_key
-                .get(&WidgetKey::Named((*key).into()))?;
+            id = *self.nodes[&id].child_by_key(&self.nodes, &WidgetKey::Named((*key).into()))?;
         }
         Some(id)
     }
@@ -290,6 +345,18 @@ fn value_of(node: &Node) -> Option<String> {
             .custom
             .as_ref()
             .and_then(|widget| widget.semantics.value.clone()),
+    }
+}
+
+/// What is written beside a node's name: the hint of a menu, list or palette
+/// row, or the shortcut of a command button.
+fn hint_of(node: &Node) -> Option<String> {
+    match &node.control {
+        Control::Choice { hint, .. } | Control::Hint(hint) => {
+            Some(hint.clone()).filter(|hint| !hint.is_empty())
+        }
+        Control::Command { shortcut, .. } => shortcut.as_ref().map(crate::Shortcut::describe),
+        _ => None,
     }
 }
 

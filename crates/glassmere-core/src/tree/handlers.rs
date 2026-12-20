@@ -83,9 +83,18 @@ impl Context {
         })
     }
 
-    /// Leaving a number field commits its draft, as Enter does. It does not
-    /// make the view stale: a draft that does not parse reverts silently, and
-    /// one that does sends its message, which runs the view anyway.
+    /// Whether `id` is a text field that holds what is typed until Enter or
+    /// leaving, and sends it to its handler then.
+    pub(super) fn commits_text(&self, id: NodeId) -> bool {
+        self.nodes
+            .get(&id)
+            .is_some_and(|node| matches!(node.control, Control::TextInput { commit: true, .. }))
+    }
+
+    /// Leaving a number field commits its draft, as Enter does, and so does
+    /// leaving a field that commits its text. A number field does not make
+    /// the view stale: a draft that does not parse reverts silently, and one
+    /// that does sends its message, which runs the view anyway.
     pub(crate) fn queue_blur(&mut self, id: NodeId) {
         let drafting = self.nodes.get(&id).is_some_and(|node| {
             matches!(
@@ -93,13 +102,28 @@ impl Context {
                 Control::TextInput {
                     number: Some(_),
                     ..
-                }
+                } | Control::TextInput { commit: true, .. }
             )
         });
         if drafting {
             self.dispatch.queued.push((id, Queued::Submit));
             self.dispatch.submitted.insert(id);
         }
+    }
+
+    /// Takes the text now in the field `id` as the text it shows and ends
+    /// its draft; the view declares again, so that the field shows what the
+    /// application made of the text.
+    fn settle_text(&mut self, id: NodeId) -> Option<String> {
+        let node = self.nodes.get_mut(&id)?;
+        let text = node.editor.as_ref()?.text.clone();
+        let Control::TextInput { value, draft, .. } = &mut node.control else {
+            return None;
+        };
+        value.clone_from(&text);
+        *draft = false;
+        self.redeclare.view_stale = true;
+        Some(text)
     }
 
     /// An update for `id` is waiting. Updates to one node merge into one
@@ -132,6 +156,7 @@ impl Context {
     pub(crate) fn resolve<M: Clone + 'static>(&mut self, out: &mut Vec<M>) {
         self.dispatch.text_typed.clear();
         self.flush_grid_pending();
+        self.flush_palette_picks();
         // Grid filter delays that have passed: queued before anything else, so
         // the declaration that follows the batch does not drop them.
         for rows in self.due_grid_filters() {
@@ -179,8 +204,7 @@ impl Context {
                 (Queued::Click, Handler::Step(steps)) => {
                     let row = node.parent.and_then(|row| self.nodes.get(&row));
                     let field = row.and_then(|row| {
-                        row.children_by_key
-                            .get(&WidgetKey::named("$field"))
+                        row.child_by_key(&self.nodes, &WidgetKey::named("$field"))
                             .copied()
                     });
                     if let (true, Some(field)) =
@@ -247,6 +271,20 @@ impl Context {
         handler: &Handler<M>,
         out: &mut Vec<M>,
     ) {
+        if self.commits_text(id) {
+            // Typed text waits for Enter or leaving; a pick is sent now, and
+            // ends the draft.
+            match self.dispatch.updates.get(&id) {
+                Some(ControlUpdate::Text(_)) => {
+                    self.dispatch.updates.remove(&id);
+                    return;
+                }
+                Some(_) if enabled => {
+                    self.settle_text(id);
+                }
+                _ => {}
+            }
+        }
         match handler {
             Handler::Number { on, options, mixed } => {
                 // Only steps commit; typed text waits for Enter or leaving.
@@ -303,6 +341,21 @@ impl Context {
         handler: &Handler<M>,
         out: &mut Vec<M>,
     ) {
+        if enabled && self.dispatch.submitted.contains(&id) && self.commits_text(id) {
+            let drafting = self.field_state(id).is_some_and(|state| state.draft);
+            if drafting && let Some(text) = self.settle_text(id) {
+                match handler {
+                    Handler::Autocomplete { change, .. } => {
+                        change(ControlUpdate::Text(text), out);
+                    }
+                    Handler::Field {
+                        change: Some(change),
+                        ..
+                    } => out.extend(change(ControlUpdate::Text(text))),
+                    _ => {}
+                }
+            }
+        }
         match handler {
             Handler::Number { on, options, mixed } => {
                 if enabled && self.dispatch.submitted.contains(&id) {
@@ -334,7 +387,7 @@ impl Context {
             let Some(node) = self.nodes.get(&group) else {
                 return;
             };
-            if let Some(target) = node.children_by_key.get(&area).copied() {
+            if let Some(target) = node.child_by_key(&self.nodes, &area).copied() {
                 self.focus_control(target);
                 self.note_focus();
                 return;
@@ -353,10 +406,10 @@ impl Context {
             .filter(|node| node.kind == Kind::Button)?;
         let row = node.parent?;
         let group = self.nodes.get(&self.nodes.get(&row)?.parent?)?;
-        if group.children_by_key.get(&WidgetKey::named("$toolbar")) != Some(&row) {
+        if group.child_by_key(&self.nodes, &WidgetKey::named("$toolbar")) != Some(&row) {
             return None;
         }
-        let area = *group.children_by_key.get(&WidgetKey::named("$area"))?;
+        let area = *group.child_by_key(&self.nodes, &WidgetKey::named("$area"))?;
         matches!(self.nodes[&area].control, Control::RichEditor { .. }).then_some(area)
     }
 
@@ -420,6 +473,7 @@ impl Context {
         }
         if let Some(editor) = &mut node.editor {
             editor.synchronize(&shown);
+            self.census.editors_due = true;
         }
         self.invalidate_paint(id);
         self.pending |= Dirty::ACCESSIBILITY;
@@ -642,14 +696,30 @@ impl Context {
         self.files.chosen_files.take()
     }
 
-    /// Focuses the focusable widget declared with this key, wherever it is.
+    /// Focuses the widget declared with this key, wherever it is: the widget
+    /// itself when it takes focus, or else what it holds. That is the text of
+    /// a code or rich editor or a text area, or the first widget inside that
+    /// Tab reaches. A focusable widget with the key wins over a container.
     pub(crate) fn focus_named(&mut self, key: &str) {
-        let target = self.nodes.iter().find_map(|(id, node)| {
-            (matches!(&node.key, WidgetKey::Named(name) if name == key)
-                && node.focusable()
-                && self.attached(*id))
-            .then_some(*id)
-        });
+        let named: Vec<NodeId> = self
+            .nodes
+            .iter()
+            .filter(|(id, node)| {
+                matches!(&node.key, WidgetKey::Named(name) if name == key) && self.attached(**id)
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        let held = |id: &NodeId| {
+            let area = self.nodes[id].child_by_key(&self.nodes, &WidgetKey::named("$area"));
+            area.copied()
+                .filter(|area| self.nodes[area].focusable())
+                .or_else(|| self.tab_candidates(*id).first().copied())
+        };
+        let target = named
+            .iter()
+            .copied()
+            .find(|id| self.nodes[id].focusable())
+            .or_else(|| named.iter().find_map(held));
         if let Some(target) = target {
             self.focus_control(target);
             self.note_focus();

@@ -57,8 +57,9 @@ fn scrolling_moves_paint_and_hit_testing_without_layout_and_clamps_after_removal
     assert_eq!(context.node(list).unwrap().scroll.unwrap().offset, 80.0);
     assert_eq!(context.node(item).unwrap().bounds.y, 0.0);
     assert_eq!(context.hit_test(Point { x: 10.0, y: 10.0 }), Some(item));
+    // The label is centred in its 40 px box under a 22.4 px line.
     assert!(context.scene().primitives.iter().any(|p| matches!(p,
-        Primitive::Text { text, rect, .. } if text == "Item 2" && rect.y == 0.0)));
+        Primitive::Text { text, rect, .. } if text == "Item 2" && (rect.y - 8.8).abs() < 0.01)));
     assert_ne!(context.hit_test(Point { x: 10.0, y: 110.0 }), Some(item));
     assert!(!context.action(list, Action::ScrollTo(f32::NAN)));
     assert!(context.action(list, Action::ScrollTo(10000.0)));

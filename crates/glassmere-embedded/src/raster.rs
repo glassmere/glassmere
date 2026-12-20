@@ -1,7 +1,7 @@
 //! Pixel arithmetic and the coverage of rounded rectangles.
 use crate::Pixel;
 use crate::math::FloatMath;
-use glassmere_scene::Rect;
+use glassmere_scene::{Corners, Rect};
 
 /// Pixels `x0..x1` by `y0..y1` of the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,7 +117,8 @@ pub(crate) struct Shape {
     top: f32,
     right: f32,
     bottom: f32,
-    radius: f32,
+    /// Limited to what the rectangle holds.
+    radii: Corners,
     cx: f32,
     cy: f32,
     hw: f32,
@@ -135,21 +136,22 @@ impl Shape {
     /// `None` for a rectangle without area. The radius is limited to half the
     /// shorter side.
     pub fn new(rect: Rect, radius: f32) -> Option<Self> {
+        Self::corners(rect, Corners::all(radius))
+    }
+
+    /// A rectangle with a radius of its own at each corner, limited as
+    /// `Corners::limited` says. `None` for a rectangle without area.
+    pub fn corners(rect: Rect, corners: Corners) -> Option<Self> {
         let (right, bottom) = (rect.x + rect.width, rect.y + rect.height);
         if !(rect.width > 0.0 && rect.height > 0.0 && right.is_finite() && bottom.is_finite()) {
             return None;
         }
-        let radius = if radius > 0.0 {
-            radius.min(rect.width / 2.0).min(rect.height / 2.0)
-        } else {
-            0.0
-        };
         Some(Self {
             left: rect.x,
             top: rect.y,
             right,
             bottom,
-            radius,
+            radii: corners.limited(rect.width, rect.height),
             cx: rect.x + rect.width / 2.0,
             cy: rect.y + rect.height / 2.0,
             hw: rect.width / 2.0,
@@ -169,15 +171,14 @@ impl Shape {
     /// How much of pixel `(x, y)` the shape covers, from its distance to the
     /// edge at the pixel's centre.
     fn corner_cover(&self, x: i32, y: i32) -> u8 {
-        let distance = rounded_sdf(
-            x as f32 + 0.5,
-            y as f32 + 0.5,
-            self.cx,
-            self.cy,
-            self.hw,
-            self.hh,
-            self.radius,
-        );
+        let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+        let radius = match (px < self.cx, py < self.cy) {
+            (true, true) => self.radii.top_left,
+            (false, true) => self.radii.top_right,
+            (false, false) => self.radii.bottom_right,
+            (true, false) => self.radii.bottom_left,
+        };
+        let distance = rounded_sdf(px, py, self.cx, self.cy, self.hw, self.hh, radius);
         let cover = 0.5 - distance;
         if cover >= 1.0 {
             255
@@ -195,16 +196,29 @@ impl Shape {
     pub fn row(&self, y: i32, x0: i32, x1: i32, out: &mut [u8]) -> Run {
         let row = y as f32;
         let tall = axis(row, self.top, self.bottom);
-        // A row that reaches into the rounded corners.
-        let curved = self.radius > 0.0
-            && (row < self.top + self.radius || row + 1.0 > self.bottom - self.radius);
-        let (from, to) = if curved {
-            (
-                (self.left + self.radius).ceilf() as i32,
-                (self.right - self.radius).floorf() as i32,
-            )
+        // How far the rounded corners of a side reach into this row: a row
+        // that does not touch them has a straight edge there.
+        let reach = |top: f32, bottom: f32| {
+            let mut inset = 0.0_f32;
+            if top > 0.0 && row < self.top + top {
+                inset = top;
+            }
+            if bottom > 0.0 && row + 1.0 > self.bottom - bottom {
+                inset = inset.max(bottom);
+            }
+            inset
+        };
+        let left_inset = reach(self.radii.top_left, self.radii.bottom_left);
+        let right_inset = reach(self.radii.top_right, self.radii.bottom_right);
+        let from = if left_inset > 0.0 {
+            (self.left + left_inset).ceilf() as i32
         } else {
-            (self.left.floorf() as i32 + 1, self.right.ceilf() as i32 - 1)
+            self.left.floorf() as i32 + 1
+        };
+        let to = if right_inset > 0.0 {
+            (self.right - right_inset).floorf() as i32
+        } else {
+            self.right.ceilf() as i32 - 1
         };
         let (start, end) = if from < to {
             (from.clamp(x0, x1), to.clamp(x0, x1))
@@ -212,6 +226,11 @@ impl Shape {
             (x1, x1)
         };
         for x in (x0..start).chain(end..x1) {
+            let curved = if (x as f32 + 0.5) < self.cx {
+                left_inset > 0.0
+            } else {
+                right_inset > 0.0
+            };
             out[(x - x0) as usize] = if curved {
                 self.corner_cover(x, y)
             } else {
@@ -322,6 +341,44 @@ mod tests {
         );
         assert!(Shape::new(rect(0.0, 0.0, 0.0, 10.0), 1.0).is_none());
         assert!(Shape::new(rect(0.0, 0.0, 10.0, f32::NAN), 1.0).is_none());
+    }
+
+    #[test]
+    fn a_radius_for_each_corner_rounds_only_that_corner() {
+        let shape = Shape::corners(rect(0.0, 0.0, 20.0, 20.0), Corners::top(8.0)).unwrap();
+        let mut out = vec![0u8; 20];
+        // The top row is curved at both ends, and the bottom one is square.
+        shape.row(0, 0, 20, &mut out);
+        assert_eq!((out[0], out[19]), (0, 0));
+        assert!(out[4] > 0 && out[4] < 128, "{}", out[4]);
+        shape.row(19, 0, 20, &mut out);
+        assert_eq!((out[0], out[19]), (255, 255));
+        // One round corner leaves the other ends of its row straight.
+        let shape =
+            Shape::corners(rect(0.0, 0.0, 20.0, 20.0), Corners::new(8.0, 0.0, 0.0, 0.0)).unwrap();
+        shape.row(0, 0, 20, &mut out);
+        assert_eq!((out[0], out[19]), (0, 255));
+        let run = shape.row(0, 0, 20, &mut out);
+        assert_eq!((run.start, run.end), (8, 19));
+    }
+
+    #[test]
+    fn four_equal_corners_cover_as_one_radius_does() {
+        let mut one = vec![0u8; 24];
+        let mut four = vec![0u8; 24];
+        for radius in [0.0, 5.0, 40.0] {
+            let plain = Shape::new(rect(1.25, 0.5, 21.5, 18.25), radius).unwrap();
+            let corners =
+                Shape::corners(rect(1.25, 0.5, 21.5, 18.25), Corners::all(radius)).unwrap();
+            for y in 0..20 {
+                let (a, b) = (
+                    plain.row(y, 0, 24, &mut one),
+                    corners.row(y, 0, 24, &mut four),
+                );
+                assert_eq!((a.start, a.end, a.cover), (b.start, b.end, b.cover));
+                assert_eq!(one, four, "row {y}, radius {radius}");
+            }
+        }
     }
 
     #[test]

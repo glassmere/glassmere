@@ -11,3 +11,20 @@ pub(crate) mod dock;
 pub(crate) mod mark;
 pub(crate) mod split;
 pub(crate) mod tabs;
+
+/// The colour of a splitter or divider: the track at rest, half way to the
+/// accent under the pointer and the accent while held, so a press never
+/// looks like a hover.
+pub(crate) fn splitter_fill(
+    theme: &crate::Theme,
+    hovered: bool,
+    pressed: bool,
+) -> glassmere_scene::Color {
+    if pressed {
+        theme.accent
+    } else if hovered {
+        crate::animation::lerp_color(theme.track, theme.accent, 0.5)
+    } else {
+        theme.track
+    }
+}

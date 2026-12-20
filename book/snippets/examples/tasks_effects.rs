@@ -84,7 +84,7 @@ impl App for Tasks {
             Msg::Saved(result) => {
                 self.saving = false;
                 effects.toast(match result {
-                    Ok(count) => Toast::success(format!("Saved {count} tasks")),
+                    Ok(count) => Toast::success(format!("Tasks saved: {count}")),
                     Err(error) => Toast::warning(format!("Could not save: {error}")),
                 });
             }

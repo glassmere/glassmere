@@ -2,7 +2,8 @@
 //! fills, drawn by a widget of the application's own.
 use glassmere::{
     App, AppOptions, Brush, Cap, Color, CustomWidget, Dash, Effects, Fill, FillRule, GradientStop,
-    Join, Label, Path, Point, Primitive, Semantics, Size, Stroke, Style, Ui, WidgetBuilder, run,
+    Join, Label, Length, Path, Point, Primitive, Semantics, Size, Stroke, Style, TextWrap, Ui,
+    WidgetBuilder, run,
 };
 
 const GOLD: Color = Color(250, 204, 21, 255);
@@ -200,14 +201,24 @@ impl App for Paths {
     fn update(&mut self, _: (), _: &mut Effects<'_, ()>) {}
 
     fn view(&self, ui: &mut Ui<'_, ()>) {
-        ui.column(
+        // A scroll view, so that a window shorter than the sampler can reach all of it.
+        ui.scroll(
             Style {
                 padding: 24.0,
                 gap: 12.0,
+                width: Length::Percent(1.0),
+                height: Length::Percent(1.0),
                 ..Style::default()
             },
             |ui| {
-                ui.label(Label::new("Joins, caps, dashes, fill rules and gradients"));
+                // Wrapped, so that the title stays inside the padding at the window's width.
+                ui.label(
+                    Label::new("Joins, caps, dashes, fill rules and gradients").style(Style {
+                        width: Length::Percent(1.0),
+                        wrap: TextWrap::Word,
+                        ..Style::default()
+                    }),
+                );
                 ui.widget(Style::default(), WidgetBuilder::new(|_| sampler()));
             },
         );
@@ -226,4 +237,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Paths,
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+#[path = "support/small_window.rs"]
+mod small_window;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::small_window::{SMALL, assert_page_reachable, page_scroll};
+    use glassmere_testing::Harness;
+
+    #[test]
+    fn the_title_wraps_inside_the_padding_at_the_default_width() {
+        let harness = Harness::app(Size::new(340.0, 460.0), Paths);
+        let title =
+            harness.bounds(harness.by_label("Joins, caps, dashes, fill rules and gradients"));
+        assert!(title.x + title.width <= 340.0 - 24.0, "{title:?}");
+        // One line of these metrics is 22.4 px.
+        assert!(title.height > 30.0, "it takes a second line: {title:?}");
+    }
+
+    #[test]
+    fn the_default_window_shows_the_whole_page() {
+        let harness = Harness::app(Size::new(340.0, 460.0), Paths);
+        assert_eq!(page_scroll(&harness).maximum, 0.0);
+    }
+
+    #[test]
+    fn a_small_window_scrolls_to_the_sampler() {
+        assert_page_reachable(&mut Harness::app(SMALL, Paths), SMALL);
+    }
 }

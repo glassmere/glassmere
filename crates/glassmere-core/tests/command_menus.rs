@@ -4,8 +4,8 @@
 mod support;
 
 use glassmere_core::{
-    Action, Command, Context, Direction, Event, Key, Length, Menu, MenuEntry, Modifiers,
-    NodeSnapshot, Role, Shortcut, Style, TouchPhase, Ui,
+    Action, Command, Context, Direction, Event, Key, Length, Menu, MenuButton, MenuEntry,
+    Modifiers, NodeSnapshot, Role, Shortcut, Style, TouchPhase, Ui,
 };
 use glassmere_scene::{Point, Rect, Size};
 use std::time::Duration;
@@ -140,13 +140,12 @@ fn a_command_menu_is_a_menu_button_that_opens_its_menu_with_rules_hints_and_subm
     assert_eq!(panel.semantics.role, Role::Menu);
     assert!(panel.is_popup);
     assert_eq!(panel.bounds.width, 220.0, "as wide as the button");
-    // The shortcut is written beside the item, and read with it.
+    // The shortcut is written beside the item, and reported beside its name.
     let open = node(&driven.context, &at(&BUTTON, &["$popup", "0"]));
     assert_eq!(open.semantics.role, Role::MenuItem);
-    assert_eq!(
-        open.semantics.label,
-        format!("Open..., {}", Shortcut::primary('o').describe())
-    );
+    assert_eq!(open.semantics.label, "Open...");
+    let hint = Some(Shortcut::primary('o').describe());
+    assert_eq!((&open.shortcut, &open.description), (&hint, &hint));
     assert!(shows(&driven.context, &Shortcut::primary('o').describe()));
     // The rule is a row that cannot be chosen.
     let rule = node(&driven.context, &at(&BUTTON, &["$popup", "1"]));
@@ -584,10 +583,9 @@ fn a_command_context_menu_opens_at_the_pointer_with_rules_hints_and_submenus() {
     assert!(panel.is_popup);
     let open = node(&driven.context, &at(&AREA, &["$popup", "0"]));
     assert_eq!(open.semantics.role, Role::MenuItem);
-    assert_eq!(
-        open.semantics.label,
-        format!("Open..., {}", Shortcut::primary('o').describe())
-    );
+    assert_eq!(open.semantics.label, "Open...");
+    let hint = Some(Shortcut::primary('o').describe());
+    assert_eq!((&open.shortcut, &open.description), (&hint, &hint));
     assert!(
         node(&driven.context, &at(&AREA, &["$popup", "1"]))
             .semantics
@@ -623,7 +621,9 @@ fn a_command_context_menu_nests_from_the_keyboard_and_a_pick_activates_its_comma
     assert!(driven.context.find(&at(&AREA, &["$popup"])).is_none());
     assert!(node(&driven.context, &at(&AREA, &["inner"])).focused);
 
+    // Opened by the pointer, nothing is lit: Down lights Open, then Recent.
     open_area(&mut driven, Point { x: 100.0, y: 60.0 });
+    press(&mut driven.context, Key::ArrowDown);
     press(&mut driven.context, Key::ArrowDown);
     press(&mut driven.context, Key::ArrowRight);
     driven.frame();
@@ -647,6 +647,7 @@ fn a_command_context_menu_nests_from_the_keyboard_and_a_pick_activates_its_comma
     // Left goes back out a level, and Escape out of the menu, with no pick.
     open_area(&mut driven, Point { x: 100.0, y: 60.0 });
     press(&mut driven.context, Key::ArrowDown);
+    press(&mut driven.context, Key::ArrowDown);
     press(&mut driven.context, Key::ArrowRight);
     driven.frame();
     press(&mut driven.context, Key::ArrowLeft);
@@ -659,6 +660,7 @@ fn a_command_context_menu_nests_from_the_keyboard_and_a_pick_activates_its_comma
 
     // A command on the first level is chosen the same way.
     open_area(&mut driven, Point { x: 100.0, y: 60.0 });
+    press(&mut driven.context, Key::ArrowDown);
     press(&mut driven.context, Key::Enter);
     driven.frame();
     driven.frame();
@@ -778,6 +780,7 @@ fn a_right_to_left_command_context_menu_opens_its_submenus_on_the_left() {
     open_area(&mut driven, Point { x: 500.0, y: 60.0 });
     let row = node(&driven.context, &at(&AREA, &["$popup", "2"]));
     press(&mut driven.context, Key::ArrowDown);
+    press(&mut driven.context, Key::ArrowDown);
     press(&mut driven.context, Key::ArrowRight);
     driven.frame();
     assert!(
@@ -804,6 +807,7 @@ fn a_command_context_menu_opens_a_submenu_on_the_other_side_where_the_window_end
     let mut driven = Driven::new(WIDE, Page::default(), area_page);
     // The menu fits, and a submenu beside it would not.
     open_area(&mut driven, Point { x: 640.0, y: 60.0 });
+    press(&mut driven.context, Key::ArrowDown);
     press(&mut driven.context, Key::ArrowDown);
     press(&mut driven.context, Key::ArrowRight);
     driven.frame();
@@ -975,4 +979,51 @@ fn a_submenu_row_points_its_mark_the_way_the_submenu_opens() {
         open_button(&mut driven);
         assert!(shows(&driven.context, mark), "{direction:?}");
     }
+}
+
+fn styled_page(_: &Page, ui: &mut Ui<'_, Handler<Page>>) {
+    ui.keyed("file", |ui| {
+        ui.command_menu_with(MenuButton::new("File").style(Style::button()), &menu());
+    });
+    ui.keyed("wide", |ui| {
+        ui.command_menu_with(
+            MenuButton::new("Edit")
+                .style(Style::button())
+                .popup_width(Length::Px(260.0)),
+            &menu(),
+        );
+    });
+    commands(ui);
+}
+
+#[test]
+fn a_styled_command_menu_fits_its_label_and_its_popup_takes_the_width_given() {
+    let mut driven = Driven::new(WIDE, Page::default(), styled_page);
+    let button = node(&driven.context, &BUTTON);
+    assert_eq!(button.semantics.label, "File");
+    assert!(shows(&driven.context, "File  ▾"));
+    let narrow = button.bounds.width;
+    assert!(narrow > 24.0 && narrow < 220.0, "fits its label: {narrow}");
+
+    // Without a popup width the popup is as wide as the button.
+    open_button(&mut driven);
+    let panel = node(&driven.context, &at(&BUTTON, &["$popup"]));
+    assert_eq!(panel.bounds.width, narrow, "as wide as the button");
+
+    let wide = driven.context.find(&["wide"]).unwrap();
+    assert!(driven.context.action(wide, Action::Expand));
+    driven.frame();
+    assert!(node(&driven.context, &["wide"]).bounds.width < 220.0);
+    let panel = node(&driven.context, &["wide", "$popup"]);
+    assert_eq!(panel.bounds.width, 260.0, "the width given");
+    // Its submenus take that width too, and a pick works as before.
+    press(&mut driven.context, Key::ArrowDown);
+    press(&mut driven.context, Key::ArrowRight);
+    driven.frame();
+    let recent = found(&driven.context, &recent(&["wide"])).expect("Recent is open");
+    assert_eq!(recent.bounds.width, 260.0);
+    press(&mut driven.context, Key::Enter);
+    driven.frame();
+    driven.frame();
+    assert_eq!(driven.state().picked, ["a"]);
 }

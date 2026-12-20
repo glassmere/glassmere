@@ -13,9 +13,10 @@ fn texel_size(image: &Image, natural: Size, rect: Rect, source: Rect, scale: f32
     // The pixels to draw from: a raster image's own, filtered down when it
     // is drawn at under half its size so that sampling never shrinks it by
     // more than two, or a vector image rasterized for the device pixels
-    // `rect` covers.
+    // `rect` covers. One drawn without smoothing keeps its own pixels.
     let drawn = |natural: f32, rect: f32, source: f32| natural * rect / source.abs() * scale;
     match image.pixels() {
+        Some((width, height, _)) if !image.is_smooth() => [width, height],
         Some((width, height, _)) => [
             halved_side(width, drawn(natural.width, rect.width, source.width)),
             halved_side(height, drawn(natural.height, rect.height, source.height)),
@@ -174,6 +175,7 @@ impl CpuRenderer {
         let between = |low: [f32; 4], high: [f32; 4], at: f32| {
             std::array::from_fn(|channel| low[channel] + (high[channel] - low[channel]) * at)
         };
+        let smooth = image.is_smooth();
         let stride = surface.pixmap.width() as usize * 4;
         let coverage = mask.data();
         let data = surface.pixmap.data_mut();
@@ -187,13 +189,18 @@ impl CpuRenderer {
                     continue;
                 }
                 let x = start_x + slope_x * (visible[0] + column as u32) as f32;
-                let (left, across) = (x.floor(), x - x.floor());
-                let (left, top) = (left as i32, top as i32);
-                let sampled = between(
-                    between(texel(left, top), texel(left + 1, top), across),
-                    between(texel(left, top + 1), texel(left + 1, top + 1), across),
-                    down,
-                );
+                let sampled = if smooth {
+                    let (left, across) = (x.floor(), x - x.floor());
+                    let (left, top) = (left as i32, top as i32);
+                    between(
+                        between(texel(left, top), texel(left + 1, top), across),
+                        between(texel(left, top + 1), texel(left + 1, top + 1), across),
+                        down,
+                    )
+                } else {
+                    // The texel whose square the pixel's centre is in.
+                    texel((x + 0.5).floor() as i32, (y + 0.5).floor() as i32)
+                };
                 let cover = f32::from(*cover) / 255.0;
                 let (light, alpha) = match tinted {
                     Some((tint, opacity)) => (

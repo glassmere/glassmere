@@ -17,8 +17,9 @@ fn carets(document: &TextDocument) -> Vec<(usize, usize)> {
         .collect()
 }
 
-/// A line break is `\n`, which is what `\r\n` and `\r` become; the other
-/// Unicode line breaks are ordinary characters inside a line.
+/// A line break is `\n`, which is what `\r\n` and `\r` become. That the other
+/// Unicode line breaks are ordinary characters inside a line is pinned in
+/// `text_document_line_breaks.rs`.
 #[test]
 fn lines_break_at_line_feeds() {
     for text in ["", "a", "a\n", "a\r\nb", "a\rb"] {
@@ -28,12 +29,6 @@ fn lines_break_at_line_feeds() {
         assert_eq!(document.len_lines(), breaks + 1, "{text:?}");
     }
     assert_eq!(TextDocument::from_text("a\r\nb").len_chars(), 3);
-    for other in ['\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'] {
-        let document = TextDocument::from_text(&format!("a{other}b"));
-        assert_eq!(document.len_lines(), 1, "{other:?}");
-        assert_eq!(document.line(0), format!("a{other}b"));
-        assert_eq!(document.len_chars(), 3);
-    }
 }
 
 /// `text` writes `\r\n` for every break when the text had one, and `\n`
@@ -47,19 +42,25 @@ fn the_text_keeps_the_line_ending_it_was_made_with() {
     assert_eq!(document.text(), "x\ny");
 }
 
-/// Undoing back to the saved text, and `set_text`, both count as changes.
+/// Undoing back to the saved text clears the flag and redoing sets it again;
+/// `set_text` counts as a change.
 #[test]
-fn modified_means_a_change_since_the_last_save() {
+fn modified_means_the_text_differs_from_the_last_save() {
     let mut document = TextDocument::from_text("x");
     assert!(!document.is_modified());
     document.set_selection(1, 1);
     document.insert("y");
     assert!(document.is_modified());
+    assert!(document.undo());
+    assert!(!document.is_modified());
+    assert!(document.redo());
+    assert!(document.is_modified());
     document.mark_saved();
     assert!(!document.is_modified());
     assert!(document.undo());
     assert!(document.is_modified());
-    document.mark_saved();
+    assert!(document.redo());
+    assert!(!document.is_modified());
     document.set_text("z");
     assert!(document.is_modified());
 }
@@ -324,6 +325,20 @@ fn cut_removes_the_line_of_every_caret() {
     assert_eq!(document.text(), "a\nbb\ncc");
 }
 
+/// The line a copy or cut takes ends in a line break even when the text does
+/// not, so that pasting it makes a whole line.
+#[test]
+fn copy_and_cut_of_a_last_line_with_no_line_break_end_with_one() {
+    let mut document = TextDocument::from_text("aa\nbb");
+    document.set_selection(5, 5);
+    assert_eq!(document.copy_text(), "bb\n");
+    assert_eq!(document.cut(), "bb\n");
+    assert_eq!(document.text(), "aa\n");
+    document.set_selection(0, 0);
+    document.insert("bb\n");
+    assert_eq!(document.text(), "bb\naa\n");
+}
+
 #[test]
 fn tree_models_reject_what_the_error_docs_say() {
     let item = |id, parent: Option<u64>| TreeItem {
@@ -433,9 +448,16 @@ impl GridModel for Rows {
     }
 }
 
-/// Whether declaring a list or a grid with these options reported a misuse:
+#[derive(Clone, Copy)]
+enum Collection {
+    List,
+    Tree,
+    Grid,
+}
+
+/// Whether declaring a collection with these options reported a misuse:
 /// a build with debug assertions panics, a release build records it.
-fn is_misuse(height: f32, row_height: f32, overscan: usize, grid: bool) -> bool {
+fn is_misuse(height: f32, row_height: f32, overscan: usize, collection: Collection) -> bool {
     let model = Rows(vec![GridColumn::new("a", 100.0)]);
     let state = GridState::default();
     let options = VirtualListOptions {
@@ -446,13 +468,15 @@ fn is_misuse(height: f32, row_height: f32, overscan: usize, grid: bool) -> bool 
     };
     let mut context = Context::new();
     let panicked = catch_unwind(AssertUnwindSafe(|| {
-        context.run(Size::new(400.0, 300.0), &mut MonospaceMeasurer, |ui| {
-            if grid {
-                ui.data_grid(&model, &state, options, |_: GridMsg| ());
-            } else {
-                ui.virtual_list(&model, &state.rows, options, |_: GridMsg| ());
-            }
-        });
+        context.run(
+            Size::new(400.0, 300.0),
+            &mut MonospaceMeasurer,
+            |ui| match collection {
+                Collection::List => ui.virtual_list(&model, &state.rows, options, |_: GridMsg| ()),
+                Collection::Tree => ui.tree_view(&model, &state.rows, options, |_: GridMsg| ()),
+                Collection::Grid => ui.data_grid(&model, &state, options, |_: GridMsg| ()),
+            },
+        );
     }))
     .is_err();
     panicked
@@ -466,16 +490,15 @@ fn is_misuse(height: f32, row_height: f32, overscan: usize, grid: bool) -> bool 
 /// positive, a `row_height` under 1 and an `overscan` over 128.
 #[test]
 fn the_options_limits_of_the_docs() {
-    for grid in [false, true] {
-        assert!(!is_misuse(30.0, 32.0, 2, grid));
-        assert!(!is_misuse(30.0, 1.0, 128, grid));
-        assert!(is_misuse(320.0, 0.5, 2, grid));
-        assert!(is_misuse(320.0, f32::NAN, 2, grid));
-        assert!(is_misuse(320.0, 32.0, 129, grid));
-        assert!(is_misuse(f32::INFINITY, 32.0, 2, grid));
-    }
-    for height in [0.0, -5.0, f32::NAN] {
-        assert!(is_misuse(height, 32.0, 2, false));
-        assert!(is_misuse(height, 32.0, 2, true));
+    for collection in [Collection::List, Collection::Tree, Collection::Grid] {
+        assert!(!is_misuse(30.0, 32.0, 2, collection));
+        assert!(!is_misuse(30.0, 1.0, 128, collection));
+        assert!(is_misuse(320.0, 0.5, 2, collection));
+        assert!(is_misuse(320.0, f32::NAN, 2, collection));
+        assert!(is_misuse(320.0, 32.0, 129, collection));
+        assert!(is_misuse(f32::INFINITY, 32.0, 2, collection));
+        for height in [0.0, -5.0, f32::NAN] {
+            assert!(is_misuse(height, 32.0, 2, collection));
+        }
     }
 }

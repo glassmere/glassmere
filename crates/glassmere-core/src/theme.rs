@@ -26,7 +26,8 @@ pub struct Theme {
     /// at rest.
     pub control: Color,
     /// A button or disclosure under the pointer, and an unselected tab under
-    /// it in the default tab style. A button with an opaque background of its
+    /// it in the default tab style. An unselected row of a list, tree or grid
+    /// under the pointer is mixed half way from its own fill to this. A button with an opaque background of its
     /// own is shaded from that background instead, here and while pressed.
     pub control_hover: Color,
     /// A button or disclosure while it is pressed.
@@ -46,6 +47,8 @@ pub struct Theme {
     /// spinner, and the text of a link. It also marks what is selected: the
     /// bar by the start edge of a selected row of a list, tree or grid and the
     /// underline of the selected tab of the default tab style.
+    /// [`Style::accent_color`](crate::Style::accent_color) replaces it for one
+    /// widget.
     pub accent: Color,
     /// The focus ring.
     pub focus: Color,
@@ -167,6 +170,15 @@ impl Theme {
             font_family: FontFamily::SansSerif,
             font_size: 16.0,
         }
+    }
+
+    /// The fill behind text that has to stand apart from `under`, what it is
+    /// drawn on: inline code, a code block, the header of a property grid's
+    /// group. `track` itself is made to be seen as an edge, and the theme's
+    /// text is under 4.5:1 on it in the dark and high-contrast themes; half
+    /// way from `under` it is still a fill that shows.
+    pub(crate) fn text_fill(&self, under: Color) -> Color {
+        crate::animation::lerp_color(under, self.track, 0.5)
     }
 
     /// Whether this is a dark theme, by how light its `window` is: its luma

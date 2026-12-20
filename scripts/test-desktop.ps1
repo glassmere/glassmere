@@ -46,7 +46,7 @@ try {
     if (-not $wakeProbe.WaitForExit(20000)) { throw 'Worker wakeup smoke test timed out' }
     $output = $wakeOutput.Result
     $errors = $wakeErrors.Result
-    if ($wakeProbe.ExitCode -ne 0 -or $output -notmatch 'WAKE_SMOKE_OK' -or $output -notmatch 'WAKE_UPDATE 0' -or $output -notmatch 'WAKE_CLOSED_OK') {
+    if ($wakeProbe.ExitCode -ne 0 -or $output -notmatch 'WAKE_SMOKE_OK' -or $output -notmatch '(?m)^WAKE_UPDATE 0\s*$' -or $output -notmatch '(?m)^WAKE_UPDATE 3\s*$' -or $output -notmatch 'WAKE_CLOSED_OK') {
         throw "Worker wakeup failed: $output $errors"
     }
     Write-Output $output.Trim()

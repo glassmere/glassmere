@@ -363,8 +363,10 @@ fn scrolling(ui: &mut Ui<'_, Msg>, heading: Style, card: &Style, full: &Style, t
         .padding(8.0)
         .radius(10.0)
         .background(theme.surface);
+    // The strip is the surface, so its cards are a step lighter to keep their edges.
     let strip_card = card
         .clone()
+        .background(theme.control)
         .width(Length::Px(150.0))
         .height(Length::Px(80.0));
     ui.label(
@@ -451,4 +453,45 @@ fn badge(ui: &mut Ui<'_, Msg>, text: &str) {
             }),
         );
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere::{Key, NodeId};
+    use glassmere_testing::Harness;
+
+    /// The strip of cards, the one scroll view that only scrolls sideways.
+    fn strip(harness: &Harness<Layout>) -> (NodeId, glassmere::ScrollState) {
+        harness
+            .context()
+            .snapshots()
+            .into_iter()
+            .filter(|node| node.semantics.role == Role::ScrollView)
+            .find_map(|node| {
+                node.scroll
+                    .filter(|scroll| scroll.maximum == 0.0 && scroll.maximum_x > 0.0)
+                    .map(|scroll| (node.id, scroll))
+            })
+            .expect("the strip scrolls sideways")
+    }
+
+    #[test]
+    fn home_and_end_scroll_the_strip_to_its_ends() {
+        let mut harness = Harness::app(
+            Size::new(900.0, 820.0),
+            Layout {
+                name: String::from("Grace"),
+                volume: 65.0,
+                notify: false,
+                shrink: true,
+            },
+        );
+        let (id, scroll) = strip(&harness);
+        harness.focus(id);
+        harness.press(Key::End);
+        assert_eq!(strip(&harness).1.offset_x, scroll.maximum_x);
+        harness.press(Key::Home);
+        assert_eq!(strip(&harness).1.offset_x, 0.0);
+    }
 }

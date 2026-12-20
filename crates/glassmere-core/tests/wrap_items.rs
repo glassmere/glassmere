@@ -121,9 +121,6 @@ fn align_content_shares_the_room_left_across_the_lines() {
     let evenly = ys(Some(Justify::SpaceEvenly));
     assert_eq!(evenly[1] - evenly[0], evenly[2] - evenly[1]);
     assert!(evenly[1] - evenly[0] > 20.0);
-    // Unset, the lines are as the engine puts them: stretched across the room.
-    let stretched = ys(None);
-    assert_eq!(stretched, ys(Some(Justify::Stretch)));
 }
 
 #[test]

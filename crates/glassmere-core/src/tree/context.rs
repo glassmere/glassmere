@@ -161,8 +161,11 @@ impl Context {
         for node in self.nodes.values_mut() {
             node.paint_cache = None;
         }
+        // A kept row was declared from the theme and the language.
+        self.declaration.row_hashes.clear();
         self.pending |= Dirty::STYLE | Dirty::PAINT | Dirty::ACCESSIBILITY;
         self.redeclare.view_stale = true;
+        self.redeclare.looks += 1;
     }
     /// The style sheet installed with [`Context::set_stylesheet`]: the named
     /// classes that `Style` can refer to, and the base theme and theme tokens
@@ -220,6 +223,7 @@ impl Context {
         for node in self.nodes.values_mut() {
             node.paint_cache = None;
         }
+        self.declaration.row_hashes.clear();
         // A node can mirror what it draws without moving.
         self.damage_scene();
         self.pending |= Dirty::all();

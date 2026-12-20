@@ -79,16 +79,17 @@ impl Style {
         }
     }
 
-    /// Padding 4, radius 8 and a minimum height of 44, in logical pixels, with
+    /// Padding 6, radius 8 and a minimum height of 44, in logical pixels, with
     /// the content centred: the style a check box, a radio button and a switch
-    /// take by default. What they draw, a box, a circle or a track, sits 4 px
-    /// from the edge of their box, which is as far as a focus ring and the
-    /// space between it and the control need, so one lines up with a button
-    /// beside or above it; the 44 px keep the target a finger can hit that
-    /// `Style::button`'s padding gave them. Its colours come from the theme.
+    /// take by default. What they draw, a box, a circle or a track, sits 6 px
+    /// from the edge of their box, which is as far as a focus ring (2 px) and
+    /// the space between it and the control or its label (4 px) need, so one
+    /// lines up with a button beside or above it; the 44 px keep the target a
+    /// finger can hit that `Style::button`'s padding gave them. Its colours
+    /// come from the theme.
     pub fn toggle() -> Self {
         Self {
-            padding: 4.0,
+            padding: 6.0,
             radius: 8.0,
             min_height: Length::Px(44.0),
             align_items: Align::Center,
@@ -169,12 +170,14 @@ impl Style {
         self.margin_auto = edges;
         self
     }
-    /// An automatic margin on the left: in a row, the child goes to the end.
+    /// An automatic margin on the left: in a left-to-right row, the child goes
+    /// to the end.
     pub fn margin_left_auto(mut self) -> Self {
         self.margin_auto.left = true;
         self
     }
-    /// An automatic margin on the right: in a row, what follows goes to the end.
+    /// An automatic margin on the right: in a left-to-right row, what follows
+    /// goes to the end.
     pub fn margin_right_auto(mut self) -> Self {
         self.margin_auto.right = true;
         self
@@ -304,6 +307,13 @@ impl Style {
         "Sets the corner radius, in logical pixels."
     );
     setter!(
+        radius_corners,
+        radius_corners,
+        Corners,
+        boxed,
+        "Sets a corner radius for each corner, in logical pixels, which replaces `radius`: `Corners::top(8.0)` rounds the top two and leaves the bottom two square."
+    );
+    setter!(
         align_items,
         align_items,
         Align,
@@ -320,7 +330,7 @@ impl Style {
         align_content,
         Justify,
         some,
-        "Sets how the lines of a wrapping container share the room left across it.",
+        "Sets how the lines of a wrapping container share the room left across it, and where a control puts its text across a taller box.",
     );
     setter!(
         align_self,
@@ -514,6 +524,13 @@ impl Style {
         Color,
         some,
         "Sets the background colour."
+    );
+    setter!(
+        accent_color,
+        accent_color,
+        Color,
+        some,
+        "Sets the colour of what shows the widget's state: the fill of a checked box, a slider or a bar, the bar of a selected row. Not inherited; see the field."
     );
     setter!(
         foreground,

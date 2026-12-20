@@ -129,6 +129,7 @@ impl Context {
         let Some(editor) = node.editor.as_mut() else {
             return;
         };
+        self.census.editors_due = true;
         let maximum = editor.scroll_limit(view.width);
         editor.scroll_x = (editor.scroll_x + step).clamp(0.0, maximum);
         let edge = Point {

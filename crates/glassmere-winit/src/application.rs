@@ -8,6 +8,7 @@ mod redraw;
 mod requests;
 
 pub(crate) use events::modifiers_of;
+pub(crate) use recovery::{equip, set_up_gpu};
 #[cfg(windows)]
 pub(crate) use requests::frame_shadow;
 
@@ -43,6 +44,9 @@ pub(crate) struct Application {
     /// The system's title bar was turned off because the view placed one of
     /// its own.
     frameless: bool,
+    /// The client size a Wayland window kept when its frame went off, until
+    /// the compositor answers that with another size.
+    frame_kept: Option<winit::dpi::LogicalSize<u32>>,
     pub(crate) state: Option<WindowState>,
     /// Wakes the event loop from any thread. A graphics device that is lost
     /// uses it to ask every window for a frame.
@@ -80,6 +84,9 @@ pub(crate) struct Application {
     /// The development runner asked this process to stop.
     hot_stopping: bool,
     retry_pending: bool,
+    /// When a window whose presentation does not wait for the display
+    /// draws its next animation frame.
+    frame_due: Option<Instant>,
     /// Framework diagnostics already printed.
     diagnostics_seen: usize,
     /// A drag that was handed to the operating system and has not ended.
@@ -151,6 +158,7 @@ impl Application {
             declared_menu: None,
             menu_attempted: false,
             frameless: false,
+            frame_kept: None,
             state: Some(state),
             wake: wake.clone(),
             modifiers: ModifiersState::empty(),
@@ -175,6 +183,7 @@ impl Application {
             runner: hot::watching(),
             hot_stopping: false,
             retry_pending: false,
+            frame_due: None,
             diagnostics_seen: 0,
             os_drag: None,
             drag_escaped: false,
@@ -243,7 +252,10 @@ impl Application {
         });
         let rest = rest.then(|| self.schedule.rest_next());
         let retry = self.retry_pending.then(|| now + Duration::from_millis(100));
-        [wake, files, rest, retry].into_iter().flatten().min()
+        [wake, files, rest, retry, self.frame_due]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// What this window has to look at: the stylesheet and watched files, and

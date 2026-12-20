@@ -3,7 +3,7 @@
 //! use and on two small applications of their own.
 
 use glassmere_bench::{
-    Change, Controls, ControlsMsg, Form, FormMsg, List, ListMsg, Outline, Run, SHOWN, Source,
+    Change, Controls, ControlsMsg, Form, FormMsg, List, ListMsg, Outline, Run, SHOWN, Source, Step,
     Table, WINDOW, controls_part, part, scenarios,
 };
 use glassmere_core::{
@@ -141,9 +141,9 @@ fn the_table_the_tree_and_the_source_open_declaring_and_then_idle() {
     opens_declaring_then_idles(Source::new(1_000));
 }
 
-/// The scenarios that send input assert, in a debug build, that each step of
-/// it reached a widget; `cargo bench` runs a scenario once in a test, so this
-/// takes two cycles of each.
+/// The scenarios that send input assert that each step of it reached a
+/// widget, in every build; `cargo bench` runs a scenario once in a test, so
+/// this takes two cycles of each.
 #[test]
 fn every_input_of_the_interaction_scenarios_reaches_a_widget() {
     for scenario in scenarios().into_iter().filter(|scenario| {
@@ -203,6 +203,290 @@ fn the_controls_interaction_scenario_opens_a_section() {
         built.step();
     }
     assert!(built.describe().contains("expanded: Some(true)"));
+}
+
+/// A scenario of the list, built.
+fn built(name: &str) -> Box<dyn Step> {
+    let scenario = scenarios()
+        .into_iter()
+        .find(|scenario| scenario.name == name)
+        .expect("the scenario");
+    (scenario.build)()
+}
+
+/// A scenario after `steps` steps, and what it left.
+fn after(name: &str, steps: usize) -> String {
+    let mut scenario = built(name);
+    for _ in 0..steps {
+        scenario.step();
+    }
+    scenario.describe()
+}
+
+/// The number a text starts with.
+fn leading_number(text: &str) -> Option<u64> {
+    let digits: String = text.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
+}
+
+/// The identities of the rows a description shows.
+fn items(description: &str) -> Vec<u64> {
+    description
+        .split("item: Some(ItemId(")
+        .skip(1)
+        .filter_map(leading_number)
+        .collect()
+}
+
+/// The identities of the rows a description marks selected.
+fn selected_items(description: &str) -> Vec<u64> {
+    let selected: Vec<&str> = description
+        .lines()
+        .filter(|line| line.contains("selected: Some(true)"))
+        .collect();
+    selected.into_iter().flat_map(items).collect()
+}
+
+/// Where the focus and the pointer are, as a description says.
+fn focus_and_hover(description: &str) -> (String, String) {
+    let line = description
+        .lines()
+        .find(|line| line.starts_with("focused "))
+        .expect("the line of the focus");
+    let words: Vec<&str> = line.split_whitespace().collect();
+    (words[1].to_owned(), words[3].to_owned())
+}
+
+/// The sized forms have the widgets their names give: four to a row.
+#[test]
+fn the_sized_form_scenarios_declare_the_widgets_their_names_give() {
+    for (name, widgets) in [
+        ("form/redeclare-100", 100),
+        ("form/redeclare-1000", 1_000),
+        ("form/relayout-100", 100),
+        ("form/relayout-1000", 1_000),
+        ("form/repaint-1000", 1_000),
+    ] {
+        let mut scenario = built(name);
+        scenario.step();
+        let stats = scenario.stats().expect("a frame");
+        // A row container and its four widgets, the heading, the scroll area
+        // and the keyed form.
+        assert_eq!(stats.elements, widgets / 4 * 5 + 2, "{name}");
+        assert!(stats.declared && stats.created == 0, "{name}");
+    }
+}
+
+/// The wall of any size animates as the one of 400 cells does: a frame
+/// that retargets declares every cell, those between declare nothing.
+#[test]
+fn a_wall_of_more_cells_declares_them_all_on_a_retarget_and_nothing_between() {
+    for (name, cells) in [
+        ("animation/transitions", 400),
+        ("animation/transitions-1000", 1_000),
+    ] {
+        let mut scenario = built(name);
+        for step in 1..=21 {
+            scenario.step();
+            let stats = scenario.stats().expect("a frame");
+            assert_eq!(stats.declared, step == 20, "{name} step {step}");
+            if step == 20 {
+                // The row and a label for each cell.
+                assert_eq!(stats.elements, cells + 1, "{name}");
+            }
+        }
+    }
+}
+
+/// `ArrowDown` in the table and the tree moves the selection down a row each
+/// step and the rows follow it, past what the window shows.
+#[test]
+fn the_selection_scenarios_select_the_next_row_each_step() {
+    for name in ["table/select", "tree/select"] {
+        let mut scenario = built(name);
+        for step in 0..60 {
+            scenario.step();
+            let selected = selected_items(&scenario.describe());
+            assert_eq!(selected, [step], "{name}");
+        }
+    }
+}
+
+/// A jump goes to a row nowhere near the one before.
+#[test]
+fn the_table_jumps_to_rows_of_its_own_each_step() {
+    let mut scenario = built("table/jump");
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        scenario.step();
+        let shown = items(&scenario.describe());
+        assert!(!shown.is_empty() && !shown.contains(&0));
+        assert!(seen.iter().all(|before| !shown.contains(before)));
+        seen.extend(shown);
+    }
+}
+
+/// Each step sets the text of a cell that is on screen, and no two steps the same one.
+#[test]
+fn the_cell_scenario_changes_a_visible_cell_each_step() {
+    let mut scenario = built("table/cell");
+    // Twenty rows of six columns.
+    for _ in 0..120 {
+        scenario.step();
+    }
+    let scene = scenario.describe();
+    for step in 1..=120 {
+        assert!(scene.contains(&format!("text: \"edit {step}\"")), "{step}");
+    }
+}
+
+/// The first branch closes and opens again, each in one step.
+#[test]
+fn the_tree_scenario_collapses_the_first_branch_and_expands_it_again() {
+    for (steps, total) in [(0, 100_000), (1, 99_901), (2, 100_000), (3, 99_901)] {
+        let tree = after("tree/toggle", steps);
+        assert!(
+            tree.contains(&format!("total: {total},")),
+            "{steps}: {total}"
+        );
+    }
+}
+
+/// The caret goes down a line a step, and the selection of the next scenario
+/// grows by one with it.
+#[test]
+fn the_editor_scenarios_move_the_caret_and_grow_the_selection_a_line_a_step() {
+    let line = |step: usize| {
+        format!(
+            "value: Some(\"let value = compute(index, offset) + adjust(previous, 3.14159); // a line {step}\")"
+        )
+    };
+    for step in [1, 5, 40] {
+        assert!(
+            after("editor/cursor", step).contains(&line(step)),
+            "cursor {step}"
+        );
+        assert!(
+            after("editor/select", step).contains(&line(step)),
+            "select {step}"
+        );
+    }
+    // The selection's lines are quads of the selection colour, of the lines in view.
+    let selection = "color: Color(35, 107, 150, 255)";
+    assert_eq!(after("editor/select", 5).matches(selection).count(), 5);
+    assert_eq!(after("editor/cursor", 5).matches(selection).count(), 0);
+    // A caret far down the document has the view with it.
+    assert!(after("editor/cursor", 40).contains("text: \"41\""));
+}
+
+/// The wheel takes the view down the document sixteen notches and back to
+/// the top.
+#[test]
+fn the_editor_wheel_scenario_scrolls_down_and_back() {
+    let mut scenario = built("editor/scroll");
+    for _ in 0..16 {
+        scenario.step();
+    }
+    let down = scenario.describe();
+    assert!(down.contains("text: \"100\"") && !down.contains("text: \"2\""));
+    for _ in 0..16 {
+        scenario.step();
+    }
+    let up = scenario.describe();
+    assert!(up.contains("text: \"1\"") && !up.contains("text: \"100\""));
+}
+
+/// The document of `editor/type-10mb` is the size its description gives; the
+/// text is ASCII, so that a char is a byte.
+#[test]
+fn the_large_editor_scenario_has_the_document_its_description_gives() {
+    assert_eq!(Source::new(125_000).document().len_chars(), 10_013_890);
+}
+
+/// Input with no frame: the pointer is over another widget after each step,
+/// and a Tab moves the focus.
+#[test]
+fn the_input_scenarios_change_the_hover_and_the_focus_with_no_frame() {
+    let mut pointer = built("input/pointer-move");
+    let mut key = built("input/key");
+    let mut before = (
+        focus_and_hover(&pointer.describe()),
+        focus_and_hover(&key.describe()),
+    );
+    assert_eq!((before.0.0.as_str(), before.1.1.as_str()), ("None", "None"));
+    for _ in 0..8 {
+        pointer.step();
+        key.step();
+        let now = (
+            focus_and_hover(&pointer.describe()),
+            focus_and_hover(&key.describe()),
+        );
+        assert_ne!(now.0.1, "None");
+        assert_ne!(now.0.1, before.0.1);
+        assert_ne!(now.1.0, "None");
+        assert_ne!(now.1.0, before.1.0);
+        before = now;
+    }
+}
+
+/// A click on a tab shows its page, which no tab shares: the page of 25 rows
+/// of five elements is made and the one before dropped.
+#[test]
+fn the_tabs_scenario_selects_the_next_tab_and_swaps_the_page() {
+    let mut scenario = built("tabs/switch");
+    for step in 1..=12 {
+        scenario.step();
+        let shown = scenario.describe();
+        let tab = shown
+            .lines()
+            .find(|line| line.contains(&format!("label: \"Tab {}\"", step % 10)))
+            .expect("the tab");
+        assert!(tab.contains("selected: Some(true)"), "step {step}");
+        let stats = scenario.stats().expect("a frame");
+        assert_eq!((stats.created, stats.removed), (125, 125), "step {step}");
+    }
+}
+
+/// The divider moves eight pixels a step, right forty steps and then left, and
+/// the first pane is as wide as the pointer has taken it.
+#[test]
+fn the_split_scenario_drags_the_divider_eight_pixels_a_step() {
+    for (steps, width) in [
+        (1, 608.0),
+        (3, 624.0),
+        (40, 920.0),
+        (41, 928.0),
+        (42, 920.0),
+        (80, 616.0),
+        (81, 608.0),
+    ] {
+        let split = after("split/resize", steps);
+        let pane = format!("Rect {{ x: 0.0, y: 0.0, width: {width:?}, height: 800.0 }}");
+        assert!(split.contains(&pane), "{steps} steps: {pane}");
+    }
+}
+
+/// The wheel moves the rows of the first pane 120 pixels a step, down eight
+/// steps and then back, and nothing of the pane beside it.
+#[test]
+fn the_pane_scroll_scenario_moves_one_pane_and_leaves_the_other() {
+    for (steps, y) in [
+        (1, -120.0),
+        (8, -960.0),
+        (9, -840.0),
+        (16, 0.0),
+        (17, -120.0),
+    ] {
+        let panes = after("split/scroll", steps);
+        let rows: Vec<&str> = panes
+            .lines()
+            .filter(|line| line.contains("label: \"Row 0\""))
+            .collect();
+        let side = format!("Rect {{ x: 0.0, y: {y:?}, width: 220.0, height: 22.4 }}");
+        assert!(rows[0].contains(&side), "{steps} steps: {side}");
+        let main = "Rect { x: 606.0, y: 0.0, width: 220.0, height: 22.4 }";
+        assert!(rows[1].contains(main), "{steps} steps");
+    }
 }
 
 struct Wall {

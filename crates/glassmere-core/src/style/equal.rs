@@ -49,13 +49,13 @@ impl Style {
             && unset_or_eq!(Option::is_none, self, other;
                 foreground, font_size, font_family, font_weight, line_height, letter_spacing)
             && unset_or_eq!(Option::is_none, self, other;
-                border_color, background, focus_ring)
+                border_color, background, accent_color, focus_ring)
             && unset_or_eq!(Option::is_none, self, other;
                 aspect_ratio, row_gap, column_gap, padding_sides, border_sides, offset,
                 offset_end, area, area_name)
             && unset_or_eq!(Option::is_none, self, other;
                 gradient, shadow, background_image, states, transition, layout_transition,
-                enter, exit, animation)
+                enter, exit, animation, radius_corners)
             && unset_or_eq!(Vec::is_empty, self, other;
                 columns, rows, auto_columns, auto_rows, areas)
     }
@@ -133,7 +133,7 @@ mod tests {
     use super::*;
     use crate::BackgroundImage;
     use crate::testing_rng::next_random;
-    use glassmere_scene::Image;
+    use glassmere_scene::{Corners, Image};
 
     /// Sets a field to a value other than its default.
     type Setter<'a> = Box<dyn Fn(&mut Style) + 'a>;
@@ -178,6 +178,7 @@ mod tests {
             basis = Length::Px(1.0),
             shrink = 1.0,
             radius = 1.0,
+            radius_corners = Some(Box::new(Corners::top(1.0))),
             align_items = Align::Center,
             justify_content = Justify::Center,
             align_content = Some(Justify::Start),
@@ -192,6 +193,7 @@ mod tests {
             area = Some(GridArea::cell(1, 1)),
             area_name = Some(String::from("a")),
             background = Some(Color::WHITE),
+            accent_color = Some(Color::WHITE),
             gradient = Some(Box::new(Gradient::down(Color::WHITE, Color::WHITE))),
             shadow = Some(Box::new(Shadow::new(Color::WHITE, 1.0))),
             background_image = Some(Box::new(BackgroundImage::new(image))),
@@ -207,7 +209,7 @@ mod tests {
             unclipped = true,
             wrap = TextWrap::Word,
             text_decoration = TextDecoration::Underline,
-            text_overflow = TextOverflow::Ellipsis,
+            text_overflow = TextOverflow::Clip,
             states = Some(Box::default()),
             opacity = 0.5,
             transform = Transform::scale(2.0),
@@ -243,6 +245,66 @@ mod tests {
             assert!(!changed.same_as(&base), "{field}: unset, then set");
             assert!(!base.same_as(&changed), "{field}: set, then unset");
             assert!(changed.same_as(&changed.clone()), "{field}: set on both");
+        }
+    }
+
+    #[test]
+    fn a_different_value_in_a_field_that_is_set_on_both_is_seen() {
+        let base = Style::default();
+        let pairs: [(&str, Setter<'_>, Setter<'_>); 9] = [
+            (
+                "direction",
+                Box::new(|s| s.direction = Some(Direction::Ltr)),
+                Box::new(|s| s.direction = Some(Direction::Rtl)),
+            ),
+            (
+                "base_direction",
+                Box::new(|s| s.base_direction = Some(Direction::Ltr)),
+                Box::new(|s| s.base_direction = Some(Direction::Rtl)),
+            ),
+            (
+                "text_align",
+                Box::new(|s| s.text_align = Some(TextAlign::Start)),
+                Box::new(|s| s.text_align = Some(TextAlign::Center)),
+            ),
+            (
+                "align_self",
+                Box::new(|s| s.align_self = Some(Align::Start)),
+                Box::new(|s| s.align_self = Some(Align::Center)),
+            ),
+            (
+                "justify_self",
+                Box::new(|s| s.justify_self = Some(Align::Start)),
+                Box::new(|s| s.justify_self = Some(Align::Center)),
+            ),
+            (
+                "align_content",
+                Box::new(|s| s.align_content = Some(Justify::Start)),
+                Box::new(|s| s.align_content = Some(Justify::Center)),
+            ),
+            (
+                "cursor",
+                Box::new(|s| s.cursor = Some(Cursor::Default)),
+                Box::new(|s| s.cursor = Some(Cursor::Pointer)),
+            ),
+            (
+                "italic",
+                Box::new(|s| s.italic = Some(false)),
+                Box::new(|s| s.italic = Some(true)),
+            ),
+            (
+                "foreground",
+                Box::new(|s| s.foreground = Some(Color::WHITE)),
+                Box::new(|s| s.foreground = Some(Color(0, 0, 0, 255))),
+            ),
+        ];
+        for (field, first, second) in &pairs {
+            let (mut a, mut b) = (base.clone(), base.clone());
+            first(&mut a);
+            second(&mut b);
+            assert!(a != b, "{field} is left as it was");
+            assert!(!a.same_as(&b), "{field}: one value, then another");
+            assert!(!b.same_as(&a), "{field}: the other way");
         }
     }
 

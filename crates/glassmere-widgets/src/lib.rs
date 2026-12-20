@@ -48,6 +48,7 @@ mod calendar;
 mod checkbox;
 mod collapsible;
 mod color;
+mod key_cap;
 mod progress;
 mod radio;
 mod slider;
@@ -55,10 +56,11 @@ mod spinner;
 mod switch;
 mod time;
 
-pub use calendar::{Calendar, DatePicker};
+pub use calendar::{Calendar, DatePicker, RangeCalendar};
 pub use checkbox::Checkbox;
 pub use collapsible::Collapsible;
 pub use color::{ColorPicker, DEFAULT_SWATCHES};
+pub use key_cap::KeyCap;
 pub use progress::Progress;
 pub use radio::Radio;
 pub use slider::{RangeSlider, Slider};
@@ -68,7 +70,7 @@ pub use time::TimeInput;
 
 use alloc::string::String;
 use core::ops::RangeInclusive;
-use glassmere_core::{Date, Response, Time, Ui};
+use glassmere_core::{Date, DateRange, Response, Time, Ui};
 use glassmere_scene::Color;
 
 /// The built-in widgets, as methods on [`Ui`]. Bring it into scope with
@@ -107,6 +109,110 @@ pub trait UiWidgets<'a, M> {
         selected: Option<Date>,
         on_pick: impl Fn(Date) -> M + 'static,
     ) -> Response<'a>;
+
+    /// [`calendar`](Self::calendar) with the month on show kept by the
+    /// application instead of the calendar: it shows `month` (any day in it),
+    /// and the buttons and the keys that turn the page send
+    /// `on_month(first day of the month)` instead of turning it. A month that
+    /// the application does not follow stays as it is, so it can keep two
+    /// calendars on the same month, or pin one.
+    ///
+    /// The cursor of the keys stays where it was until the application
+    /// follows; a month that does not hold it puts it on the same day of the
+    /// month shown. `calendar` itself is unchanged, and keeps its own month.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::Date;
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// let month = Date::new(2026, 9, 1).unwrap();
+    /// ui.calendar_month("Departure", None, month, |_day| (), |_month| ());
+    /// # });
+    /// ```
+    #[track_caller]
+    fn calendar_month(
+        &mut self,
+        calendar: impl Into<Calendar>,
+        selected: Option<Date>,
+        month: Date,
+        on_pick: impl Fn(Date) -> M + 'static,
+        on_month: impl Fn(Date) -> M + 'static,
+    ) -> Response<'a>
+    where
+        Self: core::borrow::BorrowMut<Ui<'a, M>>,
+        M: 'static,
+    {
+        calendar::calendar_in(
+            core::borrow::BorrowMut::<Ui<'a, M>>::borrow_mut(self),
+            calendar,
+            selected,
+            month,
+            on_pick,
+            on_month,
+        )
+    }
+
+    /// Months to pick a range of days from, side by side: the first pick
+    /// sets one end, the second finishes the range and sends
+    /// `on_pick(range)` with the days in order, whichever was picked first.
+    /// `range` is marked, both ends as a selected day of
+    /// [`calendar`](Self::calendar) is and the days between by a band that
+    /// goes through all the months, those not on show included.
+    /// [`RangeCalendar::new`] carries the label, a style, the days that can
+    /// be picked and how many months are on show.
+    ///
+    /// The first pick is kept by the calendar, as it keeps its month. The
+    /// days up to the one the pointer is over, or the keys' cursor, preview
+    /// the range. Escape drops the first pick, and while there is none it is
+    /// left to what is around the calendar, so a dialog still closes. The
+    /// same day picked twice is a range of one day. The buttons beside the
+    /// first and the last month turn all the months by one.
+    ///
+    /// The keys are those of [`calendar`](Self::calendar); an arrow that
+    /// leaves a month goes on into the next one on show, or turns the page at
+    /// the last. A range may go over any day between two that can be picked,
+    /// as only [`RangeCalendar::min`] and [`RangeCalendar::max`] disable a
+    /// day.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::{Date, DateRange};
+    /// use glassmere_widgets::{RangeCalendar, UiWidgets};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(640.0, 360.0), &mut MonospaceMeasurer, |ui| {
+    /// let start = Date::new(2026, 1, 20).unwrap();
+    /// let end = Date::new(2026, 2, 10).unwrap();
+    /// ui.range_calendar(
+    ///     RangeCalendar::new("Period").months(2),
+    ///     Some(DateRange::new(start, end)),
+    ///     |_range| (),
+    /// );
+    /// # });
+    /// ```
+    #[track_caller]
+    fn range_calendar(
+        &mut self,
+        calendar: impl Into<RangeCalendar>,
+        range: Option<DateRange>,
+        on_pick: impl Fn(DateRange) -> M + 'static,
+    ) -> Response<'a>
+    where
+        Self: core::borrow::BorrowMut<Ui<'a, M>>,
+        M: 'static,
+    {
+        calendar::range_calendar(
+            core::borrow::BorrowMut::<Ui<'a, M>>::borrow_mut(self),
+            calendar,
+            range,
+            on_pick,
+        )
+    }
 
     /// A checkbox showing `checked`; a click sends `on_toggle(!checked)`.
     ///
@@ -210,10 +316,12 @@ pub trait UiWidgets<'a, M> {
     /// A colour chooser showing `color`: a row of swatches, sliders for hue,
     /// saturation and brightness (and opacity, with
     /// [`ColorPicker::alpha`]), and a hex field beside a preview. Every
-    /// change sends `on_change` with the new colour; the hex field sends
-    /// only text that reads as a colour, and keeps what is typed as typed
-    /// while it has focus. Each part is a control of its own, reached with Tab and named
-    /// for assistive technology.
+    /// change sends `on_change` with the new colour; the hex field keeps
+    /// what is typed as typed while it has focus, and reads it on Enter or
+    /// when the field is left: text that reads as a colour is sent and
+    /// written in full, text that does not sends nothing and reverts to the
+    /// colour shown before. Each part is a control of its own, reached with
+    /// Tab and named for assistive technology.
     ///
     /// The hue and saturation a grey or black colour has no trace of are
     /// kept by the picker, so dragging brightness to 0 and back returns to
@@ -241,17 +349,18 @@ pub trait UiWidgets<'a, M> {
     /// A field for a date that is typed or picked: a text field showing
     /// `value` in the locale's short form, beside a button that opens the
     /// calendar of [`date_picker`](Self::date_picker) with the same
-    /// `DatePicker` settings. Typing sends `on_change(Some(date))` as soon
-    /// as the text reads as a date that can be picked: three numbers in the
-    /// order the locale writes its short dates (`9/21/2026` in en-US,
-    /// `21. 9. 2026` in cs-CZ), or year, month and day when the first has
-    /// four digits (`2026-09-21`). A year has four digits, or two where the
-    /// locale writes two, which is then the one nearest
-    /// [`DatePicker::today`]. Clearing the field sends
-    /// `on_change(None)`, and a pick from the calendar sends the day picked.
-    /// What was typed stays while the field has focus, unless the
-    /// application answers with another date; leaving the field shows the
-    /// date again.
+    /// `DatePicker` settings. What is typed waits for Enter or for leaving
+    /// the field, which send `on_change(Some(date))` when the text reads as a
+    /// date that can be picked: three numbers in the order the locale writes
+    /// its short dates (`9/21/2026` in en-US, `21. 9. 2026` in cs-CZ), or
+    /// year, month and day when the first has four digits (`2026-09-21`). A
+    /// year has four digits, or two where the locale writes two, which is
+    /// then the one nearest [`DatePicker::today`]. Clearing the field sends
+    /// `on_change(None)` the same way, and a pick from the calendar sends the
+    /// day picked at once. Text that reads as no date sends nothing: the
+    /// field keeps it while it has focus, outlined and reported as invalid
+    /// with an error description, and shows the date it had when focus
+    /// leaves; a date that is sent is written as the locale does.
     ///
     /// # Examples
     ///
@@ -460,6 +569,34 @@ pub trait UiWidgets<'a, M> {
     #[track_caller]
     fn spinner(&mut self, spinner: impl Into<Spinner>);
 
+    /// A keyboard shortcut written in a small bordered box, to put beside
+    /// the label in a button made with [`Ui::button_with`]: `ui.key_cap("F2")`,
+    /// or `ui.key_cap(&shortcut)`. It is drawn in the ink of the button, so it
+    /// reads like the label in every state of it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::Button;
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.button_with(Button::new("Search"), |ui| {
+    ///     ui.label("Search");
+    ///     ui.key_cap("Ctrl K");
+    /// });
+    /// # });
+    /// ```
+    #[track_caller]
+    fn key_cap(&mut self, cap: impl Into<KeyCap>)
+    where
+        Self: core::borrow::BorrowMut<Ui<'a, M>>,
+        M: 'static,
+    {
+        key_cap::key_cap(core::borrow::BorrowMut::<Ui<'a, M>>::borrow_mut(self), cap);
+    }
+
     /// An on/off switch showing `on`: a click, Space or Enter sends
     /// `on_toggle(!on)`. The label is written beside it and names it.
     ///
@@ -484,12 +621,14 @@ pub trait UiWidgets<'a, M> {
     /// A field for a time of day showing `value`, written as the context's
     /// locale writes times. While it has focus it lists the times of the day
     /// a [`TimeInput::step`] apart, those that start with what is typed once
-    /// something is; a click or Enter on one takes it. Typing sends
-    /// `on_change(Some(time))` as soon as the text reads as a time
-    /// (`14:05`, `1405`, `2pm`, `2:05 pm`), and clearing the field sends
-    /// `on_change(None)`. What was typed stays while the field has focus;
-    /// leaving the field shows the time again, so text that never read as a
-    /// time reverts.
+    /// something is; a click or Enter on one takes it. What is typed waits
+    /// for Enter or for leaving the field, which send
+    /// `on_change(Some(time))` when the text reads as a time (`14:05`,
+    /// `1405`, `2pm`, `2:05 pm`) and `on_change(None)` when it is empty; the
+    /// field then writes the time as the locale does. Text that reads as no
+    /// time sends nothing: the field keeps it while it has focus, outlined and
+    /// reported as invalid with an error description, and shows the time it
+    /// had when focus leaves.
     ///
     /// # Examples
     ///

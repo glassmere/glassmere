@@ -45,7 +45,10 @@ glassmere-find-whole-word = Ganzes Wort
 glassmere-find-regex = Regulärer Ausdruck
 glassmere-find-none = Keine Ergebnisse
 glassmere-find-position = { $index } von { $total }
-glassmere-find-total = { $total } Ergebnisse
+glassmere-find-total = { $total ->
+    [one] { $total } Ergebnis
+   *[other] { $total } Ergebnisse
+}
 glassmere-replace-with = Ersetzen durch
 glassmere-replace = Ersetzen
 glassmere-replace-all = Alle ersetzen
@@ -88,9 +91,18 @@ glassmere-color-brightness = Helligkeit
 glassmere-color-opacity = Deckkraft
 glassmere-color-hex = Hex-Code
 glassmere-date-calendar = Kalender
+glassmere-date-invalid = Geben Sie ein gültiges Datum ein.
+glassmere-date-out-of-range = Geben Sie ein Datum im zulässigen Bereich ein.
+glassmere-time-invalid = Geben Sie eine gültige Uhrzeit ein.
 glassmere-calendar-title = { $month } { $year }
 glassmere-calendar-previous = Vorheriger Monat
 glassmere-calendar-next = Nächster Monat
+glassmere-calendar-range-start = { $date }, Beginn des Zeitraums
+glassmere-calendar-range-end = { $date }, Ende des Zeitraums
+glassmere-calendar-range-day = { $date }, Beginn und Ende des Zeitraums
+glassmere-calendar-range-between = { $date }, im Zeitraum
+glassmere-calendar-range-pending = Zeitraum ab { $date }, letzten Tag wählen
+glassmere-calendar-range-value = { $start } bis { $end }
 glassmere-month-1 = Januar
 glassmere-month-2 = Februar
 glassmere-month-3 = März

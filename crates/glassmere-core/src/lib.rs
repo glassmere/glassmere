@@ -60,12 +60,12 @@ mod window;
 pub use animation::{Animation, Easing, Effect, Keyframe, Repeat, Transform, Transition};
 pub use clipboard::Clip;
 pub use collection::{
-    CellEditor, CellValue, FILTER_DELAY, GridColumn, GridColumns, GridModel, GridMsg, GridState,
-    ItemId, ItemOrder, ListModel, ListState, ModelError, RowHeights, SortDirection, TreeItem,
-    TreeModel, VirtualListOptions, text_matches,
+    CellEditor, CellStyle, CellValue, FILTER_DELAY, GridColumn, GridColumns, GridModel, GridMsg,
+    GridState, ItemId, ItemOrder, ListModel, ListState, ModelError, RowHeights, SortDirection,
+    TreeItem, TreeModel, VirtualListOptions, text_matches,
 };
 pub use command::{Command, Shortcut, ShortcutKey};
-pub use glassmere_scene::GradientStop;
+pub use glassmere_scene::{Corners, GradientStop};
 mod events;
 pub use app::{App, AppDriver, Component, Effects, Pacing};
 pub use contrast::{ContrastIssue, MIN_NON_TEXT_CONTRAST, MIN_TEXT_CONTRAST};
@@ -84,7 +84,7 @@ pub use focus::{DialogOptions, FocusScope};
 pub use glassmere_scene::{FontFamily, TextAlign, TextSpan, TextStyle, TextWrap};
 pub use glassmere_scene::{MonospaceMeasurer, TextMeasurer};
 pub use image::{BackgroundImage, Icon, ImageFit, ImageOptions, ImageSource, ImageTint};
-pub use locale_format::{Date, DateStyle, LocaleFormat, Time, Weekday};
+pub use locale_format::{Date, DateRange, DateStyle, LocaleFormat, Time, Weekday};
 #[cfg(feature = "std")]
 pub use mailbox::{Mailbox, MessageSender, message_channel};
 pub use messages::{BUILTIN_MESSAGES, MessageArg, Messages};
@@ -129,8 +129,8 @@ pub use tree::{
 };
 pub use ui::{
     AppBar, AreaBuilder, Autocomplete, Button, ComboBox, CommandPalette, DockOptions, DockPanel,
-    DragSourceBuilder, DropTargetBuilder, FormField, GestureBuilder, Label, Link, PropertyGrid,
-    Response, SplitOptions, Tab, TabStyle, TextInput, Ui, WindowButtons, suggest,
+    DragSourceBuilder, DropTargetBuilder, FormField, GestureBuilder, Label, Link, MenuButton,
+    PropertyGrid, Response, SplitOptions, Tab, TabStyle, TextInput, Ui, WindowButtons, suggest,
 };
 pub use widget::{CustomWidget, GpuView, WidgetBuilder, WidgetInput};
 #[cfg(feature = "std")]

@@ -203,6 +203,9 @@ fn shipped_catalogs_translate_every_built_in_key_and_nothing_else() {
             ("name", "[name]".into()),
             ("month", "[month]".into()),
             ("year", "[year]".into()),
+            ("date", "[date]".into()),
+            ("start", "[start]".into()),
+            ("end", "[end]".into()),
             ("index", "[index]".into()),
             ("total", "[total]".into()),
             ("shortcut", "[shortcut]".into()),
@@ -232,6 +235,30 @@ fn shipped_catalogs_translate_every_built_in_key_and_nothing_else() {
             assert!(
                 BUILTIN_MESSAGES.iter().any(|(known, _)| *known == key),
                 "{language} translates unknown key {key}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_find_bars_count_agrees_its_noun_with_the_number_in_every_language() {
+    let total = |count: usize| [("total", count.into())];
+    let english = Context::new();
+    for (count, expected) in [(0, "0 results"), (1, "1 result"), (2, "2 results")] {
+        assert_eq!(english.tr("glassmere-find-total", &total(count)), expected);
+    }
+    for (language, expected) in [
+        ("de", ["0 Ergebnisse", "1 Ergebnis", "2 Ergebnisse"]),
+        ("cs", ["Výsledků: 0", "Výsledků: 1", "Výsledků: 2"]),
+    ] {
+        let messages = FluentMessages::new(language, language).unwrap();
+        for (count, expected) in expected.into_iter().enumerate() {
+            assert_eq!(
+                messages
+                    .text("glassmere-find-total", &total(count))
+                    .unwrap(),
+                expected,
+                "{language} {count}"
             );
         }
     }

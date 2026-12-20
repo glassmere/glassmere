@@ -8,7 +8,7 @@ use glassmere_core::{
 };
 use glassmere_scene::{Point, Primitive, Size};
 use std::time::Duration;
-use support::{Driven, act, click, heard_down, heard_moved, heard_up, on};
+use support::{Driven, act, click, heard_down, heard_moved, heard_up, key, on};
 
 const ROOT: Size = Size::new(300.0, 300.0);
 
@@ -458,8 +458,9 @@ fn pressable(_: &Pressed, ui: &mut Ui<'_, Action<Pressed>>) {
     });
 }
 
-/// Assistive technology's Activate on a widget with `on_event` is an event,
-/// and so is a pointer click on it, after its pointer events.
+/// Enter and Space on a focused widget with `on_event`, and assistive
+/// technology's Activate, send it an Activate event. A pointer click on it
+/// does not: it reaches the widget as its pointer events.
 #[test]
 fn keys_and_assistive_technology_send_activate_and_a_pointer_click_does_not() {
     let mut driven = Driven::new(ROOT, Pressed::default(), pressable);
@@ -472,6 +473,22 @@ fn keys_and_assistive_technology_send_activate_and_a_pointer_click_does_not() {
     driven.frame();
     assert_eq!(driven.state().heard, [UiEvent::Activate]);
     driven.state_mut().heard.clear();
+    driven.context.event(Event::KeyDown {
+        key: Key::Tab,
+        modifiers: Modifiers::default(),
+        repeat: false,
+    });
+    assert_eq!(driven.context.focused(), Some(widget));
+    for pressed in [Key::Enter, Key::Space] {
+        key(&mut driven.context, pressed);
+        driven.frame();
+        let activations = |driven: &Driven<Pressed>| {
+            let heard = &driven.state().heard;
+            heard.iter().filter(|e| **e == UiEvent::Activate).count()
+        };
+        assert_eq!(activations(&driven), 1, "{pressed:?}");
+        driven.state_mut().heard.clear();
+    }
     let point = centre(&driven.context, &["widget"]);
     click(&mut driven.context, point);
     driven.frame();

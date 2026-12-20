@@ -7,7 +7,7 @@ use super::*;
 use crate::{
     Align, Length, MenuItem,
     app::Handler,
-    editor::{single_line, single_line_owned},
+    editor::{single_line, single_line_into},
 };
 use alloc::boxed::Box;
 use alloc::format;
@@ -26,7 +26,12 @@ pub struct FieldExtra {
     pub children: Vec<Element>,
     /// See `Control::TextInput::draft`.
     pub draft: bool,
+    /// See `Control::TextInput::commit`.
+    pub commit: bool,
     pub password: bool,
+    /// What is wrong with the text: the field is outlined, reported as
+    /// invalid and described by it, as a form field with an error is.
+    pub error: Option<String>,
 }
 
 /// Splits the style of a password field that has a reveal button beside it,
@@ -217,12 +222,14 @@ impl<'a, M: 'static> Ui<'a, M> {
         result
     }
 
-    /// The look of a default text field.
+    /// The look of a default text field: 280 px wide, or as wide as its
+    /// parent when that is narrower.
     #[track_caller]
     #[doc(hidden)]
     pub fn field_style() -> Style {
         Style {
             width: Length::Px(280.0),
+            max_width: Length::Percent(1.0),
             height: Length::Px(44.0),
             padding: 10.0,
             ..Style::button()
@@ -242,6 +249,10 @@ impl<'a, M: 'static> Ui<'a, M> {
         extra: FieldExtra,
     ) -> Response<'a> {
         style.wrap = glassmere_scene::TextWrap::None;
+        let (mut shown, mut hint) = self.context.take_texts();
+        single_line_into(value, &mut shown);
+        hint.clear();
+        hint.push_str(placeholder);
         self.push(Element {
             handler: None,
             seq: 0,
@@ -253,14 +264,20 @@ impl<'a, M: 'static> Ui<'a, M> {
             children: extra.children,
             custom: None,
             tooltip: None,
-            field: None,
+            field: extra.error.map(|error| {
+                Box::new(FieldNote {
+                    error: Some(error),
+                    ..FieldNote::default()
+                })
+            }),
             control: Control::TextInput {
                 label,
-                value: single_line_owned(value),
-                placeholder: placeholder.into(),
+                value: shown,
+                placeholder: hint,
                 number: extra.number,
                 suggestions: extra.suggestions,
                 draft: extra.draft,
+                commit: extra.commit,
                 password: extra.password,
             },
         })
@@ -334,13 +351,26 @@ impl<'a, M: 'static> Ui<'a, M> {
         items: &[MenuItem],
         on_pick: impl Fn(usize) -> M + 'static,
     ) -> Response<'a> {
+        self.menu_with(MenuButton::new(label), items, on_pick)
+    }
+
+    /// [`menu`](Self::menu) with a [`MenuButton`] that sets the button's
+    /// style and the popup's width.
+    #[track_caller]
+    pub fn menu_with(
+        &mut self,
+        button: impl Into<MenuButton>,
+        items: &[MenuItem],
+        on_pick: impl Fn(usize) -> M + 'static,
+    ) -> Response<'a> {
+        let button = button.into();
         let key = self.next_key();
         let response = self.menu_shown(
             key,
-            format!("{}  ▾", label.into()),
+            format!("{}  ▾", button.label),
             items,
-            Self::menu_style(),
-            Length::Percent(1.0),
+            button.style.unwrap_or_else(Self::menu_style),
+            button.popup_width.unwrap_or(Length::Percent(1.0)),
         );
         self.set_handler(Handler::Map(Box::new(move |update| match update {
             ControlUpdate::Choice(index) => Some(on_pick(index)),
@@ -358,13 +388,28 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// outside it.
     #[track_caller]
     pub fn command_menu(&mut self, label: impl Into<String>, menu: &crate::Menu) -> Response<'a> {
+        self.command_menu_with(MenuButton::new(label), menu)
+    }
+
+    /// [`command_menu`](Self::command_menu) with a [`MenuButton`] that sets
+    /// the button's style and the width of the popup and its submenus:
+    /// `ui.command_menu_with(MenuButton::new("Menu").style(Style::button())
+    /// .popup_width(Length::Px(220.0)), &menu)` is a button as wide as its
+    /// label.
+    #[track_caller]
+    pub fn command_menu_with(
+        &mut self,
+        button: impl Into<MenuButton>,
+        menu: &crate::Menu,
+    ) -> Response<'a> {
+        let button = button.into();
         let key = self.next_key();
         let (response, chosen) = self.menu_tree(
             key,
-            format!("{}  ▾", label.into()),
+            format!("{}  ▾", button.label),
             &menu.entries,
-            Self::menu_style(),
-            Length::Percent(1.0),
+            button.style.unwrap_or_else(Self::menu_style),
+            button.popup_width.unwrap_or(Length::Percent(1.0)),
         );
         if let Some(id) = chosen {
             self.host.commands.push(id);
@@ -541,7 +586,8 @@ pub(super) fn item_style(highlighted: bool, selection: Color) -> Style {
 impl<'a, M: 'static> Ui<'a, M> {
     /// One command declaration per window, whose click sends `message`. Its
     /// shortcut and a menu pick of the command reach the same message, since
-    /// they activate this button.
+    /// they activate this button. It is `Button::new("").command(command)
+    /// .on_click(message)`: declare that to style the button.
     ///
     /// # Panics
     ///
@@ -551,24 +597,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// leaves both in the view.
     #[track_caller]
     pub fn command_button(&mut self, command: &crate::Command, message: M) -> Response<'a> {
-        let command = self.command(command);
-        let response = self.button(
-            Button::new(&command.label)
-                .enabled(command.enabled)
-                .style(Style::button()),
-        );
-        self.set_control(Control::Command {
-            id: command.id,
-            shortcut: command.shortcut,
-            while_editing: command.while_editing,
-            scoped: command.scoped,
-            label: command.label,
-            icon: None,
-            checked: None,
-            lead: 0.0,
-        });
-        self.set_handler(Handler::Message(message));
-        response
+        self.button(Button::new("").command(command).on_click(message))
     }
 
     /// The command as the user's bindings leave it. `command_button` applies

@@ -143,6 +143,16 @@ fn offset(context: &Context) -> f32 {
 }
 
 #[test]
+fn contacts_are_listed_in_the_order_of_their_ids() {
+    let mut context = Context::new();
+    for id in (1..=16).rev() {
+        touch(&mut context, id, TouchPhase::Started, at(1.0, 1.0));
+    }
+    let ids: Vec<u64> = context.touches().map(|contact| contact.0).collect();
+    assert_eq!(ids, (1..=16).collect::<Vec<_>>());
+}
+
+#[test]
 fn a_tap_activates_and_leaves_no_hover_behind() {
     let mut driven = Driven::new(ROOT, Page::default(), page);
     let button = center(&driven.context, &["top", "tap"]);
@@ -690,6 +700,62 @@ fn a_fling_over_a_virtual_list_keeps_the_rows_in_view_declared() {
         }
     }
     assert!(offset(&driven) > 600.0, "it flung: {}", offset(&driven));
+}
+
+/// A fling moves the rows under a mouse that rests over the list: the row it
+/// is over is the one that shows it, as when every row is painted again.
+#[test]
+fn a_fling_under_a_resting_mouse_moves_the_hover_to_the_row_there() {
+    let view = |_: &(), ui: &mut Ui<'_, Action<()>>| {
+        ui.keyed("list", |ui| {
+            let options = VirtualListOptions {
+                row_height: 30.0,
+                ..VirtualListOptions::default()
+            };
+            ui.virtual_list(&Many, &ListState::default(), options, |_| {
+                act(|_: &mut ()| {})
+            });
+        });
+    };
+    let (mut kept, mut fresh) = (Driven::new(ROOT, (), view), Driven::new(ROOT, (), view));
+    let start = center(&kept.context, &["list"]);
+    let mut frames = 0;
+    let mut hovered = std::collections::HashSet::new();
+    let mut both = |change: &dyn Fn(&mut Context)| {
+        for driven in [&mut kept, &mut fresh] {
+            change(&mut driven.context);
+        }
+        // There and back leaves the look as it was and every node to paint.
+        fresh.context.set_high_contrast(true);
+        fresh.context.set_high_contrast(false);
+        kept.frame();
+        fresh.frame();
+        frames += 1;
+        assert_eq!(kept.context.scene(), fresh.context.scene(), "{frames}");
+        hovered.insert(kept.context.hovered());
+        kept.context.animating()
+    };
+    both(&|context| {
+        context.set_now(Duration::ZERO);
+        context.event(Event::pointer_moved(at(start.x - 100.0, start.y - 100.0)));
+        touch(context, 1, TouchPhase::Started, start);
+    });
+    for step in 1..=6u64 {
+        both(&|context| {
+            context.set_now(Duration::from_millis(step * 10));
+            let to = at(start.x, start.y - 25.0 * step as f32);
+            touch(context, 1, TouchPhase::Moved, to);
+        });
+    }
+    both(&|context| {
+        touch(context, 1, TouchPhase::Ended, at(start.x, start.y - 150.0));
+    });
+    for frame in 1..=300u64 {
+        if !both(&|context| context.set_now(Duration::from_millis(60 + frame * 16))) {
+            break;
+        }
+    }
+    assert!(hovered.len() > 10, "the rows went by under the mouse");
 }
 
 #[test]

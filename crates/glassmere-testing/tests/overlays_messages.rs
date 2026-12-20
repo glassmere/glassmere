@@ -225,6 +225,17 @@ fn a_command_palette_filters_by_query_and_picks_by_click_or_enter() {
 }
 
 #[test]
+fn the_arrow_keys_move_a_command_palettes_highlight_and_enter_picks_it() {
+    let mut harness = harness();
+    // Nothing between the click that opens it and the keys.
+    harness.click(harness.by_label("Palette"));
+    harness.press(Key::ArrowDown);
+    let stats = harness.press(Key::Enter);
+    assert_eq!(stats.messages, 1);
+    assert_eq!(harness.state().picks, [1]);
+}
+
+#[test]
 fn a_tab_click_sends_its_index_and_the_panel_follows_the_message() {
     let mut harness = harness();
     harness.by_label("Panel 0");

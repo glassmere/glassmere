@@ -1,14 +1,16 @@
 //! The applications whose frames are measured: a form, a table, an outline,
-//! a source editor, a picker, a list, a wall of animated cells and an article. Each
-//! is a small `App`; what is done to it each step is in `scenarios`.
+//! a source editor, a picker, a list, a wall of animated cells, an article, tabs,
+//! split panes and a sidebar. Each is a small `App`; what is done to it each step is in
+//! `scenarios`.
 
 use glassmere_core::{
-    App, Button, CodeEditorOptions, Context, Easing, Effects, GridColumn, GridModel, GridMsg,
-    GridState, ItemId, Label, Length, ListModel, ListState, SortDirection, Style, TextDocument,
-    TextOp, Transition, TreeItem, TreeModel, Ui, VirtualListOptions,
+    App, Axis, Button, CodeEditorOptions, Context, Easing, Effects, GridColumn, GridModel, GridMsg,
+    GridState, ItemId, Label, Length, ListModel, ListState, SortDirection, SplitOptions, Style,
+    Tab, TextDocument, TextOp, Transition, TreeItem, TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Color, Rect, TextWrap};
 use glassmere_widgets::UiWidgets;
+use std::collections::HashMap;
 
 /// What a frame of the form changes.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -268,6 +270,15 @@ pub fn controls_part(context: &Context, row: usize, part: usize) -> Rect {
 /// A million rows that are computed, not stored.
 struct Rows {
     columns: Vec<GridColumn>,
+    /// The cells the application has set, which show in place of the computed
+    /// ones: `(row, column)` to text.
+    set: HashMap<(usize, usize), String>,
+    /// How many times a cell of each row was set. With `revised`, it is the
+    /// row's revision, as an application with a large table would give one:
+    /// a row is declared again only once a cell of it is set. Without, every
+    /// row is declared on every frame.
+    changes: HashMap<usize, u64>,
+    revised: bool,
 }
 
 /// Rows of the table, which are computed and not stored.
@@ -286,6 +297,10 @@ impl ListModel for Rows {
     fn label(&self, index: usize) -> String {
         format!("Row {index}")
     }
+    fn row_revision(&self, index: usize) -> Option<u64> {
+        self.revised
+            .then(|| self.changes.get(&index).copied().unwrap_or(0))
+    }
 }
 
 impl GridModel for Rows {
@@ -293,6 +308,9 @@ impl GridModel for Rows {
         &self.columns
     }
     fn cell(&self, row: usize, column: usize) -> String {
+        if let Some(text) = self.set.get(&(row, column)) {
+            return text.clone();
+        }
         match column {
             0 => format!("{row:07}"),
             1 => ["open", "triaged", "closed"][row % 3].to_owned(),
@@ -320,6 +338,8 @@ pub struct Table {
 #[derive(Clone)]
 pub enum TableMsg {
     Reveal(usize),
+    /// Sets the text of the cell at a row and a column.
+    Cell(usize, usize, String),
     Grid(GridMsg),
 }
 
@@ -337,9 +357,27 @@ impl Table {
                     column("Owner", 160.0),
                     column("Updated", 160.0),
                 ],
+                set: HashMap::new(),
+                changes: HashMap::new(),
+                revised: true,
             },
             state: GridState::default(),
         }
+    }
+
+    /// The table with a model that gives no row revisions, so that every row
+    /// is declared on every frame: what [`Table::new`] is compared with.
+    #[must_use]
+    pub fn unrevised() -> Self {
+        let mut table = Self::new();
+        table.model.revised = false;
+        table
+    }
+
+    /// The selected row.
+    #[must_use]
+    pub fn selected(&self) -> Option<ItemId> {
+        self.state.rows.selected()
     }
 }
 
@@ -355,6 +393,10 @@ impl App for Table {
     fn update(&mut self, message: TableMsg, _: &mut Effects<'_, TableMsg>) {
         match message {
             TableMsg::Reveal(row) => self.state.rows.reveal(ItemId(row as u64)),
+            TableMsg::Cell(row, column, text) => {
+                self.model.set.insert((row, column), text);
+                *self.model.changes.entry(row).or_default() += 1;
+            }
             TableMsg::Grid(message) => self.state.apply(&message),
         }
     }
@@ -369,6 +411,36 @@ impl App for Table {
 pub struct Outline {
     model: TreeModel,
     state: ListState,
+    /// Whether the rows are declared from the `TreeModel`, which gives them
+    /// revisions, or from it without them.
+    revised: bool,
+}
+
+/// A `TreeModel` without the revisions it gives its rows.
+struct Unrevised<'a>(&'a TreeModel);
+
+impl ListModel for Unrevised<'_> {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+    fn item_id(&self, index: usize) -> ItemId {
+        self.0.item_id(index)
+    }
+    fn index_of(&self, id: ItemId) -> Option<usize> {
+        self.0.index_of(id)
+    }
+    fn label(&self, index: usize) -> String {
+        self.0.label(index)
+    }
+    fn depth(&self, index: usize) -> usize {
+        self.0.depth(index)
+    }
+    fn expanded(&self, index: usize) -> Option<bool> {
+        self.0.expanded(index)
+    }
+    fn parent(&self, id: ItemId) -> Option<ItemId> {
+        self.0.parent(id)
+    }
 }
 
 #[derive(Clone)]
@@ -410,7 +482,26 @@ impl Outline {
         Self {
             model,
             state: ListState::default(),
+            revised: true,
         }
+    }
+
+    /// The outline with every row declared on every frame: what
+    /// [`Outline::new`] is compared with.
+    #[must_use]
+    pub fn unrevised() -> Self {
+        Self {
+            revised: false,
+            ..Self::new()
+        }
+    }
+}
+
+impl Outline {
+    /// The selected node.
+    #[must_use]
+    pub fn selected(&self) -> Option<ItemId> {
+        self.state.selected()
     }
 }
 
@@ -439,6 +530,11 @@ impl App for Outline {
 
     fn view(&self, ui: &mut Ui<'_, OutlineMsg>) {
         ui.keyed("tree", |ui| {
+            if !self.revised {
+                let model = Unrevised(&self.model);
+                ui.tree_view(&model, &self.state, viewport(), OutlineMsg::Tree);
+                return;
+            }
             ui.tree_view(&self.model, &self.state, viewport(), OutlineMsg::Tree);
         });
     }
@@ -465,6 +561,12 @@ impl Source {
         Self {
             document: TextDocument::from_text(&text),
         }
+    }
+
+    /// The document, with the caret and selection the input left in it.
+    #[must_use]
+    pub fn document(&self) -> &TextDocument {
+        &self.document
     }
 }
 
@@ -593,12 +695,22 @@ impl App for List {
     }
 }
 
-const CELLS: usize = 400;
+/// Cells of the wall of `animation/transitions`.
+pub const CELLS: usize = 400;
 
-/// Hundreds of cells whose colour is retargeted every twentieth frame. The
-/// frames between are interpolation over the retained tree.
+/// Cells whose colour is retargeted every twentieth frame. The frames between
+/// are interpolation over the retained tree.
 pub struct Wall {
     pub lit: bool,
+    pub cells: usize,
+}
+
+impl Wall {
+    /// A wall of `cells` cells, lit.
+    #[must_use]
+    pub fn new(cells: usize) -> Self {
+        Self { lit: true, cells }
+    }
 }
 
 #[derive(Clone)]
@@ -617,7 +729,7 @@ impl App for Wall {
     fn view(&self, ui: &mut Ui<'_, WallMsg>) {
         ui.keyed("wall", |ui| {
             ui.row(Style::default(), |ui| {
-                for index in 0..CELLS {
+                for index in 0..self.cells {
                     let shade = (index % 8) as u8 * 24;
                     ui.keyed(format!("cell{index}"), |ui| {
                         ui.label(
@@ -685,6 +797,174 @@ impl App for Article {
                             ),
                         );
                     }
+                },
+            );
+        });
+    }
+}
+
+/// `rows` rows of a label, a field, a checkbox and a button, keyed under
+/// `tag` so that two pages share no node, and answering every input with
+/// `idle`: what a tab or a pane of an application holds.
+fn page<M: Clone + 'static>(ui: &mut Ui<'_, M>, tag: usize, rows: usize, idle: &M) {
+    for row in 0..rows {
+        ui.keyed(format!("{tag}-{row}"), |ui| {
+            ui.row(Style::default().gap(8.0), |ui| {
+                ui.label(
+                    Label::new(format!("Row {row}"))
+                        .style(Style::default().width(Length::Px(220.0))),
+                );
+                let (field, check) = (idle.clone(), idle.clone());
+                ui.text_input("Name", "", move |_| field.clone());
+                ui.checkbox("Enabled", false, move |_| check.clone());
+                ui.button(Button::new("Apply").on_click(idle.clone()));
+            });
+        });
+    }
+}
+
+/// Tabs in a strip, each over a page of its own.
+pub const TABS: usize = 10;
+
+/// Rows of a page of the tabs or of a pane, four widgets each.
+pub const PAGE_ROWS: usize = 25;
+
+/// Ten tabs, each over a page of 100 widgets that no other tab shares, so that
+/// choosing one declares a new page and drops the one before.
+pub struct Tabbed {
+    selected: usize,
+}
+
+#[derive(Clone)]
+pub enum TabbedMsg {
+    Select(usize),
+    Idle,
+}
+
+impl Tabbed {
+    #[must_use]
+    pub fn new() -> Self {
+        Self { selected: 0 }
+    }
+
+    /// The tab that is shown.
+    #[must_use]
+    pub fn selected(&self) -> usize {
+        self.selected
+    }
+}
+
+impl Default for Tabbed {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl App for Tabbed {
+    type Message = TabbedMsg;
+
+    fn update(&mut self, message: TabbedMsg, _: &mut Effects<'_, TabbedMsg>) {
+        if let TabbedMsg::Select(tab) = message {
+            self.selected = tab;
+        }
+    }
+
+    fn view(&self, ui: &mut Ui<'_, TabbedMsg>) {
+        let tabs: Vec<Tab> = (0..TABS)
+            .map(|tab| Tab::new(format!("Tab {tab}")))
+            .collect();
+        ui.keyed("tabs", |ui| {
+            ui.tabs(self.selected, &tabs, TabbedMsg::Select, |ui, tab| {
+                page(ui, tab, PAGE_ROWS, &TabbedMsg::Idle);
+            });
+        });
+    }
+}
+
+/// Two panes of 100 widgets each on either side of a divider that is dragged.
+pub struct Panes {
+    ratio: f32,
+}
+
+#[derive(Clone)]
+pub enum PanesMsg {
+    Ratio(f32),
+    Idle,
+}
+
+impl Panes {
+    /// Panes of the same width.
+    #[must_use]
+    pub fn new() -> Self {
+        Self { ratio: 0.5 }
+    }
+}
+
+impl Default for Panes {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl App for Panes {
+    type Message = PanesMsg;
+
+    fn update(&mut self, message: PanesMsg, _: &mut Effects<'_, PanesMsg>) {
+        if let PanesMsg::Ratio(ratio) = message {
+            self.ratio = ratio;
+        }
+    }
+
+    fn view(&self, ui: &mut Ui<'_, PanesMsg>) {
+        ui.keyed("split", |ui| {
+            ui.split(
+                self.ratio,
+                Axis::Horizontal,
+                SplitOptions::default(),
+                PanesMsg::Ratio,
+                |ui| page(ui, 0, PAGE_ROWS, &PanesMsg::Idle),
+                |ui| page(ui, 1, PAGE_ROWS, &PanesMsg::Idle),
+            );
+        });
+    }
+}
+
+/// Rows of the pane of `Sidebar` that is scrolled.
+const SIDE_ROWS: usize = 50;
+
+/// Rows of the pane beside it, four widgets each.
+const MAIN_ROWS: usize = 250;
+
+/// A pane of 50 rows beside one of 1,000 widgets, each scrolling on its own:
+/// a wheel over the first moves a small part of the window.
+pub struct Sidebar;
+
+impl App for Sidebar {
+    type Message = ();
+
+    fn update(&mut self, (): (), _: &mut Effects<'_, ()>) {}
+
+    fn view(&self, ui: &mut Ui<'_, ()>) {
+        let fill = || {
+            Style::default()
+                .width(Length::Percent(1.0))
+                .height(Length::Percent(1.0))
+        };
+        ui.keyed("split", |ui| {
+            ui.split(
+                0.5,
+                Axis::Horizontal,
+                SplitOptions::default(),
+                |_| (),
+                |ui| {
+                    ui.keyed("side", |ui| {
+                        ui.scroll(fill(), |ui| page(ui, 0, SIDE_ROWS, &()));
+                    });
+                },
+                |ui| {
+                    ui.keyed("main", |ui| {
+                        ui.scroll(fill(), |ui| page(ui, 1, MAIN_ROWS, &()));
+                    });
                 },
             );
         });

@@ -50,8 +50,8 @@ impl Context {
     fn baseline_of(&self, id: NodeId, measurer: &mut impl TextMeasurer) -> Option<f32> {
         let node = self.nodes.get(&id)?;
         if !node.text.is_empty() && node.kind.text_leaf(&node.control) {
-            let padding = node.style.inset();
-            return Some(padding + measurer.ascent(&node.text_style()));
+            let top = self.text_place(node).0.y - node.bounds.y;
+            return Some(top + measurer.ascent(&node.text_style()));
         }
         node.children.iter().find_map(|child| {
             let inside = self.nodes.get(child)?.bounds.y - node.bounds.y;
@@ -66,7 +66,9 @@ impl Context {
         };
         node.bounds.y += by;
         node.clip.y += by;
-        node.paint_cache = None;
+        // Its ancestors may have kept the chunk it was drawn into while the
+        // bounds walk only moved it.
+        self.invalidate_paint(id);
         for child in self.nodes[&id].children.clone() {
             self.shift(child, by);
         }
@@ -169,6 +171,13 @@ impl Context {
         let frame = self.frame;
         let mut found = core::mem::take(&mut self.census.preparing);
         let epoch = found.epoch;
+        // A text and its style change only with a declaration, so what is cut
+        // or shaped to a width stands until one, or until something says that
+        // a width, a text or an editor is no longer what it was.
+        let resized = core::mem::take(&mut self.census.resized) || !found.valid;
+        let ellipses_changed = core::mem::take(&mut self.census.ellipses_due);
+        let ellipses_due = ellipses_changed || resized;
+        let editors_due = core::mem::take(&mut self.census.editors_due) || resized;
         if found.valid {
             // Nodes come, go and change kind, style, children or editor only
             // while a declaration reconciles, and a declaration starts by
@@ -232,30 +241,10 @@ impl Context {
                 .width;
             self.nodes.get_mut(id).unwrap().hint_width = width;
         }
-        self.prepare_ellipsis(&found.ellipsized, measurer);
+        self.prepare_ellipsis(&found.ellipsized, measurer, ellipses_due, ellipses_changed);
         self.prepare_rich_text(&found.rich_texts, measurer);
         self.prepare_rich_editors(&found.rich_editors, measurer);
-        for id in &found.editors {
-            let Some(node) = self.nodes.get_mut(id) else {
-                continue;
-            };
-            let width = (node.bounds.width - node.style.inset() * 2.0).max(1.0);
-            // A forced paragraph direction aligns the text as it reads.
-            let rtl = node.resolved.paragraph_rtl();
-            let (resolved, wrap) = (&node.resolved, node.style.wrap);
-            let reflowed = node.editor.as_mut().is_some_and(|editor| {
-                editor.prepare_in(
-                    measurer,
-                    || resolved.text_style(wrap),
-                    Some(epoch),
-                    width,
-                    rtl,
-                )
-            });
-            if reflowed {
-                self.invalidate_paint(*id);
-            }
-        }
+        self.prepare_editors(&found.editors, epoch, measurer, editors_due);
         // The lists keep their room for the next frame, and stand for the
         // nodes until the next declaration.
         found.valid = true;
@@ -271,6 +260,53 @@ impl Context {
             self.scroll_into_view(choice);
             self.overlays.popup.as_mut().unwrap().reveal_highlight = false;
         }
+    }
+
+    /// Shapes the text of the editors of `ids` and keeps their carets in view.
+    /// With `due` false the caller knows that no editor of theirs and no
+    /// width has changed since they were last prepared, and that each was
+    /// left with nothing to do, and none is looked at; a debug build prepares
+    /// them all the same and holds the caller to it.
+    fn prepare_editors(
+        &mut self,
+        ids: &[NodeId],
+        epoch: u64,
+        measurer: &mut impl TextMeasurer,
+        due: bool,
+    ) {
+        if !due && !cfg!(debug_assertions) {
+            return;
+        }
+        let mut unsettled = false;
+        for id in ids {
+            let Some(node) = self.nodes.get_mut(id) else {
+                continue;
+            };
+            let width = (node.bounds.width - node.style.inset() * 2.0).max(1.0);
+            // A forced paragraph direction aligns the text as it reads.
+            let rtl = node.resolved.paragraph_rtl();
+            let (resolved, wrap) = (&node.resolved, node.style.wrap);
+            let reflowed = node.editor.as_mut().is_some_and(|editor| {
+                let reflowed = editor.prepare_in(
+                    measurer,
+                    || resolved.text_style(wrap),
+                    Some(epoch),
+                    width,
+                    rtl,
+                );
+                unsettled |= !editor.at_rest();
+                reflowed
+            });
+            debug_assert!(
+                due || !(reflowed || unsettled),
+                "an editor or its width changed without `editors_due`"
+            );
+            if reflowed {
+                self.invalidate_paint(*id);
+            }
+        }
+        // One that moved has yet to find that it moves no further.
+        self.census.editors_due |= unsettled;
     }
 
     /// A busy indicator draws what the clock says, so it asks for the next
@@ -310,22 +346,15 @@ impl Context {
         let node = &self.nodes[&id];
         let ink = node.ink(shown);
         if node.kind == Kind::TextArea {
-            self.paint_text_area(id, ink, scene);
+            self.paint_text_area(id, ink, shown.background, scene);
         }
         if node.kind == Kind::RichEditor {
             self.paint_rich_editor(id, ink, scene);
         }
-        if self.pointer.drag.as_ref().is_some_and(|drag| drag.active && (drag.over == Some(id) || (self.focus.current == Some(id) && matches!(node.control, Control::DropTarget { accepts, .. } if accepts == drag.payload.kind())))) {
-            for rect in [Rect { height: 2.0, ..node.bounds }, Rect { y: node.bounds.y + node.bounds.height - 2.0, height: 2.0, ..node.bounds }] {
-                scene.primitives.push(Primitive::Quad { rect, color: self.config.theme.accent, radius: 0.0 });
-            }
-        }
+        self.paint_drop_outline(id, node.bounds, shown.radius, scene);
         if let Some(editor) = node.editor.as_ref().filter(|_| !node.read_only()) {
             let content = node.content_box();
-            let origin = Point {
-                x: content.x - editor.scroll_x + editor.align_x,
-                y: content.y,
-            };
+            let origin = node.field_origin(editor);
             scene.primitives.push(Primitive::PushClip(content));
             if node.enabled && !editor.composing() {
                 let range = editor.shown_range(editor.selection.range());
@@ -445,7 +474,7 @@ impl Context {
                 ..track
             },
             color: if node.enabled {
-                self.config.theme.accent
+                self.accent_of(node)
             } else {
                 self.config.theme.text_disabled
             },
@@ -455,13 +484,22 @@ impl Context {
 
     /// The part of a progress bar that is done, or the segment that sweeps
     /// along an indeterminate one. The bar's background is its track.
-    /// What a busy indicator is drawn in: the accent, unless its style says.
+    /// What a busy indicator is drawn in: its style's `foreground`, else its
+    /// accent.
     pub(super) fn busy_color(&self, node: &Node) -> Color {
         if node.enabled {
-            node.style.foreground.unwrap_or(self.config.theme.accent)
+            node.style
+                .foreground
+                .unwrap_or_else(|| self.accent_of(node))
         } else {
             self.config.theme.text_disabled
         }
+    }
+
+    /// What `node` draws the part of itself that shows its state in: its
+    /// style's `accent_color`, else the theme's `accent`.
+    pub(super) fn accent_of(&self, node: &Node) -> Color {
+        node.style.accent_color.unwrap_or(self.config.theme.accent)
     }
 
     /// Logical candidate-window anchor, clamped to the active input's content box.
@@ -472,13 +510,9 @@ impl Context {
         let node = self.nodes.get(&self.focus.current?)?;
         let editor = node.editor.as_ref().filter(|_| !node.read_only())?;
         let caret = editor.caret()?;
-        let padding = node.style.inset();
         Some(
             caret
-                .translated(Point {
-                    x: node.bounds.x + padding - editor.scroll_x + editor.align_x,
-                    y: node.bounds.y + padding,
-                })
+                .translated(node.field_origin(editor))
                 .intersect(node.clip),
         )
     }
@@ -525,15 +559,309 @@ impl Context {
 }
 
 /// The kept lists are only worth anything if a frame without a declaration
-/// uses them, and the check of them is what shows that they are used.
-#[cfg(all(test, debug_assertions))]
+/// uses them, and the check of them is what shows that they are used. The
+/// same goes for the lines and the editors such a frame leaves as they were;
+/// the rest is what has it cut or prepare them again all the same.
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{MonospaceMeasurer, TextInput};
+    use crate::widget_kind::WidgetFlags;
+    use crate::{Label, Length, MonospaceMeasurer, TextInput, TextMove};
+    use alloc::boxed::Box;
+    use alloc::string::String;
+    use core::cell::RefCell;
 
     const WINDOW: Size = Size::new(320.0, 200.0);
+    const NARROW: Size = Size::new(120.0, 200.0);
+    const WIDE: Size = Size::new(900.0, 200.0);
+    const LONG: &str = "The quick brown fox jumps over the lazy dog";
+
+    /// A label and a field as wide as the window, each holding `LONG`.
+    fn declare(context: &mut Context, size: Size) {
+        context.run(size, &mut MonospaceMeasurer, |ui| {
+            let wide = Style::default().width(Length::Percent(1.0));
+            ui.keyed("label", |ui| {
+                ui.label(Label::new(LONG).style(wide.clone()));
+            });
+            ui.keyed("field", |ui| {
+                ui.text_input(TextInput::new("Name").style(wide), LONG, |_| ());
+            });
+        });
+        // A field settles in the frame after the one that shaped it.
+        context.refresh(size, &mut MonospaceMeasurer);
+    }
+
+    fn shown(context: &Context, key: &str) -> String {
+        let id = context.find(&[key]).unwrap();
+        context.nodes[&id].shown_text().into()
+    }
+
+    fn field(context: &Context) -> &Editor {
+        let id = context.find(&["field"]).unwrap();
+        context.nodes[&id].editor.as_deref().unwrap()
+    }
 
     #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "without `ellipses_due`")]
+    fn a_frame_without_a_declaration_leaves_the_lines_as_they_were_cut() {
+        let mut context = Context::new();
+        declare(&mut context, WINDOW);
+        let label = context.find(&["label"]).unwrap();
+        live_mut(&mut context.nodes, label).ellipsis = None;
+        context.refresh(WINDOW, &mut MonospaceMeasurer);
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "without `editors_due`")]
+    fn a_frame_without_a_declaration_leaves_the_editors_as_they_were_prepared() {
+        let mut context = Context::new();
+        declare(&mut context, WINDOW);
+        let id = context.find(&["field"]).unwrap();
+        let editor = live_mut(&mut context.nodes, id).editor.as_mut().unwrap();
+        editor.apply(TextEdit::Insert("!".into()));
+        context.refresh(WINDOW, &mut MonospaceMeasurer);
+    }
+
+    #[test]
+    fn a_frame_without_a_declaration_cuts_a_line_again_in_a_window_of_another_width() {
+        let mut context = Context::new();
+        declare(&mut context, WINDOW);
+        let cut = shown(&context, "label");
+        assert!(cut.ends_with('\u{2026}'), "{cut}");
+        context.refresh(NARROW, &mut MonospaceMeasurer);
+        let narrow = shown(&context, "label");
+        assert!(narrow.ends_with('\u{2026}'), "{narrow}");
+        assert!(narrow.len() < cut.len(), "{cut} then {narrow}");
+        context.refresh(WIDE, &mut MonospaceMeasurer);
+        assert_eq!(shown(&context, "label"), LONG);
+    }
+
+    #[test]
+    fn a_line_that_fitted_when_it_was_made_is_cut_in_a_narrower_window() {
+        let mut context = Context::new();
+        declare(&mut context, WIDE);
+        assert_eq!(shown(&context, "label"), LONG);
+        context.refresh(NARROW, &mut MonospaceMeasurer);
+        let narrow = shown(&context, "label");
+        assert!(narrow.ends_with('\u{2026}'), "{narrow}");
+        context.refresh(WIDE, &mut MonospaceMeasurer);
+        assert_eq!(shown(&context, "label"), LONG);
+    }
+
+    #[test]
+    fn a_frame_without_a_declaration_keeps_the_caret_in_view_in_a_window_of_another_width() {
+        let mut context = Context::new();
+        declare(&mut context, WINDOW);
+        // The caret is at the end of a text longer than the field.
+        let scrolled = field(&context).scroll_x;
+        assert!(scrolled > 0.0);
+        context.refresh(NARROW, &mut MonospaceMeasurer);
+        assert_eq!(
+            field(&context).scroll_x,
+            scrolled + WINDOW.width - NARROW.width
+        );
+        context.refresh(WIDE, &mut MonospaceMeasurer);
+        assert_eq!(field(&context).scroll_x, 0.0);
+    }
+
+    #[test]
+    fn a_frame_without_a_declaration_shapes_what_was_typed() {
+        let mut context = Context::new();
+        declare(&mut context, WINDOW);
+        let id = context.find(&["field"]).unwrap();
+        context.focus_control(id);
+        context.refresh(WINDOW, &mut MonospaceMeasurer);
+        let (width, scrolled) = (
+            field(&context).geometry.size.width,
+            field(&context).scroll_x,
+        );
+        assert!(context.event(Event::Text(TextEdit::Insert("!!!".into()))));
+        context.refresh(WINDOW, &mut MonospaceMeasurer);
+        let grown = field(&context).geometry.size.width - width;
+        assert!(grown > 0.0);
+        assert_eq!(field(&context).scroll_x, scrolled + grown);
+    }
+
+    #[test]
+    fn a_frame_after_an_editor_was_changed_prepares_it_again() {
+        let mut context = Context::new();
+        declare(&mut context, WINDOW);
+        assert!(field(&context).scroll_x > 0.0);
+        let id = context.find(&["field"]).unwrap();
+        context.editor_mut(id).unwrap().apply(TextEdit::Move {
+            direction: TextMove::DocumentStart,
+            select: false,
+            word: false,
+        });
+        context.refresh(WINDOW, &mut MonospaceMeasurer);
+        assert_eq!(field(&context).scroll_x, 0.0);
+    }
+
+    /// Three one-line labels, each as wide as the window, with the second one
+    /// as `variant` says; a window of `size`.
+    fn labels(context: &mut Context, size: Size, variant: &(&str, f32)) {
+        context.run(size, &mut MonospaceMeasurer, |ui| {
+            let wide = Style::default().width(Length::Percent(1.0));
+            ui.keyed("first", |ui| ui.label(Label::new(LONG).style(wide.clone())));
+            ui.keyed("second", |ui| {
+                ui.label(Label::new(variant.0).style(wide.clone().padding(variant.1)));
+            });
+            ui.keyed("third", |ui| ui.label(Label::new(LONG).style(wide.clone())));
+            // A text leaf with room before its text, as much as the padding.
+            ui.keyed("led", |ui| {
+                ui.control(
+                    WidgetKey::named("led"),
+                    Kind::Widget,
+                    variant.0.into(),
+                    wide,
+                    Control::Widget(Box::new(Led(variant.1))),
+                );
+            });
+        });
+    }
+
+    #[test]
+    fn a_declaration_cuts_what_changed_and_leaves_what_did_not_as_a_fresh_one_would() {
+        const SHORT: &str = "Fits";
+        let steps = [
+            (WINDOW, (LONG, 0.0)),
+            // The window, then one text, then one padding, then both back.
+            (NARROW, (LONG, 0.0)),
+            (NARROW, (SHORT, 0.0)),
+            (NARROW, (SHORT, 30.0)),
+            (NARROW, (LONG, 30.0)),
+            (WIDE, (LONG, 30.0)),
+            (WIDE, (LONG, 0.0)),
+            (WINDOW, (LONG, 0.0)),
+            // Nothing changed.
+            (WINDOW, (LONG, 0.0)),
+        ];
+        let mut context = Context::new();
+        for (size, variant) in &steps {
+            labels(&mut context, *size, variant);
+            let mut fresh = Context::new();
+            labels(&mut fresh, *size, variant);
+            for key in ["first", "second", "third", "led"] {
+                assert_eq!(
+                    shown(&context, key),
+                    shown(&fresh, key),
+                    "{key} at {size:?} with {variant:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_is_cut_when_it_is_wider_than_its_room_by_more_than_a_hundredth() {
+        let bare = Style::default().padding(0.0);
+        let mut context = Context::new();
+        context.run(WIDE, &mut MonospaceMeasurer, |ui| {
+            ui.keyed("label", |ui| ui.label(Label::new(LONG).style(bare.clone())));
+        });
+        let width = context.nodes[&context.find(&["label"]).unwrap()]
+            .bounds
+            .width;
+        assert!(width > 100.0 && width < WIDE.width, "{width}");
+        // The room a line has, less than it needs by this much.
+        for (short_by, cut) in [
+            (-1.0, false),
+            (0.0, false),
+            (0.005, false),
+            (0.5, true),
+            (1.0, true),
+            (20.0, true),
+        ] {
+            let mut context = Context::new();
+            // Declared twice, so that the second finds the first's cut.
+            for _ in 0..2 {
+                context.run(WIDE, &mut MonospaceMeasurer, |ui| {
+                    let room = Style::default()
+                        .padding(0.0)
+                        .width(Length::Px(width - short_by));
+                    ui.keyed("label", |ui| ui.label(Label::new(LONG).style(room)));
+                });
+            }
+            let shown = shown(&context, "label");
+            assert_eq!(shown != LONG, cut, "short by {short_by}: {shown}");
+        }
+    }
+
+    /// A text that changes with no declaration.
+    #[derive(Clone)]
+    struct Caption(Rc<RefCell<(u64, String)>>);
+
+    impl crate::TextSource for Caption {
+        fn version(&self) -> u64 {
+            self.0.borrow().0
+        }
+
+        fn text(&self) -> String {
+            self.0.borrow().1.clone()
+        }
+    }
+
+    #[test]
+    fn a_frame_without_a_declaration_cuts_the_new_text_of_a_bound_label() {
+        let caption = Caption(Rc::new(RefCell::new((0, LONG.into()))));
+        let mut context = Context::new();
+        context.run(WINDOW, &mut MonospaceMeasurer, |ui| {
+            ui.keyed("label", |ui| ui.bound_label(&caption));
+        });
+        let width = context.nodes[&context.find(&["label"]).unwrap()]
+            .bounds
+            .width;
+        assert!(shown(&context, "label").starts_with("The quick"));
+        *caption.0.borrow_mut() = (1, "Pack my box with five dozen liquor jugs, quickly".into());
+        context.refresh(WINDOW, &mut MonospaceMeasurer);
+        // The box is as wide as it was: only the text is another.
+        let label = &context.nodes[&context.find(&["label"]).unwrap()];
+        assert_eq!(label.bounds.width, width);
+        let cut = label.shown_text();
+        assert!(
+            cut.starts_with("Pack my") && cut.ends_with('\u{2026}'),
+            "{cut}"
+        );
+    }
+
+    /// A text leaf that keeps the room it holds before its text.
+    #[derive(Clone, Debug, PartialEq)]
+    struct Led(f32);
+
+    impl WidgetKind for Led {
+        fn flags(&self) -> WidgetFlags {
+            WidgetFlags::TEXT_LEAF
+        }
+
+        fn lead(&self) -> f32 {
+            self.0
+        }
+    }
+
+    #[test]
+    fn a_frame_after_a_widget_was_changed_cuts_its_line_again() {
+        let mut context = Context::new();
+        context.run(WINDOW, &mut MonospaceMeasurer, |ui| {
+            ui.control(
+                WidgetKey::named("led"),
+                Kind::Widget,
+                LONG.into(),
+                Style::default().width(Length::Percent(1.0)),
+                Control::Widget(Box::new(Led(0.0))),
+            );
+        });
+        let id = context.find(&["led"]).unwrap();
+        let cut = shown(&context, "led");
+        assert!(cut.ends_with('\u{2026}'), "{cut}");
+        context.with_widget(id, |_, cx| cx.widget_mut::<Led>(id).unwrap().0 = 80.0);
+        context.refresh(WINDOW, &mut MonospaceMeasurer);
+        let narrow = shown(&context, "led");
+        assert!(narrow.len() < cut.len(), "{cut} then {narrow}");
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
     #[should_panic(expected = "the kept lists are out of date")]
     fn a_frame_without_a_declaration_holds_the_kept_lists_to_the_nodes() {
         let mut context = Context::new();

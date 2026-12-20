@@ -364,6 +364,19 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
 mod tests {
     use super::*;
     use core::sync::atomic::AtomicUsize;
+    use std::time::{Duration, Instant};
+
+    /// Longest a test waits for another thread, so that a regression fails
+    /// instead of hanging the run and spinning a core.
+    const WAIT: Duration = Duration::from_secs(10);
+
+    fn wait_for(what: &str, mut ready: impl FnMut() -> bool) {
+        let deadline = Instant::now() + WAIT;
+        while !ready() {
+            assert!(Instant::now() < deadline, "gave up waiting for {what}");
+            core::hint::spin_loop();
+        }
+    }
 
     fn counted<K: Clone + Eq + Hash, T>(capacity: usize) -> (Tasks<K, T>, Arc<AtomicUsize>) {
         let wakes = Arc::new(AtomicUsize::new(0));
@@ -443,9 +456,10 @@ mod tests {
             }
         });
         let mut seen = Vec::new();
-        while seen.len() < 4 {
+        wait_for("the worker's four values", || {
             seen.extend(tasks.drain(1).into_iter().map(|(_, value)| value));
-        }
+            seen.len() >= 4
+        });
         worker.join().unwrap();
         assert_eq!(seen, [0, 1, 2, 3]);
     }
@@ -459,14 +473,12 @@ mod tests {
             out.send(70).unwrap();
             flag.store(true, Ordering::Release);
         });
-        while !done.load(Ordering::Acquire) {
-            core::hint::spin_loop();
-        }
+        wait_for("the job to send", || done.load(Ordering::Acquire));
         // Ending wakes the window on its own, so a view that shows the job as
         // running is asked to declare again even when nothing was sent.
-        while wakes.load(Ordering::Relaxed) < 2 {
-            core::hint::spin_loop();
-        }
+        wait_for("the end of the job to wake the window", || {
+            wakes.load(Ordering::Relaxed) >= 2
+        });
         assert!(!tasks.running(&7));
         assert_eq!(tasks.drain(10), [(7, 70)]);
         assert_eq!(tasks.live.len(), 0);
@@ -478,15 +490,19 @@ mod tests {
         let stopped = Arc::new(AtomicBool::new(false));
         let flag = stopped.clone();
         let cancel = tasks.spawn("loop", move |out| {
-            while !out.cancelled() {
+            // Gives up on its own, without setting the flag, so a cancel that
+            // never arrives ends the thread and fails the test below.
+            let deadline = Instant::now() + WAIT;
+            while !out.cancelled() && Instant::now() < deadline {
                 core::hint::spin_loop();
             }
-            flag.store(true, Ordering::Release);
+            if out.cancelled() {
+                flag.store(true, Ordering::Release);
+            }
         });
         cancel.cancel();
-        while !stopped.load(Ordering::Acquire) {
-            core::hint::spin_loop();
-        }
-        assert!(stopped.load(Ordering::Acquire));
+        wait_for("the job to see the cancellation", || {
+            stopped.load(Ordering::Acquire)
+        });
     }
 }

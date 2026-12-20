@@ -211,6 +211,8 @@ impl Context {
             if kind == Kind::Divider {
                 // A column sizer is dragged without taking focus.
                 self.pointer.captured = Some(id);
+                // Handled here, so the press repaints it here.
+                self.invalidate_paint(id);
                 return Some(true);
             }
             if matches!(kind, Kind::TextInput | Kind::Slider) || self.nodes[&id].read_only() {
@@ -337,7 +339,13 @@ impl Context {
                 if node.editor.is_some() && !matches!(node.control, Control::SelectableText) =>
             {
                 let selected = self.edit(target, TextEdit::SelectAll);
-                Some(self.edit(target, TextEdit::Insert(text.clone())) || selected)
+                let changed = self.edit(target, TextEdit::Insert(text.clone())) || selected;
+                // Assistive technology sets the whole text: a field that
+                // commits takes it as Enter does.
+                if self.commits_text(target) {
+                    self.queue_submit(target);
+                }
+                Some(changed)
             }
             Action::SetNumber(value) if matches!(node.control, Control::Sizer { .. }) => {
                 Some(self.set_size(target, *value as f32))

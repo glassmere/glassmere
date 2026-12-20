@@ -106,6 +106,11 @@ impl ListModel for Tickets {
     fn row_heights(&self) -> Option<&RowHeights> {
         Some(&self.heights)
     }
+    // What a ticket shows follows from its number alone, so the grid keeps
+    // the rows it has while they stay on screen.
+    fn row_revision(&self, _index: usize) -> Option<u64> {
+        Some(0)
+    }
 }
 
 impl GridModel for Tickets {
@@ -166,6 +171,11 @@ struct Application {
     details: Option<WindowId>,
 }
 
+/// `1 ticket`, `2 tickets`: the noun agrees with the number.
+fn plural(number: usize, noun: &str) -> String {
+    format!("{number} {noun}{}", if number == 1 { "" } else { "s" })
+}
+
 /// The names of `paths`, as the file target lists them.
 fn file_names(paths: &[std::path::PathBuf]) -> Vec<String> {
     paths
@@ -180,6 +190,13 @@ fn file_names(paths: &[std::path::PathBuf]) -> Vec<String> {
 }
 
 impl Application {
+    /// A ticket is archived once: archiving it again changes nothing.
+    fn archive(&mut self, id: ItemId) {
+        if !self.archived.contains(&id) {
+            self.archived.push(id);
+        }
+    }
+
     fn open_details(&mut self, effects: &mut Effects<'_, Message>) {
         if self.details.is_some() {
             return;
@@ -227,7 +244,7 @@ impl App for Application {
             Message::OpenDetails => self.open_details(effects),
             Message::Archive => {
                 if let Some(id) = self.list.selected() {
-                    self.archived.push(id);
+                    self.archive(id);
                 }
             }
             Message::TicketCreated => {
@@ -268,7 +285,7 @@ impl App for Application {
             },
             Message::Archived(payload) => {
                 if let DragPayload::Item { id, .. } = payload {
-                    self.archived.push(id);
+                    self.archive(id);
                 }
             }
             Message::Files(payload) => {
@@ -277,7 +294,9 @@ impl App for Application {
                 }
             }
             Message::Linked(payload) => {
-                if let DragPayload::Item { id, .. } = payload {
+                if let DragPayload::Item { id, .. } = payload
+                    && !self.linked.contains(&id)
+                {
                     self.linked.push(id);
                 }
             }
@@ -419,26 +438,39 @@ impl Application {
             super_key: false,
         };
         ui.row(Style::default().gap(8.0), |ui| {
-            let save = Command::new("Save   Ctrl+S", Some(Shortcut::primary('s')));
-            let new = Command::new("New ticket   Ctrl+N", Some(Shortcut::primary('n')));
-            // A function key as the shortcut; `Display` writes it for the label.
+            let save = Command::new("Save", Some(Shortcut::primary('s')));
+            let new = Command::new("New ticket", Some(Shortcut::primary('n')));
+            // A function key as the shortcut.
             let f4 = Shortcut {
                 key: ShortcutKey::Named(Key::F(4)),
                 ..delete.clone()
             };
-            let details = Command::new(format!("Details window   {f4}"), Some(f4));
-            let archive = Command::new("Archive selected   Delete", None)
+            let details = Command::new("Details window", Some(f4));
+            let archive = Command::new("Archive selected", None)
                 .shortcut(delete)
-                .enabled(self.list.selected().is_some());
-            ui.command_button(&save, Message::Save);
-            ui.command_button(&new, Message::NewTicket);
-            ui.command_button(&details, Message::OpenDetails);
-            ui.command_button(&archive, Message::Archive);
+                .enabled(
+                    self.list
+                        .selected()
+                        .is_some_and(|id| !self.archived.contains(&id)),
+                );
+            // The shortcut is announced beside the name; the tooltip shows it,
+            // and `Display` writes it.
+            for (command, message) in [
+                (&save, Message::Save),
+                (&new, Message::NewTicket),
+                (&details, Message::OpenDetails),
+                (&archive, Message::Archive),
+            ] {
+                ui.command_button(command, message);
+                if let Some(shortcut) = &ui.command(command).shortcut {
+                    ui.tooltip(shortcut.to_string());
+                }
+            }
         });
         ui.label(format!(
-            "Saved {} times  ·  {} tickets created by the worker  ·  {} archived",
-            self.saves,
-            self.background,
+            "Saved {}  ·  {} created by the worker  ·  {} archived",
+            plural(self.saves as usize, "time"),
+            plural(self.background as usize, "ticket"),
             self.archived.len()
         ));
     }
@@ -553,7 +585,10 @@ impl Application {
                 ..panel.clone()
             };
             ui.drop_target(style, archive, |ui| {
-                ui.label(format!("Archive: {} tickets", self.archived.len()));
+                ui.label(format!(
+                    "Archive: {}",
+                    plural(self.archived.len(), "ticket")
+                ));
             });
             let files =
                 DropTargetBuilder::new("Drop files", DropKind::Files).on_drop(Message::Files);
@@ -626,4 +661,84 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("APPLICATION_SMOKE_OK");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere_testing::Harness;
+
+    fn application() -> Harness<Application> {
+        Harness::app(
+            Size::new(1080.0, 840.0),
+            Application {
+                smoke: false,
+                tickets: Tickets::new(100),
+                list: ListState::default(),
+                grid: GridState::default(),
+                tree: TreeModel::new(Vec::new()).expect("an empty tree"),
+                tree_state: ListState::default(),
+                archived: Vec::new(),
+                linked: Vec::new(),
+                files: Vec::new(),
+                saves: 0,
+                background: 0,
+                details: None,
+            },
+        )
+    }
+
+    fn ticket(id: u64) -> DragPayload {
+        DragPayload::Item {
+            domain: "ticket".into(),
+            id: ItemId(id),
+        }
+    }
+
+    #[test]
+    fn a_ticket_is_archived_once_by_the_command_and_by_a_drop() {
+        let mut harness = application();
+        harness.send(Message::List(GridMsg::Select(ItemId(3))));
+        harness.send(Message::Archive);
+        harness.send(Message::Archive);
+        harness.send(Message::Archived(ticket(3)));
+        assert_eq!(harness.state().archived, [ItemId(3)]);
+        harness.send(Message::Archived(ticket(4)));
+        assert_eq!(harness.state().archived, [ItemId(3), ItemId(4)]);
+        harness.by_label("Saved 0 times  ·  0 tickets created by the worker  ·  2 archived");
+    }
+
+    #[test]
+    fn the_archive_command_waits_for_a_ticket_that_is_not_archived() {
+        let mut harness = application();
+        let disabled = |harness: &Harness<Application>| {
+            let command = harness.by_label("Archive selected");
+            harness.context().node(command).unwrap().semantics.disabled
+        };
+        assert!(disabled(&harness), "nothing is selected");
+        harness.send(Message::List(GridMsg::Select(ItemId(3))));
+        assert!(!disabled(&harness));
+        harness.send(Message::Archive);
+        assert!(disabled(&harness), "the selected ticket is archived");
+        harness.send(Message::List(GridMsg::Select(ItemId(4))));
+        assert!(!disabled(&harness));
+    }
+
+    #[test]
+    fn the_shortcuts_run_the_commands() {
+        let mut harness = application();
+        harness.press_shortcut(&Shortcut::primary('s'));
+        assert_eq!(harness.state().saves, 1);
+        harness.send(Message::List(GridMsg::Select(ItemId(3))));
+        harness.press(Key::Delete);
+        assert_eq!(harness.state().archived, [ItemId(3)]);
+    }
+
+    #[test]
+    fn a_ticket_is_linked_once() {
+        let mut harness = application();
+        harness.send(Message::Linked(ticket(3)));
+        harness.send(Message::Linked(ticket(3)));
+        assert_eq!(harness.state().linked, [ItemId(3)]);
+    }
 }

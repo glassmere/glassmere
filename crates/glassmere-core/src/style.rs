@@ -17,7 +17,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use glassmere_scene::{Color, FontFamily, TextAlign, TextStyle, TextWrap};
+use glassmere_scene::{Color, Corners, FontFamily, TextAlign, TextStyle, TextWrap};
 
 mod builder;
 mod engine;
@@ -95,8 +95,9 @@ pub struct Style {
     pub margin: Edges,
     /// The sides whose margin is `auto`: it takes the room left over along
     /// that side, as `margin: auto` does in CSS, so `margin_left_auto` pushes a
-    /// child to the end of a row and auto margins on both sides of the cross
-    /// axis centre it. The `margin` of a side that is auto is ignored.
+    /// child to the end of a left-to-right row and auto margins on both sides
+    /// of the cross axis centre it. The `margin` of a side that is auto is
+    /// ignored.
     pub margin_auto: AutoEdges,
     /// The width of a border drawn along the edge of the box, inside it. It
     /// takes room like padding does, so the content starts inside it.
@@ -143,8 +144,20 @@ pub struct Style {
     /// 0, the default, never shrinks.
     pub shrink: f32,
     /// Corner radius of the background, border and focus ring, in logical
-    /// pixels.
+    /// pixels. See `radius_corners` for a different one at each corner.
     pub radius: f32,
+    /// A radius for each corner, as CSS's `border-radius: 8 8 0 0` gives them:
+    /// when set it replaces `radius`. The background, the gradient, the border
+    /// and the focus ring follow the corners, and a header with its own fill
+    /// at the top of a rounded card is `Corners::top(8.0)`. An image, a
+    /// background image and a shadow are rounded by the smallest of the four
+    /// radii, so a corner is rounded only when all of them are, and the clip
+    /// that holds a node's children stays a rectangle, as it is under
+    /// `radius`. The corners are physical: the top left stays on the left in a
+    /// right-to-left window. A state's `radius` replaces all four. Radii larger
+    /// than the box are limited as CSS limits them; see
+    /// [`Corners::limited`](glassmere_scene::Corners::limited).
+    pub radius_corners: Option<Box<Corners>>,
     /// How children are placed across the container's cross axis (the axis a
     /// row or column does not run along). Overridden for one child by its
     /// `align_self`. `Start` by default.
@@ -158,6 +171,12 @@ pub struct Style {
     /// left across it, as `align-content` does; `None` stretches them to fill
     /// it, as `Stretch` does. It has an effect only when the container is
     /// taller (or wider, in a column) than its lines.
+    ///
+    /// It also places the line of text of a control across its box when the box
+    /// is taller than the line: a button, a combo box, a menu button, a tab and
+    /// a single-line field centre it, unless this is `Start` (the top) or `End`
+    /// (the bottom). A label or a link is text, not a control, and stays at the
+    /// top unless this is set; a text area always starts at the top.
     pub align_content: Option<Justify>,
     /// Overrides the parent's `align_items` for this node; `None` follows the
     /// parent.
@@ -191,6 +210,24 @@ pub struct Style {
     /// default. A button under the pointer or pressed shades an opaque one,
     /// unless its state styles give another.
     pub background: Option<Color>,
+    /// The colour a widget draws what stands for its state in, as CSS's
+    /// `accent-color` is: the fill of a checked check box or radio button
+    /// and of a switch that is on, the filled part of a slider, a range
+    /// slider and a progress bar, the dots of a spinner, and the bar by the
+    /// start edge of a selected row of a list, tree or grid. `None` takes the
+    /// theme's `accent`; [`Color::TRANSPARENT`] draws none of it, so a list can
+    /// show no bar. An app that does takes on what the bar is for: the
+    /// selection's fill alone is under 3:1 against the other rows.
+    ///
+    /// What is drawn on the accent, such as the tick of a check box, is the
+    /// window's colour, or the text colour when that is the one that can be
+    /// seen on this accent. The accent against what is around it is the app's
+    /// to keep at 3:1: `Theme::contrast_issues` checks the theme's, not this.
+    /// A disabled widget keeps its disabled colours. Not inherited: it colours
+    /// the widget it is set on, and a list's colour is not the colour of the
+    /// check boxes in its rows. A progress bar or spinner with a `foreground`
+    /// is drawn in that.
+    pub accent_color: Option<Color>,
     /// A ramp of colours painted over `background` and under
     /// `background_image`.
     pub gradient: Option<Box<Gradient>>,
@@ -247,11 +284,13 @@ pub struct Style {
     /// applies to text that does not wrap (`wrap` is `None`).
     pub text_decoration: TextDecoration,
     /// What a single line of text that is wider than its box shows of the
-    /// rest: `Clip` cuts it at the edge, `Ellipsis` ends it with `…` where the
-    /// next character would not fit, as `text-overflow: ellipsis` does. It
-    /// applies to a label, a button and the like that do not wrap
-    /// (`wrap` is `None`), and the name a screen reader gets is still the whole
-    /// text.
+    /// rest: `Ellipsis` (the default) ends it with `…` where the next
+    /// character would not fit, as `text-overflow: ellipsis` does, and `Clip`
+    /// cuts it at the edge. It applies to a label, a button and the like that
+    /// do not wrap (`wrap` is `None`), and the name a screen reader gets is
+    /// still the whole text. With `Ellipsis` and no `width` or `max_width` of
+    /// its own, such a node is no wider than the box it is in; with `Clip` it
+    /// is as wide as its text and runs past the box.
     pub text_overflow: TextOverflow,
     /// Overrides applied on top of the base look while the pointer, press,
     /// focus or disabled state is active; see [`StateStyles`]. Boxed because
@@ -326,6 +365,16 @@ pub struct Style {
     pub base_direction: Option<Direction>,
 }
 
+impl Style {
+    /// The radius of each corner: `radius_corners` where set, else `radius` on all four.
+    pub(crate) fn corners(&self) -> Corners {
+        self.radius_corners
+            .as_deref()
+            .copied()
+            .unwrap_or(Corners::all(self.radius))
+    }
+}
+
 impl Default for Style {
     fn default() -> Self {
         Self {
@@ -355,6 +404,7 @@ impl Default for Style {
             basis: Length::Auto,
             shrink: 0.0,
             radius: 0.0,
+            radius_corners: None,
             align_items: Align::Start,
             justify_content: Justify::Start,
             align_content: None,
@@ -369,6 +419,7 @@ impl Default for Style {
             area: None,
             area_name: None,
             background: None,
+            accent_color: None,
             background_image: None,
             foreground: None,
             font_size: None,
@@ -382,7 +433,7 @@ impl Default for Style {
             unclipped: false,
             wrap: TextWrap::None,
             text_decoration: TextDecoration::None,
-            text_overflow: TextOverflow::Clip,
+            text_overflow: TextOverflow::Ellipsis,
             states: None,
             opacity: 1.0,
             transform: Transform::IDENTITY,

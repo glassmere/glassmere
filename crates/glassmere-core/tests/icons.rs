@@ -5,8 +5,8 @@ mod support;
 
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Action, Command, Icon, ImageTint, ItemId, ListState, MenuItem, Tab, TreeItem, TreeModel, Ui,
-    VirtualListOptions,
+    Action, Command, Icon, ImageTint, ItemId, ListModel, ListState, MenuItem, Role, Tab, TreeItem,
+    TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Color, Image, Primitive, Rect, Size};
 use support::{Driven, act, on};
@@ -175,7 +175,25 @@ fn a_tab_with_an_icon_is_wider_by_the_icon_and_draws_it_in_the_text_colour() {
         })
         .collect();
     assert_eq!(tints.len(), 1);
-    assert!(tints[0].is_some(), "Icon::new tints with the text colour");
+    let label = app
+        .context
+        .scene()
+        .primitives
+        .iter()
+        .find_map(|primitive| match primitive {
+            Primitive::Text { text, color, .. } | Primitive::StyledText { text, color, .. }
+                if text == "Files" =>
+            {
+                Some(*color)
+            }
+            _ => None,
+        })
+        .expect("the tab's label is drawn");
+    assert_eq!(
+        tints[0],
+        Some(label),
+        "Icon::new tints with the text colour"
+    );
 }
 
 fn tree_view(_: &(), ui: &mut Ui<'_, Msg<()>>) {
@@ -206,6 +224,77 @@ fn a_tree_row_with_an_icon_draws_it_and_keeps_its_name() {
         .count();
     assert_eq!(images, 1, "only the row with an icon has a picture");
     assert!(support::shows(&app.context, "src"));
-    // A row without one is drawn as before, its mark and text in one label.
-    assert!(support::shows(&app.context, "   README.md"));
+    // The picture is decoration: the row's name is its text alone.
+    let nodes = app.context.snapshots();
+    assert!(nodes.iter().all(|node| node.semantics.role != Role::Image));
+    let named = |role, label: &str| {
+        nodes
+            .iter()
+            .filter(|node| node.semantics.role == role && node.semantics.label == label)
+            .count()
+    };
+    assert_eq!(named(Role::TreeItem, "src"), 1);
+    assert_eq!(named(Role::Label, "src"), 1);
+    // A row without one is drawn as before, its text in one label.
+    assert!(support::shows(&app.context, "README.md"));
+}
+
+fn nested_tree(icons: &bool, ui: &mut Ui<'_, Msg<bool>>) {
+    let item = |id, label: &str| {
+        let item = TreeItem::new(ItemId(id), label);
+        if *icons {
+            item.icon(Icon::new(red()))
+        } else {
+            item
+        }
+    };
+    let mut tree = TreeModel::new(vec![
+        item(1, "src"),
+        item(2, "main.rs").parent(ItemId(1)),
+        item(3, "Cargo.toml"),
+    ])
+    .unwrap();
+    tree.set_expanded(ItemId(1), true);
+    ui.keyed("tree", |ui| {
+        ui.tree_view(
+            &tree,
+            &ListState::default(),
+            VirtualListOptions::default(),
+            |_| act(|_: &mut bool| ()),
+        );
+    });
+}
+
+#[test]
+fn a_file_at_the_top_of_a_tree_starts_where_a_folder_s_mark_does() {
+    // Without icons: the file's name starts where the folder's mark does,
+    // and a file in the folder one indent further in.
+    let app = Driven::new(ROOT, false, nested_tree);
+    let start = |item: &str| support::bounds(&app.context, &["tree", item, "$indent", "label"]).x;
+    let indent = start("item-2") - start("item-3");
+    assert_eq!(start("item-1"), start("item-3"));
+    assert!(indent > 0.0, "a child is indented: {indent}");
+    assert!(support::shows(&app.context, "Cargo.toml"));
+    assert!(support::shows(&app.context, "main.rs"));
+    // With icons: a file's picture starts where the folder's mark is drawn.
+    let app = Driven::new(ROOT, true, nested_tree);
+    let pictures: Vec<f32> = app
+        .context
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Image { rect, .. } => Some(rect.x),
+            _ => None,
+        })
+        .collect();
+    let mark = support::bounds(
+        &app.context,
+        &["tree", "item-1", "$indent", "$icon-row", "mark"],
+    )
+    .x + 6.0;
+    // The folder's, its file's and the top-level file's, in row order.
+    assert_eq!(pictures.len(), 3);
+    assert_eq!(pictures[2], mark, "{pictures:?}");
+    assert_eq!(pictures[1] - pictures[2], indent, "{pictures:?}");
 }

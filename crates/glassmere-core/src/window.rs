@@ -139,38 +139,20 @@ pub struct WindowInfo {
     pub focused: bool,
 }
 
-/// What the three caption buttons look like. On Windows they are the
-/// system's own: the same glyphs from the same font, at the size and in the
-/// boxes the shell uses, so a title bar an application draws is not a
-/// near-miss of the one beside it. Everywhere else they are drawn from
-/// characters every font has.
+/// What the three caption buttons look like. They are the system's: the same
+/// glyphs, at the size and in the boxes the Windows shell uses, so a title bar
+/// an application draws is not a near-miss of the one beside it. They are
+/// drawn as paths rather than typed from a font, so that they are the same on
+/// every platform and renderer, and where the system's caption font is not.
 pub(crate) mod caption {
-    use glassmere_scene::Color;
+    use alloc::vec;
+    use glassmere_scene::{Color, Path, Point, Primitive, Rect, Scene, Stroke};
 
-    /// The font the glyphs come from, when the platform has one of its own.
-    /// Windows 10 has the same code points in Segoe MDL2 Assets, which the
-    /// text system falls back to, and says so as a font diagnostic.
-    #[cfg(windows)]
-    pub(crate) const FONT: Option<&&str> = Some(&"Segoe Fluent Icons");
-    #[cfg(not(windows))]
-    pub(crate) const FONT: Option<&&str> = None;
-
-    /// Segoe's caption glyphs, and plain characters where there is no Segoe.
-    #[cfg(windows)]
-    pub(crate) const MINIMIZE: &str = "\u{e921}";
-    #[cfg(windows)]
-    pub(crate) const MAXIMIZE: &str = "\u{e922}";
-    #[cfg(windows)]
-    pub(crate) const RESTORE: &str = "\u{e923}";
-    #[cfg(windows)]
-    pub(crate) const CLOSE: &str = "\u{e8bb}";
-    #[cfg(not(windows))]
+    /// What a button holds. The text says which glyph it is and is never drawn:
+    /// a button is named by its tooltip, as an icon button is.
     pub(crate) const MINIMIZE: &str = "\u{2013}";
-    #[cfg(not(windows))]
     pub(crate) const MAXIMIZE: &str = "\u{25a1}";
-    #[cfg(not(windows))]
     pub(crate) const RESTORE: &str = "\u{2750}";
-    #[cfg(not(windows))]
     pub(crate) const CLOSE: &str = "\u{2715}";
 
     /// The box each one sits in and the glyph's size in it, which are the
@@ -189,6 +171,84 @@ pub(crate) mod caption {
     /// every desktop agrees on.
     pub(crate) const CLOSE_HOVER: Color = Color::rgb(196, 43, 28);
     pub(crate) const CLOSE_PRESSED: Color = Color::rgb(155, 35, 23);
+
+    /// How round the corners of the squares are, along the line the stroke is
+    /// centred on.
+    const ROUND: f32 = 1.5;
+
+    /// How far in from its box the cross's lines start: half a line's width
+    /// across the diagonal.
+    const TIP: f32 = 0.35;
+
+    /// Draws the glyph `glyph` is the text of, `SIZE` square in the middle of
+    /// `bounds`, as lines one pixel thick in `color`.
+    pub(crate) fn paint(glyph: &str, bounds: Rect, color: Color, scene: &mut Scene) {
+        // On whole pixels, with every line centred half a pixel in, so that
+        // each is one crisp row or column of them at a scale factor of one.
+        let x = libm::roundf(bounds.x + (bounds.width - SIZE) / 2.0);
+        let y = libm::roundf(bounds.y + (bounds.height - SIZE) / 2.0);
+        let at = |dx: f32, dy: f32| Point {
+            x: x + dx,
+            y: y + dy,
+        };
+        let square = |left: f32, top: f32, side: f32| {
+            Path::rounded_rect(
+                Rect {
+                    x: x + left + 0.5,
+                    y: y + top + 0.5,
+                    width: side - 1.0,
+                    height: side - 1.0,
+                },
+                ROUND,
+            )
+        };
+        let paths = match glyph {
+            MINIMIZE => {
+                let mut line = Path::new();
+                line.move_to(at(0.0, 5.5)).line_to(at(SIZE, 5.5));
+                vec![line]
+            }
+            MAXIMIZE => vec![square(0.0, 0.0, SIZE)],
+            RESTORE => {
+                // The square in front, and the corner of the one behind it
+                // that shows above and to the right of it.
+                let (near, far) = (0.5, SIZE - 0.5);
+                let mut behind = Path::new();
+                behind
+                    .move_to(at(2.5, 2.5))
+                    .line_to(at(2.5, near + ROUND))
+                    .quad_to(at(2.5, near), at(2.5 + ROUND, near))
+                    .line_to(at(far - ROUND, near))
+                    .quad_to(at(far, near), at(far, near + ROUND))
+                    .line_to(at(far, 7.5 - ROUND))
+                    .quad_to(at(far, 7.5), at(far - ROUND, 7.5))
+                    .line_to(at(7.5, 7.5));
+                vec![square(0.0, 2.0, SIZE - 2.0), behind]
+            }
+            // Each line a path of its own, so that they are not stroked as one
+            // shape where they cross. A square end sticks out half a line
+            // width at the corner, so they stop short of the box's corners for
+            // the cross to be as wide as the squares are.
+            _ => [(TIP, SIZE - TIP), (SIZE - TIP, TIP)]
+                .map(|(from, to)| {
+                    let mut line = Path::new();
+                    line.move_to(at(from, TIP)).line_to(at(to, SIZE - TIP));
+                    line
+                })
+                .into(),
+        };
+        for path in paths {
+            scene.primitives.push(Primitive::Path {
+                path,
+                fill: None,
+                stroke: Some(Stroke {
+                    width: 1.0,
+                    color,
+                    ..Stroke::default()
+                }),
+            });
+        }
+    }
 }
 
 /// The application was started again while it was running, with

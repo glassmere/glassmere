@@ -9,6 +9,7 @@ use glassmere_core::Event;
 #[cfg(windows)]
 use glassmere_scene::Point;
 use winit::event_loop::ActiveEventLoop;
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 impl Application {
     /// Fulfils what the last declaration asked the desktop for. Called
@@ -45,7 +46,7 @@ impl Application {
         }
         for notification in self.context.take_notifications() {
             let name = self.options.app_id.as_ref().map(|_| &*self.options.title);
-            platform::notify(&notification, &self.options.resolved_app_id(), name);
+            platform::notify(notification, &self.options.resolved_app_id(), name);
         }
         // Only a menu the view declared differently comes out of the context,
         // so the platform's one is not rebuilt every frame.
@@ -81,8 +82,17 @@ impl Application {
             menu.set_theme(self.context.theme());
         }
         if let Some(tray) = self.context.take_tray() {
-            self.tray = None;
-            self.tray = tray.as_ref().and_then(platform::NativeTray::install);
+            match (&self.tray, &self.declared_tray, &tray) {
+                (Some(native), Some(shown), Some(tray)) => {
+                    native.update(shown, tray, &self.options.title);
+                }
+                _ => {
+                    self.tray = None;
+                    self.tray = tray
+                        .as_ref()
+                        .and_then(|tray| platform::NativeTray::install(tray, &self.options.title));
+                }
+            }
             self.declared_tray = tray;
         }
         if let Some(request) = self.context.take_file_request()
@@ -97,8 +107,9 @@ impl Application {
 
     /// A command was chosen in a native menu. A check item there flips its
     /// own mark when it is chosen, whatever the application then decides, so
-    /// a menu or tray that holds it as a check item is installed again from
-    /// what the view declares: the mark always shows the application's state.
+    /// a menu that holds it as a check item is installed again, and a tray
+    /// menu built again, from what the view declares: the mark always shows
+    /// the application's state.
     pub(crate) fn native_command_chosen(&mut self, id: &str) {
         if self
             .declared_menu
@@ -109,10 +120,10 @@ impl Application {
             self.menu_attempted = false;
         }
         if let Some(tray) = &self.declared_tray
+            && let Some(native) = &self.tray
             && platform::is_check_item(&tray.menu.entries, id)
         {
-            self.tray = None;
-            self.tray = platform::NativeTray::install(tray);
+            native.set_menu(tray);
         }
     }
 
@@ -127,7 +138,9 @@ impl Application {
         }
         self.frameless = true;
         // Without the frame the window would keep its outer size and so gain
-        // the room the frame took; it keeps the client area instead.
+        // the room the frame took; it keeps the client area instead. A Wayland
+        // compositor only answers later, with that outer size, so the size is
+        // asked for once more then.
         let (size, at) = (state.window.inner_size(), state.window.inner_position());
         state.window.set_decorations(false);
         // The shadow and rounded corners the frame gave it stay.
@@ -143,6 +156,11 @@ impl Application {
                 reason = "a resize that is not applied at once arrives as a `Resized` event"
             )]
             let _ = state.window.request_inner_size(size);
+            let wayland = state
+                .window
+                .window_handle()
+                .is_ok_and(|handle| matches!(handle.as_raw(), RawWindowHandle::Wayland(_)));
+            self.frame_kept = wayland.then(|| size.to_logical(state.window.scale_factor()));
             if let Ok(at) = at {
                 state.window.set_outer_position(at);
             }
@@ -150,11 +168,10 @@ impl Application {
         }
     }
 
-    /// Shows a window that was created hidden, because its view may place a
-    /// title bar of its own and the system's must not be seen first: it draws
-    /// the frame its view declares, takes what that asked of the platform,
-    /// which is where the system's frame goes, draws again, and only then
-    /// appears.
+    /// Shows a window, which was created hidden: it draws the frame its view
+    /// declares, takes what that asked of the platform, draws again, and only
+    /// then appears. A view may place a title bar of its own, and the system's
+    /// must not be seen first.
     pub(crate) fn show_settled(&mut self, event_loop: &ActiveEventLoop) {
         for _ in 0..2 {
             if let Err(error) = self.redraw(event_loop) {
@@ -164,9 +181,28 @@ impl Application {
             self.platform_requests();
         }
         if let Some(state) = &self.state {
-            state.window.set_visible(true);
+            self.show(state);
             state.window.request_redraw();
         }
+    }
+
+    /// Makes the window appear. Windows loses what the CPU renderer draws to a
+    /// hidden window, which would appear blank, white or black, so it appears
+    /// in its background colour until the next frame.
+    fn show(&self, state: &crate::window::WindowState) {
+        #[cfg(windows)]
+        if matches!(state.surfaces, crate::window::Surfaces::Cpu { .. })
+            && let Ok(handle) = state.window.window_handle()
+            && let RawWindowHandle::Win32(handle) = handle.as_raw()
+        {
+            let glassmere_scene::Color(red, green, blue, _) =
+                super::redraw::clear_colour(&self.options, &self.context);
+            glassmere_win32::show_filled(isize::from(handle.hwnd), [red, green, blue], || {
+                state.window.set_visible(true);
+            });
+            return;
+        }
+        state.window.set_visible(true);
     }
 
     /// Tells Windows where the application's own maximize button is, and

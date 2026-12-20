@@ -1,5 +1,5 @@
-//! What a batch allocates, counted per thread by a global allocator of its
-//! own, so the tests of this binary do not count each other.
+//! What a batch allocates, counted per thread by the allocator of this
+//! crate, so the tests of this binary do not count each other.
 use glassmere_core::app::{Action as Change, bind};
 use glassmere_core::{
     Action, App, AppDriver, Block, BlockKind, Button, Context, Effects, Event, FontFamily,
@@ -10,54 +10,10 @@ use glassmere_scene::{Color, Point, Size};
 use glassmere_widgets::UiWidgets;
 use std::time::Duration;
 
-/// The only unsafe code of the crate, which denies it everywhere else.
-mod counting {
-    #![allow(unsafe_code, reason = "a counting global allocator is an unsafe impl")]
-    use std::alloc::{GlobalAlloc, Layout, System};
-    use std::cell::Cell;
-
-    pub struct Counting;
-
-    thread_local! {
-        static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
-    }
-
-    // SAFETY: every call is forwarded to `System`; counting touches only a
-    // thread-local `Cell`, which does not allocate.
-    unsafe impl GlobalAlloc for Counting {
-        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the counter may be gone while a thread ends"
-            )]
-            let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
-            // SAFETY: the caller's contract is the one `System` needs.
-            unsafe { System.alloc(layout) }
-        }
-        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-            // SAFETY: as above.
-            unsafe { System.dealloc(ptr, layout) }
-        }
-        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the counter may be gone while a thread ends"
-            )]
-            let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
-            // SAFETY: as above.
-            unsafe { System.realloc(ptr, layout, new_size) }
-        }
-    }
-
-    pub fn allocations() -> usize {
-        ALLOCATIONS.with(Cell::get)
-    }
-}
-
-use counting::allocations;
+use glassmere_allocations::{Counting, allocated_bytes, allocations, live_bytes};
 
 #[global_allocator]
-static GLOBAL: counting::Counting = counting::Counting;
+static GLOBAL: Counting = Counting;
 
 #[derive(Clone)]
 enum Msg {
@@ -421,6 +377,61 @@ impl App for Scrolling {
     }
 }
 
+/// A widget as `Plain` declares it.
+#[derive(Clone, Copy, Debug)]
+enum Bare {
+    /// A row of one label.
+    Row,
+    /// A text input showing `SHOWN`.
+    Field,
+    CheckBox,
+    Button,
+    Switch,
+    Radio,
+    /// A closed collapsible section.
+    Section,
+}
+
+/// `count` widgets of one kind, told apart by the order they are declared in
+/// and all labelled `label`. With no label, what a declaration of them
+/// allocates is the framework's alone.
+struct Plain {
+    count: usize,
+    bare: Bare,
+    label: &'static str,
+}
+
+impl App for Plain {
+    type Message = Msg;
+
+    fn update(&mut self, _: Msg, _: &mut Effects<'_, Msg>) {}
+
+    fn view(&self, ui: &mut Ui<'_, Msg>) {
+        let label = self.label;
+        for _ in 0..self.count {
+            match self.bare {
+                Bare::Row => ui.row(Style::default(), |ui| ui.label(label)),
+                Bare::Field => {
+                    ui.text_input(label, SHOWN, Msg::Name);
+                }
+                Bare::CheckBox => {
+                    ui.checkbox(label, true, |_| Msg::Increase);
+                }
+                Bare::Button => {
+                    ui.button(Button::new(label).on_click(Msg::Increase));
+                }
+                Bare::Switch => {
+                    ui.switch(label, true, |_| Msg::Increase);
+                }
+                Bare::Radio => {
+                    ui.radio(label, 0, 1, |_| Msg::Increase);
+                }
+                Bare::Section => ui.collapsible(label, false, |_| Msg::Increase, |_| {}),
+            }
+        }
+    }
+}
+
 /// Longer than eight bytes, so that a text built a character at a time
 /// grows more than once.
 const SHOWN: &str = "hello world, 12";
@@ -682,8 +693,9 @@ fn a_declared_handler_costs_the_same_at_20_and_200_buttons() {
 }
 
 // A `text_input` whose message constructor is the zero-sized `Msg::Name`
-// function item: the boxed wrapper around it allocates nothing, so typing
-// costs the same at 20 and 200 buttons.
+// function item, so that the wrapper around it holds nothing: what typing a
+// character costs does not grow with the view, whatever it is (the edit, its
+// undo entry and the message's text). The cost itself is not pinned here.
 #[test]
 fn a_text_input_message_allocates_the_same_at_20_and_200_buttons() {
     let (small, large) = (typing_cost(20), typing_cost(200));
@@ -730,18 +742,30 @@ fn a_repaint_leaves_the_check_boxes_alone_and_allocates_the_same_at_20_and_200_o
 
 // A node's primitives are held in one vector with room for eight. A plain
 // button draws four: a clip, its fill, its text and the pop. One with a shadow
-// and the focus draws six: the shadow too, and the ring, a stroked path. The
-// primitives themselves do not allocate, so painting either button again costs
+// draws five, and a focused one six: the ring is a stroked path. The
+// primitives themselves do not allocate, so painting any of them again costs
 // the same as long as the vector holds what is drawn, except for the ring: a
-// path owns its segments, and painting a focused node again measures two
-// allocations for it.
+// path owns its segments.
 #[test]
-fn a_repaint_allocates_the_same_for_a_node_of_four_primitives_and_one_of_six() {
-    let (plain, raised) = (repaint_of("0", false), repaint_of("1", true));
+fn a_repaint_allocates_the_same_for_a_node_of_four_primitives_and_one_of_five() {
+    let (plain, shadowed) = (repaint_of("0", false), repaint_of("1", false));
     assert_eq!(
-        raised,
-        plain + 2,
-        "painting a button of six primitives allocated {raised} times, one of four {plain}"
+        shadowed, plain,
+        "painting a button of five primitives allocated {shadowed} times, one of four {plain}"
+    );
+}
+
+// The sixth primitive is the focus ring, which is a path, and a path owns its
+// segments: painting it again measures two allocations. The number is the
+// path's and not the primitive vector's, so it changes with how a path is
+// built, and this is the one test to change then.
+#[test]
+fn a_focus_ring_costs_the_two_allocations_of_its_path_and_the_vector_none() {
+    let (without, with) = (repaint_of("1", false), repaint_of("1", true));
+    assert_eq!(
+        with,
+        without + 2,
+        "painting a button with its ring allocated {with} times, without it {without}"
     );
 }
 
@@ -757,6 +781,55 @@ fn a_frame_that_paints_every_cell_again_allocates_the_same_at_20_and_200_cells()
         large <= small + 8,
         "painting 20 cells again allocated {small} times and 200 cells {large}"
     );
+}
+
+/// What declaring `count` widgets of `Plain` again, unchanged, allocates. The
+/// declaration before it is the first to find them there, and leaves what
+/// this one fills in.
+fn unchanged_cost(count: usize, bare: Bare, label: &'static str) -> usize {
+    let mut running = Running::new(Plain { count, bare, label });
+    running.driver.invalidate();
+    running.frame();
+    running.allocated_by(|running| running.driver.invalidate())
+}
+
+// A container copies the ids of its children into a list an earlier frame
+// left, and the scope that tells 200 siblings apart takes its table from one.
+#[test]
+fn an_unchanged_row_declares_without_allocating() {
+    assert_eq!(unchanged_cost(200, Bare::Row, ""), 0);
+}
+
+// The value a field shows is written into the string the field's last
+// declaration left.
+#[test]
+fn an_unchanged_text_input_declares_without_allocating() {
+    assert_eq!(unchanged_cost(200, Bare::Field, ""), 0);
+}
+
+// The widget of a check box goes into the box its last declaration left.
+#[test]
+fn an_unchanged_check_box_declares_without_allocating() {
+    assert_eq!(unchanged_cost(200, Bare::CheckBox, ""), 0);
+}
+
+#[test]
+fn an_unchanged_button_declares_without_allocating() {
+    assert_eq!(unchanged_cost(200, Bare::Button, ""), 0);
+}
+
+// The label of each of these is the text of its node, which is also its
+// name: the one string the builder made of it is all a label costs.
+#[test]
+fn a_label_written_beside_its_widget_is_not_copied_for_its_name() {
+    const COUNT: usize = 50;
+    for bare in [Bare::CheckBox, Bare::Switch, Bare::Radio, Bare::Section] {
+        let (named, bare_cost) = (
+            unchanged_cost(COUNT, bare, "Wi-Fi"),
+            unchanged_cost(COUNT, bare, ""),
+        );
+        assert_eq!(named - bare_cost, COUNT, "{bare:?}");
+    }
 }
 
 /// What a declaration of `count` fields showing `text` allocates.
@@ -780,9 +853,10 @@ fn sweep_cost(count: usize, text: &'static str) -> usize {
     allocations() - before
 }
 
-// A field's text is copied once in a declaration: into the element, which
-// owns it. Comparing it with the editor's takes no copy of it, however long
-// it is, and neither does cancelling a composition.
+// A field's text is copied once in the first declaration that finds the
+// field there: into the element, which owns it. Comparing it with the
+// editor's takes no copy of it, however long it is, and neither does
+// cancelling a composition.
 #[test]
 fn a_declared_field_text_costs_one_allocation_per_field() {
     for count in [20, 50, 200] {
@@ -917,30 +991,28 @@ fn the_siblings_of_a_big_scope_are_told_apart_without_copying_their_keys() {
     const SMALL: usize = 100;
     const LARGE: usize = 400;
     const PER_LABEL: usize = 2;
-    // The table of hashes grows by a few steps for the extra labels.
-    const GROWTH: usize = 8;
     let (small, large) = (leaves_cost(SMALL), leaves_cost(LARGE));
-    assert!(
-        large - small <= (LARGE - SMALL) * PER_LABEL + GROWTH,
+    assert_eq!(
+        large - small,
+        (LARGE - SMALL) * PER_LABEL,
         "{SMALL} labels allocated {small} times in a declaration and {LARGE} labels {large}"
     );
 }
 
-// Reconciling a container copies the ids of its children once, and builds no
-// list of its new children while they are the ones it had. A row of four
-// labels, declared again unchanged, costs its name, the texts of its labels
-// and that copy.
+// Reconciling a container copies the ids of its children into a list an
+// earlier frame left, and builds no list of its new children while they are
+// the ones it had. A row of four labels, declared again unchanged, costs its
+// name and the texts of its labels.
 #[test]
-fn a_row_declared_again_allocates_its_texts_and_one_list_of_its_children() {
+fn a_row_declared_again_allocates_its_texts_and_no_list_of_its_children() {
     const FEW: usize = 20;
     const MANY: usize = 100;
-    // The name of a row, the text of each of its four labels, and the copy.
-    const PER_ROW: usize = 6;
-    // What the lists of the outer container grow by.
-    const GROWTH: usize = 8;
+    // The name of a row and the text of each of its four labels.
+    const PER_ROW: usize = 5;
     let (few, many) = (rows_cost(FEW, true), rows_cost(MANY, true));
-    assert!(
-        many - few <= (MANY - FEW) * PER_ROW + GROWTH,
+    assert_eq!(
+        many - few,
+        (MANY - FEW) * PER_ROW,
         "{FEW} rows allocated {few} times in a declaration and {MANY} rows {many}"
     );
 }
@@ -1058,5 +1130,158 @@ fn rereading_an_unchanged_rich_editor_allocates_a_fraction_of_the_first_read() {
     assert!(
         third * 2 < first,
         "the first read allocated {first} times and the one after a letter {third}"
+    );
+}
+
+/// A container of one row beside a list of `rows` rows: two branches of very
+/// different sizes, so that a vector of elements handed to another container
+/// than the one that filled it shows.
+struct Lopsided {
+    rows: usize,
+}
+
+impl App for Lopsided {
+    type Message = Msg;
+
+    fn update(&mut self, _: Msg, _: &mut Effects<'_, Msg>) {}
+
+    fn view(&self, ui: &mut Ui<'_, Msg>) {
+        ui.keyed("side", |ui| {
+            ui.column(Style::default(), |ui| {
+                ui.row(Style::default(), |ui| {
+                    ui.label("side");
+                });
+            });
+        });
+        ui.keyed("list", |ui| {
+            ui.column(Style::default(), |ui| {
+                for index in 0..self.rows {
+                    ui.keyed(index.to_string(), |ui| {
+                        ui.row(Style::default(), |ui| {
+                            ui.label("name");
+                        });
+                    });
+                }
+            });
+        });
+    }
+}
+
+/// The bytes a declaration of `running` asks for when nothing has changed.
+fn declared_bytes<A: App>(running: &mut Running<A>) -> usize {
+    running.driver.invalidate();
+    let before = allocated_bytes();
+    running.frame();
+    allocated_bytes() - before
+}
+
+// A container declares its children into the vector it filled in the last
+// declaration, however many containers there are. One element is about a
+// kilobyte, so a row whose vector was allocated again would ask for four.
+#[test]
+fn a_row_declared_again_asks_for_the_same_bytes_among_100_rows_and_2000() {
+    const FEW: usize = 100;
+    const MANY: usize = 2000;
+    // The name of a row, the texts of its four labels, the copy of the ids
+    // of its children and its place in the copy of its parent's.
+    const PER_ROW: usize = 128;
+    let bytes = |count| declared_bytes(&mut Running::new(Rows { count, wide: true }));
+    let (few, many) = (bytes(FEW), bytes(MANY));
+    assert!(
+        many - few <= (MANY - FEW) * PER_ROW,
+        "{FEW} rows asked for {few} bytes in a declaration and {MANY} rows for {many}"
+    );
+}
+
+// The vector goes back to the container that filled it, not to another one
+// that would have to grow it: the first declaration after the warm-up asks
+// for what every later one does, and none of them leaves more behind.
+#[test]
+fn a_small_container_beside_a_big_one_does_not_take_its_vector() {
+    let mut running = Running::new(Lopsided { rows: 300 });
+    let live = live_bytes();
+    let first = declared_bytes(&mut running);
+    for _ in 0..8 {
+        assert_eq!(declared_bytes(&mut running), first);
+    }
+    assert_eq!(live_bytes(), live);
+}
+
+/// `count` rows of four labels under keys no earlier declaration used, so
+/// that every declaration replaces every row.
+struct Replaced {
+    count: usize,
+    serial: std::cell::Cell<usize>,
+}
+
+impl App for Replaced {
+    type Message = Msg;
+
+    fn update(&mut self, _: Msg, _: &mut Effects<'_, Msg>) {}
+
+    fn view(&self, ui: &mut Ui<'_, Msg>) {
+        let serial = self.serial.get() + 1;
+        self.serial.set(serial);
+        for index in 0..self.count {
+            ui.keyed(format!("row{serial}-{index}"), |ui| {
+                ui.row(Style::default(), |ui| {
+                    ui.label("name");
+                    ui.label("kind");
+                    ui.label("size");
+                    ui.label("date");
+                });
+            });
+        }
+    }
+}
+
+/// What a declaration that replaces all `count` rows asks for, after two
+/// that did: the rows of the first were removed by the second.
+fn replaced_cost(count: usize) -> (usize, usize) {
+    let serial = std::cell::Cell::new(0);
+    let mut running = Running::new(Replaced { count, serial });
+    for _ in 0..2 {
+        running.driver.invalidate();
+        running.frame();
+    }
+    running.driver.invalidate();
+    let (before, bytes) = (allocations(), allocated_bytes());
+    running.frame();
+    (allocations() - before, allocated_bytes() - bytes)
+}
+
+// A row that is removed leaves the vector its children were declared in for
+// the row that takes its place, so a list that shows other rows every frame
+// allocates no vectors once it has been through two. A row of five nodes asks
+// for about 5.5 KB without growing a vector of four elements, which is over
+// 7 KB more.
+#[test]
+fn a_row_replacing_another_declares_its_children_in_the_vector_it_left() {
+    const FEW: usize = 20;
+    const MANY: usize = 100;
+    const PER_ROW: usize = 8 * 1024;
+    let ((few, few_bytes), (many, many_bytes)) = (replaced_cost(FEW), replaced_cost(MANY));
+    assert!(
+        many_bytes - few_bytes <= (MANY - FEW) * PER_ROW,
+        "{FEW} rows replaced asked for {few_bytes} bytes in {few} allocations and {MANY} rows \
+         {many_bytes} in {many}"
+    );
+}
+
+// A row that is removed leaves the chunks it and its labels were painted into
+// for the row that takes its place, which paints into them instead of
+// allocating a chunk, its primitives and the text of each label: a row of
+// five nodes makes about 27 allocations that way and 41 without, and 31 and
+// 45 in a debug build.
+#[test]
+fn a_row_replacing_another_paints_into_the_chunks_it_left() {
+    // Both fit in the window: a row it does not show is not painted.
+    const FEW: usize = 5;
+    const MANY: usize = 20;
+    const PER_ROW: usize = 36;
+    let ((few, _), (many, _)) = (replaced_cost(FEW), replaced_cost(MANY));
+    assert!(
+        many - few <= (MANY - FEW) * PER_ROW,
+        "{FEW} rows replaced made {few} allocations and {MANY} rows {many}"
     );
 }

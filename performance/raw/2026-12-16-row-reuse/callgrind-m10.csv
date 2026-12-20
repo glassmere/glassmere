@@ -1,0 +1,10 @@
+scenario,steps,ir_total,ir_per_step
+table/cell,100,86414251,864143
+table/jump,100,702493407,7024934
+table/scroll,100,332207447,3322074
+table/scroll-unrevised,100,433043451,4330435
+table/select,100,196979791,1969798
+tree/scroll,100,123308040,1233080
+tree/scroll-unrevised,100,147720704,1477207
+tree/select,100,75414319,754143
+tree/toggle,100,289164500,2891645

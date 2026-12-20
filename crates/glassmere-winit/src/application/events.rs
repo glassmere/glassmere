@@ -7,7 +7,7 @@ use glassmere_core::{DragPayload, Event, Modifiers, PointerButton, TextEdit};
 use glassmere_scene::Point;
 use std::time::Instant;
 use winit::{
-    dpi::LogicalPosition,
+    dpi::{LogicalPosition, LogicalSize},
     event::{ElementState, Ime, MouseButton, MouseScrollDelta, StartCause, WindowEvent},
     event_loop::ActiveEventLoop,
     keyboard::ModifiersState,
@@ -20,6 +20,13 @@ const WHEEL_LINE_PIXELS: f32 = 40.0;
 impl Application {
     pub(crate) fn input(&mut self, event: Event) {
         self.offer(event);
+    }
+
+    /// The pointer left the window, or a native modal it owns took the
+    /// pointer from it: nothing in it is hovered any more.
+    pub(crate) fn pointer_left(&mut self) {
+        self.pointer_inside = false;
+        self.input(Event::PointerLeft);
     }
 
     /// A mouse button press or release, for event areas and widgets that hear
@@ -163,6 +170,12 @@ impl Application {
 
     pub(crate) fn new_events(&mut self, cause: StartCause) {
         self.poll_os_drag();
+        // Whatever woke the loop: input arriving faster than the frames must
+        // not hold back the animation.
+        if self.frame_due.is_some_and(|at| Instant::now() >= at) {
+            self.frame_due = None;
+            self.request_redraw();
+        }
         if matches!(cause, StartCause::ResumeTimeReached { .. }) {
             if std::mem::take(&mut self.retry_pending) {
                 self.request_redraw();
@@ -207,8 +220,36 @@ impl Application {
         if let Some(adapter) = &mut state.accessibility {
             adapter.process_event(&state.window, &event);
         }
+        // The compositor's answer to the frame going off is the first other
+        // size. A size the user makes is theirs.
+        match event {
+            WindowEvent::Resized(size) => {
+                if let Some(kept) = self.frame_kept
+                    && let Some(kept) =
+                        size_after_frame_off(kept, size.to_logical(state.window.scale_factor()))
+                {
+                    self.frame_kept = None;
+                    if !state.window.is_maximized() {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "Wayland applies the size at once"
+                        )]
+                        let _ = state.window.request_inner_size(kept);
+                    }
+                }
+            }
+            WindowEvent::MouseInput { .. } => self.frame_kept = None,
+            _ => {}
+        }
         match event {
             WindowEvent::CloseRequested => self.close_asked = true,
+            // Another client destroyed the window (`xdotool windowclose` on
+            // X11). winit 0.30 panics when asked about a destroyed window, so
+            // it goes now, before anything asks, and the app is not asked.
+            WindowEvent::Destroyed => {
+                self.state = None;
+                self.close_requested = true;
+            }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 if matches!(event, WindowEvent::ScaleFactorChanged { .. }) {
                     self.view.invalidate();
@@ -244,10 +285,7 @@ impl Application {
                     payload: DragPayload::Files(vec![path]),
                 });
             }
-            WindowEvent::CursorLeft { .. } => {
-                self.pointer_inside = false;
-                self.input(Event::PointerLeft);
-            }
+            WindowEvent::CursorLeft { .. } => self.pointer_left(),
             // Trackpad gestures, which winit reports on macOS only.
             WindowEvent::PinchGesture { delta, .. } => {
                 self.input(Event::Zoom(1.0 + delta as f32));
@@ -462,6 +500,13 @@ pub(crate) fn modifiers_of(state: ModifiersState) -> Modifiers {
     }
 }
 
+/// The client size to ask for again when the compositor answers a frame that
+/// went off with another size: `KWin` keeps the frame's outer size and so hands
+/// the window its title bar's height as well.
+fn size_after_frame_off(kept: LogicalSize<u32>, got: LogicalSize<u32>) -> Option<LogicalSize<u32>> {
+    (got != kept).then_some(kept)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -498,6 +543,16 @@ mod tests {
                 ..Modifiers::default()
             },
         );
+    }
+
+    #[test]
+    fn a_frame_that_went_off_gives_back_the_room_the_compositor_added() {
+        let kept = LogicalSize::new(640, 460);
+        // KWin keeps the frame's outer size: its 36 px title bar stays.
+        let kwin = LogicalSize::new(640, 496);
+        assert_eq!(size_after_frame_off(kept, kwin), Some(kept));
+        // Before that answer the window reports the size it kept.
+        assert_eq!(size_after_frame_off(kept, kept), None);
     }
 
     #[test]

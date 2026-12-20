@@ -7,8 +7,9 @@
 //! sets it.
 use glassmere::UiWidgets;
 use glassmere::{
-    Align, App, AppOptions, Button, Color, Effects, FontFamily, Justify, Length, Properties,
-    PropertyChoice, PropertyGridOptions, PropertyGridState, PropertyMsg, Size, Style, Ui, run,
+    Align, App, AppOptions, Button, Color, Effects, FontFamily, Justify, Label, Length, Properties,
+    PropertyChoice, PropertyGridOptions, PropertyGridState, PropertyMsg, Size, Style, TextAlign,
+    TextWrap, Ui, run,
 };
 
 /// A drop-down of these three, named from the variants.
@@ -116,64 +117,98 @@ impl App for Gallery {
             height: Length::Percent(1.0),
             ..Style::default()
         };
-        ui.row(page, |ui| {
-            let stage = Style {
-                grow: 1.0,
-                height: Length::Percent(1.0),
-                radius: 12.0,
-                background: Some(Color::rgb(24, 35, 49)),
-                align_items: Align::Center,
-                justify_content: Justify::Center,
-                gap: 16.0,
+        // A scroll view, so that a window smaller than the cards and the grid
+        // can reach all of them.
+        ui.scroll(page, |ui| {
+            // The grid wraps under the stage when the window is too narrow for
+            // both, and the row is as tall as the window at least. The stage
+            // is as tall as the row.
+            let row = Style {
+                width: Length::Percent(1.0),
+                min_height: Length::Percent(1.0),
+                gap: 24.0,
+                wrap_items: true,
+                align_items: Align::Stretch,
                 ..Style::default()
             };
-            ui.column(stage, |ui| {
-                for (index, card) in self.cards.iter().enumerate() {
-                    ui.keyed(format!("card-{index}"), |ui| {
-                        let name = format!("Edit card {}", index + 1);
-                        ui.checkbox(name, self.selected[index], move |on| Msg::Select(index, on));
-                        if card.visible {
-                            let look = Style {
-                                width: Length::Px(card.width as f32),
-                                height: Length::Px(card.height as f32),
-                                radius: card.corners.radius as f32,
-                                padding: card.corners.padding as f32,
-                                opacity: card.opacity as f32,
-                                background: Some(card.fill),
-                                foreground: Some(card.text),
-                                font_weight: card.bold.then_some(700),
-                                font_family: Some(match card.typeface {
-                                    Typeface::Sans => FontFamily::SansSerif,
-                                    Typeface::Serif => FontFamily::Serif,
-                                    Typeface::Mono => FontFamily::Monospace,
-                                }),
-                                font_size: card.size.map(|size| size as f32),
-                                justify_content: Justify::Center,
-                                align_items: [Align::Start, Align::Center, Align::End][card.align],
-                                ..Style::default()
-                            };
-                            ui.column(look, |ui| ui.label(card.title.clone()));
-                        }
-                    });
-                }
-                ui.label(format!("Last change: {}", self.last));
-            });
+            ui.row(row, |ui| {
+                // No height of its own, so that tall cards make the page
+                // scroll instead of being cut off.
+                let stage = Style {
+                    grow: 1.0,
+                    min_width: Length::Px(280.0),
+                    radius: 12.0,
+                    background: Some(Color::rgb(24, 35, 49)),
+                    align_items: Align::Center,
+                    justify_content: Justify::Center,
+                    gap: 16.0,
+                    ..Style::default()
+                };
+                ui.column(stage, |ui| {
+                    for (index, card) in self.cards.iter().enumerate() {
+                        ui.keyed(format!("card-{index}"), |ui| {
+                            let name = format!("Edit card {}", index + 1);
+                            ui.checkbox(name, self.selected[index], move |on| {
+                                Msg::Select(index, on)
+                            });
+                            if card.visible {
+                                let look = Style {
+                                    width: Length::Px(card.width as f32),
+                                    max_width: Length::Percent(1.0),
+                                    height: Length::Px(card.height as f32),
+                                    radius: card.corners.radius as f32,
+                                    padding: card.corners.padding as f32,
+                                    opacity: card.opacity as f32,
+                                    background: Some(card.fill),
+                                    foreground: Some(card.text),
+                                    font_weight: card.bold.then_some(700),
+                                    font_family: Some(match card.typeface {
+                                        Typeface::Sans => FontFamily::SansSerif,
+                                        Typeface::Serif => FontFamily::Serif,
+                                        Typeface::Mono => FontFamily::Monospace,
+                                    }),
+                                    font_size: card.size.map(|size| size as f32),
+                                    justify_content: Justify::Center,
+                                    align_items: [Align::Start, Align::Center, Align::End]
+                                        [card.align],
+                                    ..Style::default()
+                                };
+                                ui.column(look, |ui| ui.label(card.title.clone()));
+                            }
+                        });
+                    }
+                    ui.label(
+                        Label::new(format!("Last change: {}", self.last)).style(Style {
+                            width: Length::Percent(1.0),
+                            wrap: TextWrap::Word,
+                            text_align: Some(TextAlign::Center),
+                            ..Style::default()
+                        }),
+                    );
+                });
 
-            let options = PropertyGridOptions::new("Card properties")
-                .height(600.0)
-                .style(Style::default().width(Length::Px(460.0)));
-            ui.property_grid(&self.state, options, Msg::Grid, |grid| {
-                Card::properties_many(&chosen, grid, Msg::Card);
-                // Rows the derive cannot know about: a computed value, which
-                // marks itself mixed by hand, and an action that touches
-                // several fields.
-                grid.group("Extras", |grid| {
-                    let length = |card: &&Card| card.title.chars().count();
-                    let first = chosen.first().map_or(0, length);
-                    grid.mixed(chosen.iter().any(|card| length(card) != first));
-                    grid.readonly("Characters", first.to_string());
-                    grid.custom("Preset", |ui, label| {
-                        ui.button(Button::new(format!("{label}: sunset")).on_click(Msg::Sunset));
+                let options = PropertyGridOptions::new("Card properties")
+                    .height(598.0)
+                    .style(Style {
+                        width: Length::Px(460.0),
+                        max_width: Length::Percent(1.0),
+                        ..Style::default()
+                    });
+                ui.property_grid(&self.state, options, Msg::Grid, |grid| {
+                    Card::properties_many(&chosen, grid, Msg::Card);
+                    // Rows the derive cannot know about: a computed value, which
+                    // marks itself mixed by hand, and an action that touches
+                    // several fields.
+                    grid.group("Extras", |grid| {
+                        let length = |card: &&Card| card.title.chars().count();
+                        let first = chosen.first().map_or(0, length);
+                        grid.mixed(chosen.iter().any(|card| length(card) != first));
+                        grid.readonly("Characters", first.to_string());
+                        grid.custom("Preset", |ui, label| {
+                            ui.button(
+                                Button::new(format!("{label}: sunset")).on_click(Msg::Sunset),
+                            );
+                        });
                     });
                 });
             });
@@ -210,6 +245,26 @@ fn card(title: &str, width: f64, height: f64, fill: Color) -> Card {
     }
 }
 
+fn gallery() -> Gallery {
+    Gallery {
+        state: PropertyGridState::default(),
+        cards: [
+            card("Hello, properties", 260.0, 100.0, Color::rgb(22, 105, 99)),
+            Card {
+                typeface: Typeface::Serif,
+                size: Some(22.0),
+                ..card("Second", 200.0, 100.0, Color::rgb(22, 105, 99))
+            },
+            Card {
+                typeface: Typeface::Mono,
+                ..card("Third", 160.0, 80.0, Color::rgb(90, 70, 160))
+            },
+        ],
+        selected: [true, true, false],
+        last: String::from("nothing yet"),
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|arg| arg == "--smoke");
     run(
@@ -219,23 +274,68 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             frame_limit: smoke.then_some(3),
             ..AppOptions::default()
         },
-        Gallery {
-            state: PropertyGridState::default(),
-            cards: [
-                card("Hello, properties", 260.0, 100.0, Color::rgb(22, 105, 99)),
-                Card {
-                    typeface: Typeface::Serif,
-                    size: Some(22.0),
-                    ..card("Second", 200.0, 100.0, Color::rgb(22, 105, 99))
-                },
-                Card {
-                    typeface: Typeface::Mono,
-                    ..card("Third", 160.0, 80.0, Color::rgb(90, 70, 160))
-                },
-            ],
-            selected: [true, true, false],
-            last: String::from("nothing yet"),
-        },
+        gallery(),
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+#[path = "tests/reachable/mod.rs"]
+mod reachable;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere::Action;
+    use glassmere_testing::Harness;
+
+    fn properties(size: Size) -> Harness<Gallery> {
+        let mut harness = Harness::app(size, gallery());
+        harness.run();
+        harness
+    }
+
+    #[test]
+    fn the_default_window_shows_the_whole_page() {
+        let harness = properties(Size::new(960.0, 720.0));
+        assert_eq!(reachable::scroll(harness.context()).maximum, 0.0);
+        assert_eq!(
+            reachable::out_of_reach(harness.context()),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_tiny_window_scrolls_to_every_card_and_the_whole_grid() {
+        let mut harness = properties(Size::new(320.0, 240.0));
+        assert_eq!(
+            reachable::out_of_reach(harness.context()),
+            Vec::<String>::new()
+        );
+        // The stage and the grid stack, and the page scrolls to the end of both.
+        assert!(reachable::scroll(harness.context()).maximum > 500.0);
+        reachable::scroll_to_end(&mut harness);
+        let content = harness.bounds(reachable::page(harness.context()).children[0]);
+        assert!(
+            content.y + content.height <= 240.0,
+            "the content ends at {}",
+            content.y + content.height
+        );
+    }
+
+    #[test]
+    fn a_short_window_scrolls_to_the_first_and_the_last_card() {
+        // At 960x600 the cards do not fit the stage; the page scrolls to each.
+        let mut harness = properties(Size::new(960.0, 600.0));
+        for card in ["Edit card 3", "Edit card 1"] {
+            let checkbox = harness.by_label(card);
+            harness.action(checkbox, Action::ScrollIntoView);
+            harness.run();
+            let bounds = harness.bounds(checkbox);
+            assert!(
+                bounds.y >= 0.0 && bounds.y + bounds.height <= 600.0 + 0.5,
+                "{card} is at {bounds:?}"
+            );
+        }
+    }
 }

@@ -42,7 +42,7 @@ fn fixed(width: f32, height: f32) -> Style {
 }
 
 fn assert_rect(actual: Rect, x: f32, y: f32, width: f32, height: f32) {
-    let close = |a: f32, b: f32| (a - b).abs() < 0.51;
+    let close = |a: f32, b: f32| (a - b).abs() < 0.01;
     assert!(
         close(actual.x, x)
             && close(actual.y, y)
@@ -279,23 +279,62 @@ fn dense_flow_fills_holes_that_sparse_flow_leaves() {
 
 #[test]
 fn column_flow_fills_columns_before_rows() {
-    let mut context = Context::new();
-    frame(&mut context, |ui| {
-        ui.keyed("grid", |ui| {
-            ui.grid(
-                Style::default()
-                    .width(Length::Px(400.0))
-                    .gap(0.0)
-                    .rows(vec![Track::repeat(2, vec![Track::Px(10.0)])])
-                    .auto_columns(vec![Track::Px(100.0)])
-                    .auto_flow(AutoFlow::ColumnDense),
-                |ui| cells(ui, &["a", "b", "c", "d"]),
-            );
+    for flow in [AutoFlow::Column, AutoFlow::ColumnDense] {
+        let mut context = Context::new();
+        frame(&mut context, |ui| {
+            ui.keyed("grid", |ui| {
+                ui.grid(
+                    Style::default()
+                        .width(Length::Px(400.0))
+                        .gap(0.0)
+                        .rows(vec![Track::repeat(2, vec![Track::Px(10.0)])])
+                        .auto_columns(vec![Track::Px(100.0)])
+                        .auto_flow(flow),
+                    |ui| cells(ui, &["a", "b", "c", "d"]),
+                );
+            });
         });
-    });
-    assert_rect(bounds(&context, &["grid", "b"]), 0.0, 10.0, 100.0, 10.0);
-    assert_rect(bounds(&context, &["grid", "c"]), 100.0, 0.0, 100.0, 10.0);
-    assert_rect(bounds(&context, &["grid", "d"]), 100.0, 10.0, 100.0, 10.0);
+        assert_rect(bounds(&context, &["grid", "b"]), 0.0, 10.0, 100.0, 10.0);
+        assert_rect(bounds(&context, &["grid", "c"]), 100.0, 0.0, 100.0, 10.0);
+        assert_rect(bounds(&context, &["grid", "d"]), 100.0, 10.0, 100.0, 10.0);
+    }
+}
+
+#[test]
+fn dense_column_flow_fills_holes_that_sparse_column_flow_leaves() {
+    let mut context = Context::new();
+    let span = |rows| {
+        Style::default()
+            .height(Length::Percent(1.0))
+            .area(GridArea::auto_span(1, rows))
+    };
+    let view = |flow: AutoFlow| {
+        move |ui: &mut Ui<'_>| {
+            ui.keyed("grid", |ui| {
+                ui.grid(
+                    Style::default()
+                        .width(Length::Px(400.0))
+                        .gap(0.0)
+                        .rows(vec![Track::repeat(3, vec![Track::Px(10.0)])])
+                        .auto_columns(vec![Track::Px(100.0)])
+                        .auto_flow(flow),
+                    |ui| {
+                        for (key, rows) in [("a", 2), ("b", 2), ("c", 1)] {
+                            ui.keyed(key, |ui| ui.label(Label::new(key).style(span(rows))));
+                        }
+                    },
+                );
+            });
+        }
+    };
+    frame(&mut context, view(AutoFlow::Column));
+    // `b` does not fit under `a`, so it starts column two and `c` follows it.
+    assert_rect(bounds(&context, &["grid", "b"]), 100.0, 0.0, 100.0, 20.0);
+    assert_rect(bounds(&context, &["grid", "c"]), 100.0, 20.0, 100.0, 10.0);
+    frame(&mut context, view(AutoFlow::ColumnDense));
+    // Dense packing sends `c` back to the hole under `a`.
+    assert_rect(bounds(&context, &["grid", "b"]), 100.0, 0.0, 100.0, 20.0);
+    assert_rect(bounds(&context, &["grid", "c"]), 0.0, 20.0, 100.0, 10.0);
 }
 
 #[test]

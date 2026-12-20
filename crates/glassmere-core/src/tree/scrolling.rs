@@ -98,16 +98,24 @@ impl Context {
         } else {
             self.redeclare.wheel_moved_other = true;
         }
+        // With every node where the last walk put it, only what is inside
+        // this one moves.
+        let placed = !self.paint.geometry_dirty && !self.pending.contains(Dirty::LAYOUT);
         self.invalidate_paint(id);
         self.paint.geometry_dirty = true;
         self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
-        self.refresh_bounds(self.window.size);
+        if placed {
+            self.refresh_bounds_inside(id);
+        } else {
+            self.refresh_bounds(self.window.size);
+        }
         let hovered = self
             .pointer
             .position
             .and_then(|position| self.hit_test(position));
         for id in [self.pointer.hovered, hovered].into_iter().flatten() {
             self.invalidate_paint(id);
+            self.invalidate_pointer_follower(id);
         }
         self.pointer.hovered = hovered;
     }
@@ -266,8 +274,7 @@ impl Context {
     pub(super) fn strip_area(&self, strip: NodeId) -> (f32, f32) {
         let node = &self.nodes[&strip];
         let pinned = node
-            .children_by_key
-            .get(&WidgetKey::named(STRIP_MENU))
+            .child_by_key(&self.nodes, &WidgetKey::named(STRIP_MENU))
             .map_or(0.0, |menu| self.nodes[menu].bounds.width);
         if node.resolved.rtl() {
             (node.bounds.x + pinned, node.bounds.x + node.bounds.width)
@@ -281,8 +288,7 @@ impl Context {
         let mut shown = self.nodes[&target].bounds;
         if let Some((index, _)) = self.nodes[&target].control.tab()
             && let Some(close) = self.nodes[&strip]
-                .children_by_key
-                .get(&WidgetKey::named(format!("$close-{index}")))
+                .child_by_key(&self.nodes, &WidgetKey::named(format!("$close-{index}")))
         {
             shown = shown.union(self.nodes[close].bounds);
         }
@@ -341,8 +347,7 @@ impl Context {
             return false;
         }
         let menu = node
-            .children_by_key
-            .get(&WidgetKey::named(STRIP_MENU))
+            .child_by_key(&self.nodes, &WidgetKey::named(STRIP_MENU))
             .copied();
         if menu == Some(target)
             || matches!(self.nodes[&target].control, Control::StripScroll { .. })

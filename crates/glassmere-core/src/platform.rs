@@ -281,3 +281,19 @@ impl Tray {
         self
     }
 }
+
+/// Whether two declared trays show the same: the icon by its pixels rather
+/// than by identity, so a view that makes its icon again on every run does
+/// not have the platform's icon taken down and put up each time.
+pub(crate) fn same_tray(a: Option<&Tray>, b: Option<&Tray>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            let icons = match (&a.icon, &b.icon) {
+                (Some(x), Some(y)) => x == y || x.pixels().is_some_and(|p| y.pixels() == Some(p)),
+                (x, y) => x == y,
+            };
+            icons && a.tooltip == b.tooltip && a.menu == b.menu
+        }
+        (a, b) => a.is_none() && b.is_none(),
+    }
+}

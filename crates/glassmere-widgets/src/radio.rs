@@ -45,7 +45,7 @@ impl Radio {
         }
     }
 
-    /// Replaces the default style, `Style::toggle()`: a padding of 4 and a
+    /// Replaces the default style, `Style::toggle()`: a padding of 6 and a
     /// height of at least 44.
     pub fn style(mut self, style: Style) -> Self {
         self.style = Some(style);
@@ -104,26 +104,22 @@ fn radio_shown<'a, M: 'static>(
     ui.control(
         key,
         Kind::Widget,
-        label.clone(),
+        label,
         style.unwrap_or_else(Style::toggle),
-        Control::Widget(Box::new(RadioWidget { label, selected })),
+        Control::Widget(Box::new(RadioWidget { selected })),
     )
 }
 
-/// What a declared radio button holds between declarations.
+/// What a declared radio button holds between declarations. Its name is the
+/// text of its node, which is written beside it.
 #[derive(Clone, Debug, PartialEq)]
 struct RadioWidget {
-    label: String,
     selected: bool,
 }
 
 impl WidgetKind for RadioWidget {
     fn name(&self) -> &'static str {
         "Radio"
-    }
-
-    fn label(&self) -> Option<&str> {
-        Some(&self.label)
     }
 
     fn role(&self) -> Option<Role> {

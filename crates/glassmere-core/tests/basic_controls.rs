@@ -3,8 +3,9 @@ mod support;
 use glassmere_core::app::Action as Msg;
 use glassmere_core::kernel::SLIDER_INSET;
 use glassmere_core::{
-    Action, Button, Context, Direction, Dirty, Event, Key, Label, Length, Link, Modifiers,
-    MonospaceMeasurer, PointerButton, Role, Style, TextEdit, TextWrap, Transition, Ui,
+    Action, Button, Context, Cursor, Direction, Dirty, Event, Key, Label, Length, Link, Modifiers,
+    MonospaceMeasurer, PointerButton, Role, Style, TextEdit, TextOverflow, TextWrap, Transition,
+    Ui,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Segment, Size};
 use glassmere_widgets::{Collapsible, Progress, Slider, Spinner, Switch, UiWidgets};
@@ -51,6 +52,9 @@ fn a_progress_bar_reads_as_a_percentage_clamped_to_its_range() {
                 bar(ui, "quarter", Some(0.25));
                 bar(ui, "over", Some(3.0));
                 bar(ui, "under", Some(-1.0));
+                bar(ui, "nan", Some(f64::NAN));
+                bar(ui, "infinite", Some(f64::INFINITY));
+                bar(ui, "negative_infinite", Some(f64::NEG_INFINITY));
                 bar(ui, "unknown", None);
             });
         });
@@ -72,6 +76,20 @@ fn a_progress_bar_reads_as_a_percentage_clamped_to_its_range() {
     assert!(!quarter.semantics.focusable);
     assert_eq!(snapshot("over").value.as_deref(), Some("100%"));
     assert_eq!(snapshot("under").value.as_deref(), Some("0%"));
+    // What is no number is no progress yet, and an infinity is a bound.
+    for (name, percent) in [
+        ("nan", 0.0),
+        ("infinite", 100.0),
+        ("negative_infinite", 0.0),
+    ] {
+        let node = snapshot(name);
+        assert_eq!(node.value, Some(format!("{percent}%")), "{name}");
+        assert_eq!(
+            node.numeric.map(|n| (n.value, n.min, n.max)),
+            Some((percent, 0.0, 100.0)),
+            "{name}"
+        );
+    }
     let unknown = snapshot("unknown");
     assert_eq!(unknown.semantics.role, Role::ProgressBar);
     assert!(unknown.semantics.busy);
@@ -506,6 +524,7 @@ fn a_switch_thumb_eases_with_the_style_transition_and_only_its_box_is_repainted(
         "the thumb is on its way: {middle:?}"
     );
     assert!(context.animating());
+    assert!(!context.damage_regions().is_empty(), "the thumb moved");
     for region in context.damage_regions() {
         assert!(
             region.x >= node.x - 1.0
@@ -1038,12 +1057,16 @@ fn a_link_is_a_link_with_a_name_and_takes_the_keyboard_and_the_pointing_hand() {
     let node = app.context.node(docs).unwrap();
     assert_eq!(node.semantics.role, Role::Link);
     assert_eq!(node.semantics.label, "Documentation");
-    // The window shows the pointing hand over anything focusable.
+    // The window shows the pointing hand over a link, and not over a disabled one.
     assert!(node.semantics.focusable);
     assert!(!node.semantics.disabled);
+    assert_eq!(app.context.cursor(docs), Cursor::Pointer);
+    let off = app.context.find(&["page", "off"]).unwrap();
+    assert_eq!(app.context.cursor(off), Cursor::Default);
     // Without a message it is still a link: the application may only listen.
     let quiet = app.context.find(&["page", "quiet"]).unwrap();
     assert_eq!(app.context.node(quiet).unwrap().semantics.role, Role::Link);
+    assert_eq!(app.context.cursor(quiet), Cursor::Pointer);
 }
 
 /// The color and the font size of the text drawn for `label`.
@@ -1120,11 +1143,20 @@ fn a_link_style_may_choose_the_color_and_never_wraps() {
             Some(Style {
                 foreground: Some(green),
                 width: Length::Px(60.0),
+                text_overflow: TextOverflow::Clip,
                 ..Style::default()
             }),
         );
     });
     assert_eq!(text_style(&context, "Documentation").0, green);
+    // In a box this narrow a wrapped text would take several lines.
+    let mut plain = Context::new();
+    frame_at(&mut plain, 0, |ui| one_link(ui, None));
+    assert_eq!(
+        label_rect(&context, "Documentation").height,
+        label_rect(&plain, "Documentation").height,
+        "one line"
+    );
     let line = rule(&context, green);
     assert!(
         line.x + line.width <= bounds(&context, &["docs"]).x + 60.0,
@@ -1340,6 +1372,131 @@ fn each_thumb_takes_the_keyboard_in_turn_and_sends_the_whole_range() {
     );
 }
 
+struct Level {
+    volume: f64,
+}
+
+/// A slider at the top of a page taller than the window.
+fn level_page(state: &Level, ui: &mut Ui<'_, Msg<Level>>) {
+    let page = Style {
+        width: Length::Percent(1.0),
+        height: Length::Percent(1.0),
+        ..Style::default()
+    };
+    ui.keyed("page", |ui| {
+        ui.scroll(page, |ui| {
+            ui.keyed("volume", |ui| {
+                ui.slider(
+                    "Volume",
+                    state.volume,
+                    0.0..=100.0,
+                    5.0,
+                    on(|s: &mut Level, volume: f64| s.volume = volume),
+                );
+            });
+            ui.container(Style::default().height(Length::Px(900.0)), |_| {});
+        });
+    });
+}
+
+/// What the scene draws in the theme's focus colour.
+fn focus_marks(context: &Context) -> usize {
+    let focus = context.theme().focus;
+    context
+        .scene()
+        .primitives
+        .iter()
+        .filter(|primitive| match primitive {
+            Primitive::Quad { color, .. } => *color == focus,
+            Primitive::Path {
+                stroke: Some(stroke),
+                ..
+            } => stroke.color == focus,
+            _ => false,
+        })
+        .count()
+}
+
+/// The wheel steps a slider as it steps a number field: only while the
+/// slider has the keyboard and the pointer, so scrolling a page never moves
+/// one in passing. Either way the focus ring stays.
+#[test]
+fn the_wheel_steps_a_focused_slider_under_the_pointer_and_keeps_its_ring() {
+    let mut app = Driven::new(ROOT, Level { volume: 50.0 }, level_page);
+    let volume = app.context.find(&["page", "volume"]).unwrap();
+    let top = bounds(&app.context, &["page", "volume"]).y;
+    let over = center(&app.context, &["page", "volume"]);
+    app.context.event(Event::pointer_moved(over));
+    app.context.event(Event::scroll(0.0, 40.0));
+    app.frame();
+    assert_eq!(
+        app.state().volume,
+        50.0,
+        "not focused: the wheel scrolls the page"
+    );
+    assert!(bounds(&app.context, &["page", "volume"]).y < top);
+
+    // Back to the top, and the slider takes the keyboard after the page.
+    app.context.event(Event::scroll(0.0, -400.0));
+    app.frame();
+    assert_eq!(bounds(&app.context, &["page", "volume"]).y, top);
+    press(&mut app.context, Key::Tab);
+    press(&mut app.context, Key::Tab);
+    app.frame();
+    assert_eq!(app.context.focused(), Some(volume));
+    let ringed = focus_marks(&app.context);
+    assert!(ringed > 0, "the ring shows");
+    let over = center(&app.context, &["page", "volume"]);
+    app.context.event(Event::pointer_moved(over));
+    app.context.event(Event::scroll(0.0, -40.0));
+    app.frame();
+    assert_eq!(app.state().volume, 55.0, "up is a step up");
+    app.context.event(Event::scroll(0.0, 40.0));
+    app.context.event(Event::scroll(0.0, 40.0));
+    app.frame();
+    assert_eq!(
+        app.state().volume,
+        45.0,
+        "down is a step down, each notch one"
+    );
+    assert_eq!(focus_marks(&app.context), ringed, "the ring stays");
+    assert_eq!(
+        bounds(&app.context, &["page", "volume"]).y,
+        top,
+        "the page did not scroll"
+    );
+    // At its end the slider keeps the wheel rather than scroll the page from
+    // under the pointer.
+    for _ in 0..12 {
+        app.context.event(Event::scroll(0.0, 40.0));
+    }
+    app.frame();
+    assert_eq!(app.state().volume, 0.0);
+    assert_eq!(bounds(&app.context, &["page", "volume"]).y, top);
+    // Off the slider the wheel scrolls the page, and the slider keeps its ring.
+    app.context
+        .event(Event::pointer_moved(Point { x: 200.0, y: 250.0 }));
+    app.context.event(Event::scroll(0.0, 20.0));
+    app.frame();
+    assert_eq!(app.state().volume, 0.0);
+    assert!(bounds(&app.context, &["page", "volume"]).y < top);
+    assert_eq!(focus_marks(&app.context), ringed, "the ring stays");
+}
+
+#[test]
+fn the_wheel_steps_the_focused_thumb_of_a_range_slider_under_the_pointer() {
+    let mut app = prices(20.0, 80.0);
+    press(&mut app.context, Key::Tab);
+    assert_eq!(app.context.focused(), app.context.find(&MINIMUM));
+    // The other thumb is on top where the pointer is: the wheel is still
+    // the focused one's.
+    let over = along(&app.context, 0.5);
+    app.context.event(Event::pointer_moved(over));
+    app.context.event(Event::scroll(0.0, -40.0));
+    app.frame();
+    assert_eq!(pressed(&app), (30.0, 80.0));
+}
+
 #[test]
 fn the_thumbs_never_cross() {
     let mut app = prices(50.0, 60.0);
@@ -1368,8 +1525,8 @@ fn a_press_takes_the_nearer_thumb_and_moves_it_to_the_press() {
     press_at(&mut app, 0.9);
     assert_eq!(pressed(&app), (10.0, 90.0));
     assert_eq!(app.context.focused(), app.context.find(&MAXIMUM));
-    // Beyond the end of the track is the end.
-    press_at(&mut app, 1.0);
+    // Beyond the end of the track, still inside the slider, is the end.
+    press_at(&mut app, 1.04);
     assert_eq!(pressed(&app), (10.0, 100.0));
     // Between them, the one that is nearer.
     press_at(&mut app, 0.3);
@@ -1569,15 +1726,27 @@ fn in_right_to_left_text_the_minimum_is_at_the_right_and_the_arrows_follow_the_s
     assert_eq!(pressed(&app), (0.0, 80.0));
 }
 
-#[test]
-#[cfg_attr(
-    debug_assertions,
-    should_panic(
-        expected = "range_slider requires finite ordered bounds and a positive step (min 0, max 10, step 0)"
-    )
-)]
-fn a_range_slider_without_a_step_is_misuse() {
+/// A context where a misuse is `panics`, which is what a debug build does, or
+/// is reported and left out, which is what a release build does.
+fn context_where_misuse_panics(panics: bool) -> Context {
     let mut context = Context::new();
+    context.set_misuse_panics(panics);
+    context
+}
+
+#[test]
+#[should_panic(
+    expected = "range_slider requires finite ordered bounds and a positive step (min 0, max 10, step 0)"
+)]
+fn a_range_slider_without_a_step_panics_where_misuse_panics() {
+    frame_at(&mut context_where_misuse_panics(true), 0, |ui| {
+        ui.range_slider("Price", 1.0..=2.0, 0.0..=10.0, 0.0, |_| ());
+    });
+}
+
+#[test]
+fn a_range_slider_without_a_step_is_misuse() {
+    let mut context = context_where_misuse_panics(false);
     frame_at(&mut context, 0, |ui| {
         ui.range_slider("Price", 1.0..=2.0, 0.0..=10.0, 0.0, |_| ());
     });
@@ -1585,9 +1754,16 @@ fn a_range_slider_without_a_step_is_misuse() {
 }
 
 #[test]
-#[cfg_attr(debug_assertions, should_panic(expected = "range_slider requires"))]
+#[should_panic(expected = "range_slider requires")]
+fn a_range_slider_over_an_empty_range_panics_where_misuse_panics() {
+    frame_at(&mut context_where_misuse_panics(true), 0, |ui| {
+        ui.range_slider("Price", 5.0..=5.0, 5.0..=5.0, 1.0, |_| ());
+    });
+}
+
+#[test]
 fn a_range_slider_over_an_empty_range_is_misuse() {
-    let mut context = Context::new();
+    let mut context = context_where_misuse_panics(false);
     frame_at(&mut context, 0, |ui| {
         ui.range_slider("Price", 5.0..=5.0, 5.0..=5.0, 1.0, |_| ());
     });
@@ -1595,14 +1771,18 @@ fn a_range_slider_over_an_empty_range_is_misuse() {
 }
 
 #[test]
-#[cfg_attr(
-    debug_assertions,
-    should_panic(
-        expected = "slider requires finite ordered bounds and a positive step (min 1, max 1, step 0.1)"
-    )
+#[should_panic(
+    expected = "slider requires finite ordered bounds and a positive step (min 1, max 1, step 0.1)"
 )]
+fn a_slider_over_an_empty_range_panics_where_misuse_panics() {
+    frame_at(&mut context_where_misuse_panics(true), 0, |ui| {
+        ui.slider("Volume", 0.0, 1.0..=1.0, 0.1, |_| ());
+    });
+}
+
+#[test]
 fn a_slider_over_an_empty_range_is_misuse() {
-    let mut context = Context::new();
+    let mut context = context_where_misuse_panics(false);
     frame_at(&mut context, 0, |ui| {
         ui.slider("Volume", 0.0, 1.0..=1.0, 0.1, |_| ());
     });
@@ -1610,9 +1790,16 @@ fn a_slider_over_an_empty_range_is_misuse() {
 }
 
 #[test]
-#[cfg_attr(debug_assertions, should_panic(expected = "(min NaN, max 10, step 1)"))]
+#[should_panic(expected = "(min NaN, max 10, step 1)")]
+fn a_slider_with_a_nan_bound_names_it_in_the_panic() {
+    frame_at(&mut context_where_misuse_panics(true), 0, |ui| {
+        ui.slider("Volume", 0.0, f64::NAN..=10.0, 1.0, |_| ());
+    });
+}
+
+#[test]
 fn a_slider_with_a_nan_bound_names_it_in_the_misuse() {
-    let mut context = Context::new();
+    let mut context = context_where_misuse_panics(false);
     frame_at(&mut context, 0, |ui| {
         ui.slider("Volume", 0.0, f64::NAN..=10.0, 1.0, |_| ());
     });
@@ -1848,9 +2035,18 @@ fn a_selectable_label_has_no_border_and_no_background() {
     let context = shown_notes();
     assert!(quads(&context, context.theme().control).is_empty());
     assert!(quads(&context, context.theme().highlight).is_empty());
-    let order = bounds(&context, &["page", "order"]);
-    let text = label_rect(&context, ORDER);
-    assert!(text.x >= order.x && text.y >= order.y);
+    // Nothing but text is drawn, and no border or padding takes room from it.
+    assert!(
+        !context
+            .scene()
+            .primitives
+            .iter()
+            .any(|primitive| matches!(primitive, Primitive::Quad { .. } | Primitive::Path { .. }))
+    );
+    assert_eq!(
+        label_rect(&context, ORDER),
+        bounds(&context, &["page", "order"])
+    );
 }
 
 #[test]
@@ -2749,12 +2945,26 @@ fn a_slider_answers_the_pointer_and_mutes_when_disabled() {
         x: slider.x + slider.width / 2.0,
         y: slider.y + slider.height - 15.0,
     };
+    // The enabled thumb is the widest quad in the thumb's colour.
+    let knob = |context: &Context| {
+        quads(context, context.theme().thumb)
+            .iter()
+            .map(|rect| rect.width)
+            .fold(0.0, f32::max)
+    };
+    let resting = knob(&context);
     context.event(Event::pointer_moved(thumb));
     frame_at(&mut context, 16, view);
     assert_eq!(halo(&context, 0x33), 1, "hovered");
+    let hovered = knob(&context);
+    assert!(hovered > resting, "{hovered} over {resting}");
     context.event(Event::pointer_down());
     frame_at(&mut context, 32, view);
     assert_eq!(halo(&context, 0x59), 1, "dragged");
+    // Held down, the thumb is pressed in: smaller than at rest, so the
+    // press never reads as the hover.
+    let pressed = knob(&context);
+    assert!(pressed < resting, "{pressed} under {resting}");
     context.event(Event::pointer_up());
     context.event(Event::PointerLeft);
     frame_at(&mut context, 48, view);

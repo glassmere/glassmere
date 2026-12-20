@@ -4,9 +4,9 @@
 //! scenarios, which only use it.
 
 use glassmere_core::{App, AppDriver, Context, Event, FrameStats, Key, Modifiers, NodeId};
-use glassmere_scene::{Point, Rect, Size, TextMeasurer};
+use glassmere_scene::{MonospaceMeasurer, Point, Primitive, Rect, Scene, Size, TextMeasurer};
 use glassmere_text::TextSystem;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 /// The window every scenario runs in.
@@ -133,6 +133,49 @@ pub trait Step {
     /// What the last step left, as text that is the same whenever the
     /// output is. It is not part of what `step` costs.
     fn describe(&mut self) -> String;
+
+    /// What the last frame of the last step reported, for a scenario that
+    /// runs frames.
+    fn stats(&self) -> Option<FrameStats> {
+        None
+    }
+
+    /// What a renderer would do after the step, outside what a benchmark
+    /// times and counts.
+    fn settle(&mut self) {}
+}
+
+/// What measures a scenario's text.
+pub trait Measure: TextMeasurer {
+    /// What a renderer does with the shaped text once it draws `scene`.
+    fn settle(&mut self, _scene: &Scene) {}
+}
+
+impl Measure for MonospaceMeasurer {}
+
+impl Measure for TextSystem {
+    /// Keeps only the blocks `scene` draws, keyed as the GPU renderer keys
+    /// them: the text system holds every block it shaped until a renderer
+    /// lets go of the rest, and a run without one would only grow.
+    fn settle(&mut self, scene: &Scene) {
+        let active: HashSet<_> = scene
+            .primitives
+            .iter()
+            .filter_map(|primitive| match primitive {
+                Primitive::Text {
+                    text, font_size, ..
+                } => Some(self.ensure(text, *font_size)),
+                Primitive::StyledText {
+                    text, style, rect, ..
+                } => Some(self.ensure_styled(text, style, Some(rect.width))),
+                Primitive::RichText {
+                    spans, style, rect, ..
+                } => Some(self.ensure_rich(spans, style, Some(rect.width))),
+                _ => None,
+            })
+            .collect();
+        self.retain(&active);
+    }
 }
 
 /// An application, the tree it declares into and what measures its text.
@@ -142,6 +185,8 @@ pub struct Run<A: App, T: TextMeasurer> {
     driver: AppDriver<A::Message>,
     measurer: T,
     pub size: Size,
+    /// What the last frame reported.
+    pub last: FrameStats,
 }
 
 impl<A: App, T: TextMeasurer> Run<A, T> {
@@ -152,6 +197,7 @@ impl<A: App, T: TextMeasurer> Run<A, T> {
             driver: AppDriver::new(|| true),
             measurer,
             size: WINDOW,
+            last: FrameStats::default(),
         };
         // The first frame builds everything; no scenario is about that one.
         run.frame([]);
@@ -163,12 +209,13 @@ impl<A: App, T: TextMeasurer> Run<A, T> {
         for message in messages {
             self.driver.send(message);
         }
-        self.driver.frame(
+        self.last = self.driver.frame(
             &mut self.app,
             &mut self.context,
             self.size,
             &mut self.measurer,
-        )
+        );
+        self.last
     }
 
     /// A press and a release in the middle of `rect`; whether the release
@@ -198,17 +245,25 @@ struct Frames<A: App, T: TextMeasurer, F: FnMut(&mut Run<A, T>)> {
     each: F,
 }
 
-impl<A: App, T: TextMeasurer, F: FnMut(&mut Run<A, T>)> Step for Frames<A, T, F> {
+impl<A: App, T: Measure, F: FnMut(&mut Run<A, T>)> Step for Frames<A, T, F> {
     fn step(&mut self) {
         (self.each)(&mut self.run);
+    }
+
+    fn settle(&mut self) {
+        self.run.measurer.settle(self.run.context.scene());
     }
 
     fn describe(&mut self) -> String {
         describe(&self.run.context)
     }
+
+    fn stats(&self) -> Option<FrameStats> {
+        Some(self.run.last)
+    }
 }
 
-pub(crate) fn frames<A: App + 'static, T: TextMeasurer + 'static>(
+pub(crate) fn frames<A: App + 'static, T: Measure + 'static>(
     app: A,
     measurer: T,
     each: impl FnMut(&mut Run<A, T>) + 'static,
@@ -217,4 +272,40 @@ pub(crate) fn frames<A: App + 'static, T: TextMeasurer + 'static>(
         run: Run::new(app, measurer),
         each,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Measure, Run, text_system};
+    use crate::apps::{Change, Form, FormMsg};
+    use glassmere_scene::Primitive;
+
+    #[test]
+    fn a_shaped_run_keeps_only_the_text_its_last_frame_draws() {
+        let mut run = Run::new(Form::new(300, Change::Texts), text_system());
+        for _ in 0..20 {
+            run.frame([FormMsg::Tick]);
+            run.measurer.settle(run.context.scene());
+        }
+        let drawn = run
+            .context
+            .scene()
+            .primitives
+            .iter()
+            .filter(|primitive| {
+                matches!(
+                    primitive,
+                    Primitive::Text { .. }
+                        | Primitive::StyledText { .. }
+                        | Primitive::RichText { .. }
+                )
+            })
+            .count();
+        assert!(drawn > 0);
+        assert!(
+            run.measurer.buffers.len() <= drawn,
+            "{} blocks kept for {drawn} drawn",
+            run.measurer.buffers.len()
+        );
+    }
 }

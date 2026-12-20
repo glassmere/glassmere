@@ -3,9 +3,10 @@ mod support;
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
     Axis, Context, DockArea, DockLayout, DockNode, DockOptions, DockPanel, DockPlace, DockTarget,
-    DockWindowId, DockZone, Event, Key, Modifiers, Role, Ui,
+    DockWindowId, DockZone, Event, Key, Modifiers, NodeId, Role, TOOLTIP_DELAY, Ui,
 };
 use glassmere_scene::{Point, Primitive, Rect, Size};
+use std::time::Duration;
 use support::{Driven, act, key, labelled, shows};
 
 const ROOT: Size = Size::new(800.0, 600.0);
@@ -238,7 +239,7 @@ fn show_redock_and_retain_keep_a_layout_usable() {
 fn the_text_format_round_trips_tolerates_damage_and_reports_lines() {
     let mut layout = workspace();
     layout.activate("preview");
-    layout.move_panel(
+    assert!(layout.move_panel(
         "files",
         DockTarget::Float {
             x: 12.5,
@@ -246,17 +247,29 @@ fn the_text_format_round_trips_tolerates_damage_and_reports_lines() {
             width: 320.0,
             height: 240.0,
         },
-    );
-    layout.move_panel(
+    ));
+    assert!(layout.move_panel(
         "output",
         DockTarget::Window {
             width: 640.0,
             height: 480.0,
         },
-    );
+    ));
     layout.show("a \"quoted\" \\ id");
+    // The float and the window are in the layout, so the text has them to
+    // round-trip.
+    assert_eq!(layout.floating.len(), 1);
+    assert_eq!(layout.windows.len(), 1);
     let text = layout.to_text();
-    assert_eq!(DockLayout::parse(&text).unwrap(), layout);
+    assert!(text.contains("float 12.5 40 320 240 {"), "{text}");
+    assert!(text.contains("window 1 640 480 {"), "{text}");
+    let parsed = DockLayout::parse(&text).unwrap();
+    assert_eq!(parsed, layout);
+    assert_eq!(parsed.place_of("files"), Some(DockPlace::Float(0)));
+    assert_eq!(
+        parsed.place_of("output"),
+        Some(DockPlace::Window(DockWindowId(1)))
+    );
 
     let repaired = DockLayout::parse(
         "dock v1 // comment\n\
@@ -293,21 +306,39 @@ fn the_text_format_round_trips_tolerates_damage_and_reports_lines() {
         DockLayout::default()
     );
 
-    for (text, line) in [
+    for (text, line, message) in [
         // A single `/` is not a comment, and is reported rather than skipped.
-        ("dock v1\nmain { } / oops", 2),
-        ("dock v2", 1),
-        ("dock v1\nmain {\n  split sideways 0.5 { }\n}", 3),
+        ("dock v1\nmain { } / oops", 2, "a comment starts with `//`"),
+        ("dock v2", 1, "expected `v1`, found `v2`"),
+        (
+            "dock v1\nmain {\n  split sideways 0.5 { }\n}",
+            3,
+            "expected `horizontal` or `vertical`, found `sideways`",
+        ),
         (
             "dock v1\nmain {\n  split vertical 0.5 {\n    tabs 0 \"a\"\n  }\n}",
             3,
+            "a split needs two children",
         ),
-        ("dock v1\nmain {\n  tabs 0 \"a", 3),
-        ("dock v1\nfloat 1 2 nan 4 { tabs 0 \"a\" }", 2),
-        ("dock v1\nmain {", 2),
-        ("dock v1\nmain { }\nmain { }", 3),
+        ("dock v1\nmain {\n  tabs 0 \"a", 3, "unclosed string"),
+        (
+            "dock v1\nfloat 1 2 nan 4 { tabs 0 \"a\" }",
+            2,
+            "invalid number `nan`",
+        ),
+        (
+            "dock v1\nmain {",
+            2,
+            "expected `tabs` or `split`, found the end",
+        ),
+        ("dock v1\nmain { }\nmain { }", 3, "`main` appears twice"),
     ] {
-        assert_eq!(DockLayout::parse(text).unwrap_err().line, line, "{text}");
+        let error = DockLayout::parse(text).unwrap_err();
+        assert_eq!(
+            (error.line, error.message.as_str()),
+            (line, message),
+            "{text}"
+        );
     }
 }
 
@@ -527,6 +558,123 @@ fn the_dock_declares_active_panels_switches_tabs_and_closes_them() {
     assert!(shows(app.context(), "content:editor"));
 }
 
+/// The dividers of the dock's splits, the root split's first.
+fn dividers(context: &Context) -> Vec<NodeId> {
+    let mut found = Vec::new();
+    let mut stack = vec![context.root()];
+    while let Some(id) = stack.pop() {
+        let node = context.node(id).unwrap();
+        if node.semantics.role == Role::Splitter {
+            found.push(id);
+        }
+        stack.extend(node.children.iter().rev());
+    }
+    found
+}
+
+/// The share of the split at `path` from the main root.
+fn split_share(layout: &DockLayout, path: &[usize]) -> f32 {
+    let mut node = layout.root.as_ref().unwrap();
+    for &step in path {
+        let DockNode::Split { first, second, .. } = node else {
+            panic!("no split at {path:?}");
+        };
+        node = if step == 0 { first } else { second };
+    }
+    let DockNode::Split { fraction, .. } = node else {
+        panic!("no split at {path:?}");
+    };
+    *fraction
+}
+
+#[test]
+fn dragging_a_divider_stores_the_share_of_the_split_it_belongs_to_and_resizes_its_groups() {
+    let mut app = App::start(false);
+    let found = dividers(app.context());
+    assert_eq!(found.len(), 2);
+    let files = group_bounds(app.context(), "files");
+    assert_eq!(split_share(app.layout(), &[]), 0.25);
+    assert!((files.width - 200.0).abs() < 8.0, "{files:?}");
+
+    // The root divider, 160 px to the right: files grow by as much.
+    let from = center(app.context().node(found[0]).unwrap().bounds);
+    drag(
+        app.context(),
+        from,
+        Point {
+            x: from.x + 160.0,
+            y: from.y,
+        },
+    );
+    assert!(app.frame());
+    let share = split_share(app.layout(), &[]);
+    assert!((share - 0.45).abs() < 0.01, "{share}");
+    assert_eq!(split_share(app.layout(), &[1]), 0.7, "the other split");
+    app.frame();
+    let wider = group_bounds(app.context(), "files");
+    assert!((wider.width - files.width - 160.0).abs() < 1.0, "{wider:?}");
+
+    // The divider inside the second side, 100 px up: its share falls and the
+    // root's stays.
+    let output = group_bounds(app.context(), "output");
+    let from = center(app.context().node(found[1]).unwrap().bounds);
+    drag(
+        app.context(),
+        from,
+        Point {
+            x: from.x,
+            y: from.y - 100.0,
+        },
+    );
+    assert!(app.frame());
+    assert_eq!(split_share(app.layout(), &[]), share);
+    let lower = split_share(app.layout(), &[1]);
+    assert!((lower - (0.7 - 100.0 / 600.0)).abs() < 0.01, "{lower}");
+    app.frame();
+    let taller = group_bounds(app.context(), "output");
+    assert!(
+        (taller.height - output.height - 100.0).abs() < 1.0,
+        "{taller:?}"
+    );
+
+    // A split on the first side of the root is the one at path `[0]`.
+    let layout = DockLayout::new(DockNode::row(
+        0.5,
+        DockNode::column(0.5, DockNode::tabs(["files"]), DockNode::tabs(["editor"])),
+        DockNode::tabs(["output"]),
+    ));
+    let mut app = App {
+        driven: Driven::new(
+            ROOT,
+            Docked {
+                layout,
+                native: false,
+            },
+            view,
+        ),
+    };
+    let found = dividers(app.context());
+    assert_eq!(found.len(), 2);
+    // The nested divider comes first: it is in the first side, before the root's.
+    let from = center(app.context().node(found[0]).unwrap().bounds);
+    assert_eq!(
+        app.context().node(found[0]).unwrap().orientation,
+        Some(Axis::Vertical)
+    );
+    drag(
+        app.context(),
+        from,
+        Point {
+            x: from.x,
+            y: from.y + 120.0,
+        },
+    );
+    assert!(app.frame());
+    assert_eq!(split_share(app.layout(), &[]), 0.5);
+    let nested = split_share(app.layout(), &[0]);
+    assert!((nested - 0.7).abs() < 0.01, "{nested}");
+}
+
 #[test]
 fn dragging_a_tab_onto_indicators_strips_and_empty_space_docks_reorders_and_floats() {
     let mut app = App::start(false);
@@ -607,6 +755,69 @@ fn dragging_a_tab_onto_indicators_strips_and_empty_space_docks_reorders_and_floa
     let editor = group_bounds(app.context(), "editor");
     assert_eq!((editor.y, editor.height), (0.0, 600.0));
     assert!((editor.x + editor.width - 800.0).abs() < 0.5 && (editor.width - 200.0).abs() < 8.0);
+}
+
+/// The drop indicators of the group under a tab are above floating groups:
+/// they are drawn with an edge that sets them apart from a float's frame, and
+/// the one under the pointer is the drop, also where a float is beneath it.
+#[test]
+fn a_group_s_drop_indicators_are_above_a_float_that_covers_them() {
+    let mut app = App::start(false);
+    app.driven.state_mut().layout.move_panel(
+        "preview",
+        DockTarget::Float {
+            x: 400.0,
+            y: 470.0,
+            width: 300.0,
+            height: 120.0,
+        },
+    );
+    app.frame();
+    app.frame();
+    let output = group_bounds(app.context(), "output");
+    let float = group_bounds(app.context(), "preview");
+    // The middle of the output group, and its left indicator, are under the float.
+    let left = Point {
+        x: output.x + output.width / 2.0 - 36.0,
+        y: output.y + output.height / 2.0,
+    };
+    assert!(float.contains(left), "{float:?} covers {left:?}");
+
+    let editor = center(labelled(app.context(), Role::Tab, "Editor"));
+    press(app.context(), editor);
+    // Over the part of the output group the float leaves in view...
+    app.context().event(Event::pointer_moved(Point {
+        x: output.x + 20.0,
+        y: left.y,
+    }));
+    // ...then onto its left indicator, over the float.
+    app.context().event(Event::pointer_moved(left));
+    app.frame();
+    let border = app.context().theme().popup_border;
+    let edged = app
+        .context()
+        .scene()
+        .primitives
+        .iter()
+        .filter(|primitive| {
+            matches!(primitive, Primitive::Quad { rect, color, .. }
+                if *color == border && rect.width == 32.0 && rect.height == 32.0)
+        })
+        .count();
+    // Four for the dock's edges, five for the output group's compass.
+    assert_eq!(edged, 9, "each indicator has an edge");
+    app.context().event(Event::pointer_up());
+    app.frame();
+    app.frame();
+    assert_eq!(
+        group(app.layout(), "preview"),
+        ["preview"],
+        "the float is left alone"
+    );
+    assert_eq!(app.layout().place_of("editor"), Some(DockPlace::Main));
+    let editor = group_bounds(app.context(), "editor");
+    let output = group_bounds(app.context(), "output");
+    assert!(editor.x < output.x && (editor.y - output.y).abs() < 0.5);
 }
 
 #[test]
@@ -761,6 +972,127 @@ fn right_click_on_a_tab_opens_its_menu_and_a_release_outside_the_window_detaches
     drag(app.context(), preview, Point { x: 900.0, y: 300.0 });
     assert!(!app.frame());
     assert_eq!(*app.layout(), workspace());
+}
+
+fn node_labelled(context: &Context, role: Role, label: &str) -> NodeId {
+    let mut stack = vec![context.root()];
+    while let Some(id) = stack.pop() {
+        let node = context.node(id).unwrap();
+        if node.semantics.role == role && node.semantics.label == label {
+            return id;
+        }
+        stack.extend(node.children.iter().rev());
+    }
+    panic!("no {role:?} labelled {label}");
+}
+
+/// The panel menu button in the tab strip of `tab`.
+fn menu_button(context: &Context, tab: NodeId) -> NodeId {
+    let strip = context.node(tab).unwrap().parent.unwrap();
+    *context
+        .node(strip)
+        .unwrap()
+        .children
+        .iter()
+        .find(|id| context.node(**id).unwrap().semantics.label == "Panel options")
+        .expect("the strip has a panel menu button")
+}
+
+/// What the winit host sends for Shift+F10: the menu key, with Shift held.
+fn shift_f10(context: &mut Context) {
+    context.event(Event::KeyDown {
+        key: Key::ContextMenu,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
+        repeat: false,
+    });
+}
+
+/// Focuses the tab by a click, so that no tooltip waits for it.
+fn click_tab(app: &mut App, label: &str) -> NodeId {
+    let point = center(labelled(app.context(), Role::Tab, label));
+    press(app.context(), point);
+    app.context().event(Event::pointer_up());
+    app.frame();
+    node_labelled(app.context(), Role::Tab, label)
+}
+
+/// Lets `delay` pass and declares, as the host does when a tooltip falls due.
+fn wait(app: &mut App, delay: Duration) {
+    let now = app.context().now();
+    app.context().set_now(now + delay);
+    app.frame();
+}
+
+#[test]
+fn one_escape_closes_the_panel_menu_shift_f10_opened_on_a_tab_and_focus_stays_on_the_tab() {
+    let mut app = App::start(true);
+    let tab = click_tab(&mut app, "Editor");
+    assert_eq!(app.context().focused(), Some(tab));
+
+    shift_f10(app.context());
+    app.frame();
+    assert!(shows(app.context(), "Move to new window"));
+    // The menu is what the user is looking at: its button's help stays away.
+    wait(&mut app, TOOLTIP_DELAY * 2);
+    assert!(!shows(app.context(), "Panel options"));
+
+    assert!(app.context().event(Event::KeyDown {
+        key: Key::Escape,
+        modifiers: Modifiers::default(),
+        repeat: false,
+    }));
+    app.frame();
+    assert!(!shows(app.context(), "Move to new window"));
+    assert_eq!(app.context().focused(), Some(tab));
+    wait(&mut app, TOOLTIP_DELAY * 2);
+    assert!(!shows(app.context(), "Panel options"));
+}
+
+#[test]
+fn one_escape_closes_the_panel_menu_the_keyboard_opened_from_its_button() {
+    let mut app = App::start(true);
+    let tab = click_tab(&mut app, "Editor");
+    let button = menu_button(app.context(), tab);
+    let mut presses = 0;
+    while app.context().focused() != Some(button) {
+        assert!(presses < 20, "Tab never reaches the panel menu button");
+        key(app.context(), Key::Tab);
+        presses += 1;
+    }
+    app.frame();
+    // Its help comes up after a pause, and Enter takes it away with the menu open.
+    wait(&mut app, TOOLTIP_DELAY * 2);
+    assert!(shows(app.context(), "Panel options"));
+    key(app.context(), Key::Enter);
+    app.frame();
+    assert!(shows(app.context(), "Move to new window"));
+    assert!(!shows(app.context(), "Panel options"));
+
+    key(app.context(), Key::Escape);
+    app.frame();
+    assert!(!shows(app.context(), "Move to new window"));
+    assert_eq!(app.context().focused(), Some(button));
+}
+
+#[test]
+fn one_escape_closes_the_panel_menu_a_right_click_opened_on_a_tab() {
+    let mut app = App::start(true);
+    let tab = node_labelled(app.context(), Role::Tab, "Preview");
+    let point = center(labelled(app.context(), Role::Tab, "Preview"));
+    app.context().event(Event::pointer_moved(point));
+    app.context().event(Event::ContextMenu(point));
+    app.frame();
+    assert!(shows(app.context(), "Move to new window"));
+
+    key(app.context(), Key::Escape);
+    app.frame();
+    assert!(!shows(app.context(), "Move to new window"));
+    assert_eq!(app.context().focused(), Some(tab));
+    wait(&mut app, TOOLTIP_DELAY * 2);
+    assert!(!shows(app.context(), "Panel options"));
 }
 
 mod detached {
@@ -1169,6 +1501,18 @@ fn a_tab_brought_into_view_on_the_first_frame_leaves_the_window_drawn() {
         .unwrap();
     let group = app.context.node(group).unwrap();
     assert_eq!(group.clip, group.bounds);
+    // The case the test is for: the strip is wider than its group, so it has
+    // a button to scroll it on.
+    let buttons: Vec<_> = app
+        .context
+        .snapshots()
+        .into_iter()
+        .filter(|node| {
+            ["Show later tabs", "Show earlier tabs"].contains(&node.semantics.label.as_str())
+                && node.clip.width > 0.5
+        })
+        .collect();
+    assert!(!buttons.is_empty(), "the strip does not overflow");
 }
 
 /// The docking example's panels, in a dock that shows `layout`.
@@ -1338,6 +1682,9 @@ fn the_later_tabs_button_scrolls_a_strip_narrower_than_its_selected_tab() {
             .filter(|node| node.semantics.role == Role::TabList)
             .map(|node| node.id)
             .collect();
+        assert!(!strips.is_empty(), "{width}: no tab strip");
+        // How often each button was pressed, over every strip.
+        let mut pressed = [0, 0];
         for strip in strips {
             let first_x = |app: &Driven<DockLayout>| {
                 let first = app.context.node(strip).unwrap().children[0];
@@ -1355,7 +1702,10 @@ fn the_later_tabs_button_scrolls_a_strip_narrower_than_its_selected_tab() {
             };
             // Each press moves the tabs on, and they stay moved, until that
             // end of the strip, where the button goes away; then back.
-            for (label, sign) in [("Show later tabs", -1.0), ("Show earlier tabs", 1.0)] {
+            for (which, (label, sign)) in [("Show later tabs", -1.0), ("Show earlier tabs", 1.0)]
+                .into_iter()
+                .enumerate()
+            {
                 let mut presses = 0;
                 while let Some(at) = button(&app, label) {
                     let before = first_x(&app);
@@ -1372,8 +1722,12 @@ fn the_later_tabs_button_scrolls_a_strip_narrower_than_its_selected_tab() {
                     presses += 1;
                     assert!(presses < 20, "{width} {label}: never goes away");
                 }
+                pressed[which] += presses;
             }
         }
+        // A strip narrower than its selected tab has both buttons in turn.
+        assert!(pressed[0] > 0, "{width}: no strip offered later tabs");
+        assert!(pressed[1] > 0, "{width}: no strip offered earlier tabs");
     }
 }
 
@@ -1891,4 +2245,34 @@ mod retained {
         let empty = Driven::new(TALL, retained(workspace()), |_, _| {});
         assert_eq!(app.context.node_count(), empty.context.node_count());
     }
+}
+
+/// The panel menu's arrow is a small triangle in most fonts: it is drawn
+/// half as large again as the strip's text, and its button is no taller for it.
+#[test]
+fn the_panel_menu_arrow_is_drawn_larger_than_text_on_a_line_as_tall_as_the_tabs() {
+    let app = crowded();
+    let size_of = |needle: &str| {
+        app.context
+            .scene()
+            .primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                Primitive::StyledText { text, style, .. } if text == needle => {
+                    Some(style.font_size)
+                }
+                Primitive::Text {
+                    text, font_size, ..
+                } if text == needle => Some(*font_size),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{needle} is drawn"))
+    };
+    assert_eq!(size_of("▾"), size_of("×") * 1.5);
+    let menu = in_strip(&app.context, "$menu");
+    let close = in_strip(&app.context, "$close-0");
+    assert!(
+        (menu.height - close.height).abs() < 0.5,
+        "{menu:?} {close:?}"
+    );
 }

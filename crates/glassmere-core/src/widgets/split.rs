@@ -40,9 +40,10 @@ impl Default for SplitOptions {
 impl<M: 'static> Ui<'_, M> {
     /// Two panes separated by a draggable divider. `ratio` is the first
     /// pane's share of the space along `axis`, between 0.0 and 1.0; pixel
-    /// minimums clamp both sides. Dragging the divider sends `on` of the new
-    /// share. The divider is focusable and moves with the arrow keys, Home
-    /// and End.
+    /// minimums clamp both sides. A split too small for both minimums and the
+    /// divider lowers the two in proportion, so both panes stay inside it.
+    /// Dragging the divider sends `on` of the new share. The divider is
+    /// focusable and moves with the arrow keys, Home and End.
     #[track_caller]
     pub fn split(
         &mut self,
@@ -63,18 +64,21 @@ impl<M: 'static> Ui<'_, M> {
         } else {
             0.5
         };
+        let (min_first, min_second) = self.split_minimums(&key, kind, axis, &options);
         let mut style = options.style.clone();
         style.gap = 0.0;
         let first_style = match axis {
             Axis::Horizontal => Style::default()
                 .width(Length::Percent(share))
-                .min_width(Length::Px(options.min_first))
+                .min_width(Length::Px(min_first))
                 .height(Length::Percent(1.0)),
             Axis::Vertical => Style::default()
                 .height(Length::Percent(share))
-                .min_height(Length::Px(options.min_first))
+                .min_height(Length::Px(min_first))
                 .width(Length::Percent(1.0)),
         }
+        // A share that leaves the second pane less than its minimum yields.
+        .shrink(1.0)
         .gap(0.0);
         let divider_style = match axis {
             Axis::Horizontal => Style::default()
@@ -86,12 +90,15 @@ impl<M: 'static> Ui<'_, M> {
         };
         let second_style = match axis {
             Axis::Horizontal => Style::default()
-                .min_width(Length::Px(options.min_second))
+                .min_width(Length::Px(min_second))
                 .height(Length::Percent(1.0)),
             Axis::Vertical => Style::default()
-                .min_height(Length::Px(options.min_second))
+                .min_height(Length::Px(min_second))
                 .width(Length::Percent(1.0)),
         }
+        // It takes what the first pane leaves, whatever its content's size,
+        // so only the first pane gives way when the two do not fit.
+        .basis(Length::Px(0.0))
         .grow(1.0)
         .shrink(1.0)
         .gap(0.0);
@@ -108,8 +115,8 @@ impl<M: 'static> Ui<'_, M> {
                 control: Control::Widget(Box::new(Divider {
                     axis,
                     fraction: share,
-                    min_first: options.min_first,
-                    min_second: options.min_second,
+                    min_first,
+                    min_second,
                 })),
                 ..Element::new(WidgetKey::Named("$divider".into()), Kind::Widget)
             });
@@ -132,6 +139,43 @@ impl<M: 'static> Ui<'_, M> {
     }
 }
 
+impl<M: 'static> Ui<'_, M> {
+    /// The panes' minimums, lowered in proportion when the split was last
+    /// laid out too small for both and the divider. Before it has been laid
+    /// out the window is the most room it can have: minimums too big for it
+    /// are lowered to fit it, and a declaration that follows has the split's
+    /// own size.
+    fn split_minimums(
+        &mut self,
+        key: &WidgetKey,
+        kind: Kind,
+        axis: Axis,
+        options: &SplitOptions,
+    ) -> (f32, f32) {
+        let (first, second) = (options.min_first.max(0.0), options.min_second.max(0.0));
+        let laid_out = self
+            .context
+            .child(self.parent, key, kind)
+            .and_then(|split| self.context.read_viewport(split));
+        let room = laid_out.map_or(self.context.size(), |bounds| {
+            glassmere_scene::Size::new(bounds.width, bounds.height)
+        });
+        let extent = match axis {
+            Axis::Horizontal => room.width,
+            Axis::Vertical => room.height,
+        } - options.divider.max(0.0);
+        let total = first + second;
+        if extent >= total || total <= 0.0 {
+            return (first, second);
+        }
+        if laid_out.is_none() {
+            self.request_redraw();
+        }
+        let fit = extent.max(0.0) / total;
+        (first * fit, second * fit)
+    }
+}
+
 /// The split container.
 #[derive(Clone, Debug, PartialEq)]
 struct SplitWidget {
@@ -150,6 +194,9 @@ struct Divider {
     min_second: f32,
 }
 
+/// How far into the divider, along the split, the press that drags it was.
+struct Taken(f32);
+
 impl Divider {
     /// Asks the split for a share of `fraction`, held to the panes' minimums.
     fn move_to(&self, cx: &mut InputCx<'_>, fraction: f32) -> bool {
@@ -164,14 +211,16 @@ impl Divider {
         let split = owner.bounds();
         let owner = owner.id();
         let id = this.id();
+        // The share is of the whole split, as the first pane is laid out.
         let extent = match self.axis {
             Axis::Horizontal => split.width,
             Axis::Vertical => split.height,
-        } - own.width.min(own.height);
-        let (low, high) = if extent > 0.0 {
+        };
+        let usable = extent - own.width.min(own.height);
+        let (low, high) = if usable > 0.0 {
             (
                 (self.min_first / extent).min(1.0),
-                (1.0 - self.min_second / extent).max(0.0),
+                ((usable - self.min_second) / extent).max(0.0),
             )
         } else {
             (0.0, 1.0)
@@ -240,7 +289,15 @@ impl WidgetKind for Divider {
         Some(self.move_to(cx, (number / 100.0) as f32))
     }
 
-    fn press(&self, _cx: &mut InputCx<'_>, _position: Point) -> Option<bool> {
+    fn press(&self, cx: &mut InputCx<'_>, position: Point) -> Option<bool> {
+        let this = cx.this();
+        let (own, id) = (this.bounds(), this.id());
+        let taken = match self.axis {
+            Axis::Horizontal if this.rtl() => own.x + own.width - position.x,
+            Axis::Horizontal => position.x - own.x,
+            Axis::Vertical => position.y - own.y,
+        };
+        cx.set_state(id, Taken(taken));
         Some(true)
     }
 
@@ -259,26 +316,24 @@ impl WidgetKind for Divider {
         hovered: bool,
         pressed: bool,
     ) -> Option<Color> {
-        Some(if hovered || pressed {
-            theme.accent
-        } else {
-            theme.track
-        })
+        Some(crate::widgets::splitter_fill(theme, hovered, pressed))
     }
 
     fn drag(&self, cx: &mut InputCx<'_>, position: Point) -> Option<bool> {
         let this = cx.this();
         let split = this.parent()?.bounds();
         let own = this.bounds();
-        let thickness = own.width.min(own.height);
+        // Where on the divider the press was stays under the pointer.
+        let taken = this
+            .state::<Taken>()
+            .map_or(own.width.min(own.height) / 2.0, |taken| taken.0);
         let (offset, extent) = match self.axis {
             // The first pane of a right-to-left split is on the right.
             Axis::Horizontal if this.rtl() => (split.x + split.width - position.x, split.width),
             Axis::Horizontal => (position.x - split.x, split.width),
             Axis::Vertical => (position.y - split.y, split.height),
         };
-        let usable = (extent - thickness).max(1.0);
-        self.move_to(cx, (offset - thickness / 2.0) / usable);
+        self.move_to(cx, (offset - taken) / extent.max(1.0));
         Some(true)
     }
 

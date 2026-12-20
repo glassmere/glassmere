@@ -38,7 +38,9 @@ impl<'a> NodeRef<'a> {
     /// The child declared under the key `name`, such as `"$grid"`.
     #[must_use]
     pub fn child(&self, name: &str) -> Option<NodeRef<'a>> {
-        let id = *self.node.children_by_key.get(&WidgetKey::named(name))?;
+        let id = *self
+            .node
+            .child_by_key(&self.context.nodes, &WidgetKey::named(name))?;
         Self::new(self.context, id)
     }
 
@@ -72,10 +74,11 @@ impl<'a> NodeRef<'a> {
         self.node.bounds
     }
 
-    /// The corner radius its style gives it.
+    /// The corner radius its style gives it: the smallest of the four when the
+    /// style gives each corner its own.
     #[must_use]
     pub fn radius(&self) -> f32 {
-        self.node.style.radius
+        self.node.style.corners().smallest()
     }
 
     #[must_use]
@@ -115,6 +118,12 @@ impl<'a> NodeRef<'a> {
     #[must_use]
     pub fn focused(&self) -> bool {
         self.context.focus.current == Some(self.id)
+    }
+
+    /// Whether the pointer is over the node.
+    #[must_use]
+    pub fn hovered(&self) -> bool {
+        self.context.pointer.hovered == Some(self.id)
     }
 }
 
@@ -280,6 +289,8 @@ impl InputCx<'_> {
     pub fn widget_mut<T: 'static>(&mut self, id: NodeId) -> Option<&mut T> {
         self.context.nodes.get(&id)?;
         self.context.pending |= Dirty::ACCESSIBILITY;
+        // The room it keeps before its text may be what is changed.
+        self.context.census.ellipses_due = true;
         self.context.invalidate_paint(id);
         match &mut live_mut(&mut self.context.nodes, id).control {
             Control::Widget(widget) => (widget.as_mut() as &mut dyn Any).downcast_mut::<T>(),

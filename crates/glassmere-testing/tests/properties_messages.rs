@@ -80,16 +80,16 @@ fn a_number_above_the_range_is_clamped_before_it_is_sent() {
 #[test]
 fn a_draft_that_does_not_parse_sends_nothing_and_reverts() {
     let mut harness = harness();
-    harness.focus(harness.by_label("Width"));
+    let field = harness.by_label("Width");
+    harness.focus(field);
     harness.type_text("abc");
+    let shown = |harness: &Harness<Widths>| harness.context().node(field).unwrap().value;
+    assert_eq!(shown(&harness).as_deref(), Some("0abc"), "the draft");
     let stats = harness.press(Key::Enter);
     assert_eq!(stats.messages, 0);
     assert!(harness.state().messages.is_empty());
-
-    // Reverted: the next Enter has no draft to commit and sends nothing either.
-    let stats = harness.press(Key::Enter);
-    assert_eq!(stats.messages, 0);
-    assert!(harness.state().messages.is_empty());
+    // Reverted to the number the field was given.
+    assert_eq!(shown(&harness).as_deref(), Some("0"));
 }
 
 #[test]
@@ -116,12 +116,21 @@ fn the_stepper_sends_the_stepped_number_and_the_view_shows_it() {
 }
 
 #[test]
-fn up_and_page_down_step_through_the_same_commit() {
+fn up_page_up_and_page_down_step_through_the_same_commit() {
     let mut harness = harness();
     harness.focus(harness.by_label("Width"));
     let stats = harness.press(Key::ArrowUp);
     assert_eq!((stats.messages, stats.declared), (1, true));
     assert_eq!(harness.state().messages, [Msg::Width(5.0)]);
+    // A page is ten steps.
+    let stats = harness.press(Key::PageUp);
+    assert_eq!((stats.messages, stats.declared), (1, true));
+    let stats = harness.press(Key::PageDown);
+    assert_eq!((stats.messages, stats.declared), (1, true));
+    assert_eq!(
+        harness.state().messages,
+        [Msg::Width(5.0), Msg::Width(55.0), Msg::Width(5.0)]
+    );
 }
 
 #[test]
@@ -144,17 +153,17 @@ fn one_batch_runs_the_view_at_most_once() {
 }
 
 #[test]
-fn leaving_a_number_field_commits_its_draft_before_the_next_click_steps() {
+fn a_stepper_click_steps_from_the_draft_and_leaves_the_field_focused() {
     let mut harness = harness();
-    harness.focus(harness.by_label("Width"));
+    let field = harness.by_label("Width");
+    harness.focus(field);
     harness.type_text("12.5");
-    // The click moves focus away, which commits 12.5 as 15; the stepper then adds 5.
+    // The field keeps the keyboard, so the stepper parses the draft as Up
+    // does: one commit of the stepped number.
     let stats = harness.click(find_keyed(&harness, "$more"));
-    assert_eq!(stats.messages, 2);
-    assert_eq!(
-        harness.state().messages,
-        [Msg::Width(15.0), Msg::Width(20.0)]
-    );
+    assert_eq!(stats.messages, 1);
+    assert_eq!(harness.state().messages, [Msg::Width(20.0)]);
+    assert_eq!(harness.context().focused(), Some(field));
 }
 
 #[test]

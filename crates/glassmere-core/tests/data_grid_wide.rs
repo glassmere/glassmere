@@ -128,7 +128,7 @@ impl App {
     /// Opens the menu of the header cell of column 1 at `cell` and picks the
     /// entry with `label`; `strip` is `"$scrolling"` for a column that scrolls.
     fn pick_from_header_menu(&mut self, cell: Rect, strip: &str, label: &str) {
-        // The sort button is disabled here, so open the menu where the header is.
+        // Open the menu where the header is.
         self.driven.context.event(Event::ContextMenu(Point {
             x: cell.x + 10.0,
             y: cell.y + 10.0,
@@ -349,6 +349,44 @@ fn the_grid_scrollbar_drags_and_pages_its_columns() {
     assert_eq!(app.xs(6, false), [rows.x - 50.0; 3]);
 }
 
+#[test]
+fn the_grid_thumb_over_very_wide_columns_keeps_a_length_a_pointer_can_take() {
+    let mut app = App::new(Direction::Ltr);
+    // 450 px of 60 000: in proportion the thumb would be 3 px.
+    for column in 0..COLUMNS {
+        app.driven
+            .state_mut()
+            .grid
+            .columns
+            .set_width(column, 2000.0);
+    }
+    app.frame();
+    let rows = app.driven.context.node(app.rows()).unwrap().bounds;
+    let id = app
+        .driven
+        .context
+        .find(&["grid", "$hbar", "$track", "$thumb"])
+        .unwrap();
+    let thumb = app.driven.context.node(id).unwrap().bounds;
+    assert_eq!(thumb.width, 32.0);
+    // Dragged along all the room it has, it shows the last column's end.
+    let middle = Point {
+        x: thumb.x + thumb.width / 2.0,
+        y: thumb.y + thumb.height / 2.0,
+    };
+    app.driven.context.event(Event::pointer_moved(middle));
+    app.driven.context.event(Event::pointer_down());
+    app.driven.context.event(Event::pointer_moved(Point {
+        x: middle.x + 450.0 - 32.0,
+        ..middle
+    }));
+    app.driven.context.event(Event::pointer_up());
+    app.frame();
+    let last = app.column(COLUMNS - 1, false)[2].expect("declared");
+    assert_eq!(last.x + last.width, rows.x + 450.0);
+    assert_eq!(thumb_x(&app) + 32.0, rows.x + 450.0);
+}
+
 fn thumb_x(app: &App) -> f32 {
     let thumb = app
         .driven
@@ -526,4 +564,14 @@ fn a_tap_on_a_half_visible_cell_brings_it_into_view() {
     }
     app.frame();
     assert_eq!(app.xs(1, false), [rows.x + 50.0; 3]);
+    // The tap chose the cell it fell on, not only the scroll: the next column
+    // is the fifth, and the key brings it whole into view.
+    assert_eq!(app.driven.state().grid.rows.selected(), Some(ItemId(0)));
+    app.driven.context.event(Event::KeyDown {
+        key: Key::ArrowRight,
+        modifiers: Modifiers::default(),
+        repeat: false,
+    });
+    app.frame();
+    assert_eq!(app.xs(5, false), [rows.x + 350.0; 3]);
 }

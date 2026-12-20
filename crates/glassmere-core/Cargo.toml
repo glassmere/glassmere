@@ -67,6 +67,10 @@ name = "code_editor"
 required-features = ["std"]
 
 [[test]]
+name = "focus_request"
+required-features = ["std"]
+
+[[test]]
 name = "diagnostics"
 required-features = ["std"]
 
@@ -84,6 +88,10 @@ required-features = ["std"]
 
 [[test]]
 name = "driver_windows"
+required-features = ["std"]
+
+[[test]]
+name = "editor_highlight_contrast"
 required-features = ["std"]
 
 [[test]]

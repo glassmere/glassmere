@@ -3,17 +3,17 @@
 
 use super::Application;
 use crate::{
-    Result, accessibility,
+    AppOptions, Result, accessibility,
     conversions::{cursor_icon, resize_cursor},
     diagnostics, hot,
     reduced_motion::follow_system_motion,
     startup::report_startup,
-    window::{Frame, Painter, Presented, SharedRenderer, WindowState},
+    window::{Frame, Painter, Presented, SharedRenderer, WindowState, refresh_interval},
 };
 use glassmere_core::{Context, Event, FrameStats, Role};
 use glassmere_devtools::Recorder;
 use glassmere_render_wgpu::Renderer;
-use glassmere_scene::{Point, Primitive, Scene, Size};
+use glassmere_scene::{Color, Point, Primitive, Scene, Size};
 use std::time::{Duration, Instant};
 use winit::{
     dpi::{PhysicalPosition, PhysicalSize},
@@ -234,11 +234,7 @@ impl Application {
         };
         let frame = Frame {
             scene,
-            clear: self
-                .options
-                .background
-                .filter(|_| !self.context.high_contrast())
-                .unwrap_or(self.context.theme().window),
+            clear: clear_colour(&self.options, &self.context),
             changed: state.pending_scene || window_changed || self.overlay_dirty,
             // Only a frame that was declared knows what changed in it, and
             // only this window's own last frame is there to keep.
@@ -267,9 +263,19 @@ impl Application {
         };
         state.pending_scene = false;
         self.overlay_dirty = false;
-        // Fifo presentation paces this loop to the display while anything animates.
-        if self.context.animating() {
-            state.window.request_redraw();
+        // Fifo presentation paces a GPU window to the display while anything
+        // animates; nothing paces the CPU renderer's presentation, so its
+        // next frame waits for the display's next refresh by the clock.
+        state.weigh_frame(render, self.options.gpu.is_some());
+        let interval = match shared.renderer {
+            Painter::Gpu(_) => None,
+            Painter::Cpu(_) => Some(refresh_interval(&state.window)),
+        };
+        self.frame_due = None;
+        match next_frame(self.context.animating(), interval, frame_started) {
+            NextFrame::Idle => {}
+            NextFrame::Now => state.window.request_redraw(),
+            NextFrame::At(at) => self.frame_due = Some(at),
         }
         self.frames += 1;
         if self.frames == 1 {
@@ -456,6 +462,14 @@ impl Application {
 /// change that an earlier frame did not draw (`carried`: that frame was
 /// skipped or has to be retried) is in no declaration's damage, and the
 /// renderer's canvas does not hold it: that frame redraws everything.
+/// What a frame of this window is cleared to.
+pub(super) fn clear_colour(options: &AppOptions, context: &Context) -> Color {
+    options
+        .background
+        .filter(|_| !context.high_contrast())
+        .unwrap_or(context.theme().window)
+}
+
 fn partial_redraw(
     scene_changed: bool,
     carried: bool,
@@ -465,9 +479,55 @@ fn partial_redraw(
     scene_changed && !carried && !window_changed && !overlay_dirty
 }
 
+/// When a window draws its next frame by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NextFrame {
+    /// Nothing animates: the next frame waits for input or a wake.
+    Idle,
+    /// At once: presenting the frame waits for the display.
+    Now,
+    /// Not before then: nothing waits for the display.
+    At(Instant),
+}
+
+/// The frame after one that started at `last`. `interval` is the display's
+/// refresh interval for a window whose presentation does not wait for the
+/// display (the CPU renderer), `None` for one whose does (the GPU's Fifo).
+fn next_frame(animating: bool, interval: Option<Duration>, last: Instant) -> NextFrame {
+    match (animating, interval) {
+        (false, _) => NextFrame::Idle,
+        (true, None) => NextFrame::Now,
+        (true, Some(interval)) => NextFrame::At(last + interval),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::partial_redraw;
+    use super::{NextFrame, next_frame, partial_redraw};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_gpu_window_that_animates_asks_for_its_next_frame_at_once() {
+        assert_eq!(next_frame(true, None, Instant::now()), NextFrame::Now);
+    }
+
+    #[test]
+    fn a_cpu_window_that_animates_waits_one_refresh_after_its_frame_started() {
+        let last = Instant::now();
+        let interval = Duration::from_micros(16_667);
+        assert_eq!(
+            next_frame(true, Some(interval), last),
+            NextFrame::At(last + interval)
+        );
+    }
+
+    #[test]
+    fn a_window_that_does_not_animate_waits_for_input() {
+        let last = Instant::now();
+        assert_eq!(next_frame(false, None, last), NextFrame::Idle);
+        let interval = Duration::from_millis(16);
+        assert_eq!(next_frame(false, Some(interval), last), NextFrame::Idle);
+    }
 
     #[test]
     fn only_a_frame_with_nothing_carried_over_redraws_its_own_damage() {

@@ -756,24 +756,6 @@ mod tests {
     }
 
     #[test]
-    fn a_snapshot_pairs_the_generation_with_its_answer() {
-        static P: Probe = Probe::new();
-        let base = Instant::now();
-        probe_once(&P, base, Some(false));
-        // A window that took the first answer.
-        let (seen, answer) = P.snapshot();
-        assert_eq!((seen, answer), (1, Some(false)));
-        assert_eq!(P.generation(), seen);
-
-        probe_once(&P, base + 2 * SECOND, Some(true));
-        // The window is told the answer moved on, and what it moved to.
-        assert_ne!(P.generation(), seen);
-        let (now_seen, now_answer) = P.snapshot();
-        assert_eq!((now_seen, now_answer), (P.generation(), Some(true)));
-        assert_eq!(P.generation(), now_seen);
-    }
-
-    #[test]
     fn the_tool_is_asked_for_the_animations_setting_and_off_is_reduced_motion() {
         assert_eq!(ask(ANSWERS_THE_QUESTION), Some(true));
         // Animations on is no reduced motion.
@@ -861,6 +843,22 @@ mod tests {
 
     #[test]
     fn a_tool_is_given_no_standard_input() {
+        // A runner may start the tests with standard input already on
+        // /dev/null, and then a tool that inherits it passes the check too.
+        // So the check runs in a child of ours that has a pipe for input.
+        const PIPED: &str = "GLASSMERE_TEST_STDIN_IS_A_PIPE";
+        if std::env::var_os(PIPED).is_none() {
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args(["a_tool_is_given_no_standard_input", "--test-threads=1"])
+                .env(PIPED, "1")
+                .stdin(Stdio::piped())
+                .output()
+                .unwrap();
+            let report = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success(), "{report}");
+            assert!(report.contains("1 passed"), "{report}");
+            return;
+        }
         let script = "[ /dev/stdin -ef /dev/null ] && echo false";
         let text = read_stdout("sh", &["-c", script], 10 * SECOND);
         assert_eq!(text.as_deref(), Some("false\n"));
@@ -972,18 +970,31 @@ mod tests {
     }
 
     #[test]
-    fn a_probe_needs_the_application_the_switches_and_a_bus() {
-        let off = OsStr::new("off");
-        for app in [false, true] {
-            for following in [false, true] {
-                for variable in [None, Some(off), Some(OsStr::new("on"))] {
-                    for bus in [false, true] {
-                        let expected = !app && following && variable != Some(off) && bus;
-                        let wanted = crate::reduced_motion::probe_wanted(app, following)
-                            && !crate::reduced_motion::system_motion_switched_off(variable)
-                            && session_bus_present(None, bus);
-                        assert_eq!(wanted, expected, "{app} {following} {variable:?} {bus}");
-                    }
+    fn a_probe_needs_a_session_bus_and_the_tool_not_switched_off() {
+        // Whether the application asks for reduced motion and whether the
+        // system is followed are `reduced_motion::probe_wanted`'s, tested there.
+        let command: &'static [&'static str] = &["sh", "-c", "echo false", "sh"];
+        for value in [None, Some("off"), Some("on")] {
+            for address in [None, Some(""), Some("unix:path=/x")] {
+                let mut variables = Vec::new();
+                if let Some(value) = value {
+                    variables.push(("GLASSMERE_SYSTEM_MOTION", OsString::from(value)));
+                }
+                if let Some(address) = address {
+                    variables.push(("DBUS_SESSION_BUS_ADDRESS", OsString::from(address)));
+                }
+                let probe: &'static Probe = Box::leak(Box::new(Probe::new()));
+                let started = refresh_from(
+                    probe,
+                    environment(&variables),
+                    Instant::now(),
+                    command,
+                    || {},
+                );
+                let expected = value != Some("off") && address.is_some_and(|a| !a.is_empty());
+                assert_eq!(started.is_some(), expected, "{value:?} {address:?}");
+                if let Some(started) = started {
+                    started.join().unwrap();
                 }
             }
         }

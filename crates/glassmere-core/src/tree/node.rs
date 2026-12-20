@@ -9,7 +9,10 @@ pub(super) struct Node {
     pub(super) kind: Kind,
     pub(super) parent: Option<NodeId>,
     pub(super) children: Vec<NodeId>,
-    pub(super) children_by_key: crate::collections::KeyMap<NodeId>,
+    /// The children by their keys: see [`Node::child_by_key`], the only
+    /// reader. `adopt_children`, the only place the children change, empties
+    /// it.
+    pub(super) children_by_key: core::cell::OnceCell<crate::collections::KeyMap<NodeId>>,
     pub(super) text: String,
     pub(super) style: Style,
     pub(super) enabled: bool,
@@ -17,7 +20,8 @@ pub(super) struct Node {
     pub(super) bounds: Rect,
     pub(super) clip: Rect,
     pub(super) scroll: ScrollState,
-    pub(super) custom: Option<CustomWidget>,
+    // Few nodes are a widget of the application's own; the rest pay one pointer.
+    pub(super) custom: Option<Box<CustomWidget>>,
     pub(super) paint_cache: Option<Rc<PaintChunk>>,
     pub(super) control: Control,
     // Labels and other controls pay one pointer, not an inline editing history.
@@ -46,8 +50,15 @@ pub(super) struct Node {
     /// Consecutive frames in which all of this node's new children replaced
     /// as many removed ones.
     pub(super) churn: u8,
+    /// Whether `text` is one line, which is looked for where the text is set
+    /// and not each time a walk over the nodes asks: a paragraph is thousands
+    /// of bytes.
+    pub(super) one_line: bool,
     /// Parent-relative layout rectangle; layout animations start from the old one.
     pub(super) layout_rect: Rect,
+    /// Whether `layout_rect` is what whoever declared the node worked out,
+    /// and the layout is not asked about it: see `Ui::place`.
+    pub(super) placed: bool,
     /// The slot of what this node sends, in the handler slab of the `App`
     /// driving the context.
     pub(super) handler: Option<u32>,
@@ -59,6 +70,11 @@ pub(super) struct Node {
     /// The text this label follows, and the version of it last shown. Set
     /// only by a declaration; `Context::refresh_bound` is what reads it.
     pub(super) bound: Option<Box<Bound>>,
+    /// The emptied vector this node's children were last declared in. A
+    /// declaration is thrown away every frame; the memory it used does not
+    /// have to be, and it goes when the node does. A cell because `Ui` only
+    /// holds a shared reference to the context.
+    pub(super) spare: core::cell::Cell<Vec<Element>>,
 }
 
 impl Node {
@@ -78,7 +94,7 @@ impl Node {
             kind,
             parent,
             children: Vec::new(),
-            children_by_key: HashMap::default(),
+            children_by_key: core::cell::OnceCell::new(),
             text: String::new(),
             style,
             enabled: true,
@@ -96,11 +112,14 @@ impl Node {
             hint_width: 0.0,
             ellipsis: None,
             churn: 0,
+            one_line: true,
             layout_rect: Rect::default(),
+            placed: false,
             handler: None,
             observed: core::cell::Cell::new(false),
             observing: core::cell::Cell::new(false),
             bound: None,
+            spare: core::cell::Cell::default(),
             control: Control::None,
             editor: None,
             changed: Dirty::all(),
@@ -114,13 +133,65 @@ impl Node {
         }
     }
 
+    /// Whether the layout gives the node the size of what it draws, by
+    /// measuring it, as it does a leaf: text, a widget of the application's
+    /// own, or an image.
+    pub(super) fn measured(&self) -> bool {
+        self.kind.text_leaf(&self.control)
+            || self.custom.is_some()
+            || matches!(self.control, Control::Image { .. })
+    }
+
+    /// The child `key` names. The table of the children's keys is made the
+    /// first time one of them is asked for, and not with the children: a row
+    /// a table shows for one frame is never declared again, so nothing asks
+    /// for its cells by key, and a table with a copy of each key was made and
+    /// dropped for every container in it.
+    #[inline]
+    pub(super) fn child_by_key(
+        &self,
+        nodes: &crate::collections::FastMap<NodeId, Node>,
+        key: &WidgetKey,
+    ) -> Option<&NodeId> {
+        match self.children_by_key.get() {
+            Some(children) => children,
+            None => self.index_children(nodes),
+        }
+        .get(key)
+    }
+
+    #[cold]
+    fn index_children(
+        &self,
+        nodes: &crate::collections::FastMap<NodeId, Node>,
+    ) -> &crate::collections::KeyMap<NodeId> {
+        self.children_by_key.get_or_init(|| {
+            self.children
+                .iter()
+                .filter_map(|id| Some((nodes.get(id)?.key.clone(), *id)))
+                .collect()
+        })
+    }
+
+    /// Takes the custom widget declared for the node, into the box it has
+    /// when it has one, so that a widget declared again allocates nothing.
+    pub(super) fn hold_custom(&mut self, widget: Option<CustomWidget>) {
+        match (&mut self.custom, widget) {
+            (Some(held), Some(widget)) => **held = widget,
+            (held, widget) => *held = widget.map(Box::new),
+        }
+    }
+
     /// Whether this is the node `element` declares again: the same kind and,
-    /// for a [`Kind::Widget`], the same type of widget. Another type under
-    /// one key is a new node, with none of the old one's hover or focus.
+    /// for a [`Kind::Widget`], the same type of widget, and for a button,
+    /// that it holds content or does not. Another type under one key is a
+    /// new node, with none of the old one's hover or focus.
     #[inline]
     pub(super) fn matches(&self, element: &Element) -> bool {
         self.kind == element.kind
             && (self.kind != Kind::Widget || same_widget(&self.control, &element.control))
+            && (self.kind != Kind::Button
+                || self.control.holds_content() == element.control.holds_content())
     }
 
     /// Whether the horizontal offset counts from the right. Editors lay their
@@ -129,11 +200,17 @@ impl Node {
         self.resolved.rtl() && self.kind != Kind::TextArea
     }
 
+    /// Whether the box is laid out by its padding and border alone, so that
+    /// each side can have its own: a container, or a button that holds content.
+    pub(super) fn has_sides(&self) -> bool {
+        self.kind.holds_nodes() || self.control.holds_content()
+    }
+
     /// How wide the border is on each side: `border_sides` on a node that
     /// holds nodes, else `border` all round, as the border is painted.
     pub(super) fn border_edges(&self) -> crate::Edges {
         match self.style.border_sides {
-            Some(sides) if self.kind.holds_nodes() => crate::Edges {
+            Some(sides) if self.has_sides() => crate::Edges {
                 top: sides.top.max(0.0),
                 right: sides.right.max(0.0),
                 bottom: sides.bottom.max(0.0),
@@ -159,6 +236,44 @@ impl Node {
             y: self.bounds.y + padding,
             width: (self.bounds.width - padding * 2.0).max(0.0),
             height: (self.bounds.height - padding * 2.0).max(0.0),
+        }
+    }
+
+    /// How far below the top of its room a line of text starts when the box
+    /// has `spare` more height than the line. A control centres its line, and
+    /// text (a label, a link) starts at the top. `align_content` places either,
+    /// as it places the lines of a wrapping container; `align_items` is read
+    /// where `align_content` is not set, as it was before controls centred.
+    pub(super) fn line_share(&self, spare: f32) -> f32 {
+        use crate::{Align, Justify};
+        match self.style.align_content {
+            Some(Justify::Center | Justify::SpaceAround | Justify::SpaceEvenly) => spare / 2.0,
+            Some(Justify::End) => spare,
+            Some(Justify::Start | Justify::Stretch | Justify::SpaceBetween) => 0.0,
+            None => match self.style.align_items {
+                Align::Center => spare / 2.0,
+                Align::End => spare,
+                _ if matches!(self.kind, Kind::Label | Kind::Link | Kind::RichText) => 0.0,
+                _ => spare / 2.0,
+            },
+        }
+    }
+
+    /// Where the first line of an editor's text starts: the content box, moved
+    /// by the scroll and the alignment along the line, and down by what
+    /// `line_share` gives across it. The caret, the selection, the text and
+    /// the pointer all measure from here.
+    pub(super) fn field_origin(&self, editor: &Editor) -> Point {
+        let content = self.content_box();
+        let line = editor.geometry.size.height;
+        Point {
+            x: content.x - editor.scroll_x + editor.align_x,
+            y: content.y
+                + if line > 0.0 {
+                    self.line_share((content.height - line).max(0.0))
+                } else {
+                    0.0
+                },
         }
     }
 
@@ -492,6 +607,11 @@ impl Node {
                 },
             },
             label: match &self.control {
+                // A data grid carries the name; its rows would only repeat it.
+                Control::Collection {
+                    kind: crate::collection::CollectionKind::Grid,
+                    ..
+                } => String::new(),
                 Control::TextInput { label, .. }
                 | Control::RangeSlider { label }
                 | Control::Combo { label, .. }
@@ -507,14 +627,10 @@ impl Node {
                     .label()
                     .map_or_else(|| self.text.clone(), ToOwned::to_owned),
                 Control::Dialog { title, .. } => title.clone(),
-                Control::Command { label, .. } => label.clone(),
+                Control::Command { label, .. } | Control::Content { label } => label.clone(),
                 Control::Toast { label, .. } => label.clone(),
                 Control::Sizer { label, .. } => label.clone(),
                 Control::Reveal { name, .. } => name.clone(),
-                // A shortcut is written beside the item, and read with it.
-                Control::Choice { hint, .. } | Control::Hint(hint) if !hint.is_empty() => {
-                    format!("{}, {hint}", self.text)
-                }
                 // The arrow after a menu button's text is drawn, not read:
                 // the role already says a menu opens. A button that is only
                 // the arrow keeps it, and is named by its tooltip.

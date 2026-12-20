@@ -40,7 +40,7 @@ impl Checkbox {
         }
     }
 
-    /// Replaces the default style, `Style::toggle()`: a padding of 4 and a
+    /// Replaces the default style, `Style::toggle()`: a padding of 6 and a
     /// height of at least 44, so a box with a short label is as tall as a
     /// finger needs. Give it a smaller `min_height` to sit in a toolbar or a
     /// table row.

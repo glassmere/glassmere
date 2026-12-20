@@ -1,10 +1,10 @@
 mod support;
 
 use glassmere_core::{
-    Action, Context, Dirty, Event, Key, Length, Modifiers, MonospaceMeasurer, Store, Style,
+    Action, Context, Dirty, Event, Key, Length, Modifiers, MonospaceMeasurer, Role, Store, Style,
 };
 use glassmere_devtools::{ExportStatus, Inspector, InspectorModel, InspectorMsg, Recorder, Tab};
-use glassmere_scene::Size;
+use glassmere_scene::{Color, Primitive, Size, TextMeasurer, TextStyle};
 use std::time::Duration;
 use support::Shown;
 
@@ -64,7 +64,10 @@ fn inspector_rows_follow_collapse_selection_drives_overlay_and_export_is_request
     let model = InspectorModel::capture(&context, "Target", TARGET, &recorder);
     let mut shown = Shown::new(Inspector::default(), model);
     shown.frame();
-    let tree = shown.context.find(&["inspector", "body", "tree"]).unwrap();
+    let tree = shown
+        .context
+        .find(&["inspector", "tabs", "$panel", "body", "tree"])
+        .unwrap();
     let rows = |shown: &Shown| shown.context.node(tree).unwrap().collection.unwrap().total;
     assert_eq!(rows(&shown), 4);
     assert!(shown.host.inspector.overlay(&shown.host.model).is_empty());
@@ -88,7 +91,14 @@ fn inspector_rows_follow_collapse_selection_drives_overlay_and_export_is_request
     shown.frame();
     let export = shown
         .context
-        .find(&["inspector", "actions", "export"])
+        .find(&[
+            "inspector",
+            "tabs",
+            "$panel",
+            "frames-tab",
+            "actions",
+            "export",
+        ])
         .unwrap();
     assert!(shown.context.action(export, Action::Activate));
     assert!(shown.frame().export_csv);
@@ -99,11 +109,57 @@ fn inspector_rows_follow_collapse_selection_drives_overlay_and_export_is_request
         shown.context.node(tree).is_none(),
         "switching tabs recreates the tree"
     );
-    let tree = shown.context.find(&["inspector", "body", "tree"]).unwrap();
+    let tree = shown
+        .context
+        .find(&["inspector", "tabs", "$panel", "body", "tree"])
+        .unwrap();
     assert_eq!(
         shown.context.node(tree).unwrap().collection.unwrap().total,
         4
     );
+}
+
+#[test]
+fn the_damage_checkbox_turns_the_overlay_of_the_last_declarations_damage_on_and_off() {
+    let mut context = Context::new();
+    let mut recorder = Recorder::new(8);
+    declare(&mut context, &mut recorder, "Hello");
+    declare(&mut context, &mut recorder, "Hello!");
+    let model = InspectorModel::capture(&context, "Target", TARGET, &recorder);
+    assert!(!model.damage.is_empty(), "the title changed");
+    let damage = model.damage.clone();
+    let mut shown = Shown::new(Inspector::default(), model);
+    shown.frame();
+    assert!(!shown.host.inspector.show_damage);
+    assert!(shown.host.inspector.overlay(&shown.host.model).is_empty());
+
+    let checkbox = shown
+        .context
+        .find(&["inspector", "tabs", "$panel", "overlays", "damage"])
+        .expect("the Damage checkbox");
+    assert!(shown.context.action(checkbox, Action::Activate));
+    shown.frame();
+    assert!(shown.host.inspector.show_damage);
+    // Each region is a translucent fill with a one pixel outline, all red.
+    let overlay = shown.host.inspector.overlay(&shown.host.model);
+    assert_eq!(overlay.len(), damage.len() * 5);
+    for (region, drawn) in damage.iter().zip(overlay.chunks(5)) {
+        let Primitive::Quad { rect, color, .. } = &drawn[0] else {
+            panic!("a fill first: {drawn:?}");
+        };
+        assert_eq!((rect, *color), (region, Color(255, 80, 80, 60)));
+        assert!(
+            drawn[1..].iter().all(|edge| matches!(
+                edge,
+                Primitive::Quad { color, .. } if *color == Color(255, 80, 80, 220)
+            )),
+            "{drawn:?}"
+        );
+    }
+
+    assert!(shown.context.action(checkbox, Action::Activate));
+    shown.frame();
+    assert!(shown.host.inspector.overlay(&shown.host.model).is_empty());
 }
 
 #[test]
@@ -126,7 +182,7 @@ fn the_diagnostics_tab_lists_entries_and_selecting_one_shows_its_node_in_the_tre
     shown.frame();
     let entry = shown
         .context
-        .find(&["inspector", "diagnostics", "entry-0"])
+        .find(&["inspector", "tabs", "$panel", "diagnostics", "entry-0"])
         .expect("the entry is a button");
     assert!(shown.context.action(entry, Action::Activate));
     shown.frame();
@@ -167,7 +223,10 @@ fn showing_a_node_opens_the_collapsed_nodes_above_it() {
     let model = InspectorModel::capture(&context, "Target", TARGET, &recorder);
     let mut shown = Shown::new(Inspector::default(), model);
     shown.frame();
-    let tree = shown.context.find(&["inspector", "body", "tree"]).unwrap();
+    let tree = shown
+        .context
+        .find(&["inspector", "tabs", "$panel", "body", "tree"])
+        .unwrap();
     let rows = |shown: &Shown| shown.context.node(tree).unwrap().collection.unwrap().total;
     shown.context.action(tree, Action::Focus);
     key(&mut shown.context, Key::Home);
@@ -191,6 +250,8 @@ fn the_state_tab_lists_a_stores_values_their_edges_and_what_moved_last() {
     let celsius = store.signal("celsius", 20i32);
     let read = celsius.clone();
     let fahrenheit = store.memo("fahrenheit", move || read.get() * 9 / 5 + 32);
+    // Never set again, so it is not what moved last.
+    let _unit = store.signal("unit", 0i32);
     let mut context = Context::new();
     let declare = |context: &mut Context| {
         context.run(TARGET, &mut MonospaceMeasurer, |ui| {
@@ -203,19 +264,30 @@ fn the_state_tab_lists_a_stores_values_their_edges_and_what_moved_last() {
     declare(&mut context);
 
     let model = InspectorModel::capture(&context, "Target", TARGET, &recorderless());
-    assert_eq!(model.state.len(), 2);
+    assert_eq!(model.state.len(), 3);
     let mut shown = Shown::new(Inspector::showing(Tab::State), model);
     shown.frame();
     let host = &shown.context;
     let row = |index: usize| {
         let id = host
-            .find(&["inspector", "state", &format!("state-{index}")])
+            .find(&[
+                "inspector",
+                "tabs",
+                "$panel",
+                "state",
+                &format!("state-{index}"),
+            ])
             .expect("a row for every value");
-        host.details(id).expect("the row").text
+        host.details(id).expect("the row")
     };
-    assert_eq!(row(0), "signal  celsius     v1");
-    assert_eq!(row(1), "memo    fahrenheit  v2  <- celsius");
-    // The signal moved last, so it is the one picked out.
+    assert_eq!(row(0).text, "signal  celsius     v1");
+    assert_eq!(row(1).text, "memo    fahrenheit  v2  <- celsius");
+    assert_eq!(row(2).text, "signal  unit        v0");
+    // What moved last, the signal and the memo that follows it, is picked out
+    // in the accent colour; what did not move is muted.
+    assert_eq!(row(0).style.foreground, Some(Color::rgb(103, 232, 206)));
+    assert_eq!(row(1).style.foreground, Some(Color::rgb(103, 232, 206)));
+    assert_eq!(row(2).style.foreground, Some(Color::rgb(162, 180, 198)));
     assert!(host.diagnostics().is_empty(), "{:?}", host.diagnostics());
 }
 
@@ -259,7 +331,7 @@ fn the_scene_tab_counts_what_is_held_and_lists_the_layers() {
     shown.frame();
     let host = &shown.context;
     let nodes = host
-        .find(&["inspector", "memory-0"])
+        .find(&["inspector", "tabs", "$panel", "scene", "memory-0"])
         .and_then(|id| host.details(id))
         .expect("the first memory line");
     assert!(
@@ -268,7 +340,7 @@ fn the_scene_tab_counts_what_is_held_and_lists_the_layers() {
         nodes.text
     );
     let layer = host
-        .find(&["inspector", "layers", "layer-0"])
+        .find(&["inspector", "tabs", "$panel", "scene", "layers", "layer-0"])
         .and_then(|id| host.details(id))
         .expect("the layer row");
     assert!(layer.text.contains("opacity 0.50"), "{}", layer.text);
@@ -291,14 +363,44 @@ fn the_events_tab_follows_the_newest_event_in_its_own_row_style() {
     shown.frame();
     let row = shown
         .context
-        .find(&["inspector", "events", &format!("item-{newest}"), "label"])
+        .find(&[
+            "inspector",
+            "tabs",
+            "$panel",
+            "events",
+            &format!("item-{newest}"),
+            "label",
+        ])
         .expect("the newest event is in view");
-    let text = shown.context.details(row).unwrap().text;
+    let newest_row = shown.context.details(row).unwrap();
+    let text = newest_row.text;
     assert!(text.contains("Event 149"), "{text}");
+    // Event 149 went unhandled: a hollow marker, in the muted shade. The one
+    // before it was handled: a solid marker, in white.
+    assert!(text.contains("\u{25cb}"), "{text}");
+    assert_eq!(newest_row.style.foreground, Some(Color::rgb(162, 180, 198)));
+    let before = shown
+        .context
+        .find(&[
+            "inspector",
+            "tabs",
+            "$panel",
+            "events",
+            &format!("item-{}", newest - 1),
+            "label",
+        ])
+        .expect("the one before is in view");
+    let before = shown.context.details(before).unwrap();
+    assert!(
+        before.text.contains("\u{25cf} Event 148"),
+        "{}",
+        before.text
+    );
+    assert_eq!(before.style.foreground, Some(Color::WHITE));
     assert!(
         shown
             .context
-            .find(&["inspector", "events", "item-0"])
+            .find(&["inspector", "tabs", "$panel", "events", "item-0"])
             .is_none(),
         "the oldest is scrolled away"
     );
@@ -307,6 +409,51 @@ fn the_events_tab_follows_the_newest_event_in_its_own_row_style() {
 /// What the Frames tab says of the last CSV export: where it was written, or
 /// that it failed and why, which `glassmere-winit` reports as `failed: ` and
 /// the error.
+/// The labels the inspector shows on `tab` for a target that declared once.
+fn labels_on(tab: Tab, target: impl Fn(&mut glassmere_core::Ui<'_>)) -> Vec<String> {
+    let mut context = Context::new();
+    let mut recorder = Recorder::new(8);
+    let stats = context.run(TARGET, &mut MonospaceMeasurer, |ui| target(ui));
+    recorder.frame(
+        stats,
+        Duration::from_micros(500),
+        Duration::from_micros(900),
+    );
+    let model = InspectorModel::capture(&context, "Target", TARGET, &recorder);
+    let mut shown = Shown::new(Inspector::showing(tab), model);
+    shown.frame();
+    shown
+        .context
+        .snapshots()
+        .into_iter()
+        .map(|node| node.semantics.label)
+        .collect()
+}
+
+#[test]
+fn the_inspector_counts_one_frame_and_one_node_in_the_singular() {
+    // The root alone is one node.
+    let nothing = |_: &mut glassmere_core::Ui<'_>| {};
+    let frames = labels_on(Tab::Frames, nothing);
+    assert!(
+        frames
+            .iter()
+            .any(|label| label.starts_with("1 frame recorded  ·  average declare")),
+        "{frames:?}"
+    );
+    assert!(
+        frames
+            .iter()
+            .any(|label| label.contains("  ·  1 node  ·  frame ")),
+        "{frames:?}"
+    );
+    let scene = labels_on(Tab::Scene, nothing);
+    assert!(
+        scene.iter().any(|label| label.starts_with("1 node  ·  ")),
+        "{scene:?}"
+    );
+}
+
 #[test]
 fn the_frames_tab_reports_a_written_export_and_a_failed_one_in_words() {
     fn shown_with(export: ExportStatus) -> Vec<String> {
@@ -355,14 +502,17 @@ fn the_details_panel_lists_the_style_that_places_and_paints_a_box() {
     let model = InspectorModel::capture(&context, "Target", TARGET, &Recorder::new(1));
     let mut shown = Shown::new(Inspector::default(), model);
     shown.frame();
-    let tree = shown.context.find(&["inspector", "body", "tree"]).unwrap();
+    let tree = shown
+        .context
+        .find(&["inspector", "tabs", "$panel", "body", "tree"])
+        .unwrap();
     shown.context.action(tree, Action::Focus);
     key(&mut shown.context, Key::End);
     shown.frame();
     let host = &shown.context;
     let line = |name: &str| {
         let id = host
-            .find(&["inspector", "body", "details", name])
+            .find(&["inspector", "tabs", "$panel", "body", "details", name])
             .unwrap_or_else(|| panic!("no {name} line"));
         host.node(id).unwrap().semantics.label.clone()
     };
@@ -371,4 +521,160 @@ fn the_details_panel_lists_the_style_that_places_and_paints_a_box() {
         assert!(also.contains(wanted), "{wanted} is not in {also}");
     }
     assert!(!also.contains("hidden"), "a default is left out: {also}");
+}
+
+const LONG_LABEL: &str =
+    "A subtotal, its tax and the total are derived from the three values below, so press F12";
+
+/// What the inspector's labels draw, in the order drawn.
+fn drawn(context: &Context) -> Vec<String> {
+    context
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Text { text, .. } | Primitive::StyledText { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn one_line() -> f32 {
+    MonospaceMeasurer
+        .measure_styled("x", &TextStyle::default(), None)
+        .height
+}
+
+#[test]
+fn a_tree_row_wider_than_the_list_ends_with_an_ellipsis_and_has_all_of_it_in_a_tooltip() {
+    let mut context = Context::new();
+    context.run(TARGET, &mut MonospaceMeasurer, |ui| {
+        ui.keyed("a_page_with_a_rather_long_key", |ui| ui.label(LONG_LABEL));
+    });
+    let model = InspectorModel::capture(&context, "Target", TARGET, &Recorder::new(1));
+    let mut shown = Shown::new(Inspector::showing(Tab::Tree), model);
+    shown.frame();
+    let host = &shown.context;
+    let row = host
+        .snapshots()
+        .into_iter()
+        .find(|node| {
+            node.semantics.role == Role::Label && node.semantics.label.contains("A subtotal")
+        })
+        .expect("a row for the label");
+    let text = drawn(host)
+        .into_iter()
+        .find(|text| text.contains("a_page_with_a_rather"))
+        .expect("the row is drawn");
+    assert!(text.ends_with('\u{2026}'), "{text}");
+    assert_eq!(
+        row.description.as_deref(),
+        Some(row.semantics.label.as_str())
+    );
+    // The markers that the cut took off the row are in the tooltip.
+    assert!(
+        row.semantics.label.ends_with('\u{25ae}'),
+        "{}",
+        row.semantics.label
+    );
+}
+
+#[test]
+fn an_event_row_wider_than_the_list_ends_with_an_ellipsis_and_has_all_of_it_in_a_tooltip() {
+    let mut recorder = Recorder::new(8);
+    recorder.event(
+        1,
+        format!("PointerMoved over {LONG_LABEL}, {LONG_LABEL}"),
+        true,
+    );
+    let model = InspectorModel::capture(&Context::new(), "Target", TARGET, &recorder);
+    let mut shown = Shown::new(Inspector::showing(Tab::Events), model);
+    shown.frame();
+    let host = &shown.context;
+    let row = host
+        .snapshots()
+        .into_iter()
+        .find(|node| {
+            node.semantics.role == Role::Label && node.semantics.label.contains("PointerMoved")
+        })
+        .expect("a row for the event");
+    let text = drawn(host)
+        .into_iter()
+        .find(|text| text.contains("PointerMoved"))
+        .expect("the row is drawn");
+    assert!(text.ends_with('\u{2026}'), "{text}");
+    assert_eq!(
+        row.description.as_deref(),
+        Some(row.semantics.label.as_str())
+    );
+}
+
+#[test]
+fn a_state_row_longer_than_the_window_wraps() {
+    let store = Store::new();
+    let first = store.signal("a_signal_with_a_rather_long_name_one", 1i32);
+    let second = store.signal("a_signal_with_a_rather_long_name_two", 2i32);
+    let third = store.signal("a_signal_with_a_rather_long_name_three", 3i32);
+    let reads = (first.clone(), second.clone(), third.clone());
+    let sum = store.memo("sum", move || reads.0.get() + reads.1.get() + reads.2.get());
+    let mut context = Context::new();
+    context.run(TARGET, &mut MonospaceMeasurer, |ui| {
+        ui.observe(&store);
+        ui.keyed("sum", |ui| ui.label(format!("{}", sum.get())));
+    });
+    let model = InspectorModel::capture(&context, "Target", TARGET, &recorderless());
+    let mut shown = Shown::new(Inspector::showing(Tab::State), model);
+    shown.frame();
+    let host = &shown.context;
+    let height = |index: usize| {
+        let id = host
+            .find(&[
+                "inspector",
+                "tabs",
+                "$panel",
+                "state",
+                &format!("state-{index}"),
+            ])
+            .expect("a row for every value");
+        host.node(id).unwrap().bounds.height
+    };
+    assert!(height(3) > 1.5 * height(0), "{} {}", height(3), height(0));
+}
+
+#[test]
+fn the_frame_summary_wraps_and_the_export_path_is_cut_instead_of_running_out_of_the_window() {
+    let mut context = Context::new();
+    let mut recorder = Recorder::new(8);
+    declare(&mut context, &mut recorder, "Hello");
+    let mut model = InspectorModel::capture(&context, "Target", TARGET, &recorder);
+    model.export = Some(ExportStatus::Written(
+        "C:/Users/someone/AppData/Local/Temp/glassmere/exports/inspector-frames-2026-12-11/\
+         a-folder-for-this-run/frames-after-the-first-minute-of-the-session.csv"
+            .into(),
+    ));
+    let mut shown = Shown::new(Inspector::showing(Tab::Frames), model);
+    shown.frame();
+    let host = &shown.context;
+    let summary = host
+        .find(&["inspector", "tabs", "$panel", "frames-tab", "summary"])
+        .expect("the summary");
+    let bounds = host.node(summary).unwrap().bounds;
+    assert!(bounds.height > 1.5 * one_line(), "one line: {bounds:?}");
+    assert!(
+        bounds.x + bounds.width <= support::VIEWPORT.width,
+        "{bounds:?}"
+    );
+    let path = host
+        .find(&["inspector", "tabs", "$panel", "frames-tab", "path"])
+        .expect("the export path");
+    let bounds = host.node(path).unwrap().bounds;
+    assert!(
+        bounds.x + bounds.width <= support::VIEWPORT.width,
+        "{bounds:?}"
+    );
+    assert!(
+        drawn(host)
+            .iter()
+            .any(|text| text.starts_with("Written to") && text.ends_with('\u{2026}'))
+    );
 }

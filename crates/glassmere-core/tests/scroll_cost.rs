@@ -88,13 +88,9 @@ fn what_the_area_clips_away_is_not_painted_until_it_scrolls_into_view() {
         !shows(&driven.context, "Row 150"),
         "a row 150 rows down is clipped away"
     );
-    let stats = driven.frame();
-    // Every row is a node with two or more of its own, and almost none is painted.
-    assert!(
-        stats.paint_nodes < 40,
-        "{} nodes painted of the 200 rows' worth",
-        stats.paint_nodes
-    );
+    // Every row draws at least a box and its label, and almost none is drawn.
+    let drawn = driven.context.scene().primitives.len();
+    assert!(drawn < 60, "{drawn} primitives for the 200 rows' worth");
 
     // Far enough that row 150 is under the pointer.
     let view = driven.context.find(&["view"]).unwrap();

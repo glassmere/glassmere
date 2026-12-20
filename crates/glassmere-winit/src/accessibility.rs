@@ -385,7 +385,8 @@ fn platform_role(snapshot: &NodeSnapshot, root: CoreNodeId) -> Role {
 }
 
 /// What a node announces and what it is: live region, disabled, read-only,
-/// busy, placeholder, modal, description, invalid, required and orientation.
+/// keyboard shortcut, busy, placeholder, modal, description, invalid, required
+/// and orientation.
 fn set_flags(node: &mut Node, snapshot: &NodeSnapshot) {
     if let Some(live) = snapshot.live {
         node.set_live(match live {
@@ -396,8 +397,19 @@ fn set_flags(node: &mut Node, snapshot: &NodeSnapshot) {
     if snapshot.semantics.disabled {
         node.set_disabled();
     }
-    if snapshot.semantics.read_only {
+    // A disabled field cannot be typed into: AT-SPI calls a text field
+    // editable unless it is read-only.
+    if snapshot.semantics.read_only
+        || (snapshot.semantics.disabled
+            && matches!(
+                node.role(),
+                Role::TextInput | Role::MultilineTextInput | Role::PasswordInput | Role::SpinButton
+            ))
+    {
         node.set_read_only();
+    }
+    if let Some(shortcut) = &snapshot.shortcut {
+        node.set_keyboard_shortcut(shortcut.clone());
     }
     if snapshot.semantics.busy {
         node.set_busy();

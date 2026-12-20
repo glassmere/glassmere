@@ -90,7 +90,9 @@ pub trait App: 'static {
     /// Once, when the event loop ends and every window is gone, before the
     /// process does: save what has to outlive it. It runs on every end of the
     /// loop, one caused by an error included, unless `init` never ran. Not called when the process
-    /// is killed, or ends through `std::process::exit`.
+    /// is killed, or ends through `std::process::exit`. On Unix the desktop
+    /// host ends the loop this way on SIGINT, SIGTERM and SIGHUP, without
+    /// asking `close_requested`; a second signal kills the process.
     fn exiting(&mut self) {}
     /// The application was started again while this one ran, with
     /// `AppOptions::single_instance`: the second start handed over its

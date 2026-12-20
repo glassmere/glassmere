@@ -66,7 +66,7 @@ pub(crate) fn switch<'a, M: 'static>(
     let switch = switch.into();
     let key = ui.next_key();
     let response = ui.push(Element {
-        text: switch.label.clone(),
+        text: switch.label,
         style: Style {
             wrap: TextWrap::None,
             ..switch.style.unwrap_or(Style {
@@ -75,30 +75,23 @@ pub(crate) fn switch<'a, M: 'static>(
             })
         },
         enabled: ui.enabled,
-        control: Control::Widget(Box::new(SwitchWidget {
-            label: switch.label,
-            on,
-        })),
+        control: Control::Widget(Box::new(SwitchWidget { on })),
         ..Element::new(key, Kind::Widget)
     });
     ui.set_handler(Handler::Message(on_toggle(!on)));
     response
 }
 
-/// What a declared switch holds between declarations.
+/// What a declared switch holds between declarations. Its name is the text
+/// of its node, which is written beside it.
 #[derive(Clone, Debug, PartialEq)]
 struct SwitchWidget {
-    label: String,
     on: bool,
 }
 
 impl WidgetKind for SwitchWidget {
     fn name(&self) -> &'static str {
         "Switch"
-    }
-
-    fn label(&self) -> Option<&str> {
-        Some(&self.label)
     }
 
     fn role(&self) -> Option<Role> {
@@ -143,8 +136,9 @@ impl WidgetKind for SwitchWidget {
             width,
             height,
         };
-        // On the accent the knob takes the window's colour, as the tick of a
-        // checkbox does: `thumb` may be the accent itself.
+        // On the accent the knob takes the colour the tick of a checkbox
+        // does, the window's unless that is lost on it: `thumb` may be the
+        // accent itself.
         let theme = cx.theme();
         let (off, on, thumb, thumb_on) = if cx.enabled() {
             // Off, a knob in the accent reads as on, so where `thumb` is the
@@ -154,7 +148,7 @@ impl WidgetKind for SwitchWidget {
             } else {
                 theme.thumb
             };
-            (theme.track, theme.accent, thumb, theme.window)
+            (theme.track, cx.accent(), thumb, cx.on_accent())
         } else {
             (
                 theme.control_disabled,

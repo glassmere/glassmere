@@ -7,6 +7,8 @@ mod pipelines;
 mod prepare;
 mod record;
 
+pub use pipelines::Pipelines;
+
 use crate::{
     CustomDrawFn, DriverMemory, GpuProfile, RenderFrame, RenderResult, RenderStats, Renderer,
     TextSystem,

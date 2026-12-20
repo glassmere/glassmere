@@ -67,6 +67,7 @@ pub struct Button<M = ()> {
     pub(crate) style: Option<Style>,
     pub(crate) enabled: bool,
     pub(crate) on_click: Option<M>,
+    pub(crate) command: Option<crate::Command>,
 }
 
 impl<M> Default for Button<M> {
@@ -85,6 +86,7 @@ impl<M> Button<M> {
             style: None,
             enabled: true,
             on_click: None,
+            command: None,
         }
     }
 
@@ -105,6 +107,40 @@ impl<M> Button<M> {
     /// same to everything declared in it.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+
+    /// Makes this the button of `command`, whatever its style: the shortcut of
+    /// the command, as the user has bound it (see [`Ui::command`](crate::Ui::command)), and a menu
+    /// pick of it, activate the button, which sends the message of
+    /// [`Button::on_click`]. [`Ui::command_button`](crate::Ui::command_button) is this with the
+    /// default style. A debug build panics if another enabled command in the same
+    /// scope has the shortcut; see `Ui::command_button`.
+    ///
+    /// The command's label becomes the button's text and its accessible name,
+    /// replacing the text given to [`Button::new`]. The button is enabled only
+    /// when the command is and [`Button::enabled`] says so, whether that is
+    /// called before or after this: a disabled command is not enabled by
+    /// `enabled(true)`, and `enabled(false)` disables a command that is
+    /// enabled. A button with a command and no `on_click` is declared as the
+    /// command's button like any other, so it takes the shortcut, and sends
+    /// nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::{Button, Command, Shortcut, Style};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # #[derive(Clone)]
+    /// # enum Msg { Save }
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| ui.map(|_: Msg| (), |ui| {
+    /// let save = Command::with_id("save", "Save", Some(Shortcut::primary('s')));
+    /// ui.button(Button::new("").command(&save).style(Style::default().padding(4.0)).on_click(Msg::Save));
+    /// # }));
+    /// ```
+    pub fn command(mut self, command: &crate::Command) -> Self {
+        self.command = Some(command.clone());
         self
     }
 }
@@ -266,6 +302,60 @@ impl ComboBox {
     }
 }
 
+/// A button that drops a menu down. `ui.command_menu("Menu", &menu)` is the
+/// short form of `ui.command_menu_with(MenuButton::new("Menu"), &menu)`, and
+/// `ui.menu` and `ui.menu_with` are the same for a list of items.
+///
+/// ```
+/// use glassmere_core::{Length, Menu, MenuButton, Style};
+/// # use glassmere_core::{Context, MonospaceMeasurer};
+/// # use glassmere_scene::Size;
+/// # let menu = Menu::default();
+/// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+/// // As wide as its label, like a button, over a popup 220 px wide.
+/// let button = MenuButton::new("Menu")
+///     .style(Style::button())
+///     .popup_width(Length::Px(220.0));
+/// ui.command_menu_with(button, &menu);
+/// # });
+/// ```
+#[derive(Clone, Debug, Default)]
+#[must_use]
+pub struct MenuButton {
+    pub(crate) label: String,
+    pub(crate) style: Option<Style>,
+    pub(crate) popup_width: Option<crate::Length>,
+}
+
+impl MenuButton {
+    /// A menu button showing `label` and a `▾`. The label is also its
+    /// accessible name.
+    pub fn new(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            style: None,
+            popup_width: None,
+        }
+    }
+
+    /// Replaces the default style, which is `Style::button()` with a width of
+    /// 220, a height of 44 and a padding of 10. Nothing is merged:
+    /// `Style::button()` alone makes the button as wide as its label.
+    pub fn style(mut self, style: Style) -> Self {
+        self.style = Some(style);
+        self
+    }
+
+    /// The width of the popup and of the submenus that open beside it. By
+    /// default the popup is as wide as the button, which suits the default
+    /// 220 px; give a button that fits its label a popup width that fits the
+    /// menu's items.
+    pub fn popup_width(mut self, width: crate::Length) -> Self {
+        self.popup_width = Some(width);
+        self
+    }
+}
+
 /// `impl From<&str>` and `impl From<String>` for a builder whose first field
 /// is its text, so `ui.button("Save")` and `ui.button(Button::new("Save"))`
 /// are the same call.
@@ -304,6 +394,7 @@ from_text!(Button<M>);
 from_text!(TextInput<M>);
 from_text!(ComboBox);
 from_text!(Link<M>);
+from_text!(MenuButton);
 
 /// The title bar of a window that draws its own: the window's title, an
 /// optional menu, and the buttons that minimize, maximize and close it.

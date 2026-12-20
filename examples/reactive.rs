@@ -13,6 +13,9 @@ use glassmere::{
     run,
 };
 
+/// Tall enough for the whole page, so that the window needs no scrollbar.
+const SIZE: Size = Size::new(620.0, 500.0);
+
 #[derive(Clone)]
 enum Msg {
     Quantity(f64),
@@ -94,9 +97,11 @@ impl App for Pricing {
             padding: 24.0,
             gap: 14.0,
             width: Length::Percent(1.0),
+            height: Length::Percent(1.0),
             ..Style::default()
         };
-        ui.column(page, |ui| {
+        // A scroll view, so that a window shorter than the page can reach its end.
+        ui.scroll(page, |ui| {
             ui.label(Label::new("Reactive state").style(Style {
                 font_size: Some(28.0),
                 font_weight: Some(700),
@@ -144,7 +149,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     run(
         AppOptions {
             title: "Glassmere / Reactive state".into(),
-            size: Size::new(620.0, 460.0),
+            size: SIZE,
             frame_limit: smoke.then_some(20),
             // The window says to press F12 for the State tab, so the inspector
             // is there in a release build too. By default only a debug build
@@ -155,4 +160,47 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Pricing::new(smoke),
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+#[path = "tests/reachable/mod.rs"]
+mod reachable;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere_testing::Harness;
+
+    fn reactive(size: Size) -> Harness<Pricing> {
+        let mut harness = Harness::app(size, Pricing::new(false));
+        harness.run();
+        harness
+    }
+
+    #[test]
+    fn the_default_window_shows_the_whole_page() {
+        let harness = reactive(SIZE);
+        assert_eq!(reachable::scroll(harness.context()).maximum, 0.0);
+        assert_eq!(
+            reachable::out_of_reach(harness.context()),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_tiny_window_scrolls_to_the_total() {
+        let mut harness = reactive(Size::new(320.0, 240.0));
+        assert_eq!(
+            reachable::out_of_reach(harness.context()),
+            Vec::<String>::new()
+        );
+        assert!(reachable::scroll(harness.context()).maximum > 0.0);
+        reachable::scroll_to_end(&mut harness);
+        let total = harness.bounds(harness.by_label("Total: 45.00"));
+        assert!(
+            total.y + total.height <= 240.0,
+            "the total ends at {}",
+            total.y + total.height
+        );
+    }
 }

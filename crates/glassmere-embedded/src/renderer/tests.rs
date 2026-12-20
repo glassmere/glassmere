@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::{Gray8, Rgb565, Rgb888};
-use alloc::vec;
-use glassmere_scene::{Size, TextWrap};
+use alloc::{format, vec};
+use glassmere_scene::{Corners, Size, TextWrap};
 
 fn scene(primitives: Vec<Primitive>) -> Scene {
     Scene {
@@ -63,6 +63,33 @@ fn an_opaque_quad_is_exact_and_stays_inside_its_clip() {
 }
 
 #[test]
+fn a_rounded_quad_is_round_at_the_corners_with_a_radius_and_a_quad_when_they_are_equal() {
+    let rect = Rect {
+        x: 2.0,
+        y: 2.0,
+        width: 30.0,
+        height: 16.0,
+    };
+    let rounded = |corners| Primitive::RoundedQuad {
+        rect,
+        color: RED,
+        corners,
+    };
+    let header = draw(vec![rounded(Corners::top(8.0))]);
+    // The top corners give way and the bottom ones are square.
+    assert_eq!(at(&header, 2, 2), [255; 3]);
+    assert_eq!(at(&header, 31, 2), [255; 3]);
+    assert_eq!(at(&header, 2, 17), [255, 0, 0]);
+    assert_eq!(at(&header, 31, 17), [255, 0, 0]);
+    assert_eq!(at(&header, 16, 2), [255, 0, 0]);
+    // Four equal corners are the quad of that radius, pixel for pixel.
+    for radius in [0.0, 5.0, 40.0] {
+        let quad = draw(vec![quad(2.0, 2.0, 30.0, 16.0, RED, radius)]);
+        assert_eq!(draw(vec![rounded(Corners::all(radius))]), quad, "{radius}");
+    }
+}
+
+#[test]
 fn a_hairline_blends_by_its_coverage_and_a_wider_quad_takes_whole_pixels() {
     let pixels = draw(vec![quad(2.5, 2.0, 0.5, 2.0, Color(0, 0, 0, 255), 0.0)]);
     assert_eq!(at(&pixels, 2, 2), [127, 127, 127]);
@@ -116,7 +143,7 @@ fn a_group_fades_and_moves_what_is_inside_it() {
 }
 
 #[test]
-fn groups_and_clips_nest_and_unbalanced_pops_are_harmless() {
+fn groups_nest_and_unbalanced_pops_are_harmless() {
     let layer = |opacity| Primitive::PushLayer {
         bounds: Rect {
             x: 0.0,
@@ -143,6 +170,42 @@ fn groups_and_clips_nest_and_unbalanced_pops_are_harmless() {
     assert_eq!(at(&pixels, 1, 1), [191; 3]);
     assert_eq!(at(&pixels, 11, 1), [127; 3]);
     assert_eq!(at(&pixels, 21, 1), [0; 3]);
+}
+
+#[test]
+fn a_group_cannot_pop_a_clip_pushed_outside_it() {
+    let rect = |width, height| Rect {
+        x: 0.0,
+        y: 0.0,
+        width,
+        height,
+    };
+    let pixels = draw(vec![
+        // Everything above row 10, and in a group of everything left of column 20.
+        Primitive::PushClip(rect(40.0, 10.0)),
+        Primitive::PushLayer {
+            bounds: rect(20.0, 20.0),
+            opacity: 1.0,
+            transform: Affine::IDENTITY,
+        },
+        // Nothing was pushed in the group, so this ends nothing.
+        Primitive::PopClip,
+        quad(0.0, 0.0, 40.0, 20.0, RED, 0.0),
+        Primitive::PopLayer,
+        // The clip from before the group is back, and still holds.
+        quad(0.0, 10.0, 40.0, 10.0, RED, 0.0),
+        Primitive::PopClip,
+        quad(30.0, 12.0, 4.0, 4.0, RED, 0.0),
+    ]);
+    assert_eq!(at(&pixels, 15, 5), [255, 0, 0]);
+    assert_eq!(at(&pixels, 25, 5), [255; 3], "the group's bounds still cut");
+    assert_eq!(
+        at(&pixels, 15, 15),
+        [255; 3],
+        "the clip outside the group still cuts"
+    );
+    assert_eq!(at(&pixels, 25, 15), [255; 3], "and after the group");
+    assert_eq!(at(&pixels, 31, 13), [255, 0, 0], "and ends at its own pop");
 }
 
 #[test]
@@ -376,6 +439,48 @@ fn an_image_is_drawn_at_its_size_tinted_and_scaled() {
 }
 
 #[test]
+fn an_image_drawn_without_smoothing_is_sampled_at_the_nearest_texel() {
+    let image = Image::from_rgba8(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]).unwrap();
+    let draw = |image: Image, filter| {
+        let mut pixels = vec![Rgb888::default(); 40 * 20];
+        let mut target = Framebuffer::new(&mut pixels, 40, 20);
+        let mut renderer = EmbeddedRenderer::default();
+        renderer.options.image_filter = filter;
+        renderer.render(
+            &scene(vec![Primitive::Image {
+                rect: Rect {
+                    x: 4.0,
+                    y: 3.0,
+                    width: 8.0,
+                    height: 4.0,
+                },
+                image,
+                source: Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 2.0,
+                    height: 1.0,
+                },
+                tint: None,
+                radius: 0.0,
+            }]),
+            &mut target,
+            Some(Color::WHITE),
+        );
+        pixels
+    };
+    // The image's own setting wins over the renderer's bilinear default.
+    assert_eq!(
+        draw(image.clone().smooth(false), ImageFilter::Bilinear),
+        draw(image.clone(), ImageFilter::Nearest)
+    );
+    assert_ne!(
+        draw(image.clone(), ImageFilter::Bilinear),
+        draw(image, ImageFilter::Nearest)
+    );
+}
+
+#[test]
 fn filled_and_stroked_paths_are_painted_in_that_order() {
     let mut path = Path::new();
     path.move_to(Point { x: 5.0, y: 5.0 })
@@ -534,4 +639,152 @@ fn things_that_are_not_numbers_are_skipped() {
     // The second quad is drawn with square corners; nothing else is.
     assert_eq!(at(&pixels, 5, 5), [255, 0, 0]);
     assert_eq!(at(&pixels, 35, 15), [255; 3]);
+}
+
+const NOT_FINITE: [f32; 3] = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY];
+
+fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
+    Rect {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
+/// Draws `primitive` alone and wants the white it was drawn on.
+fn still_white(what: &str, primitive: Primitive) {
+    let pixels = draw(vec![primitive]);
+    assert!(pixels.iter().all(|pixel| pixel.0 == [255; 3]), "{what}");
+}
+
+#[test]
+fn a_shadow_with_a_number_that_is_not_finite_leaves_the_picture_alone() {
+    for bad in NOT_FINITE {
+        // A shadow that is outer or inset, with each number that shapes it.
+        for inset in [false, true] {
+            let shadow = |rect, radius, spread, offset: (f32, f32)| Primitive::Shadow {
+                rect,
+                radius,
+                color: Color(0, 0, 0, 255),
+                blur: 2.0,
+                spread,
+                offset: Point {
+                    x: offset.0,
+                    y: offset.1,
+                },
+                inset,
+            };
+            let at = rect(12.0, 6.0, 16.0, 8.0);
+            let cases = [
+                ("x", shadow(rect(bad, 6.0, 16.0, 8.0), 2.0, 0.0, (0.0, 0.0))),
+                (
+                    "y",
+                    shadow(rect(12.0, bad, 16.0, 8.0), 2.0, 0.0, (0.0, 0.0)),
+                ),
+                (
+                    "width",
+                    shadow(rect(12.0, 6.0, bad, 8.0), 2.0, 0.0, (0.0, 0.0)),
+                ),
+                (
+                    "height",
+                    shadow(rect(12.0, 6.0, 16.0, bad), 2.0, 0.0, (0.0, 0.0)),
+                ),
+                ("radius", shadow(at, bad, 0.0, (0.0, 0.0))),
+                ("spread", shadow(at, 2.0, bad, (0.0, 0.0))),
+                ("offset x", shadow(at, 2.0, 0.0, (bad, 0.0))),
+                ("offset y", shadow(at, 2.0, 0.0, (0.0, bad))),
+            ];
+            for (what, primitive) in cases {
+                still_white(&format!("{bad} shadow {what}, inset {inset}"), primitive);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_gradient_or_an_image_with_a_number_that_is_not_finite_leaves_the_picture_alone() {
+    let image = Image::from_rgba8(2, 2, [0, 0, 0, 255].repeat(4)).unwrap();
+    let stop = |at, color| GradientStop { at, color };
+    for bad in NOT_FINITE {
+        for radial in [false, true] {
+            for (what, area) in [
+                ("x", rect(bad, 2.0, 20.0, 10.0)),
+                ("width", rect(2.0, 2.0, bad, 10.0)),
+            ] {
+                still_white(
+                    &format!("{bad} gradient {what}, radial {radial}"),
+                    Primitive::Gradient {
+                        rect: area,
+                        radius: 0.0,
+                        from: Point { x: 0.0, y: 0.0 },
+                        to: Point { x: 1.0, y: 1.0 },
+                        stops: vec![stop(0.0, RED), stop(1.0, RED)],
+                        radial,
+                    },
+                );
+            }
+        }
+        for (what, area, source) in [
+            ("x", rect(bad, 2.0, 10.0, 10.0), rect(0.0, 0.0, 2.0, 2.0)),
+            (
+                "source x",
+                rect(2.0, 2.0, 10.0, 10.0),
+                rect(bad, 0.0, 2.0, 2.0),
+            ),
+            (
+                "source width",
+                rect(2.0, 2.0, 10.0, 10.0),
+                rect(0.0, 0.0, bad, 2.0),
+            ),
+        ] {
+            still_white(
+                &format!("{bad} image {what}"),
+                Primitive::Image {
+                    rect: area,
+                    image: image.clone(),
+                    source,
+                    tint: None,
+                    radius: 0.0,
+                },
+            );
+        }
+    }
+}
+
+#[test]
+fn a_path_or_text_with_a_number_that_is_not_finite_leaves_the_picture_alone() {
+    for bad in NOT_FINITE {
+        let mut path = Path::new();
+        path.move_to(Point { x: 2.0, y: 2.0 })
+            .line_to(Point { x: bad, y: 2.0 })
+            .line_to(Point { x: 10.0, y: 10.0 })
+            .close();
+        still_white(
+            &format!("{bad} path"),
+            Primitive::Path {
+                path,
+                fill: Some(RED.into()),
+                stroke: Some(Stroke {
+                    width: 2.0,
+                    color: RED,
+                    ..Stroke::default()
+                }),
+            },
+        );
+        for (what, area) in [
+            ("x", rect(bad, 0.0, 30.0, 18.0)),
+            ("width", rect(0.0, 0.0, bad, 18.0)),
+        ] {
+            still_white(
+                &format!("{bad} text {what}"),
+                Primitive::Text {
+                    rect: area,
+                    text: "ab".into(),
+                    font_size: 13.0,
+                    color: Color(0, 0, 0, 255),
+                },
+            );
+        }
+    }
 }

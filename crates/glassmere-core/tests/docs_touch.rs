@@ -1,6 +1,6 @@
 //! Pins what `docs/platform.md` and `docs/accessibility.md` say: a third
 //! finger on a gesture area is not ignored, the mouse does not pan a gesture
-//! area, a touch never brings up a tooltip, and a capturing event area that
+//! area unless it asks to, a touch never brings up a tooltip, and a capturing event area that
 //! consumes cannot keep Tab from the widgets.
 mod support;
 
@@ -89,7 +89,8 @@ fn a_third_finger_is_not_ignored() {
     assert!(gesture.changed(), "{gesture:?}");
 }
 
-/// A press and drag of the mouse over a gesture area reports no pan.
+/// A press and drag of the mouse over a gesture area that did not ask for
+/// `mouse_pans` reports no pan.
 #[test]
 fn the_mouse_does_not_pan_a_gesture_area() {
     let mut driven = Driven::new(ROOT, Canvas::default(), canvas);

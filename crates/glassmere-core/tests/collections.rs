@@ -62,6 +62,8 @@ struct Lists {
     model: Million,
     list: ListState,
     activated: Vec<ItemId>,
+    /// How many times the model's loss of the selection was reported.
+    deselected: u32,
 }
 
 fn lists(count: usize) -> Lists {
@@ -69,6 +71,7 @@ fn lists(count: usize) -> Lists {
         model: model(count),
         list: ListState::default(),
         activated: Vec::new(),
+        deselected: 0,
     }
 }
 
@@ -131,6 +134,59 @@ fn million_items_realize_only_the_viewport_and_can_jump_to_last_item() {
     assert_eq!(driven.state().activated, [ItemId(999_999)]);
 }
 
+/// The fill drawn over the whole of `row`.
+fn row_fill<S>(driven: &Driven<S>, row: glassmere_core::NodeId) -> glassmere_scene::Color {
+    let bounds = driven.context.node(row).unwrap().bounds;
+    driven
+        .context
+        .scene()
+        .primitives
+        .iter()
+        .find_map(|primitive| match primitive {
+            glassmere_scene::Primitive::Quad { rect, color, .. } if *rect == bounds => Some(*color),
+            _ => None,
+        })
+        .expect("the row's fill")
+}
+
+#[test]
+fn a_row_under_the_pointer_is_lit_until_the_pointer_leaves_and_a_selected_one_stays_selected() {
+    let mut driven = Driven::new(ROOT, lists(20), list_view);
+    let theme = driven.context.theme().clone();
+    let (even, odd) = (
+        driven.context.find(&["list", "item-2"]).unwrap(),
+        driven.context.find(&["list", "item-3"]).unwrap(),
+    );
+    assert_eq!(row_fill(&driven, even), theme.row);
+    for (key, row, rest) in [
+        ("item-2", even, theme.row),
+        ("item-3", odd, theme.row_alternate),
+    ] {
+        driven.context.event(Event::pointer_moved(center(
+            &driven.context,
+            &["list", key],
+        )));
+        driven.frame();
+        let lit = row_fill(&driven, row);
+        assert!(lit != rest && lit != theme.selection, "{lit:?}");
+        assert!(theme.text.contrast_ratio(lit) >= glassmere_core::MIN_TEXT_CONTRAST);
+    }
+    assert_eq!(row_fill(&driven, even), theme.row, "the row left is back");
+    driven.context.event(Event::PointerLeft);
+    driven.frame();
+    assert_eq!(row_fill(&driven, odd), theme.row_alternate);
+
+    // The keyboard's row, selected, keeps the selection's fill under the pointer.
+    driven.state_mut().list.select(Some(ItemId(3)));
+    driven.frame();
+    driven.context.event(Event::pointer_moved(center(
+        &driven.context,
+        &["list", "item-3"],
+    )));
+    driven.frame();
+    assert_eq!(row_fill(&driven, odd), theme.selection);
+}
+
 #[test]
 fn enter_activates_only_a_selected_row() {
     let mut driven = Driven::new(ROOT, lists(10), list_view);
@@ -162,10 +218,10 @@ fn an_application_that_keeps_a_lost_selection_is_told_once() {
     let mut driven = Driven::new(ROOT, lists(10), |state, ui| {
         ui.keyed("list", |ui| {
             ui.virtual_list(&state.model, &state.list, options(), |message| {
-                act(move |s: &mut Lists| {
-                    if let GridMsg::Select(id) = message {
-                        s.list.select(Some(id));
-                    }
+                act(move |s: &mut Lists| match message {
+                    GridMsg::Select(id) => s.list.select(Some(id)),
+                    GridMsg::Deselect => s.deselected += 1,
+                    _ => {}
                 })
             });
         });
@@ -175,6 +231,7 @@ fn an_application_that_keeps_a_lost_selection_is_told_once() {
     driven.state_mut().model.count = 5;
     let declared = (0..6).filter(|_| driven.frame().declared).count();
     assert_eq!(driven.state().list.selected(), Some(ItemId(8)));
+    assert_eq!(driven.state().deselected, 1, "told once, and told");
     assert!(
         declared <= 2,
         "the view declared {declared} times in 6 batches"
@@ -229,6 +286,15 @@ fn empty_lists_and_disabled_collections_reject_selection() {
         driven.context.find(&["list", "item-0"]).unwrap(),
         Action::Activate
     ));
+    // Nothing was chosen in the empty list, nor by a key or a click here.
+    key(&mut driven, Key::End);
+    driven
+        .context
+        .event(Event::pointer_moved(Point { x: 15.0, y: 15.0 }));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
+    driven.frame();
+    assert_eq!(driven.state().list.selected(), None);
 }
 
 /// A tree's state as the application keeps it: the model and the selection.
@@ -463,6 +529,93 @@ fn grid_realizes_bounded_cells_and_sorting_preserves_selected_identity() {
         .unwrap();
     assert_eq!(info.total, 100_000);
     assert_eq!(info.columns, Some(2));
+}
+
+/// A hundred thousand rows of two columns, with row 12 selected, brought to
+/// each of `offsets` in turn.
+fn grid_scrolled(offsets: &[f32]) -> Driven<Table> {
+    let column = |label: &str| GridColumn {
+        label: label.into(),
+        width: 150.0,
+        sortable: false,
+        editor: None,
+        filterable: false,
+    };
+    let table = Table {
+        rows: model(100_000),
+        columns: vec![column("ID"), column("Value")],
+        grid: GridState::default(),
+    };
+    let mut driven = Driven::new(ROOT, table, grid_view);
+    driven.state_mut().grid.rows.select(Some(ItemId(12)));
+    driven.frame();
+    let rows = driven.context.find(&["grid", "$rows"]).unwrap();
+    for offset in offsets {
+        driven.context.action(rows, Action::ScrollTo(*offset));
+        driven.frame();
+    }
+    driven
+}
+
+/// The rows a grid scrolled to `offset` has nodes for: the item and its node.
+fn grid_rows(driven: &Driven<Table>, offset: f32) -> Vec<(u64, glassmere_core::NodeId)> {
+    let top = (offset / 30.0) as u64;
+    (top.saturating_sub(10)..top + 30)
+        .filter_map(|item| {
+            let key = format!("item-{item}");
+            Some((item, driven.context.find(&["grid", "$rows", &key])?))
+        })
+        .collect()
+}
+
+// A row that scrolls out goes with the five nodes under it, a row that stays
+// is the node it was, and only the rows that come are made. What is painted
+// then, the fill of the selected row included, is what a grid brought there
+// in one step paints, and the whole of the rows is painted again.
+#[test]
+fn a_grid_scrolled_in_steps_keeps_its_rows_and_paints_what_a_jump_there_paints() {
+    let mut driven = grid_scrolled(&[]);
+    let theme = driven.context.theme().clone();
+    let rows = driven.context.find(&["grid", "$rows"]).unwrap();
+    let mut offset = 0.0;
+    // Three rows, half a row, a jump to where no row stays, three rows
+    // there, and back to where the selected row shows.
+    for next in [90.0, 105.0, 2_400_000.0, 2_400_090.0, 240.0] {
+        let before = grid_rows(&driven, offset);
+        driven.context.action(rows, Action::ScrollTo(next));
+        let stats = driven.frame();
+        let after = grid_rows(&driven, next);
+        let came = after.iter().filter(|row| !before.contains(row)).count();
+        let gone: Vec<_> = before.iter().filter(|row| !after.contains(row)).collect();
+        assert!(came > 0, "at {next}");
+        for (item, node) in &gone {
+            assert!(driven.context.node(*node).is_none(), "row {item} at {next}");
+            assert!(after.iter().all(|(other, _)| other != item), "row {item}");
+        }
+        assert_eq!(
+            (stats.created, stats.removed),
+            (6 * came, 6 * gone.len()),
+            "at {next}"
+        );
+        let jumped = grid_scrolled(&[next]);
+        assert_eq!(driven.context.scene(), jumped.context.scene(), "at {next}");
+        let shown = driven.context.node(rows).unwrap().clip;
+        assert!(
+            driven.context.damage_regions().iter().any(|damage| {
+                damage.x <= shown.x
+                    && damage.y <= shown.y
+                    && damage.x + damage.width >= shown.x + shown.width
+                    && damage.y + damage.height >= shown.y + shown.height
+            }),
+            "at {next}: {:?}",
+            driven.context.damage_regions()
+        );
+        offset = next;
+    }
+    let selected = driven.context.find(&["grid", "$rows", "item-12"]).unwrap();
+    assert_eq!(row_fill(&driven, selected), theme.selection);
+    let beside = driven.context.find(&["grid", "$rows", "item-13"]).unwrap();
+    assert_eq!(row_fill(&driven, beside), theme.row_alternate);
 }
 
 #[test]

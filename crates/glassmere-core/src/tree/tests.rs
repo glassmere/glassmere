@@ -58,7 +58,7 @@ fn chunk(
     let split = before.len();
     let mut primitives = before;
     primitives.extend(after);
-    Rc::new(PaintChunk::new(primitives, split, children))
+    Rc::new(PaintChunk::new(primitives, split, children, None))
 }
 
 /// The scene `chunks` flatten to.
@@ -893,7 +893,7 @@ fn a_chunk_nothing_else_holds_is_written_over_whole() {
     assert_eq!(spare.total, 4);
     let at = Rc::as_ptr(&spare);
 
-    let written = PaintChunk::new(vec![quad(5.0)], 1, vec![]).put_in(Some(spare));
+    let written = PaintChunk::new(vec![quad(5.0)], 1, vec![], None).put_in(Some(spare));
     // The same allocation holds a chunk that has nothing of the old one:
     // not its primitives, its children, its total or where it was placed.
     assert_eq!(Rc::as_ptr(&written), at);
@@ -911,7 +911,7 @@ fn a_chunk_that_something_else_holds_is_left_as_it_is() {
     assemble(&mut scene, core::slice::from_ref(&spare), 2);
     let at = Rc::as_ptr(&spare);
 
-    let written = PaintChunk::new(vec![quad(5.0)], 1, vec![]).put_in(Some(spare));
+    let written = PaintChunk::new(vec![quad(5.0)], 1, vec![], None).put_in(Some(spare));
     assert_ne!(Rc::as_ptr(&written), at);
     assert_eq!(written.primitives, [quad(5.0)]);
     assert_eq!(written.placed.get(), (0, 0));
@@ -919,7 +919,7 @@ fn a_chunk_that_something_else_holds_is_left_as_it_is() {
     assert_eq!((held.split, held.total), (1, 2));
     assert_eq!(held.placed.get(), (2, 0));
 
-    let alone = PaintChunk::new(vec![quad(6.0)], 0, vec![]).put_in(None);
+    let alone = PaintChunk::new(vec![quad(6.0)], 0, vec![], None).put_in(None);
     assert_eq!(alone.primitives, [quad(6.0)]);
 }
 
@@ -1058,10 +1058,14 @@ fn a_label_painted_again_has_the_room_its_text_had_but_not_much_more_than_it_nee
     let mut context = Context::new();
     let mut paint = |text: &str| {
         frame(&mut context, |ui| {
-            ui.keyed("label", |ui| ui.label(text.to_owned()));
+            // Clipped, so the long text is drawn whole.
+            let clip = Style::default().text_overflow(crate::TextOverflow::Clip);
+            ui.keyed("label", |ui| {
+                ui.label(crate::Label::new(text).style(clip.clone()));
+            });
             // A bold label draws its text as a styled text.
             ui.keyed("bold", |ui| {
-                ui.label(crate::Label::new(text).style(Style::default().font_weight(700)));
+                ui.label(crate::Label::new(text).style(clip.clone().font_weight(700)));
             });
         });
         [text_room(&context, "label"), text_room(&context, "bold")]
@@ -1173,6 +1177,75 @@ fn the_lists_kept_for_copying_children_hold_nothing_whatever_the_frames_were() {
     }
 }
 
+// A node keeps the vector its children were declared in, and lets go of one
+// that is mostly empty; a node that is gone takes its vector with it. So a
+// declaration far larger than the ones around it leaves no room behind.
+#[test]
+fn the_vectors_of_a_huge_declaration_are_not_kept_once_a_small_one_follows() {
+    fn rows(ui: &mut Ui<'_>, count: usize) {
+        for at in 0..count {
+            ui.keyed(format!("row{at}"), |ui| {
+                ui.row(Style::default(), |ui| {
+                    ui.label("a label");
+                });
+            });
+        }
+    }
+    /// The elements the kept vectors have room for.
+    fn room(context: &Context) -> usize {
+        let capacity = |node: &Node| {
+            let spare = node.spare.take();
+            let capacity = spare.capacity();
+            assert!(spare.is_empty());
+            node.spare.set(spare);
+            capacity
+        };
+        context.nodes.values().map(capacity).sum()
+    }
+    let mut context = Context::new();
+    frame(&mut context, |ui| rows(ui, 20));
+    frame(&mut context, |ui| rows(ui, 20));
+    let small = room(&context);
+    assert!((40..=4 * 40).contains(&small), "{small}");
+    frame(&mut context, |ui| rows(ui, 2000));
+    assert!(room(&context) >= 4000);
+    // The vector that held 2000 rows is let go by the declaration that puts
+    // 20 in it, and the next one makes its own.
+    frame(&mut context, |ui| rows(ui, 20));
+    assert!(room(&context) < small);
+    frame(&mut context, |ui| rows(ui, 20));
+    assert_eq!(room(&context), small);
+}
+
+// The vector of a node that is removed waits for one that is created, but not
+// more than 512 of them, none with room for over 64 elements, and not past the
+// next declaration.
+#[test]
+fn the_vector_of_a_removed_node_is_kept_for_a_created_one_within_limits() {
+    fn rows(ui: &mut Ui<'_>, name: &str, count: usize, labels: usize) {
+        for at in 0..count {
+            ui.keyed(format!("{name}{at}"), |ui| {
+                ui.row(Style::default(), |ui| {
+                    for _ in 0..labels {
+                        ui.label("a label");
+                    }
+                });
+            });
+        }
+    }
+    let kept = |context: &Context| context.declaration.vector_spare.borrow().len();
+    let mut context = Context::new();
+    frame(&mut context, |ui| rows(ui, "a", 600, 2));
+    frame(&mut context, |ui| rows(ui, "b", 600, 2));
+    assert_eq!(kept(&context), 512);
+    // The declaration that follows takes what it needs and lets go of the rest.
+    frame(&mut context, |ui| rows(ui, "b", 600, 2));
+    assert_eq!(kept(&context), 0);
+    frame(&mut context, |ui| rows(ui, "c", 1, 100));
+    frame(&mut context, |ui| rows(ui, "d", 1, 100));
+    assert_eq!(kept(&context), 0, "a vector for a hundred is too large");
+}
+
 #[test]
 fn what_the_side_tables_keep_for_a_node_goes_when_a_declaration_removes_the_node() {
     use crate::collection::{FilterTimer, GridNode, ListAnchor};
@@ -1223,4 +1296,30 @@ fn what_the_side_tables_keep_for_a_node_goes_when_a_declaration_removes_the_node
     };
     assert_eq!(held(gone), [false; 6]);
     assert_eq!(held(kept), [true; 6]);
+}
+
+#[test]
+fn grid_filters_that_are_due_together_are_sent_in_the_same_order_in_every_context() {
+    let mut context = Context::new();
+    let ids: Vec<NodeId> = (1..=16).map(NodeId).collect();
+    for id in &ids {
+        let timer = crate::collection::FilterTimer {
+            due: Duration::ZERO,
+            filters: Vec::new(),
+            fired: false,
+        };
+        context.collections.grid_timers.insert(*id, timer);
+    }
+    assert_eq!(context.due_grid_filters(), ids);
+}
+
+/// A node is kept for every widget there is and an element is copied for
+/// every widget of every frame, so their sizes are memory and time. A node
+/// was 1,352 bytes before the custom widget few have went behind a `Box`.
+/// Raise a limit only with a measurement of `form/redeclare-10000`.
+#[test]
+fn node_and_element_stay_small() {
+    let (node, element) = (size_of::<Node>(), size_of::<Element>());
+    assert!(node <= 1192, "Node is {node} bytes");
+    assert!(element <= 1056, "Element is {element} bytes");
 }

@@ -41,6 +41,8 @@ impl Renderer {
         gradient_vertices.clear();
         let mut shadow_vertices = std::mem::take(&mut self.shadow_vertices);
         shadow_vertices.clear();
+        let mut rounded_vertices = std::mem::take(&mut self.rounded_vertices);
+        rounded_vertices.clear();
         let mut path_vertices = std::mem::take(&mut self.path_vertices);
         path_vertices.clear();
         self.images.begin();
@@ -72,6 +74,7 @@ impl Renderer {
             image_vertices,
             gradient_vertices,
             shadow_vertices,
+            rounded_vertices,
             path_vertices,
             corners: std::mem::take(&mut self.corners),
             text_items: Vec::new(),
@@ -120,6 +123,11 @@ impl Renderer {
                     color,
                     radius,
                 } => rec.quad(clip, *rect, *color, *radius),
+                Primitive::RoundedQuad {
+                    rect,
+                    color,
+                    corners,
+                } => rec.rounded_quad(clip, *rect, *color, *corners),
                 Primitive::Image { .. } => self.record_image(device, queue, rec, clip, primitive),
                 Primitive::Gradient { .. } => rec.gradient(clip, primitive),
                 Primitive::Shadow { .. } => rec.shadow(clip, primitive),
@@ -346,7 +354,11 @@ impl Renderer {
                 local: [x * rect.width, y * rect.height],
                 size: [rect.width, rect.height],
                 tint: tint.map_or([0.0, 0.0, 0.0, 1.0], Color::linear),
-                params: [*radius, f32::from(u8::from(tint.is_some()))],
+                params: [
+                    *radius,
+                    f32::from(u8::from(tint.is_some())),
+                    f32::from(u8::from(!image.is_smooth())),
+                ],
                 bounds: [u[2], v[2], u[3], v[3]],
             });
         }

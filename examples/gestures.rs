@@ -1,11 +1,13 @@
 //! Gestures: a photo that fingers move, scale and turn. One finger pans, two
 //! pinch and rotate about the point between them, and a pinch on a trackpad
-//! or Ctrl with the wheel zooms about the pointer. The two sliders above the
-//! photo can be dragged at the same time, one finger each.
+//! or Ctrl with the wheel zooms about the pointer. The mouse pans as well:
+//! drag with the primary button, or turn the wheel (with Shift, sideways).
+//! The two sliders above the photo can be dragged at the same time, one
+//! finger each.
 use glassmere::UiWidgets;
 use glassmere::{
     Align, App, AppOptions, Button, Effects, GestureBuilder, GestureResponse, ImageFit,
-    ImageOptions, Justify, Length, Size, Style, Transform, Ui, run,
+    ImageOptions, Justify, Label, Length, Size, Style, TextWrap, Transform, Ui, run,
 };
 
 const PHOTO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/dusk.png");
@@ -72,10 +74,13 @@ impl App for Gestures {
             padding: 24.0,
             gap: 14.0,
             width: Length::Percent(1.0),
+            height: Length::Percent(1.0),
             ..Style::default()
         };
-        ui.column(page, |ui| {
-            ui.row(Style::default().gap(16.0), |ui| {
+        // A scroll view, so that a window smaller than the canvas can reach
+        // all of it and what is above it.
+        ui.scroll(page, |ui| {
+            ui.row(Style::default().gap(16.0).wrap_items(true), |ui| {
                 ui.column(Style::default().width(Length::Px(220.0)), |ui| {
                     ui.slider("Corners", self.corners, 0.0..=100.0, 1.0, Msg::Corners);
                 });
@@ -84,22 +89,30 @@ impl App for Gestures {
                 });
                 ui.button(Button::new("Reset view").on_click(Msg::Reset));
             });
-            ui.label(format!(
-                "Zoom {:.2}  ·  turned {:.0}°  ·  moved {:.0}, {:.0}  ·  taps {}  ·  \
-                 sliders {:.0} / {:.0}",
-                self.zoom,
-                self.turn.to_degrees(),
-                self.x,
-                self.y,
-                self.taps,
-                self.corners,
-                self.opacity,
-            ));
+            ui.label(
+                Label::new(format!(
+                    "Zoom {:.2}  ·  turned {:.0}°  ·  moved {:.0}, {:.0}  ·  taps {}  ·  \
+                     sliders {:.0} / {:.0}",
+                    self.zoom,
+                    self.turn.to_degrees(),
+                    self.x,
+                    self.y,
+                    self.taps,
+                    self.corners,
+                    self.opacity,
+                ))
+                .style(Style {
+                    width: Length::Percent(1.0),
+                    wrap: TextWrap::Word,
+                    ..Style::default()
+                }),
+            );
 
+            // Square: an area clips what it holds to its bounds, so a radius
+            // would round the fill only and the photo would poke past it.
             let canvas = Style {
                 width: Length::Px(CANVAS.width),
                 height: Length::Px(CANVAS.height),
-                radius: 12.0,
                 background: Some(ui.theme().surface),
                 align_items: Align::Center,
                 justify_content: Justify::Center,
@@ -107,7 +120,9 @@ impl App for Gestures {
             };
             ui.gesture_area(
                 canvas,
-                GestureBuilder::new().on_gesture(Msg::Gesture),
+                GestureBuilder::new()
+                    .mouse_pans(true)
+                    .on_gesture(Msg::Gesture),
                 |ui| {
                     let photo = Style {
                         width: Length::Px(320.0),
@@ -161,4 +176,83 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+#[path = "tests/reachable/mod.rs"]
+mod reachable;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere::{Event, Point};
+    use glassmere_testing::Harness;
+
+    fn gestures(size: Size) -> Harness<Gestures> {
+        let mut harness = Harness::app(
+            size,
+            Gestures {
+                smoke: false,
+                x: 0.0,
+                y: 0.0,
+                zoom: 1.0,
+                turn: 0.0,
+                corners: 10.0,
+                opacity: 100.0,
+                taps: 0,
+            },
+        );
+        harness.run();
+        harness
+    }
+
+    #[test]
+    fn the_default_window_shows_the_whole_page() {
+        let harness = gestures(Size::new(780.0, 640.0));
+        let scroll = reachable::scroll(harness.context());
+        assert_eq!((scroll.maximum, scroll.maximum_x), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_tiny_window_scrolls_to_the_status_and_across_the_whole_canvas() {
+        let mut harness = gestures(Size::new(320.0, 240.0));
+        assert_eq!(
+            reachable::out_of_reach(harness.context()),
+            Vec::<String>::new()
+        );
+        // The canvas keeps its size, which the gesture maths is written for.
+        let scroll = reachable::scroll(harness.context());
+        assert!(
+            scroll.maximum_x >= CANVAS.width - (320.0 - 48.0) - 0.5,
+            "{scroll:?}"
+        );
+        // The status wraps within the window and the controls stack above it.
+        let status = harness
+            .by_label("Zoom 1.00  ·  turned 0°  ·  moved 0, 0  ·  taps 0  ·  sliders 10 / 100");
+        assert!(harness.bounds(status).width <= 320.0 - 48.0 + 0.5);
+        reachable::scroll_to_end(&mut harness);
+        let canvas = harness.bounds(harness.by_label("Hills at dusk"));
+        assert!(
+            canvas.y + canvas.height <= 240.0,
+            "the photo ends at {}",
+            canvas.y + canvas.height
+        );
+    }
+
+    #[test]
+    fn a_mouse_drag_moves_the_photo() {
+        let mut harness = gestures(Size::new(780.0, 640.0));
+        let photo = harness.by_label("Hills at dusk");
+        let start = harness.center(photo);
+        harness.event(Event::pointer_moved(start));
+        harness.event(Event::pointer_down());
+        harness.event(Event::pointer_moved(Point {
+            x: start.x + 40.0,
+            y: start.y + 30.0,
+        }));
+        harness.event(Event::pointer_up());
+        harness.run();
+        assert_eq!((harness.state().x, harness.state().y), (40.0, 30.0));
+        assert_eq!(harness.state().taps, 0);
+    }
 }

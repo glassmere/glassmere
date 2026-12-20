@@ -2,8 +2,8 @@ mod support;
 
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
-    Action, Button, Direction, Event, Key, Modifiers, NodeId, NumberOptions, PropertyGridOptions,
-    PropertyGridState, PropertyMsg, Role, TextEdit, Ui,
+    Action, Button, Direction, Event, Key, Modifiers, NodeId, NumberOptions, PropertyGrid,
+    PropertyGridOptions, PropertyGridState, PropertyMsg, Role, TextEdit, Ui,
 };
 use glassmere_scene::{Color, Point, Size};
 use support::{Driven, act, misuse_reported, shows};
@@ -417,12 +417,21 @@ fn the_header_divider_sizes_the_name_column() {
 }
 
 #[test]
-fn colours_follow_whole_hex_values_and_drop_drafts_when_the_field_is_left() {
+fn colours_follow_hex_values_sent_on_enter_or_when_the_field_is_left() {
     let mut app = App::new();
     let hex = app
         .find(&["group:Appearance", "row:Fill", "$editor", "$value", "$hex"])
         .unwrap();
     let shown = |app: &App| app.driven.context.node(hex).unwrap().value;
+    let key = |app: &mut App, key| {
+        app.driven.context.event(Event::KeyDown {
+            key,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+        app.frame();
+        app.frame();
+    };
     assert_eq!(shown(&app).as_deref(), Some("#1a9c8f"));
     // The node shows the draft as it is typed, before any declaration.
     app.retype(hex, "#ff80");
@@ -434,26 +443,40 @@ fn colours_follow_whole_hex_values_and_drop_drafts_when_the_field_is_left() {
     app.driven.state_mut();
     app.frame();
     assert_eq!(shown(&app).as_deref(), Some("#ff80"));
+    // A whole colour waits for Enter too.
     app.driven
         .context
         .event(Event::Text(TextEdit::Insert("00".into())));
     app.frame();
+    assert!(app.changed().is_empty());
+    assert_eq!(app.driven.state().shape.fill, Color::rgb(0x1a, 0x9c, 0x8f));
+    assert_eq!(shown(&app).as_deref(), Some("#ff8000"));
+    key(&mut app, Key::Enter);
     assert_eq!(app.changed(), ["Appearance/Fill"]);
     assert_eq!(app.driven.state().shape.fill, Color::rgb(0xff, 0x80, 0x00));
-    // Alpha is the fourth pair; a draft that is no colour goes when focus does.
+    // Alpha is the fourth pair; leaving the field sends the colour and
+    // writes it in full.
     app.retype(hex, "FF800080");
     app.frame();
+    assert_eq!(app.driven.state().shape.fill, Color::rgb(0xff, 0x80, 0x00));
+    key(&mut app, Key::Tab);
     assert_eq!(app.driven.state().shape.fill, Color(0xff, 0x80, 0x00, 0x80));
-    app.retype(hex, "orange");
-    app.frame();
-    app.driven.context.event(Event::KeyDown {
-        key: Key::Tab,
-        modifiers: Modifiers::default(),
-        repeat: false,
-    });
-    app.frame();
-    app.frame();
     assert_eq!(shown(&app).as_deref(), Some("#ff800080"));
+    // Text that is no colour sends nothing, however it is committed, and
+    // the field shows the colour it had.
+    app.changed();
+    for typed in ["orange", "#ff00zz"] {
+        app.retype(hex, typed);
+        app.frame();
+        key(&mut app, Key::Enter);
+        assert_eq!(shown(&app).as_deref(), Some("#ff800080"), "{typed}");
+        app.retype(hex, typed);
+        app.frame();
+        key(&mut app, Key::Tab);
+        assert_eq!(shown(&app).as_deref(), Some("#ff800080"), "{typed}");
+    }
+    assert!(app.changed().is_empty());
+    assert_eq!(app.driven.state().shape.fill, Color(0xff, 0x80, 0x00, 0x80));
 }
 
 /// Rows are 44 px with 4 px between them, so row `n` starts at `n * PITCH`.
@@ -904,10 +927,13 @@ fn widths(driven: &Driven<Pair>) -> [f64; 2] {
 #[test]
 fn rows_over_several_objects_show_a_value_where_all_agree_and_mixed_where_they_differ() {
     // Width and name differ; the rest agree.
-    let driven = pair(|shape| {
+    let mut driven = pair(|shape| {
         shape.width = 80.0;
         shape.name = "Badge".into();
     });
+    // The first width is the grid's default, so only `mixed` can enable its reset.
+    driven.state_mut().shapes[0].width = 100.0;
+    driven.frame();
     let node = |path: &[&str]| driven.context.node(pair_node(&driven, path)).unwrap();
     assert_eq!(
         node(&["row:Width", "$editor", "$value", "$field"])
@@ -939,7 +965,7 @@ fn rows_over_several_objects_show_a_value_where_all_agree_and_mixed_where_they_d
     assert!(!node(&["row:Width", "$reset"]).semantics.disabled);
 
     // Visible, align and fill differ; the width and the name agree.
-    let driven = pair(|shape| {
+    let mut driven = pair(|shape| {
         shape.visible = false;
         shape.align = 2;
         shape.fill = Color::rgb(1, 2, 3);
@@ -962,6 +988,15 @@ fn rows_over_several_objects_show_a_value_where_all_agree_and_mixed_where_they_d
         Some("120")
     );
     assert_eq!(drawn(&driven, "Mixed"), 3);
+    // The width agrees and is not the default, so the reset is enabled; once
+    // it is the default and still agrees, it is not.
+    assert!(!node(&["row:Width", "$reset"]).semantics.disabled);
+    for shape in &mut driven.state_mut().shapes {
+        shape.width = 100.0;
+    }
+    driven.frame();
+    let node = |path: &[&str]| driven.context.node(pair_node(&driven, path)).unwrap();
+    assert!(node(&["row:Width", "$reset"]).semantics.disabled);
 }
 
 #[test]
@@ -1008,6 +1043,7 @@ fn an_edit_of_a_mixed_row_applies_to_every_object_even_when_it_equals_the_first_
     assert_eq!(driven.state().shapes.each_ref().map(|s| s.align), [1; 2]);
     let fill = pair_node(&driven, &["row:Fill", "$editor", "$value", "$hex"]);
     retype_pair(&mut driven, fill, "#ff8000");
+    press(&mut driven, Key::Enter);
     assert_eq!(
         driven.state().shapes.each_ref().map(|s| s.fill),
         [Color::rgb(0xff, 0x80, 0x00); 2]
@@ -1042,7 +1078,7 @@ fn mixed_numbers_step_from_the_first_value_and_ignore_text_that_is_no_number() {
     debug_assertions,
     should_panic(expected = "PropertyGrid::mixed was not followed by a row")
 )]
-fn mixed_before_a_group_or_a_custom_row_is_a_programming_error() {
+fn mixed_before_a_custom_row_is_a_programming_error() {
     let mut driven = Driven::new(ROOT, settings(), |_, ui| {
         ui.property_grid(
             &PropertyGridState::default(),
@@ -1058,6 +1094,116 @@ fn mixed_before_a_group_or_a_custom_row_is_a_programming_error() {
         &driven.context,
         "PropertyGrid::mixed was not followed by a row"
     ));
+}
+
+/// One frame of a grid with `content`, and what a release build says of it: a
+/// debug build panics in the first frame, which the tests expect.
+fn misuse_of(content: fn(&mut PropertyGrid<'_, '_, Message<Settings>>), text: &str) {
+    let driven = Driven::new(ROOT, settings(), move |_, ui| {
+        ui.property_grid(
+            &PropertyGridState::default(),
+            PropertyGridOptions::new("Shape"),
+            property_msg,
+            content,
+        );
+    });
+    assert!(misuse_reported(&driven.context, text));
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "PropertyGrid::default was not followed by a row")
+)]
+fn default_before_a_group_is_a_programming_error() {
+    misuse_of(
+        |grid| {
+            grid.default(100.0_f64);
+            grid.group("Layout", |_| {});
+            // The default must not wait for this row.
+            grid.number("Width", 100.0, NumberOptions::default());
+        },
+        "PropertyGrid::default was not followed by a row",
+    );
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "PropertyGrid::default was not followed by a row")
+)]
+fn default_before_a_custom_row_is_a_programming_error() {
+    misuse_of(
+        |grid| {
+            grid.default(100.0_f64);
+            grid.custom("Clicks", |_, _| {});
+            // The default must not wait for this row.
+            grid.number("Width", 100.0, NumberOptions::default());
+        },
+        "PropertyGrid::default was not followed by a row",
+    );
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "PropertyGrid::default was not followed by a row")
+)]
+fn default_at_the_end_of_the_grid_is_a_programming_error() {
+    misuse_of(
+        |grid| {
+            grid.number("Width", 1.0, NumberOptions::default());
+            grid.default(100.0_f64);
+        },
+        "PropertyGrid::default was not followed by a row",
+    );
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "PropertyGrid::default was not followed by a row")
+)]
+fn default_at_the_end_of_a_group_is_a_programming_error() {
+    misuse_of(
+        |grid| {
+            grid.group("Layout", |grid| {
+                grid.number("Width", 1.0, NumberOptions::default());
+                grid.default(100.0_f64);
+            });
+        },
+        "PropertyGrid::default was not followed by a row",
+    );
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "PropertyGrid::mixed was not followed by a row")
+)]
+fn mixed_before_a_group_is_a_programming_error() {
+    let mut driven = Driven::new(ROOT, settings(), |_, ui| {
+        ui.property_grid(
+            &PropertyGridState::default(),
+            PropertyGridOptions::new("Shape"),
+            property_msg,
+            |grid| {
+                grid.mixed(true).group("Layout", |_| {});
+                grid.number("Width", 120.0, NumberOptions::default());
+            },
+        );
+    });
+    driven.frame();
+    assert!(misuse_reported(
+        &driven.context,
+        "PropertyGrid::mixed was not followed by a row"
+    ));
+    // The mark is dropped at the group, and not carried to the row after it.
+    let mixed = driven.context.scene().primitives.iter().any(|primitive| {
+        matches!(primitive, glassmere_scene::Primitive::StyledText { text, .. }
+            | glassmere_scene::Primitive::Text { text, .. } if text.contains("Mixed"))
+    });
+    assert!(!mixed, "the row after the group shows Mixed");
 }
 
 #[test]
@@ -1153,4 +1299,228 @@ fn a_collapsed_group_points_its_mark_toward_its_rows_in_both_directions() {
         driven.frame();
         assert!(shows(&driven.context, mark), "{direction:?}: {mark}");
     }
+}
+
+/// Every editor that needs room, in the widest arrangement: an optional
+/// number with a reset (box, field, two steppers, button), a drop-down, a
+/// colour, a button and a name too long for a narrow column.
+fn crowded_view(state: &Settings, ui: &mut Ui<'_, Message<Settings>>) {
+    ui.keyed("grid", |ui| {
+        ui.property_grid(
+            &state.grid,
+            PropertyGridOptions::new("Shape"),
+            property_msg,
+            |grid| {
+                grid.optional(true, |on| act(move |s: &mut Settings| s.shape.visible = on))
+                    .default(100.0)
+                    .number("Width", state.shape.width, NumberOptions::default());
+                grid.default(1_usize).choice(
+                    "Align",
+                    state.shape.align,
+                    &["Start", "Center", "End"],
+                );
+                grid.color("Fill", state.shape.fill);
+                grid.custom("Preset", |ui, label| {
+                    ui.button(Button::new(format!("{label}: sunset")));
+                });
+                grid.text("A property with a long name", &state.shape.name);
+            },
+        );
+    });
+}
+
+/// A drag of the header's divider to `x`, the way a pointer does it.
+fn drag_divider(driven: &mut Driven<Settings>, x: f32) {
+    let divider = driven
+        .context
+        .find(&["grid", "$columns", "$divider"])
+        .unwrap();
+    let bounds = driven.context.node(divider).unwrap().bounds;
+    let y = bounds.y + bounds.height / 2.0;
+    driven.context.event(Event::pointer_moved(Point {
+        x: bounds.x + bounds.width / 2.0,
+        y,
+    }));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_moved(Point { x, y }));
+    driven.context.event(Event::pointer_up());
+    driven.frame();
+    driven.frame();
+}
+
+/// What the divider leaves each column, as `PropertyMsg::NameShare` says.
+const NAME_MIN: f32 = 80.0;
+const VALUE_MIN: f32 = 230.0;
+const COLUMN_GAP: f32 = 6.0;
+
+/// Every row of `crowded_view`, its first editor and the widths to test at.
+const CROWDED: [&str; 5] = [
+    "Width",
+    "Align",
+    "Fill",
+    "Preset",
+    "A property with a long name",
+];
+const WIDTHS: [f32; 4] = [360.0, 460.0, 640.0, 900.0];
+
+/// Both columns keep their minimums in every row, and the number field of the
+/// widest row (a box, a field, two steppers, a reset button) is whole and
+/// inside the window.
+fn assert_columns_hold(driven: &Driven<Settings>, width: f32, what: &str) {
+    let node = |row: &str, rest: &[&str]| {
+        let row = format!("row:{row}");
+        let mut full = vec!["grid", "$rows", row.as_str()];
+        full.extend(rest);
+        driven
+            .context
+            .find(&full)
+            .map(|id| driven.context.node(id).unwrap().bounds)
+    };
+    for row in CROWDED {
+        let name = node(row, &["$name"]).unwrap();
+        let editor = node(row, &["$editor"]).unwrap();
+        assert!(name.width >= NAME_MIN - 0.01, "{what}: {row} name {name:?}");
+        let value = width - editor.x;
+        assert!(value >= VALUE_MIN - 0.01, "{what}: {row} value {value}");
+    }
+    let part = |rest: &[&str]| {
+        let mut path = vec!["$editor", "$value"];
+        path.extend(rest);
+        node("Width", &path).unwrap()
+    };
+    let (field, less, more) = (part(&["$field"]), part(&["$less"]), part(&["$more"]));
+    assert!(field.width >= 80.0, "{what}: field {field:?}");
+    for stepper in [less, more] {
+        assert_eq!(stepper.width, 32.0, "{what}: {stepper:?}");
+        assert!(stepper.x + stepper.width <= width, "{what}: {stepper:?}");
+    }
+    let reset = node("Width", &["$reset"]).unwrap();
+    assert!(reset.x + reset.width <= width + 0.01, "{what}: {reset:?}");
+}
+
+#[test]
+fn dragging_the_divider_to_either_end_keeps_both_columns_and_the_steppers_in_view() {
+    for width in WIDTHS {
+        for target in [-100.0, width / 2.0, 5000.0] {
+            let mut driven = Driven::new(Size::new(width, 900.0), settings(), crowded_view);
+            driven.frame();
+            drag_divider(&mut driven, target);
+            assert_columns_hold(
+                &driven,
+                width,
+                &format!("{width} wide, dragged to {target}"),
+            );
+        }
+    }
+}
+
+#[test]
+fn the_divider_keys_stop_at_the_same_limits() {
+    for width in WIDTHS {
+        let mut driven = Driven::new(Size::new(width, 900.0), settings(), crowded_view);
+        driven.frame();
+        let divider = driven
+            .context
+            .find(&["grid", "$columns", "$divider"])
+            .unwrap();
+        driven.context.action(divider, Action::Focus);
+        // What the divider sends is held by its own limits, which the layout
+        // would otherwise hide: it holds what it is sent, and shows its limit.
+        let (nearest, furthest) = (NAME_MIN / width, (width - COLUMN_GAP - VALUE_MIN) / width);
+        // Each key moves it from the limit the one before left it at: a divider
+        // that is where it is asked to be sends nothing.
+        for (key, limit) in [
+            (Key::Home, nearest),
+            (Key::End, furthest),
+            (Key::ArrowLeft, nearest),
+            (Key::ArrowRight, furthest),
+        ] {
+            // Held down, so the divider is at its end when the key lifts.
+            for _ in 0..80 {
+                support::key(&mut driven.context, key);
+            }
+            driven.frame();
+            driven.frame();
+            assert_columns_hold(&driven, width, &format!("{width} wide, {key:?}"));
+            let share = driven.state().grid.name_share;
+            assert!(
+                (share - limit).abs() < 1e-4,
+                "{width} wide, {key:?}: sent {share}, the limit is {limit}"
+            );
+        }
+        // One press from a limit leaves it at once.
+        support::key(&mut driven.context, Key::ArrowLeft);
+        driven.frame();
+        driven.frame();
+        let share = driven.state().grid.name_share;
+        assert!(
+            (share - (furthest - 10.0 / width)).abs() < 1e-4,
+            "{width} wide: one press moved to {share}"
+        );
+    }
+}
+
+#[test]
+fn a_stored_share_that_breaks_the_minimums_is_held_to_them_when_drawn() {
+    for width in WIDTHS {
+        for share in [0.0, 0.01, 0.99, 1.0] {
+            let state = Settings {
+                grid: PropertyGridState {
+                    name_share: share,
+                    ..PropertyGridState::default()
+                },
+                ..settings()
+            };
+            let mut driven = Driven::new(Size::new(width, 900.0), state, crowded_view);
+            driven.frame();
+            assert_columns_hold(&driven, width, &format!("{width} wide, stored {share}"));
+            // What is stored is the application's, and is left as it was.
+            assert_eq!(driven.state().grid.name_share, share);
+        }
+    }
+}
+
+#[test]
+fn a_window_made_narrower_holds_the_columns_to_their_minimums() {
+    let state = Settings {
+        grid: PropertyGridState {
+            name_share: 0.6,
+            ..PropertyGridState::default()
+        },
+        ..settings()
+    };
+    let mut driven = Driven::new(Size::new(900.0, 900.0), state, crowded_view);
+    driven.frame();
+    for width in [360.0, 900.0, 460.0] {
+        driven.size = Size::new(width, 900.0);
+        driven.frame();
+        driven.frame();
+        assert_columns_hold(&driven, width, &format!("resized to {width}"));
+    }
+}
+
+#[test]
+fn a_grid_too_narrow_for_both_minimums_keeps_their_proportion() {
+    let mut driven = Driven::new(Size::new(240.0, 900.0), settings(), crowded_view);
+    driven.frame();
+    let name = bounds(&driven, &["grid", "$rows", "row:Width", "$name"]).width;
+    let value = 240.0 - bounds(&driven, &["grid", "$rows", "row:Width", "$editor"]).x;
+    let (name_part, value_part) = (name / NAME_MIN, value / VALUE_MIN);
+    assert!(
+        (name_part - value_part).abs() < 0.01 && name_part < 1.0,
+        "{name} and {value}"
+    );
+}
+
+#[test]
+fn a_name_wider_than_its_column_ends_with_an_ellipsis() {
+    let mut driven = Driven::new(Size::new(460.0, 900.0), settings(), crowded_view);
+    driven.frame();
+    drag_divider(&mut driven, -100.0);
+    let cut = driven.context.scene().primitives.iter().any(|primitive| {
+        matches!(primitive, glassmere_scene::Primitive::StyledText { text, .. }
+                | glassmere_scene::Primitive::Text { text, .. }
+                if text.starts_with("A prop") && text.ends_with('\u{2026}'))
+    });
+    assert!(cut, "the long name shows its start and an ellipsis");
 }

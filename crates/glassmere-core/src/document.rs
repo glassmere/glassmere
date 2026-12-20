@@ -70,7 +70,13 @@ pub struct TextDocument {
     undo: VecDeque<Transaction>,
     redo: Vec<Transaction>,
     revision: u64,
-    saved: u64,
+    /// How many steps have left the front of `undo` for the history cap.
+    /// With `undo.len()` it numbers the point in the history the text is at.
+    dropped: usize,
+    /// The point in the history that `mark_saved` recorded, or the text the
+    /// document was made with. `None` once the text there cannot come back:
+    /// after `set_text`, or an edit made after undoing past it.
+    saved: Option<usize>,
     changes: VecDeque<(u64, usize)>,
     crlf: bool,
     /// The line with the most display columns, found by a pass over the text
@@ -118,7 +124,8 @@ impl TextDocument {
             undo: VecDeque::new(),
             redo: Vec::new(),
             revision: 0,
-            saved: 0,
+            dropped: 0,
+            saved: Some(0),
             changes: VecDeque::new(),
             crlf,
             widest: OnceLock::new(),
@@ -133,6 +140,7 @@ impl TextDocument {
         *self = Self::from_text(text);
         self.indentation = indentation;
         self.revision = revision;
+        self.saved = None;
         self.changes.push_back((revision, 0));
     }
 
@@ -314,16 +322,29 @@ impl TextDocument {
     pub fn revision(&self) -> u64 {
         self.revision
     }
-    /// Whether the content has changed since [`mark_saved`](Self::mark_saved), or
-    /// since the document was made if it was never called. Undoing back to the
-    /// saved text still counts as a change, and so does [`set_text`](Self::set_text).
+    /// Whether the content differs from what [`mark_saved`](Self::mark_saved)
+    /// recorded, or from what the document was made with if it was never called.
+    /// Undoing back to the saved text makes it false again, and redoing the
+    /// edits true again. [`set_text`](Self::set_text) counts as a change, and
+    /// the saved text is gone for good once it was undone past and a new edit
+    /// made, and when the history dropped the steps that lead back to it.
     pub fn is_modified(&self) -> bool {
-        self.revision != self.saved
+        self.saved != Some(self.history_point())
     }
     /// Records the current content as the saved one, so that
-    /// [`is_modified`](Self::is_modified) is false until the next change.
+    /// [`is_modified`](Self::is_modified) is false until the next change. It
+    /// also ends the typing step the text is at: what is typed after the save
+    /// is a step of its own, so that undoing it returns to the saved text.
     pub fn mark_saved(&mut self) {
-        self.saved = self.revision;
+        self.break_typing();
+        self.saved = Some(self.history_point());
+    }
+
+    /// Where the text is in the history: the steps that led to it, those
+    /// dropped from the front of the history included. The text at a point is
+    /// the same until an edit is made after undoing past it.
+    fn history_point(&self) -> usize {
+        self.dropped + self.undo.len()
     }
 
     /// The first line touched since `revision`, for incremental consumers such
@@ -425,7 +446,9 @@ impl TextDocument {
     }
 
     /// What copy puts on the clipboard: the selection, or the caret's whole
-    /// line when nothing is selected.
+    /// line when nothing is selected. That line always ends in a line break,
+    /// the last line of a text that does not end in one included, so that
+    /// pasting it makes a whole line.
     pub fn copy_text(&self) -> String {
         if self
             .selections
@@ -514,6 +537,7 @@ impl TextDocument {
             return false;
         }
         let before = self.selections.clone();
+        let point = self.history_point();
         let mut recorded = Vec::with_capacity(edits.len());
         let first_line = self.rope.char_to_line(edits[0].0.start);
         for (range, text) in edits.iter().rev() {
@@ -545,6 +569,11 @@ impl TextDocument {
             && recorded
                 .iter()
                 .all(|edit| edit.removed.is_empty() && !edit.inserted.contains('\n'));
+        // The redo steps this edit drops lead to the saved text, if it is past
+        // this point.
+        if self.saved.is_some_and(|saved| saved > point) {
+            self.saved = None;
+        }
         if merge {
             let last = self.undo.back_mut().unwrap();
             for (old, new) in last.edits.iter_mut().zip(&recorded) {
@@ -561,6 +590,7 @@ impl TextDocument {
             let mut bytes: usize = self.undo.iter().map(Transaction::bytes).sum();
             while self.undo.len() > HISTORY || (self.undo.len() > 1 && bytes > HISTORY_BYTES) {
                 bytes -= self.undo.pop_front().map_or(0, |step| step.bytes());
+                self.dropped += 1;
             }
         }
         self.redo.clear();
@@ -670,7 +700,12 @@ impl TextDocument {
         self.replace_ranges(vec![(range, text.to_owned())])
     }
 
-    /// Replaces ascending, non-overlapping ranges as one undo step.
+    /// Replaces ranges of chars, which may come in any order, as one undo step.
+    /// A range that is reversed, reaches past the end of the text, or starts
+    /// before the end of the one before it in ascending order is skipped; the
+    /// rest still apply, and none of it panics. Returns whether the text
+    /// changed. The ranges are not cursors: the selections collapse to one
+    /// caret after the last replacement.
     pub fn replace_ranges(&mut self, mut edits: Vec<(Range<usize>, String)>) -> bool {
         let len = self.len_chars();
         edits.retain(|(range, _)| range.start <= range.end && range.end <= len);
@@ -689,7 +724,14 @@ impl TextDocument {
         for (_, text) in &mut edits {
             *text = normalize(text);
         }
-        self.edit(edits, false)
+        let changed = self.edit(edits, false);
+        if let (true, Some(&caret)) = (changed, self.selections.last()) {
+            self.set_selection(caret.anchor, caret.cursor);
+            if let Some(last) = self.undo.back_mut() {
+                last.after.clone_from(&self.selections);
+            }
+        }
+        changed
     }
 
     /// Deletes the selection of each cursor, or, for a caret, the text back to

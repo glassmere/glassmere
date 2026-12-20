@@ -215,6 +215,11 @@ impl Renderer {
                 pass.set_vertex_buffer(0, vertices(self.shadow_buffer.as_ref()));
                 pass.draw(*start..*start + 6, 0..1);
             }
+            Draw::Rounded { start, .. } => {
+                pass.set_pipeline(&self.rounded_pipeline);
+                pass.set_vertex_buffer(0, vertices(self.rounded_buffer.as_ref()));
+                pass.draw(*start..*start + 6, 0..1);
+            }
             Draw::Path { start, count, .. } => {
                 pass.set_pipeline(&self.path_pipeline);
                 pass.set_vertex_buffer(0, vertices(self.path_buffer.as_ref()));
@@ -268,6 +273,7 @@ fn draw_clip(draw: &Draw, size: [u32; 2]) -> [u32; 4] {
         | Draw::Layer { clip, .. }
         | Draw::Gradient { clip, .. }
         | Draw::Shadow { clip, .. }
+        | Draw::Rounded { clip, .. }
         | Draw::Path { clip, .. }
         | Draw::Custom { clip, .. } => *clip,
         // Each text area carries its own bounds into glyphon.

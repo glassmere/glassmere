@@ -238,6 +238,32 @@ fn sixteen_bit_images_are_converted_with_a_sixteen_bit_transform() {
     let out = pixels_of(&png);
     assert_close(&out[..3], &p3_to_srgb([200, 100, 50]));
     assert_eq!(out[3], 255);
+
+    // A multiple of 257 is the same sample cut to 8 bits, so these are not: in
+    // linear light the dark 16-bit samples are far apart when cut to 8 bits first.
+    let mut linear = ColorProfile::new_srgb();
+    linear.cicp = None;
+    for curve in [
+        &mut linear.red_trc,
+        &mut linear.green_trc,
+        &mut linear.blue_trc,
+    ] {
+        *curve = Some(ToneReprCurve::Lut(vec![0, 65535]));
+    }
+    let dark = [400u16, 300, 200, u16::MAX];
+    let pixels: Vec<u8> = dark
+        .iter()
+        .flat_map(|sample| sample.to_ne_bytes())
+        .collect();
+    let png = encode_png(
+        &pixels,
+        (1, 1),
+        ExtendedColorType::Rgba16,
+        Some(&linear.encode().unwrap()),
+    );
+    let expected = [400.0, 300.0, 200.0]
+        .map(|sample| (linear_to_srgb(sample / 65535.0) * 255.0).round() as u8);
+    assert_close(&pixels_of(&png)[..3], &expected);
 }
 
 #[test]
@@ -334,6 +360,130 @@ fn srgb_missing_and_unusable_profiles_leave_the_pixels_alone() {
         ),
     ] {
         assert_eq!(decode_with(Some(&icc)), pixels, "{what}");
+    }
+}
+
+/// Little-endian Exif data that holds only the orientation.
+fn exif(orientation: u16) -> Vec<u8> {
+    let mut tiff = b"II*\0".to_vec();
+    tiff.extend(8u32.to_le_bytes()); // The first directory.
+    tiff.extend(1u16.to_le_bytes()); // One entry:
+    tiff.extend(0x0112u16.to_le_bytes()); // the orientation,
+    tiff.extend(3u16.to_le_bytes()); // a short,
+    tiff.extend(1u32.to_le_bytes()); // once,
+    tiff.extend(orientation.to_le_bytes());
+    tiff.extend([0; 2]);
+    tiff.extend(0u32.to_le_bytes()); // No second directory.
+    tiff
+}
+
+/// The six pixels of `A B C` over `D E F`, as the file stores them.
+const LETTERS: [[u8; 3]; 6] = [
+    [255, 0, 0],
+    [0, 255, 0],
+    [0, 0, 255],
+    [255, 255, 0],
+    [0, 255, 255],
+    [255, 0, 255],
+];
+
+/// How a viewer shows the picture for each Exif orientation: the size, and the
+/// index of the letter at each pixel, row after row.
+fn upright(orientation: u16) -> ((u32, u32), [usize; 6]) {
+    match orientation {
+        1 => ((3, 2), [0, 1, 2, 3, 4, 5]),
+        2 => ((3, 2), [2, 1, 0, 5, 4, 3]),
+        3 => ((3, 2), [5, 4, 3, 2, 1, 0]),
+        4 => ((3, 2), [3, 4, 5, 0, 1, 2]),
+        5 => ((2, 3), [0, 3, 1, 4, 2, 5]),
+        6 => ((2, 3), [3, 0, 4, 1, 5, 2]),
+        7 => ((2, 3), [5, 2, 4, 1, 3, 0]),
+        8 => ((2, 3), [2, 5, 1, 4, 0, 3]),
+        _ => unreachable!(),
+    }
+}
+
+/// The picture of `LETTERS`, `scale` pixels to a letter, with Exif data.
+fn tagged(format: ImageFormat, orientation: u16, scale: u32) -> Vec<u8> {
+    let (width, height) = (3 * scale, 2 * scale);
+    let rgb: Vec<u8> = (0..width * height)
+        .flat_map(|at| LETTERS[((at / width / scale) * 3 + at % width / scale) as usize])
+        .collect();
+    let mut bytes = Vec::new();
+    let color = ExtendedColorType::Rgb8;
+    match format {
+        ImageFormat::Png => {
+            let mut encoder = PngEncoder::new(&mut bytes);
+            encoder.set_exif_metadata(exif(orientation)).unwrap();
+            encoder.write_image(&rgb, width, height, color).unwrap();
+        }
+        ImageFormat::Jpeg => {
+            let mut encoder = JpegEncoder::new(&mut bytes);
+            encoder.set_exif_metadata(exif(orientation)).unwrap();
+            encoder.write_image(&rgb, width, height, color).unwrap();
+        }
+        _ => {
+            let mut encoder = WebPEncoder::new_lossless(&mut bytes);
+            encoder.set_exif_metadata(exif(orientation)).unwrap();
+            encoder.write_image(&rgb, width, height, color).unwrap();
+        }
+    }
+    bytes
+}
+
+/// Checks that `bytes` shows `LETTERS` as `orientation` turns them upright, by
+/// the pixel in the middle of each letter, to within `tolerance`.
+#[track_caller]
+fn assert_upright(bytes: &[u8], orientation: u16, scale: u32, tolerance: u8) {
+    let image = decode(bytes).unwrap();
+    let (width, height, pixels) = image.pixels().unwrap();
+    let (size, letters) = upright(orientation);
+    assert_eq!(
+        (width, height),
+        (size.0 * scale, size.1 * scale),
+        "{orientation}"
+    );
+    for (at, letter) in letters.into_iter().enumerate() {
+        let (x, y) = (
+            at as u32 % size.0 * scale + scale / 2,
+            at as u32 / size.0 * scale + scale / 2,
+        );
+        let pixel = &pixels[((y * width + x) * 4) as usize..][..3];
+        assert!(
+            pixel
+                .iter()
+                .zip(LETTERS[letter])
+                .all(|(a, e)| a.abs_diff(e) <= tolerance),
+            "orientation {orientation}, ({x}, {y}): {pixel:?} is not {:?}",
+            LETTERS[letter]
+        );
+    }
+}
+
+#[test]
+fn an_exif_orientation_turns_the_picture_upright() {
+    for orientation in 1..=8 {
+        assert_upright(&tagged(ImageFormat::Png, orientation, 1), orientation, 1, 0);
+    }
+}
+
+#[test]
+fn an_exif_orientation_is_read_from_a_jpeg_and_a_webp() {
+    // Phone cameras write JPEG. A letter is 16 pixels, so the chroma of its
+    // neighbours does not reach its middle.
+    for orientation in [3, 6, 8] {
+        assert_upright(
+            &tagged(ImageFormat::Jpeg, orientation, 16),
+            orientation,
+            16,
+            24,
+        );
+        assert_upright(
+            &tagged(ImageFormat::WebP, orientation, 1),
+            orientation,
+            1,
+            0,
+        );
     }
 }
 

@@ -131,6 +131,16 @@ pub struct Driven<S: 'static> {
 impl<S: 'static> Driven<S> {
     /// Declares the first frame.
     pub fn new(size: Size, state: S, view: impl Fn(&S, &mut Ui<'_, Action<S>>) + 'static) -> Self {
+        Self::in_context(Context::new(), size, state, view)
+    }
+
+    /// Declares the first frame into `context`, which a test may have set up.
+    pub fn in_context(
+        context: Context,
+        size: Size,
+        state: S,
+        view: impl Fn(&S, &mut Ui<'_, Action<S>>) + 'static,
+    ) -> Self {
         let mut driven = Self {
             app: Closures {
                 state,
@@ -139,7 +149,7 @@ impl<S: 'static> Driven<S> {
                 on_closed: None,
             },
             driver: AppDriver::new(|| true),
-            context: Context::new(),
+            context,
             size,
             measurer: Counting::default(),
             main: Pacing::default(),

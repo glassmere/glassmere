@@ -68,6 +68,21 @@ impl Opener {
     }
 }
 
+/// Where `node` is in its parent: where it was placed, or else where the
+/// layout put it.
+fn laid_out(layout: &taffy::TaffyTree<Measurement>, node: &Node) -> Rect {
+    if node.placed {
+        return node.layout_rect;
+    }
+    let layout = layout.layout(node.layout_id).expect(TAFFY_NODE);
+    Rect {
+        x: layout.location.x,
+        y: layout.location.y,
+        width: layout.size.width,
+        height: layout.size.height,
+    }
+}
+
 impl Context {
     pub(super) fn refresh_bounds(&mut self, size: Size) {
         self.paint.has_unclipped = false;
@@ -87,8 +102,35 @@ impl Context {
         self.pending |= Dirty::ACCESSIBILITY;
     }
 
+    /// Places node `id` and what is inside it, after its scroll offset changed
+    /// while every node was where the last walk had put it: nothing around
+    /// the node moves, so it is handed what its parent handed it then. Where
+    /// that cannot be read off the parent the whole tree is walked: at the
+    /// root, under a tab strip, which places its children itself, and with a
+    /// popup, a popover or an unclipped node in the tree, which their parents
+    /// do not cut.
+    pub(super) fn refresh_bounds_inside(&mut self, id: NodeId) {
+        let parent = self.nodes[&id]
+            .parent
+            .map(|parent| &self.nodes[&parent])
+            .filter(|parent| parent.kind != Kind::TabList && self.can_prune_at());
+        #[cfg(test)]
+        let parent = parent.filter(|_| !self.paint.reference_walk);
+        let Some(parent) = parent else {
+            return self.refresh_bounds(self.window.size);
+        };
+        let (origin, clip, hidden) = (children_origin(parent), parent.clip, parent.hidden);
+        self.update_bounds(id, origin, clip, hidden);
+        self.paint.geometry_dirty = false;
+        self.pending |= Dirty::ACCESSIBILITY;
+    }
+
     /// Places node `id`. `parent_hidden` is whether its parent is hidden,
     /// which the walk already knows and so does not look up again.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one step of the walk: its parts share where the node was and is"
+    )]
     pub(super) fn update_bounds(
         &mut self,
         id: NodeId,
@@ -100,7 +142,7 @@ impl Context {
         if self.paint.reference_walk {
             return self.update_bounds_reference(id, origin, clip);
         }
-        let node = &self.nodes[&id];
+        let mut node = live_mut(&mut self.nodes, id);
         let hidden = node.style.hidden || parent_hidden;
         let unclipped = node.unclipped();
         self.paint.has_unclipped |= unclipped;
@@ -114,37 +156,36 @@ impl Context {
         let scrolls_across = matches!(node.kind, Kind::Scroll | Kind::Collection | Kind::TabList);
         // Only a tab strip has a menu and scroll buttons among its children.
         let strip = node.kind == Kind::TabList;
-        // The window a popup or popover keeps inside of. It is read when the
-        // node is reached, after the walk has updated the root.
-        let viewport = if matches!(node.kind, Kind::Popup | Kind::Popover) {
-            self.nodes[&self.root].bounds
-        } else {
-            Rect::default()
-        };
-        // How far the children reach past the node's own box, per side.
-        let (content_left, content_right, content_bottom) = if scrolls_down || scrolls_across {
-            self.children_reach(node)
-        } else {
-            (0.0, 0.0, 0.0)
-        };
-        let beside = self.submenu_opener(node);
-        let anchored = self.popup_anchor(node);
-        let node = live_mut(&mut self.nodes, id);
-        let layout = self.layout.layout(node.layout_id).expect(TAFFY_NODE);
+        let floats = matches!(node.kind, Kind::Popup | Kind::Popover);
+        let mut viewport = Rect::default();
+        let (mut content_left, mut content_right, mut content_bottom) = (0.0, 0.0, 0.0);
+        let (mut beside, mut anchored) = (None, None);
+        // Only these kinds are placed by what is around them, which is read
+        // before the node is taken to be changed. Every other node, which is
+        // most of a tree, is looked up once.
+        if scrolls_down || scrolls_across || floats {
+            let around = &self.nodes[&id];
+            // The window a popup or popover keeps inside of. It is read when
+            // the node is reached, after the walk has updated the root.
+            if floats {
+                viewport = self.nodes[&self.root].bounds;
+            }
+            // How far the children reach past the node's own box, per side.
+            if scrolls_down || scrolls_across {
+                (content_left, content_right, content_bottom) = self.children_reach(around);
+            }
+            beside = self.submenu_opener(around);
+            anchored = self.popup_anchor(around);
+            node = live_mut(&mut self.nodes, id);
+        }
+        let layout_rect = laid_out(&self.layout, node);
         node.bounds = Rect {
-            x: origin.x + layout.location.x,
-            y: origin.y + layout.location.y,
-            width: layout.size.width,
-            height: layout.size.height,
-        };
-        let layout_rect = Rect {
-            x: layout.location.x,
-            y: layout.location.y,
-            width: layout.size.width,
-            height: layout.size.height,
+            x: origin.x + layout_rect.x,
+            y: origin.y + layout_rect.y,
+            ..layout_rect
         };
         let old_layout_rect = core::mem::replace(&mut node.layout_rect, layout_rect);
-        let clip = if matches!(node.kind, Kind::Popup | Kind::Popover) {
+        let clip = if floats {
             place_popup(node, anchored, beside, viewport, origin);
             viewport
         } else {
@@ -168,16 +209,7 @@ impl Context {
             scrolls_across,
             (content_left, content_right, content_bottom),
         );
-        let rtl = node.resolved.rtl();
-        let origin = Point {
-            x: node.bounds.x
-                + if rtl {
-                    node.scroll.offset_x
-                } else {
-                    -node.scroll.offset_x
-                },
-            y: node.bounds.y - node.scroll.offset,
-        };
+        let origin = children_origin(node);
         // Children are cut by this box unless it is unclipped, when they
         // are cut by what cuts it.
         let clip = if unclipped { clip } else { node.clip };
@@ -193,17 +225,47 @@ impl Context {
         let bounds = node.bounds;
         let moved = old_bounds != bounds;
         let changed = moved || old_clip != node.clip || old_scroll != node.scroll;
-        if moved {
-            self.diagnostic.bounds_changed = true;
-        }
+        self.diagnostic.bounds_changed |= moved;
         if changed {
+            self.census.resized |= old_bounds.width != bounds.width;
             // The node is repainted, and where its shadow fell before.
             let reach = node_shadow(&self.config.theme, node).map(|shadow| shadow_reach(&shadow));
             let painted = reach.map_or(node.clip, |reach| grown(node.clip, reach));
-            let (cached, parent) = (node.paint_cache.take(), node.parent);
+            // A node painted from its corner that only moved, in sight or
+            // out of it as it was, keeps its paint: its chunk is put into
+            // the scene at the new corner. No kind painted so scrolls.
+            let shows = |clip: Rect| clip.width > 0.0 && clip.height > 0.0;
+            let carried = match &node.paint_cache {
+                Some(chunk)
+                    if chunk.corner.get().is_some()
+                        && old_bounds.width == bounds.width
+                        && old_bounds.height == bounds.height
+                        && shows(old_clip) == shows(node.clip) =>
+                {
+                    chunk.carry(Point {
+                        x: bounds.x,
+                        y: bounds.y,
+                    });
+                    true
+                }
+                _ => false,
+            };
+            let parent = node.parent;
+            let cached = if carried {
+                None
+            } else {
+                node.paint_cache.take()
+            };
             self.add_damage(grown(old_clip, reach.unwrap_or(0.0)));
             self.add_damage(painted);
-            self.drop_paint_caches(id, cached, parent);
+            // Most of what a scroll moves is out of view, with nothing
+            // painted to drop.
+            if cached.is_some() {
+                self.drop_paint_caches(id, cached, parent);
+            } else if carried {
+                self.place_again(parent);
+            }
+            self.pending |= Dirty::PAINT;
         }
         self.note_layout_change(id, old_layout_rect, layout_rect);
         if strip {
@@ -214,6 +276,21 @@ impl Context {
             }
         }
         self.give_ids(children);
+    }
+
+    /// Has the chunks of node `next` and of the nodes it is in put into the
+    /// scene again, because a chunk under them moved. It stops at one that is
+    /// to be put there again already, as everything above that one is, and at
+    /// a node with no chunk, above which no node has one.
+    fn place_again(&mut self, mut next: Option<NodeId>) {
+        while let Some(id) = next {
+            let node = &self.nodes[&id];
+            match &node.paint_cache {
+                Some(chunk) if chunk.placed.get() != (0, 0) => chunk.placed.set((0, 0)),
+                _ => break,
+            }
+            next = node.parent;
+        }
     }
 
     /// Places the children of node `id`, which is placed. `origin` is where their
@@ -246,8 +323,7 @@ impl Context {
         let strip = node.kind == Kind::TabList;
         let pinned = (node.kind == Kind::TabList && node.scroll.maximum_x > 0.0)
             .then(|| {
-                node.children_by_key
-                    .get(&WidgetKey::named(STRIP_MENU))
+                node.child_by_key(&self.nodes, &WidgetKey::named(STRIP_MENU))
                     .copied()
             })
             .flatten()
@@ -339,14 +415,14 @@ impl Context {
                 !matches!(child.kind, Kind::Popup | Kind::Popover)
                     && !matches!(child.control, Control::StripScroll { .. })
             })
-            .map(|child| *self.layout.layout(child.layout_id).expect(TAFFY_NODE))
+            .map(|child| laid_out(&self.layout, child))
             .fold(
                 (0.0_f32, 0.0_f32, 0.0_f32),
-                |(left, right, bottom), layout| {
+                |(left, right, bottom), rect| {
                     (
-                        left.min(layout.location.x),
-                        right.max(layout.location.x + layout.size.width),
-                        bottom.max(layout.location.y + layout.size.height),
+                        left.min(rect.x),
+                        right.max(rect.x + rect.width),
+                        bottom.max(rect.y + rect.height),
                     )
                 },
             )
@@ -382,6 +458,21 @@ impl Context {
                     .and_then(|popup| popup.anchor)
             })
             .flatten()
+    }
+}
+
+/// Where the children of `node` have their origin: its corner, moved back by
+/// how far it is scrolled.
+#[inline]
+fn children_origin(node: &Node) -> Point {
+    Point {
+        x: node.bounds.x
+            + if node.resolved.rtl() {
+                node.scroll.offset_x
+            } else {
+                -node.scroll.offset_x
+            },
+        y: node.bounds.y - node.scroll.offset,
     }
 }
 

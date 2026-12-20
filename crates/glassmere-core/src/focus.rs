@@ -11,7 +11,10 @@ pub struct FocusScope {
     /// When the scope disappears, focus returns to the node focused before it.
     pub restore: bool,
     /// Arrow keys move focus geometrically between focusables in the scope,
-    /// except from controls that use arrows themselves.
+    /// except from controls that use arrows themselves. Page Up and Page Down
+    /// move it about a page of the scroll view around the scope, and Home and
+    /// End to the first and the last focusable; a page key with nowhere to
+    /// go scrolls the view instead, as it does outside the scope.
     pub arrows: bool,
     /// When the scope appears, focus moves to its first focusable control.
     pub autofocus: bool,
@@ -44,7 +47,9 @@ pub struct DialogOptions {
     /// a dialog that is not modal only while focus is inside it.
     pub dismissible: bool,
     /// Width of the panel, which replaces the `width` of [`style`](Self::style).
-    /// [`DialogOptions::new`] sets 420 logical pixels.
+    /// [`DialogOptions::new`] sets 420 logical pixels. Unless the style sets a
+    /// `max_width`, the panel is no wider than the window less 12 logical
+    /// pixels on each side, and what it holds is laid out in that width.
     pub width: Length,
     /// Panel style. A background left `None` takes the theme's `popup` colour,
     /// and a radius or padding left at 0 takes 12 or 20 logical pixels, so

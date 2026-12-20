@@ -10,7 +10,7 @@ use crate::float::FloatExt as _;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::time::Duration;
-use glassmere_scene::{Affine, Color, Point, Rect};
+use glassmere_scene::{Affine, Color, Corners, Point, Rect};
 
 /// A timing curve that turns linear progress through a duration into eased
 /// progress. [`Easing::apply`] evaluates it.
@@ -332,14 +332,16 @@ pub enum Repeat {
     /// plays once.
     Count(u32),
     /// Plays without end. While the node is painted the window keeps
-    /// redrawing, unless reduced motion is set.
+    /// redrawing. Under reduced motion it does not play and shows its last
+    /// keyframe, whether or not [`Animation::alternate`] is set.
     Forever,
 }
 
 /// A keyframe animation that starts when the node appears (or when the
 /// animation value changes) and, when it ends, holds where its last iteration
 /// ended (see [`Repeat`]). `Repeat::Forever` keeps the window redrawing while
-/// the node is painted, unless reduced motion is set.
+/// the node is painted. Under reduced motion no animation plays: it shows
+/// where it would end, which for `Repeat::Forever` is its last keyframe.
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct Animation {
@@ -426,24 +428,43 @@ impl Animation {
         // In f64: an f32 holds no fraction of a cycle after a few days of a
         // short one, and the animation would step instead of move.
         let cycles = elapsed.as_secs_f64() / self.duration.as_secs_f64();
-        let limit = match self.repeat {
-            Repeat::Once => Some(1.0),
-            Repeat::Count(count) => Some(f64::from(count.max(1))),
-            Repeat::Forever => None,
-        };
-        let running = limit.is_none_or(|limit| cycles < limit);
-        let cycles = limit.map_or(cycles, |limit| cycles.min(limit));
-        let mut iteration = cycles as u64;
-        let mut local = (cycles - iteration as f64) as f32;
-        if !running {
-            // Hold the end of the final iteration.
-            iteration = (cycles - 1.0).max(0.0) as u64;
-            local = 1.0;
+        let limit = self.iterations().map(f64::from);
+        if limit.is_some_and(|limit| cycles >= limit) {
+            return (self.frozen(), false);
         }
+        let iteration = cycles as u64;
+        let mut local = (cycles - iteration as f64) as f32;
         if self.alternate && iteration % 2 == 1 {
             local = 1.0 - local;
         }
-        (self.at(self.easing.apply(local)), running)
+        (self.at(self.easing.apply(local)), true)
+    }
+
+    /// How many iterations it plays, `None` for one without end.
+    fn iterations(&self) -> Option<u32> {
+        match self.repeat {
+            Repeat::Once => Some(1),
+            Repeat::Count(count) => Some(count.max(1)),
+            Repeat::Forever => None,
+        }
+    }
+
+    /// Where it holds when it has ended, and what reduced motion shows: the
+    /// end of the final iteration, which for one without end is the first.
+    pub(crate) fn frozen(&self) -> Keyframe {
+        let Some(last) = self.keyframes.last() else {
+            return Keyframe::default();
+        };
+        if self.duration.is_zero() {
+            return *last;
+        }
+        let last_iteration = self.iterations().map_or(0, |count| count - 1);
+        let local = if self.alternate && last_iteration % 2 == 1 {
+            0.0
+        } else {
+            1.0
+        };
+        self.at(self.easing.apply(local))
     }
 
     fn at(&self, position: f32) -> Keyframe {
@@ -505,7 +526,7 @@ pub fn lerp_color(from: Color, to: Color, t: f32) -> Color {
 pub(crate) struct Shown {
     pub background: Option<Color>,
     pub foreground: Color,
-    pub radius: f32,
+    pub radius: Corners,
     pub opacity: f32,
     pub transform: Transform,
     /// How far a switch's thumb has travelled from its off position, 0 to 1.
@@ -525,7 +546,12 @@ impl Shown {
         Self {
             background,
             foreground: lerp_color(self.foreground, to.foreground, t),
-            radius: lerp(self.radius, to.radius, t),
+            radius: Corners::new(
+                lerp(self.radius.top_left, to.radius.top_left, t),
+                lerp(self.radius.top_right, to.radius.top_right, t),
+                lerp(self.radius.bottom_right, to.radius.bottom_right, t),
+                lerp(self.radius.bottom_left, to.radius.bottom_left, t),
+            ),
             opacity: lerp(self.opacity, to.opacity, t),
             transform: self.transform.lerp(to.transform, t),
             knob: lerp(self.knob, to.knob, t),

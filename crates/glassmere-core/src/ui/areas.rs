@@ -235,6 +235,7 @@ impl<M> DropTargetBuilder<M> {
 #[must_use]
 pub struct GestureBuilder<M = ()> {
     on_gesture: Option<Box<dyn Fn(crate::GestureResponse) -> M>>,
+    mouse_pans: bool,
 }
 
 impl<M> core::fmt::Debug for GestureBuilder<M> {
@@ -245,7 +246,10 @@ impl<M> core::fmt::Debug for GestureBuilder<M> {
 
 impl<M> Default for GestureBuilder<M> {
     fn default() -> Self {
-        Self { on_gesture: None }
+        Self {
+            on_gesture: None,
+            mouse_pans: false,
+        }
     }
 }
 
@@ -260,6 +264,18 @@ impl<M> GestureBuilder<M> {
     /// since the last one. Several changes in one batch arrive as one message.
     pub fn on_gesture(mut self, message: impl Fn(crate::GestureResponse) -> M + 'static) -> Self {
         self.on_gesture = Some(Box::new(message));
+        self
+    }
+
+    /// Whether the mouse pans the area as one finger does. By default it
+    /// does not, and only Ctrl with the wheel (or a pinch on a trackpad) acts
+    /// on the area. With `true`, dragging with the primary button pans, with
+    /// no slop, and the wheel pans instead of scrolling what lies around the
+    /// area: up and down, and sideways with Shift, the content following the
+    /// wheel as a page does. A press on a control inside the area is pressed
+    /// as anywhere else, and the mouse reports no tap or swipe.
+    pub fn mouse_pans(mut self, pans: bool) -> Self {
+        self.mouse_pans = pans;
         self
     }
 }
@@ -300,7 +316,8 @@ impl<M: 'static> Ui<'_, M> {
     /// Content that drags `source`'s payload. Drags inside the window are
     /// delivered to a `drop_target`. A host that can hands a drag that leaves
     /// the window to the operating system (files only); how that ended
-    /// is sent through [`DragSourceBuilder::on_drag_end`].
+    /// is sent through [`DragSourceBuilder::on_drag_end`]. While it is picked
+    /// up, by the pointer or by Space, it is drawn at 60% opacity.
     #[track_caller]
     pub fn drag_source(
         &mut self,
@@ -330,7 +347,7 @@ impl<M: 'static> Ui<'_, M> {
     /// What happened is sent through [`GestureBuilder::on_gesture`]; the app
     /// applies it to its own view state. Controls inside are pressed as
     /// anywhere else. A pinch on a trackpad and Ctrl with the wheel arrive as
-    /// `scale`.
+    /// `scale`; the mouse pans too when [`GestureBuilder::mouse_pans`] says so.
     #[track_caller]
     pub fn gesture_area(
         &mut self,
@@ -340,6 +357,9 @@ impl<M: 'static> Ui<'_, M> {
     ) {
         let key = self.next_key();
         self.group(key, Kind::GestureArea, style, content);
+        if gesture.mouse_pans {
+            self.set_control(Control::GestureArea { mouse_pans: true });
+        }
         if let Some(on_gesture) = gesture.on_gesture {
             self.set_handler(crate::app::Handler::Map(Box::new(
                 move |update| match update {
@@ -351,7 +371,10 @@ impl<M: 'static> Ui<'_, M> {
     }
 
     /// Content that takes drops of `target`'s kind; a drop sends what
-    /// [`DropTargetBuilder::on_drop`] makes of the payload.
+    /// [`DropTargetBuilder::on_drop`] makes of the payload. While a drag that it
+    /// takes is over it, or it has the keyboard during such a drag, it is
+    /// outlined in the accent colour along its own corner radius, and the focus
+    /// ring is drawn inside the outline.
     #[track_caller]
     pub fn drop_target(
         &mut self,

@@ -19,10 +19,10 @@ impl Context {
             .background
             .or(self.default_background(node, hovered, pressed));
         let mut foreground = node.resolved.foreground;
-        let mut radius = node.style.radius;
+        let mut radius = node.style.corners();
         // A drop-down list or menu is rounded unless its style says.
-        if node.kind == Kind::Popup && radius == 0.0 {
-            radius = 6.0;
+        if node.kind == Kind::Popup && radius == Corners::ZERO {
+            radius = Corners::all(6.0);
         }
         let mut opacity = node.style.opacity;
         let mut transform = node.style.transform;
@@ -40,6 +40,19 @@ impl Context {
             }
         } else if node.kind.is_field() && !node.enabled {
             background = Some(theme.control_disabled);
+        } else if node.kind == Kind::CollectionRow
+            && hovered
+            && node.enabled
+            && matches!(
+                node.control,
+                Control::CollectionRow {
+                    selected: false,
+                    ..
+                }
+            )
+        {
+            // A selected row keeps the selection's fill under the pointer.
+            background = background.map(|rest| row_hover(theme, rest));
         }
         if node.kind == Kind::Link && node.style.foreground.is_none() && node.enabled {
             foreground = theme.accent;
@@ -58,6 +71,7 @@ impl Context {
         if !node.enabled {
             foreground = theme.text_disabled;
         }
+        foreground = self.content_ink_of(node).unwrap_or(foreground);
         if let Some(states) = &node.style.states {
             let mut apply = |paint: &Paint| {
                 if let Some(color) = paint.background {
@@ -67,7 +81,7 @@ impl Context {
                     foreground = color;
                 }
                 if let Some(value) = paint.radius {
-                    radius = value;
+                    radius = Corners::all(value);
                 }
                 if let Some(value) = paint.opacity {
                     opacity = value;
@@ -89,6 +103,7 @@ impl Context {
                 apply(&states.disabled);
             }
         }
+        opacity *= self.picked_up_opacity(id);
         crate::animation::Shown {
             background,
             foreground,
@@ -100,6 +115,13 @@ impl Context {
                 _ => 0.0,
             },
         }
+    }
+
+    /// The ink a node inside a button that holds content is drawn in: the one
+    /// the button is shown in, unless the node sets its own.
+    fn content_ink_of(&self, node: &Node) -> Option<Color> {
+        let (resolved, shown) = self.paint.content_ink?;
+        (node.style.foreground.is_none() && node.resolved.foreground == resolved).then_some(shown)
     }
 
     /// The theme's background for the kind of widget `node` is, in the state it
@@ -118,17 +140,20 @@ impl Context {
                 Control::Widget(widget) => widget.background(theme, node.enabled, hovered, pressed),
                 _ => None,
             },
-            Kind::Divider => Some(if hovered || pressed {
-                theme.accent
-            } else {
-                theme.track
-            }),
+            Kind::Divider => Some(crate::widgets::splitter_fill(theme, hovered, pressed)),
             Kind::Dialog => {
                 matches!(node.control, Control::Dialog { modal: true, .. }).then_some(theme.scrim)
             }
             _ => None,
         }
     }
+}
+
+/// A row of a list, tree or grid whose fill at rest is `rest`, under the
+/// pointer: half way to `control_hover`, so that text stays as readable on it
+/// as on both.
+pub(crate) fn row_hover(theme: &crate::Theme, rest: Color) -> Color {
+    crate::animation::lerp_color(rest, theme.control_hover, 0.5)
 }
 
 /// `color` taken `amount` of the way to white or black, whichever leads away

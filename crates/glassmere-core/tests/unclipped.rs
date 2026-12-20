@@ -123,6 +123,26 @@ fn switching_it_back_restores_the_clip() {
     assert!(clip.x + clip.width <= outer.x + outer.width + 0.01);
 }
 
+/// Nothing but the flag changes between the frames, so no layout runs: the
+/// change itself has the clips and what can be hit worked out again.
+#[test]
+fn switching_it_alone_moves_what_can_be_hit() {
+    let mut context = Context::new();
+    frame(&mut context, false);
+    let outer = bounds(&context, &["page", "box"]);
+    let beyond = Point {
+        x: outer.x + outer.width + 20.0,
+        y: outer.y + 20.0,
+    };
+    let press = context.find(&["page", "box", "wide", "press"]);
+    frame(&mut context, true);
+    assert_eq!(context.stats().layout_passes, 0);
+    assert_eq!(context.hit_test(beyond), press, "it hangs over and is hit");
+    frame(&mut context, false);
+    assert_eq!(context.stats().layout_passes, 0);
+    assert_ne!(context.hit_test(beyond), press, "it is cut again");
+}
+
 #[test]
 fn the_stylesheet_has_overflow() {
     let sheet =

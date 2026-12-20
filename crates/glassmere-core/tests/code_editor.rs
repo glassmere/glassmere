@@ -74,6 +74,8 @@ struct Finder {
     document: TextDocument,
     find: FindState,
     read_only: bool,
+    width: f32,
+    height: f32,
 }
 
 impl App for Finder {
@@ -90,8 +92,8 @@ impl App for Finder {
                 CodeEditorOptions {
                     label: "Source".into(),
                     style: Style::default()
-                        .width(Length::Px(1000.0))
-                        .height(Length::Px(216.0))
+                        .width(Length::Px(self.width))
+                        .height(Length::Px(self.height))
                         .padding(PADDING),
                     font_size: SIZE,
                     read_only: self.read_only,
@@ -112,11 +114,18 @@ struct Rig {
 
 impl Rig {
     fn new(text: &str) -> Self {
+        Self::sized(text, 1000.0, 216.0, FindState::default())
+    }
+
+    /// An editor of this size, in a root tall enough for it, with this state.
+    fn sized(text: &str, width: f32, height: f32, find: FindState) -> Self {
         let mut rig = Self {
             app: Finder {
                 document: TextDocument::from_text(text),
-                find: FindState::default(),
+                find,
                 read_only: false,
+                width,
+                height,
             },
             driver: AppDriver::new(|| true),
             context: Context::new(),
@@ -555,7 +564,7 @@ fn a_bracket_in_a_string_is_not_marked_as_the_partner_of_one_in_code() {
     app.frame();
     app.frame();
     let text = app.context.theme().text;
-    let mark = Color(text.0, text.1, text.2, 56);
+    let mark = Color(text.0, text.1, text.2, 28);
     assert_eq!(quads(&app.context, mark), 2);
     app.state_mut().highlighter = Some(RefCell::new(Quoted));
     app.frame();
@@ -706,8 +715,21 @@ fn find_and_replace_search_step_wrap_and_replace_from_the_bar_and_the_keyboard()
     assert_eq!(rig.app.document.text(), "foo bar\nFoo foo\nfoobar qux");
     press(&mut rig, Role::Button, "Replace all");
     assert_eq!(rig.app.document.text(), "qux bar\nFoo qux\nfoobar qux");
+    // The button holds the focus; Undo goes to the text once it has it back.
+    let area = labelled(&rig.context, Role::MultilineTextInput, "Source");
+    click(
+        &mut rig.context,
+        Point {
+            x: area.x + PADDING + 1.0,
+            y: area.y + PADDING + 4.0,
+        },
+    );
     rig.context.event(Event::Text(TextEdit::Undo));
     rig.frame();
+    assert_eq!(rig.app.document.text(), "foo bar\nFoo foo\nfoobar qux");
+    rig.context.event(Event::Text(TextEdit::Undo));
+    rig.frame();
+    assert_eq!(rig.app.document.text(), "foo bar\nFoo foo\nfoobar foo");
 
     // Escape in the bar closes it and gives the focus back to the text.
     press(&mut rig, Role::TextInput, "Find");
@@ -807,7 +829,7 @@ fn brackets_pair_while_typing_and_the_partner_of_the_bracket_at_the_caret_is_mar
     // The caret sits after `]`: it and its `[` are marked.
     app.frame();
     let text = app.context.theme().text;
-    assert_eq!(quads(&app.context, Color(text.0, text.1, text.2, 56)), 2);
+    assert_eq!(quads(&app.context, Color(text.0, text.1, text.2, 28)), 2);
     for key_press in [Key::ArrowLeft, Key::ArrowLeft, Key::Backspace] {
         key(&mut app.context, key_press, false);
         app.frame();
@@ -1034,6 +1056,40 @@ fn long_lines_scroll_sideways_with_the_horizontal_wheel_and_the_scrollbar() {
     assert!(text_left(&app.context) > end);
 }
 
+/// The bottom of the last line once the editor is scrolled to its end.
+fn last_line_bottom(text: &str) -> f32 {
+    let mut app = started(text);
+    app.context
+        .event(Event::pointer_moved(Point { x: 100.0, y: 100.0 }));
+    app.context.event(Event::scroll(0.0, 100_000.0));
+    app.frame();
+    app.context
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::RichText { rect, .. } => Some(rect.y + rect.height),
+            _ => None,
+        })
+        .fold(f32::MIN, f32::max)
+}
+
+#[test]
+fn scrolled_to_its_end_the_last_line_stays_clear_of_the_horizontal_scrollbar() {
+    let lines: String = (0..30).map(|n| format!("\nline {n}")).collect();
+    // The bar along the bottom edge, at its widest while the pointer is on it,
+    // starts 10 px above the editor's bottom.
+    let bar_top = 216.0 - 10.0;
+    let bottom = last_line_bottom(&format!("{}{lines}", "x".repeat(300)));
+    assert!(
+        bottom <= bar_top,
+        "{bottom} runs under the bar at {bar_top}"
+    );
+    // Without a long line there is no bar, and nothing is kept free for one.
+    let bottom = last_line_bottom(&format!("short{lines}"));
+    assert!((bottom - (216.0 - PADDING)).abs() < 0.5, "{bottom}");
+}
+
 #[test]
 fn the_caret_is_kept_in_view_sideways_when_it_moves_and_not_when_the_wheel_scrolls() {
     let mut app = started(&format!("{}\nshort", "x".repeat(300)));
@@ -1145,6 +1201,56 @@ fn find_steps_through_and_replaces_matches_that_span_lines() {
 }
 
 #[test]
+fn replace_all_leaves_one_caret_so_typing_afterwards_inserts_once() {
+    let mut rig = Rig::new("x a x\nb x c x\nx");
+    rig.app.find.query = "x".into();
+    rig.app.find.replacement = "y".into();
+    click(&mut rig.context, cell(0, 1));
+    let editor = rig.context.focused();
+    rig.context.event(Event::Editor(EditorCommand::Replace));
+    rig.frame();
+    rig.frame();
+    assert_eq!(rig.app.find.matches().len(), 5);
+    press(&mut rig, Role::Button, "Replace all");
+    assert_eq!(rig.app.document.text(), "y a y\nb y c y\ny");
+    assert_eq!(rig.app.document.selections().len(), 1);
+
+    press(&mut rig, Role::TextInput, "Find");
+    key(&mut rig.context, Key::Escape, false);
+    rig.frame();
+    rig.frame();
+    assert_eq!(rig.context.focused(), editor);
+    insert(&mut rig.context, "X");
+    rig.frame();
+    assert_eq!(rig.app.document.text(), "y a y\nb y c y\nyX");
+
+    // The typing is one step and the replacement is one more.
+    rig.context.event(Event::Text(TextEdit::Undo));
+    rig.frame();
+    assert_eq!(rig.app.document.text(), "y a y\nb y c y\ny");
+    rig.context.event(Event::Text(TextEdit::Undo));
+    rig.frame();
+    assert_eq!(rig.app.document.text(), "x a x\nb x c x\nx");
+}
+
+#[test]
+fn replace_leaves_one_caret_whatever_it_selects_next() {
+    let mut rig = Rig::new("x a x");
+    rig.app.find.query = "x".into();
+    rig.app.find.replacement = "y".into();
+    click(&mut rig.context, cell(0, 0));
+    rig.context.event(Event::Editor(EditorCommand::Replace));
+    rig.frame();
+    rig.frame();
+    // Each press selects or replaces one match; the last has no next one.
+    for text in ["x a x", "y a x", "y a y"] {
+        press(&mut rig, Role::Button, "Replace");
+        assert_eq!(rig.app.document.text(), text);
+        assert_eq!(rig.app.document.selections().len(), 1, "{text}");
+    }
+}
+
+#[test]
 fn an_editor_that_loses_the_keyboard_or_turns_read_only_drops_its_composition() {
     let compose = |app: &mut Driven<State>| {
         click(&mut app.context, cell(0, 1));
@@ -1184,6 +1290,14 @@ fn shift_down() -> Event {
     }
 }
 
+/// The number a message was given as argument `name`.
+fn number(args: &[(&str, glassmere_core::MessageArg)], name: &str) -> String {
+    match args.iter().find(|(key, _)| *key == name) {
+        Some((_, glassmere_core::MessageArg::Number(number))) => number.to_string(),
+        _ => panic!("no number {name}"),
+    }
+}
+
 /// German texts for the find bar, longer than the English ones.
 struct German;
 
@@ -1192,21 +1306,71 @@ impl glassmere_core::Messages for German {
         "de"
     }
 
-    fn text(&self, key: &str, _: &[(&str, glassmere_core::MessageArg)]) -> Option<String> {
+    fn text(&self, key: &str, args: &[(&str, glassmere_core::MessageArg)]) -> Option<String> {
         let text = match key {
-            "glassmere-find" => "Suchen",
-            "glassmere-find-previous" => "Vorheriger",
-            "glassmere-find-next" => "Nächster",
-            "glassmere-find-match-case" => "Groß-/Kleinschreibung",
-            "glassmere-find-whole-word" => "Ganzes Wort",
-            "glassmere-find-regex" => "Regulärer Ausdruck",
-            "glassmere-find-total" => "12 Ergebnisse",
-            "glassmere-replace" => "Ersetzen",
-            "glassmere-replace-all" => "Alle ersetzen",
+            "glassmere-find" => "Suchen".into(),
+            "glassmere-find-previous" => "Vorheriger".into(),
+            "glassmere-find-next" => "Nächster".into(),
+            "glassmere-find-match-case" => "Groß-/Kleinschreibung".into(),
+            "glassmere-find-whole-word" => "Ganzes Wort".into(),
+            "glassmere-find-regex" => "Regulärer Ausdruck".into(),
+            "glassmere-find-none" => "Keine Ergebnisse".into(),
+            "glassmere-find-position" => {
+                format!("{} von {}", number(args, "index"), number(args, "total"))
+            }
+            "glassmere-find-total" => format!("{} Ergebnisse", number(args, "total")),
+            "glassmere-replace" => "Ersetzen".into(),
+            "glassmere-replace-all" => "Alle ersetzen".into(),
             _ => return None,
         };
-        Some(text.into())
+        Some(text)
     }
+}
+
+/// Arabic count texts: a right-to-left language whose forms differ in length.
+struct Arabic;
+
+impl glassmere_core::Messages for Arabic {
+    fn locale(&self) -> &str {
+        "ar"
+    }
+
+    fn text(&self, key: &str, args: &[(&str, glassmere_core::MessageArg)]) -> Option<String> {
+        let text = match key {
+            "glassmere-find-none" => "لا توجد نتائج".into(),
+            "glassmere-find-position" => {
+                format!("{} من {}", number(args, "index"), number(args, "total"))
+            }
+            "glassmere-find-total" => format!("{} نتيجة", number(args, "total")),
+            _ => return None,
+        };
+        Some(text)
+    }
+}
+
+/// A rig with the bar open for "ab" over twelve matches, in a language.
+fn find_rig(language: &str, width: f32, height: f32) -> Rig {
+    let mut find = FindState::default();
+    find.open = true;
+    find.replace = true;
+    find.query = "ab".into();
+    let mut rig = Rig::sized(&"ab ".repeat(12), width, height, find);
+    rig.app.find.refresh(&rig.app.document);
+    match language {
+        "German" => rig.context.set_messages(Some(Box::new(German))),
+        "Arabic" => {
+            rig.context.set_messages(Some(Box::new(Arabic)));
+            rig.context.set_direction(glassmere_core::Direction::Rtl);
+        }
+        _ => {}
+    }
+    rig.frame();
+    rig.frame();
+    rig
+}
+
+fn bar_height(rig: &Rig) -> f32 {
+    support::bounds(&rig.context, &["editor", "$find"]).height
 }
 
 #[test]
@@ -1274,6 +1438,68 @@ fn the_find_bar_wraps_to_fit_a_narrow_editor_in_any_language_and_direction() {
                 );
                 assert!(area.height >= 2.0 * 20.0, "{case}: the text has {area:?}");
             }
+        }
+    }
+}
+
+#[test]
+fn the_find_bar_counts_a_single_match_in_the_singular() {
+    let mut find = FindState::default();
+    find.open = true;
+    find.query = "ab".into();
+    // The caret is at the start, off the one match, so the bar counts it.
+    let mut rig = Rig::sized("cd ab", 1000.0, 216.0, find);
+    rig.app.find.refresh(&rig.app.document);
+    rig.frame();
+    rig.frame();
+    assert!(support::shows(&rig.context, "1 result"));
+    assert!(!support::shows(&rig.context, "1 results"));
+}
+
+#[test]
+fn stepping_through_matches_never_changes_the_height_of_the_find_bar() {
+    for language in ["English", "German", "Arabic"] {
+        for width in [1100.0, 700.0, 480.0, 320.0] {
+            let mut rig = find_rig(language, width, 400.0);
+            let height = bar_height(&rig);
+            let case = format!("{language}, {width} px");
+            // From "12 results" through "1 of 12" to "12 of 12" and round again.
+            for step in 0..14 {
+                rig.context.event(Event::Editor(EditorCommand::FindNext));
+                rig.frame();
+                assert_eq!(bar_height(&rig), height, "{case}, step {step}");
+            }
+            // No match and no query have their own words, and the same room.
+            for query in ["zz", ""] {
+                rig.app.find.query = query.into();
+                rig.app.find.refresh(&rig.app.document);
+                rig.frame();
+                rig.frame();
+                assert_eq!(bar_height(&rig), height, "{case}, query {query:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_find_bar_takes_two_lines_at_the_width_of_the_localization_example() {
+    // 704 px: the example's 760 px window less its padding.
+    let rig = find_rig("English", 704.0, 400.0);
+    // A line of the bar is 44 px, with the 6 px between lines.
+    assert!(bar_height(&rig) <= 2.0 * 44.0 + 6.0, "{}", bar_height(&rig));
+}
+
+#[test]
+fn the_text_keeps_room_for_three_lines_below_the_find_bar_at_any_width() {
+    for language in ["English", "German", "Arabic"] {
+        for width in [1100.0, 700.0, 480.0, 320.0] {
+            let rig = find_rig(language, width, 400.0);
+            let area = support::bounds(&rig.context, &["editor", "$area"]);
+            assert!(
+                area.height >= 3.0 * LINE + 2.0 * PADDING,
+                "{language}, {width} px: the text has {area:?} below a bar of {}",
+                bar_height(&rig)
+            );
         }
     }
 }

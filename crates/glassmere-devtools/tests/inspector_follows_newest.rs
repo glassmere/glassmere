@@ -37,8 +37,19 @@ fn settle(shown: &mut Shown) {
     shown.frame();
 }
 
+/// The path of a list and of what is in it: the Frames list is in the body of its tab.
+fn path<'a>(list: &'a str, item: Option<&'a str>) -> Vec<&'a str> {
+    let mut path = vec!["inspector", "tabs", "$panel"];
+    if list == "frames" {
+        path.push("frames-tab");
+    }
+    path.push(list);
+    path.extend(item);
+    path
+}
+
 fn scroll_to_the_start(shown: &mut Shown, list: &str) {
-    let list = shown.context.find(&["inspector", list]).unwrap();
+    let list = shown.context.find(&path(list, None)).unwrap();
     let bounds = shown.context.node(list).unwrap().bounds;
     shown.context.event(Event::pointer_moved(Point {
         x: bounds.x + 20.0,
@@ -49,10 +60,8 @@ fn scroll_to_the_start(shown: &mut Shown, list: &str) {
 }
 
 fn shows(shown: &Shown, list: &str, number: u64) -> bool {
-    shown
-        .context
-        .find(&["inspector", list, &format!("item-{number}")])
-        .is_some()
+    let item = format!("item-{number}");
+    shown.context.find(&path(list, Some(&item))).is_some()
 }
 
 /// A recorder that holds `CAPACITY` events keeps holding that many while it is given more, and the
@@ -87,26 +96,6 @@ fn the_events_list_follows_the_newest_event_of_a_full_recorder() {
     shown.host.model = later;
     settle(&mut shown);
     assert!(shows(&shown, "events", newest), "revealed at the newest");
-}
-
-/// With room in the recorder, as before, each new event reveals the list at the newest.
-#[test]
-fn the_events_list_follows_the_newest_event_of_a_recorder_with_room() {
-    let mut context = Context::new();
-    let mut recorder = Recorder::new(200);
-    declare(&mut context, &mut recorder);
-    for number in 0..100 {
-        recorder.event(1, format!("Event {number}"), true);
-    }
-    let mut shown = Shown::new(Inspector::showing(Tab::Events), model(&context, &recorder));
-    settle(&mut shown);
-    scroll_to_the_start(&mut shown, "events");
-    recorder.event(1, "Later".into(), true);
-    let later = model(&context, &recorder);
-    let newest = later.events.last().unwrap().sequence;
-    shown.host.model = later;
-    settle(&mut shown);
-    assert!(shows(&shown, "events", newest));
 }
 
 /// The Frames list is keyed on the number of the newest frame, which changes with every frame

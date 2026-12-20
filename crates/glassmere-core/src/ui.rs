@@ -28,7 +28,7 @@ pub use crate::widgets::{
     tabs::{Tab, TabStyle},
 };
 pub(crate) use builders::from_text;
-pub use builders::{AppBar, Button, ComboBox, Label, Link, TextInput};
+pub use builders::{AppBar, Button, ComboBox, Label, Link, MenuButton, TextInput};
 mod controls;
 #[doc(hidden)]
 pub use controls::FieldExtra;
@@ -48,6 +48,7 @@ pub use form::FormField;
 mod basic;
 pub use areas::{AreaBuilder, DragSourceBuilder, DropTargetBuilder, GestureBuilder};
 mod collections;
+pub(crate) use collections::is_grid_cell;
 mod dialog;
 mod rich_editor;
 mod rich_text;
@@ -231,12 +232,15 @@ pub(crate) struct Keys {
     /// want it, and the state that made them. Equal keys have equal hashes,
     /// so a hash that is not here belongs to a key that is free; one that is
     /// here is only a candidate.
-    index: Option<(KeyState, crate::collections::FastSet<u64>)>,
+    index: Option<KeyIndex>,
     /// How many of the first `elements` have their hash in `index`.
     indexed: usize,
     /// The keys of elements `take_declared` took back out, which stay taken.
     retired: Vec<WidgetKey>,
 }
+
+/// The hashes of the keys a scope has taken, and the state that made them.
+pub(crate) type KeyIndex = (KeyState, crate::collections::FastSet<u64>);
 
 /// The hash a scope's table holds a key by.
 fn digest_of(state: &KeyState, key: &WidgetKey) -> u64 {
@@ -248,8 +252,15 @@ impl Keys {
     /// Whether `key` is free among the siblings in `elements`, and takes it
     /// if so. `elements` are the siblings before the element, which stays
     /// right behind them after a `true`.
-    fn claim(&mut self, elements: &[Element], key: &WidgetKey) -> bool {
-        self.claim_with(elements, key, digest_of)
+    /// A scope that has just grown past what it scans takes its table from
+    /// `spare`, which an earlier scope emptied and left with its room.
+    fn claim(
+        &mut self,
+        elements: &[Element],
+        key: &WidgetKey,
+        spare: impl FnOnce() -> Option<KeyIndex>,
+    ) -> bool {
+        self.claim_with(elements, key, digest_of, spare)
     }
 
     /// `claim` with the hash chosen, so that a test can make keys collide.
@@ -258,6 +269,7 @@ impl Keys {
         elements: &[Element],
         key: &WidgetKey,
         digest: fn(&KeyState, &WidgetKey) -> u64,
+        spare: impl FnOnce() -> Option<KeyIndex>,
     ) -> bool {
         if self.index.is_none() && elements.len() + self.retired.len() <= KEYS_SCANNED {
             return !elements.iter().any(|element| element.key.same(key))
@@ -266,8 +278,8 @@ impl Keys {
         let (state, index) = match &mut self.index {
             Some(index) => index,
             None => {
-                let state = KeyState::default();
-                let index = self.retired.iter().map(|key| digest(&state, key)).collect();
+                let (state, mut index) = spare().unwrap_or_default();
+                index.extend(self.retired.iter().map(|key| digest(&state, key)));
                 self.index.insert((state, index))
             }
         };
@@ -287,6 +299,11 @@ impl Keys {
         }
         self.indexed = elements.len() + 1;
         true
+    }
+
+    /// The table, once the scope is over and has no more use for it.
+    pub(crate) fn into_index(self) -> Option<KeyIndex> {
+        self.index
     }
 
     /// Keeps `key` taken after its element, the last of the scope, was taken
@@ -468,18 +485,20 @@ impl Kind {
     /// Whether the node is measured and placed as text: a kind that always is,
     /// or a `Kind::Widget` whose widget says so, from its `control`.
     pub(crate) fn text_leaf(self, control: &Control) -> bool {
-        matches!(
-            self,
-            Self::Label
-                | Self::Button
-                | Self::Link
-                | Self::Choice
-                | Self::MenuButton
-                | Self::ComboBox
-                | Self::Tab
-                | Self::RichText
-        ) || (self == Self::Widget
-            && matches!(control, Control::Widget(widget)
+        // A button that holds content has none of its own.
+        (self == Self::Button && !control.holds_content())
+            || matches!(
+                self,
+                Self::Label
+                    | Self::Link
+                    | Self::Choice
+                    | Self::MenuButton
+                    | Self::ComboBox
+                    | Self::Tab
+                    | Self::RichText
+            )
+            || (self == Self::Widget
+                && matches!(control, Control::Widget(widget)
                 if widget.flags().contains(WidgetFlags::TEXT_LEAF)))
     }
 }
@@ -665,6 +684,10 @@ pub struct Ui<'a, M: 'static = ()> {
     pub(crate) layers: &'a mut Vec<Element>,
     #[doc(hidden)]
     pub enabled: bool,
+    /// A number for the text style the widgets declared here inherit, as
+    /// [`Style::inherited_text`] makes it from the styles declared above
+    /// them. What is kept from an earlier frame is kept under the same one.
+    pub(crate) text: u64,
     /// What the widgets of this declaration send, in the order they were
     /// declared; an element names its own by index.
     pub(crate) handlers: &'a mut Vec<crate::app::Handler<M>>,
@@ -841,7 +864,11 @@ impl<'a, M: 'static> Ui<'a, M> {
                 background.source = crate::ImageSource::Image(image);
             }
         }
-        if !self.keys.claim(siblings, &element.key) {
+        let context = self.context;
+        if !self
+            .keys
+            .claim(siblings, &element.key, || context.take_key_index())
+        {
             let message = format!("duplicate widget key among siblings: {:?}", element.key);
             // It leaves the list before `misuse`, which can panic, so that
             // it is dropped where a widget that was never added is.
@@ -860,7 +887,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                     WidgetKey::Site(..) => 0,
                 },
         );
-        let existing = self.context.child_of(self.parent, element);
+        let existing = self.context.child_of(self.parent, element, index);
         let context: &'a Context = self.context;
         let response = match existing {
             Some(id) => Response {
@@ -915,6 +942,20 @@ impl<'a, M: 'static> Ui<'a, M> {
         if let Some(element) = self.declared() {
             element.handler = Some(index);
             self.handlers.push(handler);
+        }
+    }
+
+    /// Says where in its parent the element just declared is and how large,
+    /// which the layout then does not work out: `rect` must be what the
+    /// layout would give it. Everything declared inside a placed element is
+    /// placed too, since the layout never reaches it, and none of it has a
+    /// `Style::layout_transition`, which eases from where the layout had it.
+    /// The layout gives what it is in no size for it, so that is an element
+    /// with a size of its own. An element laid out right to left goes by the
+    /// layout all the same.
+    pub(crate) fn place(&mut self, rect: glassmere_scene::Rect) {
+        if let Some(seq) = self.declared().map(|element| element.seq) {
+            self.context.place_element(seq, rect);
         }
     }
 
@@ -1082,13 +1123,115 @@ impl<'a, M: 'static> Ui<'a, M> {
     pub fn button(&mut self, button: impl Into<Button<M>>) -> Response<'a> {
         let button = button.into();
         let key = self.next_key();
+        let (text, enabled, command) =
+            self.button_command(button.text, button.enabled, button.command, false);
         let response = self.leaf(
             key,
             Kind::Button,
-            button.text,
+            text,
             button.style.unwrap_or_else(Style::button),
-            button.enabled,
+            enabled,
         );
+        if let Some(command) = command {
+            self.set_control(command);
+        }
+        if let Some(message) = button.on_click {
+            self.set_handler(crate::app::Handler::Message(message));
+        }
+        response
+    }
+
+    /// The text and enabled state of a button, and the control that makes it
+    /// a command's, once `command` is read as the user has bound it: the
+    /// command's label replaces `text`, and the button is enabled only when
+    /// the command is too. A button that holds `content` has no text: its
+    /// name is in the control.
+    fn button_command(
+        &self,
+        text: String,
+        enabled: bool,
+        command: Option<crate::Command>,
+        content: bool,
+    ) -> (String, bool, Option<Control>) {
+        let Some(command) = command else {
+            let label = text.clone();
+            return (
+                if content { String::new() } else { text },
+                enabled,
+                content.then_some(Control::Content { label }),
+            );
+        };
+        let command = self.command(&command);
+        (
+            if content {
+                String::new()
+            } else {
+                command.label.clone()
+            },
+            enabled && command.enabled,
+            Some(Control::Command {
+                id: command.id,
+                shortcut: command.shortcut,
+                while_editing: command.while_editing,
+                scoped: command.scoped,
+                label: command.label,
+                icon: None,
+                checked: None,
+                lead: 0.0,
+                content,
+            }),
+        )
+    }
+
+    /// A button that shows what `content` declares instead of its text:
+    /// `Button::new("Edit")` names it for assistive technology and is not
+    /// drawn, so a label and a key cap beside it can be, or an icon and a
+    /// label. [`Button::command`], [`Button::enabled`], [`Button::style`] and
+    /// [`Button::on_click`] work as for [`Ui::button`], and a disabled
+    /// button disables its content.
+    ///
+    /// The content is a row laid out by the button's style: its `gap`,
+    /// `justify_content` (`Justify::SpaceBetween` puts a shortcut at the far
+    /// end of a wide button) and `align_items`, which is `Center` where the
+    /// style has the default `Start`. The button is as wide and as tall as its
+    /// content unless the style gives a size.
+    ///
+    /// The button is one target: a press, a hover, a touch and the keyboard
+    /// reach it wherever they land on the content, whose text takes the
+    /// button's colours (hovered, pressed or disabled) unless it has its own.
+    /// It is also the one node that assistive technology, `snapshots` and the
+    /// test harness report of it: the content is presentational, and the
+    /// inspector does not list it.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, once the view is declared, if the content holds a
+    /// widget that takes input of its own, such as a button, a link or a
+    /// field: it could not be reached through the button. A release build
+    /// reports a [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic and leaves the widget in.
+    #[track_caller]
+    pub fn button_with(
+        &mut self,
+        button: impl Into<Button<M>>,
+        content: impl FnOnce(&mut Ui<'_, M>),
+    ) -> Response<'a> {
+        let button = button.into();
+        let key = self.next_key();
+        let (_, enabled, command) =
+            self.button_command(button.text.clone(), button.enabled, button.command, true);
+        let mut element = Element::new(key, Kind::Button);
+        element.style = button.style.unwrap_or_else(Style::button);
+        // The label and the key cap differ in height.
+        if element.style.align_items == crate::Align::Start {
+            element.style.align_items = crate::Align::Center;
+        }
+        element.enabled = enabled;
+        element.control = command.unwrap_or(Control::Content { label: button.text });
+        let enabled_here = self.enabled;
+        self.enabled &= enabled;
+        let response = self.declare_with(element, content);
+        self.enabled = enabled_here;
         if let Some(message) = button.on_click {
             self.set_handler(crate::app::Handler::Message(message));
         }
@@ -1123,6 +1266,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             host: &mut *self.host,
             layers: &mut *self.layers,
             enabled: self.enabled,
+            text: self.text,
             handlers: &mut handlers,
             handler_base: self.handler_base + self.handlers.len() as u32,
         };
@@ -1148,7 +1292,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             parent,
             pending_key: None,
             clicks: self.clicks,
-            elements: self.context.take_spare(),
+            elements: self.context.take_spare(parent),
             keys: Keys::default(),
             declared: None,
             sites: Sites::default(),
@@ -1160,6 +1304,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             host: self.host,
             layers: self.layers,
             enabled: self.enabled,
+            text: self.text,
             handlers: self.handlers,
             handler_base: self.handler_base,
         }
@@ -1174,21 +1319,24 @@ impl<'a, M: 'static> Ui<'a, M> {
         style: Style,
         content: impl FnOnce(&mut Ui<'_, M>),
     ) {
-        let element = Element {
-            handler: None,
-            seq: 0,
-            key,
-            kind,
-            text: String::new(),
-            style,
-            enabled: true,
-            children: Vec::new(),
-            custom: None,
-            tooltip: None,
-            field: None,
-            control: Control::None,
-        };
-        self.declare_with(element, content);
+        // The body of `declare_with`, spelled out here: a call would pass the
+        // element on as a copy of its own, half a kilobyte or more of stack
+        // for every level of nesting in a build that does not optimise.
+        let mut element = Element::new(key, kind);
+        element.style = style;
+        let parent = self
+            .context
+            .child_of(self.parent, &element, self.elements.len());
+        let text = element.style.inherited_text(self.text);
+        let mut child = self.scope(parent);
+        child.text = text;
+        content(&mut child);
+        element.children = child.elements;
+        if child.keys.index.is_some() {
+            let keys = child.keys;
+            self.context.give_keys(keys);
+        }
+        self.push(element);
     }
 
     /// The node that `path` leads to from where this `Ui` declares, each
@@ -1252,10 +1400,18 @@ impl<'a, M: 'static> Ui<'a, M> {
         mut element: Element,
         content: impl FnOnce(&mut Ui<'_, M>),
     ) -> Response<'a> {
-        let parent = self.context.child_of(self.parent, &element);
+        let parent = self
+            .context
+            .child_of(self.parent, &element, self.elements.len());
+        let text = element.style.inherited_text(self.text);
         let mut child = self.scope(parent);
+        child.text = text;
         content(&mut child);
         element.children = child.elements;
+        if child.keys.index.is_some() {
+            let keys = child.keys;
+            self.context.give_keys(keys);
+        }
         self.push(element)
     }
 

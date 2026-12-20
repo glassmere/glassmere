@@ -30,6 +30,7 @@ mod rows;
 
 use columns::*;
 use editing::*;
+pub(crate) use grid::is_grid_cell;
 use navigation::*;
 pub(crate) use rows::realized_rows;
 
@@ -72,17 +73,30 @@ impl<Msg: 'static> Ui<'_, Msg> {
         options: VirtualListOptions,
         on: impl Fn(GridMsg) -> Msg + 'static,
     ) {
-        self.virtual_list_with(model, state, options, on, |ui, model, index, _| {
-            ui.label_at(
-                "label",
-                model.label(index),
-                Style {
-                    width: Length::Percent(1.0),
-                    padding: 6.0,
-                    ..Style::default()
-                },
-            );
-        });
+        let key = self.next_key();
+        // The row reads nothing but the model, so one the model says is
+        // unchanged can be kept.
+        let (kind, seen) = (CollectionKind::List, Some(0));
+        self.collection(
+            key,
+            model,
+            state,
+            options,
+            on,
+            kind,
+            seen,
+            |ui, model, index, _| {
+                ui.label_at(
+                    "label",
+                    model.label(index),
+                    Style {
+                        width: Length::Percent(1.0),
+                        padding: 6.0,
+                        ..Style::default()
+                    },
+                );
+            },
+        );
     }
 
     /// [`virtual_list`](Self::virtual_list) with the content of a row
@@ -102,8 +116,65 @@ impl<Msg: 'static> Ui<'_, Msg> {
         row: impl FnMut(&mut Ui<'_, Msg>, &M, usize, bool),
     ) {
         let key = self.next_key();
+        // ponytail: a closure of the application's can read anything, so its
+        // rows are declared every frame; `Ui::memo` inside it is what skips.
+        self.collection(
+            key,
+            model,
+            state,
+            options,
+            on,
+            CollectionKind::List,
+            None,
+            row,
+        );
+    }
+
+    /// The rows of a command palette: the commands at `matches`, indices
+    /// into its commands in order, as a list that declares only the rows in
+    /// view and shows `highlighted` as its selected row. `row` declares the
+    /// content of one, from the command's index and whether it is
+    /// highlighted. `search` is another number for each search, whose first
+    /// match is scrolled to even if it was the highlighted one. The list takes no input of its own: the query field keeps
+    /// the keyboard, and the widget in a row the pointer.
+    pub(super) fn command_rows(
+        &mut self,
+        matches: &[usize],
+        (highlighted, search): (Option<usize>, u32),
+        mut options: VirtualListOptions,
+        mut row: impl FnMut(&mut Ui<'_, Msg>, usize, bool),
+    ) {
+        let mut state = ListState::default();
+        let selected = highlighted.map(|command| crate::ItemId(command as u64));
+        state.select_as(selected, search);
+        options.style.focusable = false;
+        self.rows(
+            WidgetKey::named("matches"),
+            &Matches(matches),
+            &state,
+            options,
+            CollectionKind::List,
+            |_, _| None,
+            |ui, model, index, highlighted| row(ui, model.0[index], highlighted),
+        );
+    }
+
+    /// A list or a tree: its rows, then its handler. `seen` is what `row`
+    /// reads apart from the model, as [`Ui::rows`] takes it for each row.
+    #[expect(clippy::too_many_arguments, reason = "one declaration, four callers")]
+    fn collection<M: ListModel>(
+        &mut self,
+        key: WidgetKey,
+        model: &M,
+        state: &ListState,
+        options: VirtualListOptions,
+        on: impl Fn(GridMsg) -> Msg + 'static,
+        kind: CollectionKind,
+        seen: Option<u64>,
+        row: impl FnMut(&mut Ui<'_, Msg>, &M, usize, bool),
+    ) {
         let on: Rc<dyn Fn(GridMsg) -> Msg> = Rc::new(on);
-        let nav = self.rows(key, model, state, options, CollectionKind::List, row);
+        let nav = self.rows(key, model, state, options, kind, |_, _| seen, row);
         self.set_handler(rows_handler(on, nav));
     }
 
@@ -122,66 +193,97 @@ impl<Msg: 'static> Ui<'_, Msg> {
         options: VirtualListOptions,
         on: impl Fn(GridMsg) -> Msg + 'static,
     ) {
-        self.tree_view_with(model, state, options, on, |ui, model, index, _| {
-            let prefix = match model.expanded(index) {
-                Some(true) => "▾",
-                Some(false) => super::controls::forward_mark(ui.context.direction()),
-                None => " ",
-            };
-            let Some(icon) = model.icon(index) else {
-                ui.label_at(
-                    "label",
-                    format!("{prefix}  {}", model.label(index)),
-                    Style {
-                        width: Length::Percent(1.0),
-                        padding: 6.0,
-                        ..Style::default()
-                    },
-                );
-                return;
-            };
-            // The mark, the picture, then the text, which still names the
-            // row: the picture is left out of the accessibility tree.
-            ui.row_at(
-                "$icon-row",
-                Style {
-                    width: Length::Percent(1.0),
-                    gap: 0.0,
-                    align_items: crate::Align::Center,
-                    ..Style::default()
-                },
-                |ui| {
-                    ui.label_at(
-                        "mark",
-                        format!("{prefix}  "),
-                        Style {
-                            padding: 6.0,
-                            ..Style::default()
-                        },
-                    );
-                    ui.image(
-                        icon.image(),
-                        crate::ImageOptions::default()
-                            .tint(icon.tint_mode())
-                            .style(Style {
-                                width: Length::Px(crate::ui::ICON),
-                                height: Length::Px(crate::ui::ICON),
-                                shrink: 0.0,
-                                ..Style::default()
-                            }),
-                    );
+        let key = self.next_key();
+        // Besides the model the row reads the window's direction, and a
+        // change of that forgets every row's hash.
+        let (kind, seen) = (CollectionKind::Tree, Some(0));
+        self.collection(
+            key,
+            model,
+            state,
+            options,
+            on,
+            kind,
+            seen,
+            |ui, model, index, _| {
+                // A file has no mark, so one at the top level starts where a
+                // folder's mark does rather than under a folder's name.
+                let prefix = match model.expanded(index) {
+                    Some(true) => Some("▾"),
+                    Some(false) => Some(super::controls::forward_mark(ui.context.direction())),
+                    None => None,
+                };
+                let Some(icon) = model.icon(index) else {
+                    let label = model.label(index);
                     ui.label_at(
                         "label",
-                        model.label(index),
+                        match prefix {
+                            Some(prefix) => format!("{prefix}  {label}"),
+                            None => label,
+                        },
                         Style {
-                            grow: 1.0,
+                            width: Length::Percent(1.0),
                             padding: 6.0,
                             ..Style::default()
                         },
                     );
-                },
-            );
-        });
+                    return;
+                };
+                // The mark, the picture, then the text, which still names the
+                // row: the picture is left out of the accessibility tree.
+                ui.row_at(
+                    "$icon-row",
+                    Style {
+                        width: Length::Percent(1.0),
+                        gap: 0.0,
+                        align_items: crate::Align::Center,
+                        ..Style::default()
+                    },
+                    |ui| {
+                        if let Some(prefix) = prefix {
+                            ui.label_at(
+                                "mark",
+                                format!("{prefix}  "),
+                                Style {
+                                    padding: 6.0,
+                                    ..Style::default()
+                                },
+                            );
+                        } else {
+                            // The mark's padding: the picture starts where a
+                            // folder's mark is drawn.
+                            ui.spacer_at(
+                                "mark",
+                                Style {
+                                    width: Length::Px(6.0),
+                                    ..Style::default()
+                                },
+                            );
+                        }
+                        ui.image(
+                            icon.image(),
+                            crate::ImageOptions::default()
+                                .tint(icon.tint_mode())
+                                .style(Style {
+                                    width: Length::Px(crate::ui::ICON),
+                                    height: Length::Px(crate::ui::ICON),
+                                    shrink: 0.0,
+                                    ..Style::default()
+                                }),
+                        );
+                        ui.label_at(
+                            "label",
+                            model.label(index),
+                            Style {
+                                grow: 1.0,
+                                padding: 6.0,
+                                ..Style::default()
+                            },
+                        );
+                    },
+                );
+            },
+        );
     }
 
     /// [`tree_view`](Self::tree_view) with the content of a row
@@ -201,8 +303,39 @@ impl<Msg: 'static> Ui<'_, Msg> {
         row: impl FnMut(&mut Ui<'_, Msg>, &M, usize, bool),
     ) {
         let key = self.next_key();
-        let on: Rc<dyn Fn(GridMsg) -> Msg> = Rc::new(on);
-        let nav = self.rows(key, model, state, options, CollectionKind::Tree, row);
-        self.set_handler(rows_handler(on, nav));
+        self.collection(
+            key,
+            model,
+            state,
+            options,
+            on,
+            CollectionKind::Tree,
+            None,
+            row,
+        );
+    }
+}
+
+/// The commands a palette shows, by their indices. A row is the command, so
+/// that what typing filters out leaves the others where they were.
+struct Matches<'a>(&'a [usize]);
+
+impl ListModel for Matches<'_> {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    fn item_id(&self, index: usize) -> crate::ItemId {
+        crate::ItemId(self.0[index] as u64)
+    }
+
+    fn index_of(&self, id: crate::ItemId) -> Option<usize> {
+        let command = usize::try_from(id.0).ok()?;
+        self.0.binary_search(&command).ok()
+    }
+
+    // The button in the row is named; two nodes of one name are one too many.
+    fn label(&self, _index: usize) -> alloc::string::String {
+        alloc::string::String::new()
     }
 }

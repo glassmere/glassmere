@@ -19,34 +19,50 @@ fn kinds(context: &Context) -> Vec<DiagnosticKind> {
         .collect()
 }
 
+/// A frame where the container "churning" is keyed by the frame number.
+fn churning_frame(context: &mut Context, round: u32) {
+    frame(context, |ui| {
+        ui.keyed("stable", |ui| {
+            ui.column(Style::default(), |ui| {
+                for item in 0..4 {
+                    ui.keyed(format!("row-{item}"), |ui| {
+                        ui.label(format!("stable {item} at {round}"));
+                    });
+                }
+            });
+        });
+        ui.keyed("churning", |ui| {
+            ui.column(Style::default(), |ui| {
+                for item in 0..4 {
+                    // The frame number in the key makes every row a new widget.
+                    ui.keyed(format!("row-{item}-{round}"), |ui| ui.label("unstable"));
+                }
+            });
+        });
+    });
+}
+
 #[test]
 fn keys_that_change_every_frame_are_reported_once_with_their_container() {
     let mut context = Context::new();
     assert_eq!(context.diagnostics_enabled(), cfg!(debug_assertions));
     context.set_diagnostics(true);
-    for round in 0..u32::from(UNSTABLE_ID_FRAMES) + 5 {
-        frame(&mut context, |ui| {
-            ui.keyed("stable", |ui| {
-                ui.column(Style::default(), |ui| {
-                    for item in 0..4 {
-                        ui.keyed(format!("row-{item}"), |ui| {
-                            ui.label(format!("stable {item} at {round}"));
-                        });
-                    }
-                });
-            });
-            ui.keyed("churning", |ui| {
-                ui.column(Style::default(), |ui| {
-                    for item in 0..4 {
-                        // The frame number in the key makes every row a new widget.
-                        ui.keyed(format!("row-{item}-{round}"), |ui| ui.label("unstable"));
-                    }
-                });
-            });
-        });
+    // The first frame creates the rows; each later one replaces them. One
+    // replacement short of the threshold is still quiet.
+    let threshold = u32::from(UNSTABLE_ID_FRAMES);
+    for round in 0..threshold {
+        churning_frame(&mut context, round);
+    }
+    assert!(context.diagnostics().is_empty());
+    churning_frame(&mut context, threshold);
+    assert_eq!(kinds(&context), [DiagnosticKind::UnstableIds]);
+    // The streak goes on, and the report is not repeated for it.
+    for round in threshold + 1..threshold + 5 {
+        churning_frame(&mut context, round);
     }
     let entries = context.diagnostics();
     assert_eq!(kinds(&context), [DiagnosticKind::UnstableIds]);
+    assert_eq!(entries[0].count, 1);
     assert_eq!(entries[0].path, "churning");
     assert_eq!(entries[0].node, context.find(&["churning"]));
     assert!(entries[0].message.contains("4 children"));
@@ -64,46 +80,79 @@ fn keys_that_change_every_frame_are_reported_once_with_their_container() {
     assert!(context.diagnostics().is_empty());
 }
 
+/// A wrapped label that re-measures whenever its text changes, though the two
+/// strings it alternates between always measure the same.
+fn ticking_frame(context: &mut Context, round: u32) {
+    frame(context, |ui| {
+        ui.keyed("ticker", |ui| {
+            ui.label(
+                Label::new(if round.is_multiple_of(2) {
+                    "tick"
+                } else {
+                    "tock"
+                })
+                .style(
+                    Style::default()
+                        .width(Length::Px(200.0))
+                        .wrap(TextWrap::Word),
+                ),
+            );
+        });
+    });
+}
+
+/// Thirty cells whose color changes every frame, so each one paints again.
+fn repainting_frame(context: &mut Context, round: u32) {
+    frame(context, |ui| {
+        for item in 0..30 {
+            ui.keyed(format!("cell-{item}"), |ui| {
+                ui.label(Label::new("cell").style(Style::default().foreground(Color(
+                    200,
+                    (round % 200) as u8,
+                    0,
+                    255,
+                ))));
+            });
+        }
+    });
+}
+
 #[test]
 fn layout_that_never_moves_anything_and_wholesale_repaints_are_reported() {
+    // The first frame places everything, so the streak of frames that move
+    // nothing starts with the second. One frame short of the threshold is
+    // quiet, the threshold reports, and the streak going on does not report
+    // again.
     let mut context = Context::new();
     context.set_diagnostics(true);
-    for round in 0..RELAYOUT_FRAMES + 5 {
-        frame(&mut context, |ui| {
-            // A wrapped label re-measures whenever its text changes, even
-            // though these two strings always measure the same.
-            ui.keyed("ticker", |ui| {
-                ui.label(
-                    Label::new(if round % 2 == 0 { "tick" } else { "tock" }).style(
-                        Style::default()
-                            .width(Length::Px(200.0))
-                            .wrap(TextWrap::Word),
-                    ),
-                );
-            });
-        });
+    for round in 0..RELAYOUT_FRAMES {
+        ticking_frame(&mut context, round);
+    }
+    assert!(context.diagnostics().is_empty());
+    ticking_frame(&mut context, RELAYOUT_FRAMES);
+    assert_eq!(kinds(&context), [DiagnosticKind::Relayout]);
+    for round in RELAYOUT_FRAMES + 1..RELAYOUT_FRAMES + 5 {
+        ticking_frame(&mut context, round);
     }
     let entries = context.diagnostics();
     assert_eq!(kinds(&context), [DiagnosticKind::Relayout]);
+    assert_eq!(entries[0].count, 1);
     assert_eq!(entries[0].path, "ticker");
 
+    // The first frame paints everything, so it starts the streak.
     let mut context = Context::new();
     context.set_diagnostics(true);
-    for round in 0..REPAINT_FRAMES + 5 {
-        frame(&mut context, |ui| {
-            for item in 0..30 {
-                ui.keyed(format!("cell-{item}"), |ui| {
-                    ui.label(Label::new("cell").style(Style::default().foreground(Color(
-                        200,
-                        (round % 200) as u8,
-                        0,
-                        255,
-                    ))));
-                });
-            }
-        });
+    for round in 0..REPAINT_FRAMES - 1 {
+        repainting_frame(&mut context, round);
+    }
+    assert!(context.diagnostics().is_empty());
+    repainting_frame(&mut context, REPAINT_FRAMES - 1);
+    assert_eq!(kinds(&context), [DiagnosticKind::Repaint]);
+    for round in REPAINT_FRAMES..REPAINT_FRAMES + 5 {
+        repainting_frame(&mut context, round);
     }
     assert_eq!(kinds(&context), [DiagnosticKind::Repaint]);
+    assert_eq!(context.diagnostics()[0].count, 1);
     assert!(context.diagnostics()[0].node.is_none());
 
     // A tree that settles is quiet.

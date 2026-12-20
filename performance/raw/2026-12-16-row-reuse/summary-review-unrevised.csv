@@ -1,0 +1,3 @@
+scenario,processes,mean_us_median,mean_us_ci_low,mean_us_ci_high,p50_us_median,p95_us_median,p99_us_median,max_us_max,sd_of_means_us,allocs_mean,allocs_max,bytes_mean,heap_warm,heap_growth_max,declare_us,layout_us,paint_us,declare_p95_us,layout_p95_us,paint_p95_us
+table/scroll-unrevised,12,375.764,373.517,379.756,372.400,390.800,425.200,528.600,4.351,1044.27,1048,69091.2,3243013,-263,287.538,28.543,43.758,297.150,31.400,47.200
+tree/scroll-unrevised,12,152.370,150.646,153.620,150.450,158.250,189.600,307.700,2.785,452.92,467,68232.0,14960258,305534,100.279,33.228,15.124,104.950,36.850,15.900

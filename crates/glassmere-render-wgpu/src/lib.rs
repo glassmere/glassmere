@@ -9,6 +9,7 @@ mod vertex;
 pub use glassmere_scene::MAX_GRADIENT_STOPS;
 pub use glassmere_text::{Font, TextSystem};
 pub use profile::{DriverMemory, GpuPassTime, GpuProfile, MAX_TIMED_PASSES, MemoryStats};
+pub use renderer::Pipelines;
 pub use wgpu;
 
 use glassmere_scene::{Color, Rect, Scene};
@@ -16,7 +17,7 @@ use glyphon::{Cache, SwashCache, TextAtlas, TextRenderer, Viewport};
 use recording::Surface;
 use renderer::LayerTexture;
 use std::{collections::HashMap, error::Error, fmt};
-use vertex::{GradientVertex, PathVertex, ShadowVertex, Vertex};
+use vertex::{GradientVertex, PathVertex, RoundedVertex, ShadowVertex, Vertex};
 
 /// The result of the renderer's fallible calls.
 pub type RenderResult<T> = Result<T, RenderError>;
@@ -146,7 +147,8 @@ pub struct RenderStats {
     pub passes: usize,
     /// Draw calls the renderer issues in the prepared frame; see `passes`.
     pub draw_calls: usize,
-    /// Quad draw calls in the prepared frame, counted within `draw_calls`.
+    /// Quad draw calls in the prepared frame, counted within `draw_calls`: a
+    /// quad with a radius at each corner is one too.
     pub quads: usize,
     /// Physical pixels the last frame redrew: the whole target, or the damage
     /// the host asked for when the renderer could keep the rest.
@@ -232,6 +234,10 @@ pub struct Renderer {
     image_pipeline: wgpu::RenderPipeline,
     gradient_pipeline: wgpu::RenderPipeline,
     shadow_pipeline: wgpu::RenderPipeline,
+    rounded_pipeline: wgpu::RenderPipeline,
+    rounded_buffer: Option<wgpu::Buffer>,
+    rounded_buffer_bytes: u64,
+    rounded_vertices: Vec<RoundedVertex>,
     path_pipeline: wgpu::RenderPipeline,
     path_buffer: Option<wgpu::Buffer>,
     path_buffer_bytes: u64,

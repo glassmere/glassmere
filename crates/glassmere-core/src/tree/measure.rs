@@ -85,15 +85,34 @@ impl PartialEq for Remembered {
     }
 }
 
-pub(super) fn layout_style(style: &Style, kind: Kind, direction: crate::Direction) -> taffy::Style {
+pub(super) fn layout_style(
+    style: &Style,
+    kind: Kind,
+    one_line_leaf: bool,
+    content: bool,
+    direction: crate::Direction,
+) -> taffy::Style {
     let mut result = style.layout(match kind {
         Kind::Row | Kind::SplitRow | Kind::TabList | Kind::Toast => Flow::Row,
+        Kind::Button if content => Flow::Row,
         Kind::Grid => Flow::Grid,
         _ => Flow::Column,
     });
+    // A line that ends with `…` when it does not fit is no wider than the box
+    // it is in, so it shows the `…` there instead of running past the edge.
+    if one_line_leaf
+        && style.text_overflow == crate::TextOverflow::Ellipsis
+        && style.wrap == TextWrap::None
+        && style.width == crate::Length::Auto
+        && style.max_width == crate::Length::Auto
+    {
+        result.max_size.width = taffy::LengthPercentageAuto::percent(1.0);
+    }
     // Only a node that holds others is laid out by its padding alone; the rest
     // draw their content at the one `padding` and so keep it.
-    if (style.padding_sides.is_some() || style.border_sides.is_some()) && !kind.holds_nodes() {
+    if (style.padding_sides.is_some() || style.border_sides.is_some())
+        && !(content || kind.holds_nodes())
+    {
         result.padding = taffy::Rect::length(style.inset());
     }
     let rtl = direction == crate::Direction::Rtl;
@@ -126,18 +145,6 @@ pub(super) fn layout_style(style: &Style, kind: Kind, direction: crate::Directio
         result.inset.left = taffy::LengthPercentageAuto::length(0.0);
     }
     result
-}
-
-/// A text leaf that anchors an overlay (popup or popover) gains children, and
-/// Taffy then ignores its measure context; keep its intrinsic size as a minimum.
-pub(super) fn anchor_minimum(style: &mut taffy::Style, element: &Element, measured: Size) {
-    if !element.children.is_empty() && element.kind.text_leaf(&element.control) {
-        let padding = element.style.inset() * 2.0;
-        style.min_size = taffy::Size {
-            width: taffy::LengthPercentageAuto::length(measured.width + padding),
-            height: taffy::LengthPercentageAuto::length(measured.height + padding),
-        };
-    }
 }
 
 impl Measurement {

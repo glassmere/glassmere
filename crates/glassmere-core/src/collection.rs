@@ -10,6 +10,7 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use glassmere_scene::{Color, TextAlign};
 
 /// What a grid, list or tree view sends when the user changes it. The
 /// application applies it to its [`GridState`] with [`GridState::apply`] in
@@ -65,7 +66,9 @@ pub enum GridMsg {
     HideColumn(usize),
     /// Every hidden column shows again.
     ShowAllColumns,
-    /// Back to the model's column order and widths, everything showing.
+    /// Back to the column layout the application gave the [`GridState`]
+    /// before the user first changed it: the model's order and widths,
+    /// everything showing, unless the application arranged or froze columns.
     ResetColumns,
     /// How many leading visible columns stay in place while the rest scroll
     /// sideways; `0` unfreezes.
@@ -119,6 +122,26 @@ pub trait ListModel {
     /// `None`, the default, for none. A [`TreeModel`] gives each row the
     /// [`TreeItem::icon`] it was made with.
     fn icon(&self, _index: usize) -> Option<crate::Icon> {
+        None
+    }
+    /// A number that differs whenever anything this model answers for row
+    /// `index` does: its label, icon, depth and disclosure, and for a
+    /// [`GridModel`] its cells. A counter the model raises with each change
+    /// to the row will do, and so will a hash of what the row shows. It has
+    /// to differ after the model is loaded again or replaced by another one
+    /// in the same place too, so a counter must not start over then.
+    ///
+    /// With `Some`, [`Ui::virtual_list`](crate::Ui::virtual_list),
+    /// [`Ui::tree_view`](crate::Ui::tree_view) and
+    /// [`Ui::data_grid`](crate::Ui::data_grid) keep a row they already show
+    /// for as long as the number stays the same, and ask the model about it
+    /// again only when it moves. Selection, the grid's cell cursor, editing,
+    /// the columns and the theme are the widget's own and are followed either
+    /// way. A row whose number stays when its content changes keeps showing
+    /// the old content. A model at another address is another model, whose
+    /// rows are all declared. `None`, the default, declares every row on
+    /// every frame. [`TreeModel`] answers with a hash of the row.
+    fn row_revision(&self, _index: usize) -> Option<u64> {
         None
     }
 }
@@ -383,6 +406,12 @@ impl ListState {
         self.scrolling = true;
         self.reveals = self.reveals.wrapping_add(1);
     }
+    /// Selects `id` as the `request`th request to scroll to a row: the state
+    /// of a list whose owner keeps no `ListState`.
+    pub(crate) fn select_as(&mut self, id: Option<ItemId>, request: u32) {
+        self.select(id);
+        self.reveals = request;
+    }
     /// What a message-form list scrolls into view, and which request it is.
     pub(crate) fn reveal_target(&self) -> (Option<ItemId>, u32) {
         (self.reveal, self.reveals)
@@ -563,24 +592,57 @@ impl TreeItem {
     }
 }
 
-/// Indexed forest. Structural input is validated once; expansion rebuilds only
-/// the visible order. Widget declarations still visit only the viewport range.
+/// Indexed forest. Structural input is validated once, and the items are kept
+/// depth first, an order that opening and closing does not change: the visible
+/// rows are the items of it whose ancestors are all open. Opening or closing an
+/// item works out only the rows under it. Widget declarations still visit only
+/// the viewport range.
 pub struct TreeModel {
-    items: HashMap<ItemId, TreeItem>,
-    children: HashMap<Option<ItemId>, Vec<ItemId>>,
-    expanded: HashSet<ItemId>,
-    order: ItemOrder,
-    depths: Vec<usize>,
+    /// Every item, depth first, siblings in the order they were given.
+    nodes: Vec<TreeNode>,
+    /// Where each item is in `nodes`.
+    places: HashMap<ItemId, usize>,
+    /// Where each visible row is in `nodes`, first row to last, so ascending.
+    // A toggle moves the rows after it, 8 bytes each, which is the
+    // one cost left that grows with the tree. A Fenwick tree of visible
+    // counts over `nodes` has no such move and makes every row lookup
+    // O(log n).
+    rows: Vec<usize>,
     /// Heights given with `set_row_height`, by item.
     heights: HashMap<ItemId, f32>,
     /// `heights` along the visible order; empty while `heights` is.
     row_heights: RowHeights,
 }
 
+struct TreeNode {
+    item: TreeItem,
+    depth: usize,
+    /// How many items are under this one, at any depth. They follow it.
+    descendants: usize,
+    expanded: bool,
+}
+
+/// The items of `nodes` from `at` to before `end` that are not under a closed
+/// one of them: the rows that an open item shows under it.
+fn rows_in(nodes: &[TreeNode], mut at: usize, end: usize) -> impl Iterator<Item = usize> {
+    core::iter::from_fn(move || {
+        (at < end).then(|| {
+            let node = &nodes[at];
+            let here = at;
+            at += if node.expanded {
+                1
+            } else {
+                node.descendants + 1
+            };
+            here
+        })
+    })
+}
+
 impl core::fmt::Debug for TreeModel {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("TreeModel")
-            .field("items", &self.items.len())
+            .field("items", &self.nodes.len())
             .finish_non_exhaustive()
     }
 }
@@ -623,60 +685,60 @@ impl TreeModel {
             }
             done.extend(chain);
         }
-        let mut model = Self {
-            items: map,
-            children,
-            expanded: HashSet::new(),
-            order: ItemOrder::default(),
-            depths: Vec::new(),
-            heights: HashMap::new(),
-            row_heights: RowHeights::default(),
-        };
-        model.rebuild();
-        Ok(model)
-    }
-    fn rebuild(&mut self) {
-        let mut stack: Vec<_> = self
-            .children
-            .get(&None)
-            .into_iter()
-            .flatten()
-            .rev()
-            .map(|id| (*id, 0))
-            .collect();
-        let mut ids = Vec::new();
-        self.depths.clear();
+        let under = |parent| children.get(&parent).into_iter().flatten().rev();
+        let mut stack: Vec<_> = under(None).map(|id| (*id, 0)).collect();
+        let mut nodes = Vec::with_capacity(map.len());
+        let mut places = HashMap::with_capacity(map.len());
         while let Some((id, depth)) = stack.pop() {
-            ids.push(id);
-            self.depths.push(depth);
-            if self.expanded.contains(&id) {
-                stack.extend(
-                    self.children
-                        .get(&Some(id))
-                        .into_iter()
-                        .flatten()
-                        .rev()
-                        .map(|id| (*id, depth + 1)),
-                );
+            places.insert(id, nodes.len());
+            nodes.extend(map.remove(&id).map(|item| TreeNode {
+                item,
+                depth,
+                descendants: 0,
+                expanded: false,
+            }));
+            stack.extend(under(Some(id)).map(|id| (*id, depth + 1)));
+        }
+        // An item comes before what is under it, so from the end each one is
+        // complete by the time it is added to its parent.
+        for at in (0..nodes.len()).rev() {
+            if let Some(parent) = nodes[at].item.parent {
+                nodes[places[&parent]].descendants += nodes[at].descendants + 1;
             }
         }
-        self.order = ItemOrder::new(ids).expect("validated unique tree identities");
-        if !self.heights.is_empty() {
-            self.index_heights();
-        }
+        Ok(Self {
+            rows: rows_in(&nodes, 0, nodes.len()).collect(),
+            nodes,
+            places,
+            heights: HashMap::new(),
+            row_heights: RowHeights::default(),
+        })
+    }
+    /// Marks `id` open or closed and leaves the rows as they were. Returns
+    /// where the item is in `nodes` if that changed it.
+    fn mark(&mut self, id: ItemId, expanded: bool) -> Option<usize> {
+        let at = *self.places.get(&id)?;
+        let node = &mut self.nodes[at];
+        (node.descendants > 0 && node.expanded != expanded).then(|| {
+            node.expanded = expanded;
+            at
+        })
+    }
+    /// The item that is row `index`. Panics if `index` is not a row.
+    fn row(&self, index: usize) -> &TreeNode {
+        &self.nodes[self.rows[index]]
     }
     fn index_heights(&mut self) {
         self.row_heights = RowHeights::new(
-            self.order
-                .ids
+            self.rows
                 .iter()
-                .map(|id| self.heights.get(id).copied()),
+                .map(|at| self.heights.get(&self.nodes[*at].item.id).copied()),
         );
     }
     /// The item with this identity, whether or not it is visible now.
     #[must_use]
     pub fn item(&self, id: ItemId) -> Option<&TreeItem> {
-        self.items.get(&id)
+        self.places.get(&id).map(|at| &self.nodes[*at].item)
     }
     /// Opens the items in `ids` that have children, and works the visible rows
     /// out once. Restoring k saved open rows with [`ListModel::set_expanded`]
@@ -685,12 +747,14 @@ impl TreeModel {
     pub fn expand_many(&mut self, ids: impl IntoIterator<Item = ItemId>) -> bool {
         let mut changed = false;
         for id in ids {
-            if self.children.contains_key(&Some(id)) {
-                changed |= self.expanded.insert(id);
-            }
+            changed |= self.mark(id, true).is_some();
         }
         if changed {
-            self.rebuild();
+            self.rows.clear();
+            self.rows.extend(rows_in(&self.nodes, 0, self.nodes.len()));
+            if !self.heights.is_empty() {
+                self.index_heights();
+            }
         }
         changed
     }
@@ -698,7 +762,7 @@ impl TreeModel {
     /// or `None` to give it back. Heights follow their items as the tree
     /// expands and collapses. Ignored for an id the tree does not have.
     pub fn set_row_height(&mut self, id: ItemId, height: Option<f32>) {
-        if !self.items.contains_key(&id) {
+        if !self.places.contains_key(&id) {
             return;
         }
         match height {
@@ -707,57 +771,78 @@ impl TreeModel {
         };
         if self.heights.is_empty() {
             self.row_heights = RowHeights::default();
-        } else if self.row_heights.len() != self.order.ids.len() {
+        } else if self.row_heights.len() != self.rows.len() {
             self.index_heights();
-        } else if let Some(index) = self.order.index_of(id) {
+        } else if let Some(index) = self.index_of(id) {
             self.row_heights.set(index, height);
         }
     }
 }
 impl ListModel for TreeModel {
     fn len(&self) -> usize {
-        self.order.ids.len()
+        self.rows.len()
     }
     fn item_id(&self, index: usize) -> ItemId {
-        self.order.ids[index]
+        self.row(index).item.id
     }
     fn index_of(&self, id: ItemId) -> Option<usize> {
-        self.order.index_of(id)
+        self.rows.binary_search(self.places.get(&id)?).ok()
     }
     fn label(&self, index: usize) -> String {
-        self.items[&self.item_id(index)].label.clone()
+        self.row(index).item.label.clone()
     }
     fn icon(&self, index: usize) -> Option<crate::Icon> {
-        self.items[&self.item_id(index)].icon.clone()
+        self.row(index).item.icon.clone()
     }
     fn depth(&self, index: usize) -> usize {
-        self.depths[index]
+        self.row(index).depth
     }
     fn expanded(&self, index: usize) -> Option<bool> {
-        let id = self.item_id(index);
-        self.children
-            .contains_key(&Some(id))
-            .then(|| self.expanded.contains(&id))
+        let node = self.row(index);
+        (node.descendants > 0).then_some(node.expanded)
     }
     fn parent(&self, id: ItemId) -> Option<ItemId> {
-        self.items.get(&id).and_then(|item| item.parent)
+        self.item(id).and_then(|item| item.parent)
     }
     fn set_expanded(&mut self, id: ItemId, expanded: bool) -> bool {
-        if !self.children.contains_key(&Some(id)) {
+        let Some(at) = self.mark(id, expanded) else {
             return false;
-        }
-        let changed = if expanded {
-            self.expanded.insert(id)
-        } else {
-            self.expanded.remove(&id)
         };
-        if changed {
-            self.rebuild();
+        // An item under a closed one is not a row, and then no row changes.
+        if let Ok(row) = self.rows.binary_search(&at) {
+            let (under, end) = (row + 1, at + 1 + self.nodes[at].descendants);
+            if expanded {
+                self.rows
+                    .splice(under..under, rows_in(&self.nodes, at + 1, end));
+            } else {
+                let shown = self.rows[under..].partition_point(|place| *place < end);
+                self.rows.drain(under..under + shown);
+            }
+            if !self.heights.is_empty() {
+                self.index_heights();
+            }
         }
-        changed
+        true
     }
     fn row_heights(&self) -> Option<&RowHeights> {
         (!self.heights.is_empty()).then_some(&self.row_heights)
+    }
+    /// A hash of what the row shows, so a tree built again from the same
+    /// items keeps its rows too.
+    fn row_revision(&self, index: usize) -> Option<u64> {
+        use core::hash::{Hash, Hasher};
+        let node = self.row(index);
+        let mut hasher = crate::collections::StableHasher::new();
+        (&node.item.label, node.depth, self.expanded(index)).hash(&mut hasher);
+        if let Some(icon) = &node.item.icon {
+            let tint = match icon.tint_mode() {
+                crate::ImageTint::None => (0, [0; 4]),
+                crate::ImageTint::Foreground => (1, [0; 4]),
+                crate::ImageTint::Color(color) => (2, [color.0, color.1, color.2, color.3]),
+            };
+            (icon.image().id(), icon.image().is_smooth(), tint).hash(&mut hasher);
+        }
+        Some(hasher.finish())
     }
 }
 
@@ -803,6 +888,58 @@ impl CellEditor {
     #[must_use]
     pub fn number(options: crate::NumberOptions) -> Self {
         Self::Number(Box::new(options))
+    }
+}
+
+/// How one body cell of a data grid looks, from [`GridModel::cell_style`]. A
+/// field left `None` is what the grid draws without it.
+///
+/// ```
+/// use glassmere_core::{CellStyle, TextAlign};
+/// use glassmere_scene::Color;
+///
+/// let loss = CellStyle::default().foreground(Color::rgb(220, 38, 38)).align(TextAlign::End);
+/// assert_eq!(loss.align, Some(TextAlign::End));
+/// ```
+#[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct CellStyle {
+    /// The colour of the text. A colour below 4.5:1 on what the cell is drawn
+    /// on, which on a selected row is the selection's fill, is moved toward
+    /// white or black just far enough to be read, as the code editor does for
+    /// its syntax colours. `None` is the theme's text colour.
+    pub foreground: Option<Color>,
+    /// The fill of the cell, over the row's. A translucent one lets the row's
+    /// fill show through. On a selected row it is moved half way to the
+    /// selection's fill, and on the current cell half way to the cell cursor's,
+    /// so that both still show; the accent bar of a selected row is drawn over
+    /// it. `None` leaves the row's fill.
+    pub background: Option<Color>,
+    /// Where the text sits in the cell, instead of the column's
+    /// [`GridModel::column_align`], for this cell only.
+    pub align: Option<TextAlign>,
+}
+
+impl CellStyle {
+    /// Sets the colour of the text.
+    #[must_use]
+    pub fn foreground(mut self, color: Color) -> Self {
+        self.foreground = Some(color);
+        self
+    }
+
+    /// Sets the fill of the cell.
+    #[must_use]
+    pub fn background(mut self, color: Color) -> Self {
+        self.background = Some(color);
+        self
+    }
+
+    /// Sets where the text sits in the cell.
+    #[must_use]
+    pub fn align(mut self, align: TextAlign) -> Self {
+        self.align = Some(align);
+        self
     }
 }
 
@@ -900,6 +1037,35 @@ pub trait GridModel: ListModel {
     fn footer(&self) -> Vec<Vec<String>> {
         Vec::new()
     }
+    /// Where the text of model column `column` sits in its cells: in the
+    /// header, the body and the footer alike, so that a number column lines
+    /// up with its heading and its totals. `End` is the right edge in a
+    /// left-to-right window and the left in a right-to-left one. The default,
+    /// `TextAlign::Start`, leaves the text where the grid's surroundings put it
+    /// (the start edge, unless a style above the grid sets `text_align`). A
+    /// sorted header of an `End` column shows its arrow before the label, so
+    /// the label stays where it was. Read at every declaration of the grid;
+    /// the header and every row kept by [`ListModel::row_revision`] are
+    /// declared again when it changes.
+    fn column_align(&self, column: usize) -> TextAlign {
+        let _ = column;
+        TextAlign::Start
+    }
+    /// How the body cell of model row `row` and model column `column` looks,
+    /// beyond what [`column_align`](Self::column_align) says: its text colour,
+    /// its fill and, for this cell alone, its alignment. Called for each cell
+    /// the grid declares, as [`cell`](Self::cell) is, so the colours follow the
+    /// data through sorting and filtering; the default is free.
+    ///
+    /// A model that answers [`ListModel::row_revision`] has to change the
+    /// revision of a row when what this returns for it changes, as it does for
+    /// what `cell` returns: a row that keeps its revision is not asked again
+    /// and keeps the style it had. Rows are asked only while they are declared
+    /// and are not styled while their cell is being edited.
+    fn cell_style(&self, row: usize, column: usize) -> CellStyle {
+        let _ = (row, column);
+        CellStyle::default()
+    }
 }
 
 /// Whether `cell` contains `filter`, ignoring case: the usual test for
@@ -953,6 +1119,9 @@ pub struct GridState {
     /// grid answers each once.
     pub(crate) refusal: Option<(ItemId, usize, String)>,
     pub(crate) refusals: u64,
+    /// The columns as the application set them up, before the first message
+    /// that changed them: what `ResetColumns` goes back to.
+    pub(crate) initial_columns: Option<GridColumns>,
 }
 
 /// What the kernel keeps for a grid declared with `data_grid`: the state
@@ -1011,6 +1180,18 @@ impl GridState {
     /// Applies a message the grid sent. The application calls the model's
     /// method for it as well (see [`GridMsg`]).
     pub fn apply(&mut self, message: &GridMsg) {
+        if matches!(
+            message,
+            GridMsg::ResizeColumn(..)
+                | GridMsg::MoveColumn(_)
+                | GridMsg::HideColumn(_)
+                | GridMsg::ShowAllColumns
+                | GridMsg::ResetColumns
+                | GridMsg::FreezeColumns(_)
+        ) && self.initial_columns.is_none()
+        {
+            self.initial_columns = Some(self.columns.clone());
+        }
         match message {
             GridMsg::Sort(column, direction) => self.sort = Some((*column, *direction)),
             GridMsg::ResizeColumn(column, width) => self.columns.set_width(*column, *width),
@@ -1025,7 +1206,11 @@ impl GridState {
                 self.columns.hidden.insert(*column);
             }
             GridMsg::ShowAllColumns => self.columns.show_all(),
-            GridMsg::ResetColumns => self.columns.reset(),
+            GridMsg::ResetColumns => {
+                if let Some(initial) = &self.initial_columns {
+                    self.columns.clone_from(initial);
+                }
+            }
             GridMsg::FreezeColumns(count) => self.columns.frozen = *count,
             // The application's model call is all these change.
             GridMsg::Edit { .. } | GridMsg::Expand { .. } | GridMsg::Activate(_) => {}

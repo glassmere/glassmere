@@ -9,8 +9,8 @@ use crate::shader::{Gradient, Shader, Shadow, Solid, Texture};
 use crate::text::{EmbeddedMeasurer, LineSpan, max_cols, place, span_chars};
 use alloc::vec::Vec;
 use glassmere_scene::{
-    Affine, Brush, Color, Fill, GradientStop, Image, Path, Point, Primitive, Rect, Scene, Stroke,
-    TextSpan, TextStyle,
+    Affine, Brush, Color, Corners, Fill, GradientStop, Image, Path, Point, Primitive, Rect, Scene,
+    Stroke, TextSpan, TextStyle,
 };
 
 /// How a raster image is sampled when it is drawn at another size than its
@@ -310,7 +310,12 @@ impl<P: Pixel> Painter<'_, '_, P> {
                 rect,
                 color,
                 radius,
-            } => self.quad(*rect, *color, *radius),
+            } => self.quad(*rect, *color, Corners::all(*radius)),
+            Primitive::RoundedQuad {
+                rect,
+                color,
+                corners,
+            } => self.quad(*rect, *color, *corners),
             Primitive::Text {
                 rect,
                 text,
@@ -395,15 +400,16 @@ impl<P: Pixel> Painter<'_, '_, P> {
         }
     }
 
-    /// A rectangle of one colour, with rounded corners when `radius` is over 0.
-    fn quad(&mut self, rect: Rect, color: Color, radius: f32) {
+    /// A rectangle of one colour, with rounded corners where `corners` are over 0.
+    fn quad(&mut self, rect: Rect, color: Color, corners: Corners) {
         let Color(red, green, blue, alpha) = color;
         let mut rect = self.moved(rect);
-        if radius <= 0.0 {
+        let corners = corners.limited(rect.width, rect.height);
+        if corners == Corners::ZERO {
             rect = tiled(rect);
         }
         if alpha > 0
-            && let Some(shape) = Shape::new(rect, radius)
+            && let Some(shape) = Shape::corners(rect, corners)
         {
             let mut solid = Solid {
                 rgb: [red, green, blue],
@@ -649,7 +655,11 @@ impl<P: Pixel> Painter<'_, '_, P> {
             rows: span(source.y, source.height, height),
             start,
             step,
-            filter: self.r.options.image_filter,
+            filter: if image.is_smooth() {
+                self.r.options.image_filter
+            } else {
+                ImageFilter::Nearest
+            },
             tint,
             v: 0.0,
         };

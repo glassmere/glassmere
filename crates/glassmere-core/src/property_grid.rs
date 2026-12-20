@@ -26,8 +26,8 @@ pub enum PropertyMsg {
     /// The divider between the name and value columns moved: the name
     /// column's new share, between 0.0 and 1.0, of the header's width less the
     /// divider's own 6 logical pixels. The divider keeps the name column at
-    /// least 60 and the value column at least 100 logical pixels wide, when
-    /// the grid is wide enough for both.
+    /// least 80 and the value column at least 230 logical pixels wide, which
+    /// is room for the widest editor, when the grid is wide enough for both.
     NameShare(f32),
     /// A number row was edited.
     Number {
@@ -99,7 +99,11 @@ pub struct PropertyGridState {
     /// The name column's share of the width, moved by the header's divider;
     /// 0.4 by default. [`PropertyGridState::apply`] stores a
     /// [`PropertyMsg::NameShare`] here clamped to 0.0..=1.0, and ignores one
-    /// that is not finite.
+    /// that is not finite. A share that would leave a column narrower than
+    /// [`PropertyMsg::NameShare`] says, such as one saved for a wider window,
+    /// is held to those limits where the grid is drawn; what is stored here
+    /// stays as it was. A grid too narrow for both columns' minimums gives
+    /// each the same part of its own.
     pub name_share: f32,
 }
 

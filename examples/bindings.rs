@@ -3,7 +3,10 @@
 //! the field, here Submit, is a message with a name.
 use glassmere::UiWidgets;
 use glassmere::app::{Action, bind, change};
-use glassmere::{App, AppOptions, Button, Effects, Label, NumberOptions, Style, Ui, run};
+use glassmere::{
+    App, AppOptions, Button, Effects, Label, Length, NumberOptions, Style, TextInput, TextWrap, Ui,
+    run,
+};
 
 #[derive(Clone)]
 enum Msg {
@@ -27,6 +30,17 @@ struct Form {
     submitted: Option<String>,
 }
 
+/// The default text field, which a window narrower than its 280 px may shrink.
+fn field() -> Style {
+    Style {
+        width: Length::Px(280.0),
+        height: Length::Px(44.0),
+        padding: 10.0,
+        max_width: Length::Percent(1.0),
+        ..Style::button()
+    }
+}
+
 impl App for Form {
     type Message = Msg;
 
@@ -46,16 +60,22 @@ impl App for Form {
     }
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
-        ui.column(Style::default().padding(24.0).gap(12.0), |ui| {
+        let page = Style::default()
+            .width(Length::Percent(1.0))
+            .height(Length::Percent(1.0))
+            .padding(24.0)
+            .gap(12.0);
+        // A scroll view, so that a window smaller than the form can reach all of it.
+        ui.scroll(page, |ui| {
             ui.label("Name");
             ui.text_input(
-                "Name",
+                TextInput::new("Name").style(field()),
                 &self.name,
                 bind(|form: &mut Self, name| form.name = name),
             );
             ui.label("Email");
             ui.text_input(
-                "Email",
+                TextInput::new("Email").style(field()),
                 &self.email,
                 bind(|form: &mut Self, email| form.email = email),
             );
@@ -81,7 +101,13 @@ impl App for Form {
                 })));
             });
             if let Some(submitted) = &self.submitted {
-                ui.label(Label::new(format!("Submitted: {submitted}")));
+                ui.label(
+                    Label::new(format!("Submitted: {submitted}")).style(
+                        Style::default()
+                            .width(Length::Percent(1.0))
+                            .wrap(TextWrap::Word),
+                    ),
+                );
             }
         });
     }
@@ -101,4 +127,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+#[path = "support/small_window.rs"]
+mod small_window;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::small_window::{SMALL, assert_page_reachable, page_scroll};
+    use glassmere::Size;
+    use glassmere_testing::Harness;
+
+    /// A form that has been submitted, which is the longest the page gets.
+    fn submitted(size: Size) -> Harness<Form> {
+        Harness::app(
+            size,
+            Form {
+                name: "Ada Lovelace".into(),
+                email: "ada@analytical.example".into(),
+                seats: 2.0,
+                newsletter: true,
+                submitted: Some(
+                    "Ada Lovelace <ada@analytical.example>, 2 seat(s), newsletter".into(),
+                ),
+            },
+        )
+    }
+
+    #[test]
+    fn the_default_window_shows_the_whole_page() {
+        assert_eq!(
+            page_scroll(&submitted(AppOptions::default().size)).maximum,
+            0.0
+        );
+    }
+
+    #[test]
+    fn a_small_window_scrolls_to_the_buttons_and_the_result() {
+        assert_page_reachable(&mut submitted(SMALL), SMALL);
+    }
 }

@@ -102,7 +102,8 @@ fn the_gpu_tab_shows_times_passes_counters_and_memory() {
     let labels = shown(model);
     let has = |needle: &str| labels.iter().any(|label| label.contains(needle));
     assert!(has("Test adapter (Dx12)"));
-    assert!(has("last 2.00 ms") && has("average 2.00 ms over 1 frames"));
+    assert!(has("last 2.00 ms") && has("average 2.00 ms over 1 frame"));
+    assert!(!has("over 1 frames"));
     assert!(has("12 draw calls") && has("340 quads") && has("2 render passes"));
     assert!(has("layer 640x480") && has("0.500 ms"));
     assert!(has("20.0 MiB") && has("peak 32.0 MiB"), "{labels:?}");

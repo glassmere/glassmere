@@ -701,19 +701,17 @@ fn menu<M: 'static>(
     ];
     let items = entries.map(|(key, _, enabled)| item(key, enabled));
     ui.spacer_at("$gap", Style::default().grow(1.0));
+    // The arrow is a small triangle in most fonts: drawn larger, to match the
+    // strip's other symbols, on a line no taller than the tabs' text.
     let style = Style {
         padding: 6.0,
         radius: 6.0,
         background: Some(Color::TRANSPARENT),
+        font_size: Some(ui.context.theme().font_size * MENU_ARROW_SCALE),
+        line_height: Some(1.4 / MENU_ARROW_SCALE),
         ..Style::default()
     };
-    ui.menu_shown(
-        WidgetKey::named("$menu"),
-        "▾",
-        &items,
-        style,
-        Length::Px(220.0),
-    );
+    ui.menu_shown(WidgetKey::named("$menu"), "▾", &items, style, Length::Auto);
     let actions: Vec<Option<DockAction>> = entries
         .iter()
         .map(|(_, kind, enabled)| {
@@ -725,6 +723,9 @@ fn menu<M: 'static>(
     route_menu(ui, actions, sink);
     ui.tooltip(ui.tr("glassmere-dock-options"));
 }
+
+/// How much larger than text the panel menu's arrow is drawn.
+const MENU_ARROW_SCALE: f32 = 1.5;
 
 /// The smallest a floating group is made by its handles.
 const MIN_FLOAT: (f32, f32) = (160.0, 100.0);
@@ -849,11 +850,7 @@ impl WidgetKind for Handle {
         hovered: bool,
         pressed: bool,
     ) -> Option<Color> {
-        Some(if hovered || pressed {
-            theme.accent
-        } else {
-            theme.track
-        })
+        Some(crate::widgets::splitter_fill(theme, hovered, pressed))
     }
 
     fn drag(&self, cx: &mut InputCx<'_>, position: Point) -> Option<bool> {

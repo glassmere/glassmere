@@ -6,8 +6,8 @@
 //! not posted, so no message loop can answer it: only the window procedure
 //! can, and reaching it means subclassing.
 //!
-//! This is the one crate in the workspace that uses unsafe code, and this is
-//! all of it: one procedure, a shared rectangle it reads, and a list of what
+//! This is the one crate in the workspace that uses unsafe code, and most of
+//! it is this: one procedure, a shared rectangle it reads, and a list of what
 //! it saw. Everything it learns is handed back as ordinary events for the
 //! framework to deal with in its usual way. It also registers the name
 //! Windows shows beside an application's notifications, and with the `menu`
@@ -26,22 +26,30 @@ pub use menu::{MenuBar, attach_menu};
 use std::ptr::null_mut;
 use std::sync::{Arc, Mutex};
 use windows_sys::Win32::{
-    Foundation::{ERROR_SUCCESS, HWND, LPARAM, LRESULT, POINT, WPARAM},
+    Foundation::{ERROR_SUCCESS, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::{
         Dwm::DwmExtendFrameIntoClientArea,
-        Gdi::{COLOR_WINDOW, GetSysColor, ScreenToClient},
+        Gdi::{
+            COLOR_WINDOW, CreateSolidBrush, DeleteObject, FillRect, GdiFlush, GetDC, GetSysColor,
+            ReleaseDC, ScreenToClient,
+        },
     },
-    System::Registry::{
-        HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW, RegSetKeyValueW,
+    System::{
+        Registry::{
+            HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
+            RegSetKeyValueW,
+        },
+        Threading::{GetStartupInfoW, STARTF_USESHOWWINDOW, STARTUPINFOW},
     },
     UI::Controls::MARGINS,
     UI::{
         Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::{
-            ASFW_ANY, AllowSetForegroundWindow, GetCursorPos, HTCLOSE, HTMAXBUTTON, HTMINBUTTON,
-            SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SystemParametersInfoW, WM_NCHITTEST,
-            WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
+            ASFW_ANY, AllowSetForegroundWindow, GetClientRect, GetCursorPos, HTCLOSE, HTMAXBUTTON,
+            HTMINBUTTON, IsWindowVisible, SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST,
+            SystemParametersInfoW, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
+            WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
         },
     },
 };
@@ -157,7 +165,12 @@ pub fn high_contrast() -> Option<bool> {
             0,
         )
     } != 0;
-    read.then_some(contrast.dwFlags & HCF_HIGHCONTRASTON != 0)
+    read.then_some(contrast_is_on(contrast.dwFlags))
+}
+
+/// Whether the flags `SPI_GETHIGHCONTRAST` gave say a contrast theme is on.
+fn contrast_is_on(flags: u32) -> bool {
+    flags & HCF_HIGHCONTRASTON != 0
 }
 
 /// Whether the window colour of the system's colours is a light one. While
@@ -205,6 +218,24 @@ pub fn text_scale() -> Option<f32> {
     (read && (100..=225).contains(&percent)).then(|| percent as f32 / 100.0)
 }
 
+/// How the program that started this one asked for its first window to be
+/// shown, as an `SW_*` value (`SW_SHOWMINNOACTIVE` for a shortcut set to run
+/// minimized, say), or `None` when it asked for nothing. A window library
+/// that creates and shows its windows itself does not read it, so the host
+/// does.
+#[must_use]
+pub fn startup_show_command() -> Option<i32> {
+    let mut info = STARTUPINFOW {
+        cb: size_of::<STARTUPINFOW>() as u32,
+        ..STARTUPINFOW::default()
+    };
+    // SAFETY: `GetStartupInfoW` writes one `STARTUPINFOW` through the pointer;
+    // `info` is one, with `cb` set, and outlives the call. The string pointers
+    // it fills in are not read.
+    unsafe { GetStartupInfoW(&raw mut info) };
+    (info.dwFlags & STARTF_USESHOWWINDOW != 0).then(|| i32::from(info.wShowWindow))
+}
+
 /// Lets any process bring its window to the front while this one is in
 /// front, as a start that hands itself to a running instance does.
 pub fn allow_foreground() {
@@ -226,6 +257,51 @@ pub fn frame_shadow(window: isize) {
     // SAFETY: `margins` is a live local, and a window handle that is no
     // longer valid only makes the call fail.
     unsafe { DwmExtendFrameIntoClientArea(window as HWND, &raw const margins) };
+}
+
+/// Runs `show`, which shows `window`, and fills the window with `colour` from
+/// the first message it hears as a shown one, while `show` is still running.
+/// Until its first picture it then has that colour rather than white or black.
+pub fn show_filled(window: isize, [red, green, blue]: [u8; 3], show: impl FnOnce()) {
+    const ID: usize = 0x676c;
+    let colour = u32::from(red) | u32::from(green) << 8 | u32::from(blue) << 16;
+    let window = window as HWND;
+    // SAFETY: the procedure is given no pointer, only the colour, and is
+    // removed before this returns. A window handle that is no longer valid
+    // only makes the calls fail.
+    unsafe { SetWindowSubclass(window, Some(fill_shown), ID, colour as usize) };
+    show();
+    // SAFETY: as above.
+    unsafe { RemoveWindowSubclass(window, Some(fill_shown), ID) };
+}
+
+/// The window procedure of [`show_filled`].
+unsafe extern "system" fn fill_shown(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _: usize,
+    colour: usize,
+) -> LRESULT {
+    let mut area = RECT::default();
+    // SAFETY: Windows calls this with its window; `area` is a live local, and
+    // the context and the brush are released by the call that took them.
+    unsafe {
+        if IsWindowVisible(window) != 0 {
+            let context = GetDC(window);
+            if !context.is_null() {
+                let brush = CreateSolidBrush(colour as u32);
+                if GetClientRect(window, &raw mut area) != 0 {
+                    FillRect(context, &raw const area, brush);
+                }
+                DeleteObject(brush);
+                ReleaseDC(window, context);
+                GdiFlush();
+            }
+        }
+        DefSubclassProc(window, message, wparam, lparam)
+    }
 }
 
 /// Where the cursor is now, in a window's client pixels, or `None` when
@@ -509,10 +585,22 @@ mod app_id_tests {
 
 #[cfg(test)]
 mod high_contrast_tests {
+    use windows_sys::Win32::UI::Accessibility::{HCF_AVAILABLE, HCF_HIGHCONTRASTON};
+
     #[test]
     fn the_high_contrast_setting_can_be_read() {
         // Only read: nothing here changes the setting.
         assert!(super::high_contrast().is_some());
+    }
+
+    #[test]
+    fn a_contrast_theme_is_on_only_when_its_flag_is_set() {
+        assert!(super::contrast_is_on(HCF_HIGHCONTRASTON));
+        // The other flags alone, or none, do not turn it on.
+        assert!(!super::contrast_is_on(0));
+        assert!(!super::contrast_is_on(HCF_AVAILABLE));
+        // Windows sets several flags together.
+        assert!(super::contrast_is_on(HCF_HIGHCONTRASTON | HCF_AVAILABLE));
     }
 
     #[test]
@@ -527,5 +615,54 @@ mod high_contrast_tests {
         // Blue is the darkest primary and green the lightest.
         assert!(!super::is_light(0x00_FF_00_00));
         assert!(super::is_light(0x00_00_FF_00));
+    }
+}
+
+#[cfg(test)]
+mod show_filled_tests {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::{
+        Graphics::Gdi::{GetDC, GetPixel, ReleaseDC},
+        UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+            SetWindowPos, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+        },
+    };
+
+    #[test]
+    fn a_window_holds_the_colour_by_the_time_it_has_been_shown() {
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        // SAFETY: a system class, a live name, and no parent, menu or data.
+        let window = unsafe {
+            CreateWindowExW(
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+                class.as_ptr(),
+                null(),
+                WS_POPUP,
+                0,
+                0,
+                16,
+                16,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null(),
+            )
+        };
+        assert!(!window.is_null());
+        super::show_filled(window as isize, [10, 20, 30], || {
+            let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW;
+            // SAFETY: the window made above.
+            unsafe { SetWindowPos(window, null_mut(), 0, 0, 0, 0, flags) };
+        });
+        // SAFETY: the window made above, and its context is released before it.
+        let pixel = unsafe {
+            let context = GetDC(window);
+            let pixel = GetPixel(context, 8, 8);
+            ReleaseDC(window, context);
+            DestroyWindow(window);
+            pixel
+        };
+        assert_eq!(pixel, 0x001E_140A);
     }
 }
