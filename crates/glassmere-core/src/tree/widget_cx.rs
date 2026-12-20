@@ -118,6 +118,12 @@ impl<'a> NodeRef<'a> {
     pub fn focused(&self) -> bool {
         self.context.focus.current == Some(self.id)
     }
+
+    /// Whether the pointer is over the node.
+    #[must_use]
+    pub fn hovered(&self) -> bool {
+        self.context.pointer.hovered == Some(self.id)
+    }
 }
 
 impl Context {

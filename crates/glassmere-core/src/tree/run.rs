@@ -453,6 +453,7 @@ impl Context {
         if hover != self.pointer.hovered {
             for id in [self.pointer.hovered, hover].into_iter().flatten() {
                 self.invalidate_paint(id);
+                self.invalidate_pointer_follower(id);
             }
             self.pointer.hovered = hover;
             self.pending |= Dirty::PAINT;

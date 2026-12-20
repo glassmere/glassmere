@@ -638,6 +638,11 @@ pub enum ControlUpdate {
     Choice(usize),
     /// A day picked in a calendar.
     Date(crate::Date),
+    /// The days picked in a range calendar, once both ends are.
+    Range(crate::DateRange),
+    /// The month a calendar with a month of the application's turned to: the
+    /// first day of it.
+    Month(crate::Date),
     /// A pick inside a submenu: the index at each level, from the menu's own
     /// items down to the item picked.
     Path(Vec<usize>),

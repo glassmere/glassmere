@@ -181,6 +181,18 @@ pub const BUILTIN_MESSAGES: &[(&str, &str)] = &[
     ("glassmere-calendar-title", "{ $month } { $year }"),
     ("glassmere-calendar-previous", "Previous month"),
     ("glassmere-calendar-next", "Next month"),
+    ("glassmere-calendar-range-start", "{ $date }, range start"),
+    ("glassmere-calendar-range-end", "{ $date }, range end"),
+    (
+        "glassmere-calendar-range-day",
+        "{ $date }, range start and end",
+    ),
+    ("glassmere-calendar-range-between", "{ $date }, in range"),
+    (
+        "glassmere-calendar-range-pending",
+        "Range from { $date }, pick the last day",
+    ),
+    ("glassmere-calendar-range-value", "{ $start } to { $end }"),
     ("glassmere-month-1", "January"),
     ("glassmere-month-2", "February"),
     ("glassmere-month-3", "March"),

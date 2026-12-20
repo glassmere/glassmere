@@ -176,6 +176,23 @@ impl Context {
         self.drop_paint_caches(id, cached, parent);
     }
 
+    /// Paints the widget around `id` that follows the pointer again, for the
+    /// pointer arriving at `id` or leaving it; see
+    /// [`WidgetKind::follows_pointer`](crate::widget_kind::WidgetKind::follows_pointer).
+    pub(super) fn invalidate_pointer_follower(&mut self, id: NodeId) {
+        let mut at = self.nodes.get(&id).and_then(|node| node.parent);
+        while let Some(parent) = at {
+            let Some(node) = self.nodes.get(&parent) else {
+                return;
+            };
+            if matches!(&node.control, Control::Widget(widget) if widget.follows_pointer()) {
+                self.invalidate_paint(parent);
+                return;
+            }
+            at = node.parent;
+        }
+    }
+
     /// Drops the paint of node `id`, whose cache `cached` the caller has taken
     /// from it, and of its ancestors, which it was drawn into: each chunk is
     /// kept to be written over. `parent` is the parent of `id`. A caller that

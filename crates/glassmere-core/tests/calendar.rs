@@ -1,4 +1,4 @@
-use glassmere_core::{Date, Weekday};
+use glassmere_core::{Date, DateRange, Weekday};
 
 fn date(year: i32, month: u8, day: u8) -> Date {
     Date::new(year, month, day).expect("a date that exists")
@@ -133,4 +133,31 @@ fn a_date_written_with_an_impossible_day_never_panics() {
         .weekday(),
         date(2026, 2, 28).weekday()
     );
+}
+
+#[test]
+fn a_date_range_is_ordered_inclusive_and_never_holds_a_date_that_does_not_exist() {
+    let (early, late) = (date(2026, 1, 20), date(2026, 2, 10));
+    let range = DateRange::new(late, early);
+    assert_eq!((range.start(), range.end()), (early, late));
+    assert_eq!(range, DateRange::new(early, late));
+    // Both ends and everything between are in; the days around are not.
+    for day in [early, date(2026, 1, 31), late] {
+        assert!(range.contains(day), "{day:?}");
+    }
+    for day in [date(2026, 1, 19), date(2026, 2, 11), date(2025, 2, 1)] {
+        assert!(!range.contains(day), "{day:?}");
+    }
+    let one = DateRange::new(early, early);
+    assert_eq!((one.start(), one.end()), (early, early));
+    assert!(one.contains(early) && !one.contains(date(2026, 1, 21)));
+    // A day past the end of its month is the last day of it.
+    let impossible = Date {
+        year: 2026,
+        month: 2,
+        day: 31,
+    };
+    let range = DateRange::new(date(2026, 3, 1), impossible);
+    assert_eq!(range.start(), date(2026, 2, 28));
+    assert!(range.contains(impossible));
 }

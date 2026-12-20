@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `Ui::range_calendar` with `RangeCalendar` and `DateRange` picks a range of days over one or more months (`months(2)`) with one pair of buttons; the first pick sets one end, the second sends the ordered `DateRange`, Escape drops the first, and the days between are drawn on a band. See `examples/dates.rs`.
+- `Ui::calendar_month` is `Ui::calendar` with the month shown owned by the application: the buttons and keys send `on_month`, so several calendars can turn together.
 - `glassmere_win32::show_filled` shows a window already filled with a colour.
 - `Context::set_misuse_panics` chooses whether a misuse of the API panics or is reported as a `DiagnosticKind::Misuse` diagnostic, so a test can check either outcome whichever way it was built.
 - `GraphicsBackend::Adaptive` in `GraphicsOptions::backend` starts desktop windows on the CPU renderer and gets a graphics device only once one is needed: at the first frame for an application that set `AppOptions::gpu`, otherwise after six of the last twelve frames take the CPU renderer over 4 ms (less on a display faster than 100 Hz). The device is made off the event loop's thread, every window moves to it, and none moves back. The minimal app then shows its first frame after about 60 ms instead of 500, holds 10 MiB private instead of 54 and is not woken while idle. `AppOptions::gpu` is then called when the device is made rather than when the window opens. The default stays `Auto`.

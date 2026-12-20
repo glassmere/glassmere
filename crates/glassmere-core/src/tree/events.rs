@@ -938,6 +938,11 @@ impl Context {
             {
                 self.invalidate_paint(id);
             }
+            if before.0 != after.0 {
+                for id in [before.0, after.0].into_iter().flatten() {
+                    self.invalidate_pointer_follower(id);
+                }
+            }
             self.pending |= Dirty::PAINT;
             true
         } else {
