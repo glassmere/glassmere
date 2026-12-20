@@ -357,6 +357,54 @@ fn the_palette_filters_commands_and_gives_back_the_one_that_was_chosen() {
     assert_eq!(driven.state().picks, [1]);
 }
 
+/// A palette over `count` commands, "Command 0" and on, of which those in
+/// `disabled` cannot run. It sends a pick as in `palette_page`.
+fn many_commands(
+    count: usize,
+    disabled: &'static [usize],
+) -> impl Fn(&Palette, &mut Ui<'_, Handler<Palette>>) {
+    move |state, ui| {
+        let commands: Vec<Command> = (0..count)
+            .map(|index| {
+                Command::with_id(format!("c{index}"), format!("Command {index}"), None)
+                    .enabled(!disabled.contains(&index))
+            })
+            .collect();
+        ui.keyed("palette", |ui| {
+            ui.command_palette(
+                state.open,
+                &state.query,
+                &commands,
+                CommandPalette::new(on(|s: &mut Palette, query: String| s.query = query))
+                    .on_open(on(|s: &mut Palette, open: bool| s.open = open))
+                    .on_pick(on(|s: &mut Palette, index: usize| s.picks.push(index))),
+            );
+        });
+    }
+}
+
+#[test]
+fn the_query_field_is_as_wide_as_the_rows_in_a_wide_and_a_narrow_window() {
+    for width in [600.0, 400.0] {
+        let size = Size::new(width, 500.0);
+        let state = Palette {
+            open: true,
+            ..Palette::default()
+        };
+        let mut driven = Driven::new(size, state, many_commands(3, &[]));
+        driven.frame();
+        let field = driven
+            .context
+            .node(named(&driven.context, "Search commands"));
+        let field = field.unwrap().bounds;
+        let row = driven.context.node(named(&driven.context, "Command 0"));
+        let row = row.unwrap().bounds;
+        assert!(row.width > 280.0, "{width}: {row:?}");
+        assert_eq!((field.x, field.width), (row.x, row.width), "{width}");
+        assert!(field.x >= 0.0 && field.x + field.width <= width, "{width}");
+    }
+}
+
 #[test]
 fn a_menu_item_writes_its_shortcut_along_the_far_edge() {
     let mut context = Context::new();

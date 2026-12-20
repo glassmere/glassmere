@@ -135,7 +135,11 @@ impl<M: 'static> Ui<'_, M> {
                     .iter()
                     .find(|(_, command)| command.enabled)
                     .map(|(index, _)| *index);
-                let mut input = TextInput::new(ui.context.tr("glassmere-palette-query", &[]));
+                let mut input = TextInput::new(ui.context.tr("glassmere-palette-query", &[]))
+                    .style(Style {
+                        width: Length::Percent(1.0),
+                        ..Self::field_style()
+                    });
                 if let (Some(index), Some(on_pick)) = (first, &on_pick) {
                     input = input.on_submit(on_pick(index));
                 }

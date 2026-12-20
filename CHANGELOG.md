@@ -75,6 +75,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The inspector's Scene tab no longer runs past the bottom of the window when the scene has layers.
 - `UPDATE_SNAPSHOTS=0`, `false` or an empty value no longer rewrites snapshot references.
 - Examples: the `richtext` editors copy and cut to the clipboard (`apply_with`, not `apply`); a cancelled Save as in `platform` no longer counts as saved; `localization` has room for its find bar, and a few labels in `animations`, `controls`, `layout`, `memo`, `paths`, `embedded` and `ide` read correctly.
+- The query field of `Ui::command_palette` is as wide as the rows below it, not 280 px, and narrows with a window under 560 px.
 
 ## [0.2.0] - 2026-12-11
 
