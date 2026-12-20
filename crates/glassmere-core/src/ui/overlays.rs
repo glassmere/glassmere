@@ -262,7 +262,8 @@ impl<M: 'static> Ui<'_, M> {
     /// An anchored, non-modal panel below the previously declared widget,
     /// shown while `open`. Focus moves inside on open and returns to the
     /// anchor on close; Escape or a press outside the panel and its anchor
-    /// sends `on_open(false)`.
+    /// sends `on_open(false)`. The anchor keeps the size it has while the
+    /// popover is closed.
     ///
     /// # Panics
     ///

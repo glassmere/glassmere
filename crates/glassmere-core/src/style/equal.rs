@@ -49,7 +49,7 @@ impl Style {
             && unset_or_eq!(Option::is_none, self, other;
                 foreground, font_size, font_family, font_weight, line_height, letter_spacing)
             && unset_or_eq!(Option::is_none, self, other;
-                border_color, background, focus_ring)
+                border_color, background, accent_color, focus_ring)
             && unset_or_eq!(Option::is_none, self, other;
                 aspect_ratio, row_gap, column_gap, padding_sides, border_sides, offset,
                 offset_end, area, area_name)
@@ -193,6 +193,7 @@ mod tests {
             area = Some(GridArea::cell(1, 1)),
             area_name = Some(String::from("a")),
             background = Some(Color::WHITE),
+            accent_color = Some(Color::WHITE),
             gradient = Some(Box::new(Gradient::down(Color::WHITE, Color::WHITE))),
             shadow = Some(Box::new(Shadow::new(Color::WHITE, 1.0))),
             background_image = Some(Box::new(BackgroundImage::new(image))),

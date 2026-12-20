@@ -23,7 +23,7 @@ pub fn paint_mark(cx: &PaintCx<'_>, round: bool, set: bool, scene: &mut Scene) {
         height: side,
     };
     let (rim, fill, tick) = if cx.enabled() {
-        (theme.text_muted, theme.accent, theme.window)
+        (theme.text_muted, cx.accent(), cx.on_accent())
     } else {
         (
             theme.text_disabled,

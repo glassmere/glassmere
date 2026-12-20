@@ -27,6 +27,7 @@ fn also_set(style: &Style) -> String {
         border,
         border_color,
         border_sides,
+        accent_color,
         row_gap,
         column_gap,
         wrap_items,

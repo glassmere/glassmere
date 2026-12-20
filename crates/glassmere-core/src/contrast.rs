@@ -127,6 +127,20 @@ impl Theme {
     }
 }
 
+/// What a mark drawn on the fill `accent` is drawn in, as the tick of a
+/// check box or the knob of a switch that is on: the window's colour, which is
+/// what the built-in themes have always drawn it in, unless that has less than
+/// [`MIN_NON_TEXT_CONTRAST`] against `accent` and the theme's text colour is
+/// better, as it is for a dark accent on a dark window.
+pub(crate) fn on_accent(theme: &Theme, accent: Color) -> Color {
+    let seen = |ink: Color| ink.contrast_ratio(accent);
+    if seen(theme.window) >= MIN_NON_TEXT_CONTRAST || seen(theme.window) >= seen(theme.text) {
+        theme.window
+    } else {
+        theme.text
+    }
+}
+
 /// `top` blended over the opaque colour `under`, in linear light as the
 /// renderers do: what shows where a translucent fill is drawn on another one.
 pub(crate) fn over(top: Color, under: Color) -> Color {

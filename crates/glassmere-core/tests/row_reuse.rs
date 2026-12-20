@@ -81,6 +81,7 @@ struct Table {
     tree: TreeModel,
     enabled: bool,
     ink: Option<Color>,
+    accent: Option<Color>,
 }
 
 fn table(revised: bool) -> Table {
@@ -115,6 +116,7 @@ fn table(revised: bool) -> Table {
         .unwrap(),
         enabled: true,
         ink: None,
+        accent: None,
     }
 }
 
@@ -125,6 +127,18 @@ fn options() -> VirtualListOptions {
         // Narrower than the grid's columns, so that they scroll sideways.
         style: Style::default().width(Length::Px(600.0)),
         ..Default::default()
+    }
+}
+
+/// `options()` with the accent colour the state gives the list.
+fn options_of(state: &Table) -> VirtualListOptions {
+    let options = options();
+    VirtualListOptions {
+        style: Style {
+            accent_color: state.accent,
+            ..options.style.clone()
+        },
+        ..options
     }
 }
 
@@ -170,7 +184,7 @@ fn framed(
 fn grid_view(state: &Table, ui: &mut Ui<'_, Message<Table>>) {
     framed(state, ui, |ui| {
         ui.keyed("grid", |ui| {
-            ui.data_grid(&state.model, &state.grid, options(), grid_msg);
+            ui.data_grid(&state.model, &state.grid, options_of(state), grid_msg);
         });
     });
 }
@@ -192,7 +206,7 @@ fn popover_view(state: &Table, ui: &mut Ui<'_, Message<Table>>) {
         |_| act(|_: &mut Table| {}),
         |ui| {
             ui.keyed("grid", |ui| {
-                ui.data_grid(&state.model, &state.grid, options(), grid_msg);
+                ui.data_grid(&state.model, &state.grid, options_of(state), grid_msg);
             });
         },
     );
@@ -203,10 +217,15 @@ fn popover_view(state: &Table, ui: &mut Ui<'_, Message<Table>>) {
 /// every frame.
 fn held_grid(state: &Table, ui: &mut Ui<'_, Message<Table>>) {
     let held = state.enabled;
-    ui.data_grid(&state.model, &state.grid, options(), move |message| {
-        std::hint::black_box(held);
-        grid_msg(message)
-    });
+    ui.data_grid(
+        &state.model,
+        &state.grid,
+        options_of(state),
+        move |message| {
+            std::hint::black_box(held);
+            grid_msg(message)
+        },
+    );
 }
 
 /// Every text of the framework, as its key in capitals.
@@ -224,7 +243,7 @@ impl Messages for Shouted {
 fn list_view(state: &Table, ui: &mut Ui<'_, Message<Table>>) {
     framed(state, ui, |ui| {
         ui.keyed("list", |ui| {
-            ui.virtual_list(&state.model, &state.list, options(), list_msg);
+            ui.virtual_list(&state.model, &state.list, options_of(state), list_msg);
         });
     });
 }
@@ -233,9 +252,14 @@ fn tree_view(state: &Table, ui: &mut Ui<'_, Message<Table>>) {
     framed(state, ui, |ui| {
         ui.keyed("tree", |ui| {
             if state.model.revised {
-                ui.tree_view(&state.tree, &state.list, options(), list_msg);
+                ui.tree_view(&state.tree, &state.list, options_of(state), list_msg);
             } else {
-                ui.tree_view(&Unrevised(&state.tree), &state.list, options(), list_msg);
+                ui.tree_view(
+                    &Unrevised(&state.tree),
+                    &state.list,
+                    options_of(state),
+                    list_msg,
+                );
             }
         });
     });
@@ -635,6 +659,48 @@ fn rows_and_a_header_under_a_new_text_style_are_declared_again() {
             d.state_mut().ink = Some(Color::rgb(200, 0, 0));
         });
         pair.step("the ink it had", |d| d.state_mut().ink = None);
+    }
+}
+
+// The bar of the selection is painted from the colour the collection gave its
+// rows, and a row kept was declared with the one it had.
+#[test]
+fn rows_under_a_new_accent_color_show_the_bar_in_it() {
+    let red = Color::rgb(200, 0, 0);
+    let bars = |driven: &Driven<Table>, color: Color| {
+        driven
+            .context
+            .scene()
+            .primitives
+            .iter()
+            .filter(|primitive| {
+                matches!(primitive, glassmere_scene::Primitive::Quad { rect, color: c, .. }
+                    if *c == color && rect.width == 2.0)
+            })
+            .count()
+    };
+    for view in [grid_view, list_view, tree_view] {
+        let mut pair = Pair::new(view);
+        let theme = Theme::dark().accent;
+        pair.step("a row selected", |d| {
+            // A root of the tree, which is a row of the list and of the grid too.
+            let state = d.state_mut();
+            state.grid.rows.select(Some(ItemId(4)));
+            state.list.select(Some(ItemId(4)));
+        });
+        assert_eq!(bars(&pair.kept, theme), 1);
+        let kept = pair.step("nothing changed", |d| {
+            d.state_mut();
+        });
+        assert!(kept >= 5, "{kept} rows kept");
+        pair.step("another accent", |d| d.state_mut().accent = Some(red));
+        assert_eq!((bars(&pair.kept, red), bars(&pair.kept, theme)), (1, 0));
+        pair.step("a transparent one", |d| {
+            d.state_mut().accent = Some(Color::TRANSPARENT);
+        });
+        assert_eq!((bars(&pair.kept, red), bars(&pair.kept, theme)), (0, 0));
+        pair.step("the one it had", |d| d.state_mut().accent = None);
+        assert_eq!(bars(&pair.kept, theme), 1);
     }
 }
 

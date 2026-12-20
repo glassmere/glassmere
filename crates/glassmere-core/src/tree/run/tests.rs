@@ -426,6 +426,19 @@ impl crate::GridModel for Table {
     fn sort(&mut self, _: usize, _: crate::SortDirection) -> bool {
         false
     }
+    fn column_align(&self, column: usize) -> crate::TextAlign {
+        use crate::TextAlign::{Center, End, Start};
+        [Start, End, Center][column % 3]
+    }
+    fn cell_style(&self, row: usize, column: usize) -> crate::CellStyle {
+        let look = crate::CellStyle::default();
+        match (row + column) % 5 {
+            0 => look.background(glassmere_scene::Color::rgb(200, 30, 30)),
+            1 => look.foreground(glassmere_scene::Color::rgb(30, 30, 200)),
+            2 => look.align(crate::TextAlign::End),
+            _ => look,
+        }
+    }
 }
 
 /// Everything about where the nodes are and what is drawn.
@@ -998,4 +1011,38 @@ fn a_tree_row_stands_in_by_a_margin_as_it_did_by_a_spacer() {
         "{margined} {hugging} {pictured} {deepest} {spaced}"
     );
     assert!(layered > 15, "{layered}");
+}
+
+/// A node sized by measuring that holds a popover is measured through a leaf
+/// of its own in the layout, only while it holds one: nothing is added to a
+/// node that holds none, and nothing is left behind by one that did.
+#[test]
+fn a_node_that_holds_a_popover_is_measured_by_a_leaf_that_goes_with_it() {
+    let declare = |context: &mut Context, anchor: bool, open: bool| {
+        context.run(SIZE, &mut MonospaceMeasurer, |ui| {
+            if anchor {
+                ui.label("Anchor");
+                ui.popover(
+                    open,
+                    crate::PopoverOptions::default(),
+                    |_| (),
+                    |ui| {
+                        ui.label("Inside");
+                    },
+                );
+            }
+        })
+    };
+    let mut context = Context::new();
+    declare(&mut context, true, false);
+    assert!(context.declaration.measures.is_empty());
+    let closed = context.layout.total_node_count();
+    declare(&mut context, true, true);
+    assert_eq!(context.declaration.measures.len(), 1);
+    declare(&mut context, true, false);
+    assert!(context.declaration.measures.is_empty());
+    assert_eq!(context.layout.total_node_count(), closed + 2);
+    declare(&mut context, true, true);
+    declare(&mut context, false, false);
+    assert!(context.declaration.measures.is_empty());
 }

@@ -4,11 +4,12 @@
 //! cancels. Right-click a header, or press Shift+F10 on it, for its menu,
 //! which also freezes columns. Name and City can be filtered. A totals row stays
 //! under the body. The grid is wider than its window: Id and Name stay while
-//! the rest scrolls sideways.
+//! the rest scrolls sideways. Numbers are right-aligned with their headings and
+//! totals, and a loss is red.
 use glassmere::{
-    App, AppOptions, CellEditor, CellValue, CoreError, Effects, GridColumn, GridModel, GridMsg,
-    GridState, ItemId, Label, Length, ListModel, NumberOptions, Size, SortDirection, Style,
-    TextWrap, Ui, VirtualListOptions, run, text_matches,
+    App, AppOptions, CellEditor, CellStyle, CellValue, Color, CoreError, Effects, GridColumn,
+    GridModel, GridMsg, GridState, ItemId, Label, Length, ListModel, NumberOptions, Size,
+    SortDirection, Style, TextAlign, TextWrap, Ui, VirtualListOptions, run, text_matches,
 };
 
 const CITIES: [&str; 6] = ["Berlin", "Brno", "Lisbon", "Prague", "Vienna", "Zagreb"];
@@ -26,6 +27,8 @@ struct Person {
     age: f64,
     salary: f64,
     active: bool,
+    /// How much the salary changed in the last year, in percent.
+    change: f64,
     /// How many times a cell of this row was edited.
     edits: u64,
 }
@@ -65,6 +68,7 @@ impl People {
                 GridColumn::new("Email", 260.0),
                 GridColumn::new("Department", 170.0),
                 GridColumn::new("Badge", 150.0),
+                GridColumn::new("Change", 100.0),
             ],
             rows: (0..count as usize).collect(),
             everyone: (0..count)
@@ -79,6 +83,7 @@ impl People {
                     age: 22.0 + (id * 13 % 40) as f64,
                     salary: 32_000.0 + (id * 7919 % 900) as f64 * 100.0,
                     active: id % 4 != 0,
+                    change: ((id * 37 % 21) as f64 - 6.0) / 2.0,
                     edits: 0,
                 })
                 .collect(),
@@ -130,7 +135,29 @@ impl GridModel for People {
                 person.name.to_lowercase().replace(' ', ".")
             ),
             7 => ["Research", "Design", "Support", "Sales"][(person.id % 4) as usize].into(),
-            _ => format!("B-{:05}", person.id * 37 % 100_000),
+            8 => format!("B-{:05}", person.id * 37 % 100_000),
+            _ => format!("{:+.1} %", person.change),
+        }
+    }
+    // Numbers end where their heading and their total do; a tick is centred.
+    fn column_align(&self, column: usize) -> TextAlign {
+        match column {
+            3 | 4 | 9 => TextAlign::End,
+            5 => TextAlign::Center,
+            _ => TextAlign::Start,
+        }
+    }
+    // What a cell shows is what makes a row new, so a row is restyled when it
+    // is edited and not otherwise: `row_revision` below is the edit count.
+    fn cell_style(&self, row: usize, column: usize) -> CellStyle {
+        let person = self.person(row);
+        match column {
+            5 if person.active => CellStyle::default().foreground(Color::rgb(22, 163, 74)),
+            9 if person.change < 0.0 => CellStyle::default()
+                .foreground(Color::rgb(220, 38, 38))
+                .background(Color(220, 38, 38, 36)),
+            9 => CellStyle::default().foreground(Color::rgb(22, 163, 74)),
+            _ => CellStyle::default(),
         }
     }
     fn value(&self, row: usize, column: usize) -> CellValue {
@@ -201,21 +228,27 @@ impl GridModel for People {
     }
     /// A totals row over the people the filters let through.
     fn footer(&self) -> Vec<Vec<String>> {
-        let (age, salary) = self
-            .rows
-            .iter()
-            .map(|row| &self.everyone[*row])
-            .fold((0.0, 0.0), |(age, salary), person| {
-                (age + person.age, salary + person.salary)
-            });
+        let (age, salary, change) = self.rows.iter().map(|row| &self.everyone[*row]).fold(
+            (0.0, 0.0, 0.0),
+            |(age, salary, change), person| {
+                (
+                    age + person.age,
+                    salary + person.salary,
+                    change + person.change,
+                )
+            },
+        );
         let count = self.rows.len();
-        vec![vec![
+        let mut totals = vec![
             "Total".into(),
             format!("{count} people"),
             String::new(),
             format!("avg {:.1}", age / count.max(1) as f64),
             format!("{salary} €"),
-        ]]
+        ];
+        totals.resize(9, String::new());
+        totals.push(format!("avg {:+.1} %", change / count.max(1) as f64));
+        vec![totals]
     }
 }
 

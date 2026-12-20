@@ -50,8 +50,8 @@ impl Context {
     fn baseline_of(&self, id: NodeId, measurer: &mut impl TextMeasurer) -> Option<f32> {
         let node = self.nodes.get(&id)?;
         if !node.text.is_empty() && node.kind.text_leaf(&node.control) {
-            let padding = node.style.inset();
-            return Some(padding + measurer.ascent(&node.text_style()));
+            let top = self.text_place(node).0.y - node.bounds.y;
+            return Some(top + measurer.ascent(&node.text_style()));
         }
         node.children.iter().find_map(|child| {
             let inside = self.nodes.get(child)?.bounds.y - node.bounds.y;
@@ -354,10 +354,7 @@ impl Context {
         self.paint_drop_outline(id, node.bounds, shown.radius, scene);
         if let Some(editor) = node.editor.as_ref().filter(|_| !node.read_only()) {
             let content = node.content_box();
-            let origin = Point {
-                x: content.x - editor.scroll_x + editor.align_x,
-                y: content.y,
-            };
+            let origin = node.field_origin(editor);
             scene.primitives.push(Primitive::PushClip(content));
             if node.enabled && !editor.composing() {
                 let range = editor.shown_range(editor.selection.range());
@@ -477,7 +474,7 @@ impl Context {
                 ..track
             },
             color: if node.enabled {
-                self.config.theme.accent
+                self.accent_of(node)
             } else {
                 self.config.theme.text_disabled
             },
@@ -487,13 +484,22 @@ impl Context {
 
     /// The part of a progress bar that is done, or the segment that sweeps
     /// along an indeterminate one. The bar's background is its track.
-    /// What a busy indicator is drawn in: the accent, unless its style says.
+    /// What a busy indicator is drawn in: its style's `foreground`, else its
+    /// accent.
     pub(super) fn busy_color(&self, node: &Node) -> Color {
         if node.enabled {
-            node.style.foreground.unwrap_or(self.config.theme.accent)
+            node.style
+                .foreground
+                .unwrap_or_else(|| self.accent_of(node))
         } else {
             self.config.theme.text_disabled
         }
+    }
+
+    /// What `node` draws the part of itself that shows its state in: its
+    /// style's `accent_color`, else the theme's `accent`.
+    pub(super) fn accent_of(&self, node: &Node) -> Color {
+        node.style.accent_color.unwrap_or(self.config.theme.accent)
     }
 
     /// Logical candidate-window anchor, clamped to the active input's content box.
@@ -504,13 +510,9 @@ impl Context {
         let node = self.nodes.get(&self.focus.current?)?;
         let editor = node.editor.as_ref().filter(|_| !node.read_only())?;
         let caret = editor.caret()?;
-        let padding = node.style.inset();
         Some(
             caret
-                .translated(Point {
-                    x: node.bounds.x + padding - editor.scroll_x + editor.align_x,
-                    y: node.bounds.y + padding,
-                })
+                .translated(node.field_origin(editor))
                 .intersect(node.clip),
         )
     }

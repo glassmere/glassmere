@@ -3,7 +3,7 @@
 
 use glassmere_core::{
     Action, App, AppDriver, Context, Event, FrameStats, Key, Modifiers, MonospaceMeasurer, NodeId,
-    NodeSnapshot, PointerButton, TextEdit,
+    NodeSnapshot, PointerButton, Shortcut, ShortcutKey, TextEdit,
 };
 use glassmere_scene::{
     Brush, Cap, Color, Corners, Fill, FillRule, GradientStop, Join, Point, Primitive, Rect, Size,
@@ -135,7 +135,9 @@ impl<S> Harness<S> {
     }
 
     /// The unique node whose semantic label is exactly `label`; the root is
-    /// not searched.
+    /// not searched. The label a [`form_field`](glassmere_core::Ui::form_field)
+    /// shows does not count when the field's control has the label too: the
+    /// control is the node.
     ///
     /// # Panics
     ///
@@ -165,9 +167,16 @@ impl<S> Harness<S> {
         let matches = self.labelled(label);
         (matches.len() == 1).then(|| matches[0].0)
     }
+    /// The nodes labelled `label`, but for a form field's label when the
+    /// control it names is one too: the control is the match.
     fn labelled(&self, label: &str) -> Vec<(NodeId, String)> {
-        self.snapshots()
+        let found: Vec<_> = self
+            .snapshots()
             .filter(|node| node.semantics.label == label)
+            .collect();
+        found
+            .iter()
+            .filter(|node| !found.iter().any(|named| named.labelled_by == Some(node.id)))
             .map(|node| (node.id, self.path(node.id)))
             .collect()
     }
@@ -242,25 +251,66 @@ impl<S> Harness<S> {
         self.context.event(Event::PointerUp { button, modifiers });
         self.run()
     }
-    /// Delivers a key down (not a repeat, Shift not held) and a key up for
-    /// `key`, and runs one batch.
+    /// Presses and releases `key` as the winit host does, and runs one batch.
+    /// The press is offered first as an [`Event::Shortcut`], so a command bound
+    /// to the key runs; only if nothing takes it does the focused widget get a
+    /// key down (not a repeat, no modifier held). The key up follows either way.
+    /// While an input method composes text it has the keys: no command is
+    /// offered one, and only Escape and Tab reach the widget.
     pub fn press(&mut self, key: Key) -> FrameStats {
-        self.press_with(key, false)
+        self.press_with(key, Modifiers::default())
     }
     /// [`press`](Self::press) with Shift held.
     pub fn press_shift(&mut self, key: Key) -> FrameStats {
-        self.press_with(key, true)
-    }
-    fn press_with(&mut self, key: Key, shift: bool) -> FrameStats {
-        self.context.event(Event::KeyDown {
+        self.press_with(
             key,
-            modifiers: Modifiers {
-                shift,
+            Modifiers {
+                shift: true,
                 ..Modifiers::default()
             },
-            repeat: false,
-        });
-        self.context.event(Event::KeyUp(key));
+        )
+    }
+    /// [`press`](Self::press) with `modifiers` held: Alt and F4, or a command
+    /// bound to Ctrl and an arrow key. Shift and F10 is the context menu key. A
+    /// character key, which `Key` does not name, goes through
+    /// [`press_shortcut`](Self::press_shortcut).
+    ///
+    /// The keys that a host turns into an edit of the focused field, such as
+    /// Ctrl and an arrow to move by a word, are not translated here: deliver the
+    /// [`Event::Text`] or [`Event::Editor`] with [`event`](Self::event).
+    pub fn press_with(&mut self, key: Key, modifiers: Modifiers) -> FrameStats {
+        self.press_shortcut(&Shortcut {
+            key: ShortcutKey::Named(key),
+            control: modifiers.control,
+            alt: modifiers.alt,
+            shift: modifiers.shift,
+            super_key: modifiers.super_key,
+        })
+    }
+    /// Presses the key and the modifiers of `shortcut` as
+    /// [`press_with`](Self::press_with) does, and runs one batch: pass
+    /// `Shortcut::primary('s')` to press Ctrl+S (Command+S on macOS), which no
+    /// `Key` names. A character key has no key events, so when no command
+    /// takes it nothing else happens; [`type_text`](Self::type_text) types.
+    pub fn press_shortcut(&mut self, shortcut: &Shortcut) -> FrameStats {
+        let menu = shortcut.shift && shortcut.key == ShortcutKey::Named(Key::F(10));
+        let composing = self.context.composing_text();
+        let taken = !menu && !composing && self.context.event(Event::Shortcut(shortcut.clone()));
+        if let ShortcutKey::Named(key) = shortcut.key {
+            if menu || (!taken && (!composing || matches!(key, Key::Escape | Key::Tab))) {
+                self.context.event(Event::KeyDown {
+                    key: if menu { Key::ContextMenu } else { key },
+                    modifiers: Modifiers {
+                        control: shortcut.control,
+                        alt: shortcut.alt,
+                        shift: shortcut.shift,
+                        super_key: shortcut.super_key,
+                    },
+                    repeat: false,
+                });
+            }
+            self.context.event(Event::KeyUp(key));
+        }
         self.run()
     }
     /// Delivers `text` as one `TextEdit::Insert` for the focused text field,

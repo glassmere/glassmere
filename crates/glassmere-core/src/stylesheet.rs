@@ -76,7 +76,7 @@ use glassmere_scene::{Color, Corners, FontFamily, TextAlign, TextWrap};
 /// | Alignment | `align-items`, `align-self`, `justify-self` (`start`, `center`, `end`, `stretch`, `baseline`), `align-content`, `justify-content` (`start`, `center`, `end`, `stretch`, `space-between`, `space-around`, `space-evenly`) |
 /// | Flow | `wrap-items`, `reverse`, `blocks-pointer`, `overflow` (`visible`, `hidden`), `visibility` (`visible`, `hidden`), `z-index`, `direction` (`ltr`, `rtl`) |
 /// | Grid | `columns`, `rows`, `auto-columns`, `auto-rows` (`120 50% 1fr auto minmax(100, 1fr) repeat(3, 1fr) repeat(auto-fill, minmax(120, 1fr))`), `auto-flow` (`row`, `column`, `row dense`, `column dense`), `areas` (`"header header" "nav main"`, `.` for an empty cell), `area` (`column row [colspan rowspan]`, `auto` for a line left to auto-flow, or the name of an area) |
-/// | Colour | `background`, `foreground` (`#rrggbb` or `#rrggbbaa`) |
+/// | Colour | `background`, `foreground` (`#rrggbb` or `#rrggbbaa`), `accent-color` (a colour as those, or `auto` for the theme's `accent`) |
 /// | Image | `background-image` (`url(panel.png)`, relative to the sheet's file once the host has called `rebase`, or `none`), `background-fit` (`cover`, `contain`, `fill`, `none`), `background-slice` (nine-slice insets in image pixels: one number, `vertical horizontal`, or `top right bottom left`; `none`), `background-tint` (`foreground`, a colour, `none`) |
 /// | Text | `font-size`, `font-weight`, `font-family` (`sans`, `serif`, `monospace`, `"Name"`), `italic`, `line-height`, `letter-spacing`, `text-align` (`start`, `center`, `end`, `justify`), `text-decoration` (`none`, `underline`, `line-through`), `text-overflow` (`clip`, `ellipsis`), `wrap` (`word`, `none`) |
 /// | Motion | `opacity`, `translate` (`x y`), `scale` (`factor` or `x y`), `rotate` (clockwise degrees), `transition` and `layout-transition` (`150ms ease-out [delay]`; easings `linear`, `ease-in`, `ease-out`, `ease-in-out`, `cubic-bezier(x1, y1, x2, y2)`), and `opacity`, `translate`, `scale`, `rotate` and `transition` with the prefix `enter-` or `exit-` |
@@ -1064,6 +1064,10 @@ fn apply_paint(style: &mut Style, key: &str, value: &str) -> Result<bool, String
     match key {
         "background" => style.background = Some(color(value)?),
         "foreground" => style.foreground = Some(color(value)?),
+        // `auto` is the theme's accent again, as in CSS.
+        "accent-color" => {
+            style.accent_color = (value != "auto").then(|| color(value)).transpose()?;
+        }
         // `shadow: 0 4 12 #0008` is offset x, offset y, blur and colour,
         // with an optional spread and the word `inset`.
         "shadow" => {

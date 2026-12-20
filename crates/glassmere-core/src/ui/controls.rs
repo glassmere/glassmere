@@ -222,12 +222,14 @@ impl<'a, M: 'static> Ui<'a, M> {
         result
     }
 
-    /// The look of a default text field.
+    /// The look of a default text field: 280 px wide, or as wide as its
+    /// parent when that is narrower.
     #[track_caller]
     #[doc(hidden)]
     pub fn field_style() -> Style {
         Style {
             width: Length::Px(280.0),
+            max_width: Length::Percent(1.0),
             height: Length::Px(44.0),
             padding: 10.0,
             ..Style::button()

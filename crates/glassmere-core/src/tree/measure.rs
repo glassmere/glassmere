@@ -143,18 +143,6 @@ pub(super) fn layout_style(
     result
 }
 
-/// A text leaf that anchors an overlay (popup or popover) gains children, and
-/// Taffy then ignores its measure context; keep its intrinsic size as a minimum.
-pub(super) fn anchor_minimum(style: &mut taffy::Style, element: &Element, measured: Size) {
-    if !element.children.is_empty() && element.kind.text_leaf(&element.control) {
-        let padding = element.style.inset() * 2.0;
-        style.min_size = taffy::Size {
-            width: taffy::LengthPercentageAuto::length(measured.width + padding),
-            height: taffy::LengthPercentageAuto::length(measured.height + padding),
-        };
-    }
-}
-
 impl Measurement {
     pub(super) fn fixed(size: Size) -> Self {
         Self {

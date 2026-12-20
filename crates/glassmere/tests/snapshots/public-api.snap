@@ -181,6 +181,9 @@ glassmere-core   field BackgroundImage::source: ImageSource
 glassmere-core   field BackgroundImage::tint: ImageTint
 glassmere-core   field Block::kind: BlockKind
 glassmere-core   field Block::runs: Vec<InlineRun>
+glassmere-core   field CellStyle::align: Option<TextAlign>
+glassmere-core   field CellStyle::background: Option<Color>
+glassmere-core   field CellStyle::foreground: Option<Color>
 glassmere-core   field Clip::custom: Option<(String, Vec<u8>)>
 glassmere-core   field Clip::image: Option<Image>
 glassmere-core   field Clip::text: String
@@ -432,6 +435,7 @@ glassmere-core   field NodeSnapshot::focused: bool
 glassmere-core   field NodeSnapshot::id: NodeId
 glassmere-core   field NodeSnapshot::invalid: bool
 glassmere-core   field NodeSnapshot::is_popup: bool
+glassmere-core   field NodeSnapshot::labelled_by: Option<NodeId>
 glassmere-core   field NodeSnapshot::live: Option<Live>
 glassmere-core   field NodeSnapshot::modal: bool
 glassmere-core   field NodeSnapshot::numeric: Option<NumericValue>
@@ -543,6 +547,7 @@ glassmere-core   field StateStyles::disabled: Paint
 glassmere-core   field StateStyles::focused: Paint
 glassmere-core   field StateStyles::hover: Paint
 glassmere-core   field StateStyles::pressed: Paint
+glassmere-core   field Style::accent_color: Option<Color>
 glassmere-core   field Style::align_content: Option<Justify>
 glassmere-core   field Style::align_items: Align
 glassmere-core   field Style::align_self: Option<Align>
@@ -779,6 +784,9 @@ glassmere-core   fn Cancel::cancel(&self) #[cfg(feature = "std")]
 glassmere-core   fn Cancel::cancelled(&self) -> bool #[cfg(feature = "std")] #[must_use]
 glassmere-core   fn Cancel::new() -> Self #[cfg(feature = "std")] #[must_use]
 glassmere-core   fn CellEditor::number(options: crate::NumberOptions) -> Self #[must_use]
+glassmere-core   fn CellStyle::align(mut self, align: TextAlign) -> Self #[must_use]
+glassmere-core   fn CellStyle::background(mut self, color: Color) -> Self #[must_use]
+glassmere-core   fn CellStyle::foreground(mut self, color: Color) -> Self #[must_use]
 glassmere-core   fn Clip::bytes(&self, format: &str) -> Option<&[u8]> #[must_use]
 glassmere-core   fn Clip::custom(format: impl Into<String>, bytes: Vec<u8>) -> Self
 glassmere-core   fn Clip::image(image: Image) -> Self #[must_use]
@@ -1054,6 +1062,8 @@ glassmere-core   fn GridColumns::show_all(&mut self)
 glassmere-core   fn GridColumns::visible(&self, count: usize) -> Vec<usize> #[must_use]
 glassmere-core   fn GridColumns::width(&self, column: usize, default: f32) -> f32 #[must_use]
 glassmere-core   fn GridModel::cell(&self, row: usize, column: usize) -> String
+glassmere-core   fn GridModel::cell_style(&self, row: usize, column: usize) -> CellStyle (provided)
+glassmere-core   fn GridModel::column_align(&self, column: usize) -> TextAlign (provided)
 glassmere-core   fn GridModel::columns(&self) -> &[GridColumn]
 glassmere-core   fn GridModel::filter(&mut self, filters: &[(usize, &str)]) -> bool (provided)
 glassmere-core   fn GridModel::footer(&self) -> Vec<Vec<String>> (provided)
@@ -1261,6 +1271,7 @@ glassmere-core   fn Store::memo<T>(&self, name: impl Into<String>, compute: impl
 glassmere-core   fn Store::new() -> Self #[must_use]
 glassmere-core   fn Store::signal<T>(&self, name: impl Into<String>, value: T) -> Signal<T>
 glassmere-core   fn Store::version(&self) -> u64 #[must_use]
+glassmere-core   fn Style::accent_color(mut self, value: Color) -> Self
 glassmere-core   fn Style::align_content(mut self, value: Justify) -> Self
 glassmere-core   fn Style::align_items(mut self, value: Align) -> Self
 glassmere-core   fn Style::align_self(mut self, value: Align) -> Self
@@ -1620,6 +1631,7 @@ glassmere-core   fn kernel::NodeRef::radius(&self) -> f32 #[must_use] [impl<'a> 
 glassmere-core   fn kernel::NodeRef::rtl(&self) -> bool #[must_use] [impl<'a> NodeRef<'a>]
 glassmere-core   fn kernel::NodeRef::state<T: 'static>(&self) -> Option<&'a T> #[must_use] [impl<'a> NodeRef<'a>]
 glassmere-core   fn kernel::NodeRef::widget<T: 'static>(&self) -> Option<&'a T> #[must_use] [impl<'a> NodeRef<'a>]
+glassmere-core   fn kernel::PaintCx::accent(&self) -> Color #[must_use] [impl<'a> PaintCx<'a>]
 glassmere-core   fn kernel::PaintCx::bounds(&self) -> Rect #[must_use] [impl<'a> PaintCx<'a>]
 glassmere-core   fn kernel::PaintCx::busy_color(&self) -> Color #[must_use] [impl<'a> PaintCx<'a>]
 glassmere-core   fn kernel::PaintCx::busy_phase(&self, period: Duration) -> f32 #[must_use] [impl<'a> PaintCx<'a>]
@@ -1631,6 +1643,7 @@ glassmere-core   fn kernel::PaintCx::foreground(&self) -> Color #[must_use] [imp
 glassmere-core   fn kernel::PaintCx::high_contrast(&self) -> bool #[must_use] [impl<'a> PaintCx<'a>]
 glassmere-core   fn kernel::PaintCx::hovered(&self) -> bool #[must_use] [impl<'a> PaintCx<'a>]
 glassmere-core   fn kernel::PaintCx::knob(&self) -> f32 #[must_use] [impl<'a> PaintCx<'a>]
+glassmere-core   fn kernel::PaintCx::on_accent(&self) -> Color #[must_use] [impl<'a> PaintCx<'a>]
 glassmere-core   fn kernel::PaintCx::radius(&self) -> f32 #[must_use] [impl<'a> PaintCx<'a>]
 glassmere-core   fn kernel::PaintCx::reduced_motion(&self) -> bool #[must_use] [impl<'a> PaintCx<'a>]
 glassmere-core   fn kernel::PaintCx::rtl(&self) -> bool #[must_use] [impl<'a> PaintCx<'a>]
@@ -2500,6 +2513,7 @@ glassmere-core struct BackgroundImage #[derive(Clone, Debug, PartialEq)] #[must_
 glassmere-core struct Block #[derive(Clone, Debug, Default, Eq, PartialEq)]
 glassmere-core struct Button<M = ()> #[derive(Clone, Debug)] #[must_use] (private fields)
 glassmere-core struct Cancel #[cfg(feature = "std")] #[derive(Clone, Debug, Default)] (private fields)
+glassmere-core struct CellStyle #[derive(Clone, Debug, Default, PartialEq)] #[non_exhaustive]
 glassmere-core struct Clip #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-core struct CodeEditorOptions<'a> #[cfg(feature = "std")]
 glassmere-core struct CollectionInfo #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
@@ -2670,6 +2684,7 @@ glassmere-core use Button = ui::Button
 glassmere-core use Cancel = task::Cancel #[cfg(feature = "std")]
 glassmere-core use CaretMovement = editor::CaretMovement
 glassmere-core use CellEditor = collection::CellEditor
+glassmere-core use CellStyle = collection::CellStyle
 glassmere-core use CellValue = collection::CellValue
 glassmere-core use Clip = clipboard::Clip
 glassmere-core use CodeEditorOptions = text_area::CodeEditorOptions #[cfg(feature = "std")]
@@ -3586,6 +3601,8 @@ glassmere-testing   fn Harness::hover(&mut self, id: NodeId) -> FrameStats #[tra
 glassmere-testing   fn Harness::path(&self, id: NodeId) -> String [impl<S> Harness<S>]
 glassmere-testing   fn Harness::press(&mut self, key: Key) -> FrameStats [impl<S> Harness<S>]
 glassmere-testing   fn Harness::press_shift(&mut self, key: Key) -> FrameStats [impl<S> Harness<S>]
+glassmere-testing   fn Harness::press_shortcut(&mut self, shortcut: &Shortcut) -> FrameStats [impl<S> Harness<S>]
+glassmere-testing   fn Harness::press_with(&mut self, key: Key, modifiers: Modifiers) -> FrameStats [impl<S> Harness<S>]
 glassmere-testing   fn Harness::query_label(&self, label: &str) -> Option<NodeId> [impl<S> Harness<S>]
 glassmere-testing   fn Harness::resize(&mut self, size: Size) -> FrameStats [impl<S> Harness<S>]
 glassmere-testing   fn Harness::run(&mut self) -> FrameStats [impl<S> Harness<S>]
