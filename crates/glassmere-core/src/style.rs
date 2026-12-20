@@ -159,6 +159,12 @@ pub struct Style {
     /// left across it, as `align-content` does; `None` stretches them to fill
     /// it, as `Stretch` does. It has an effect only when the container is
     /// taller (or wider, in a column) than its lines.
+    ///
+    /// It also places the line of text of a control across its box when the box
+    /// is taller than the line: a button, a combo box, a menu button, a tab and
+    /// a single-line field centre it, unless this is `Start` (the top) or `End`
+    /// (the bottom). A label or a link is text, not a control, and stays at the
+    /// top unless this is set; a text area always starts at the top.
     pub align_content: Option<Justify>,
     /// Overrides the parent's `align_items` for this node; `None` follows the
     /// parent.
@@ -192,6 +198,24 @@ pub struct Style {
     /// default. A button under the pointer or pressed shades an opaque one,
     /// unless its state styles give another.
     pub background: Option<Color>,
+    /// The colour a widget draws what stands for its state in, as CSS's
+    /// `accent-color` is: the fill of a checked check box or radio button
+    /// and of a switch that is on, the filled part of a slider, a range
+    /// slider and a progress bar, the dots of a spinner, and the bar by the
+    /// start edge of a selected row of a list, tree or grid. `None` takes the
+    /// theme's `accent`; [`Color::TRANSPARENT`] draws none of it, so a list can
+    /// show no bar. An app that does takes on what the bar is for: the
+    /// selection's fill alone is under 3:1 against the other rows.
+    ///
+    /// What is drawn on the accent, such as the tick of a check box, is the
+    /// window's colour, or the text colour when that is the one that can be
+    /// seen on this accent. The accent against what is around it is the app's
+    /// to keep at 3:1: `Theme::contrast_issues` checks the theme's, not this.
+    /// A disabled widget keeps its disabled colours. Not inherited: it colours
+    /// the widget it is set on, and a list's colour is not the colour of the
+    /// check boxes in its rows. A progress bar or spinner with a `foreground`
+    /// is drawn in that.
+    pub accent_color: Option<Color>,
     /// A ramp of colours painted over `background` and under
     /// `background_image`.
     pub gradient: Option<Box<Gradient>>,
@@ -372,6 +396,7 @@ impl Default for Style {
             area: None,
             area_name: None,
             background: None,
+            accent_color: None,
             background_image: None,
             foreground: None,
             font_size: None,

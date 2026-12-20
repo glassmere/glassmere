@@ -323,7 +323,7 @@ impl Style {
         align_content,
         Justify,
         some,
-        "Sets how the lines of a wrapping container share the room left across it.",
+        "Sets how the lines of a wrapping container share the room left across it, and where a control puts its text across a taller box.",
     );
     setter!(
         align_self,
@@ -517,6 +517,13 @@ impl Style {
         Color,
         some,
         "Sets the background colour."
+    );
+    setter!(
+        accent_color,
+        accent_color,
+        Color,
+        some,
+        "Sets the colour of what shows the widget's state: the fill of a checked box, a slider or a bar, the bar of a selected row. Not inherited; see the field."
     );
     setter!(
         foreground,

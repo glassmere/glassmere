@@ -156,10 +156,7 @@ impl Context {
                 y: text.y,
             }
         } else {
-            Point {
-                x: node.bounds.x + node.style.inset() - editor.scroll_x + editor.align_x,
-                y: node.bounds.y + node.style.inset(),
-            }
+            node.field_origin(editor)
         };
         let local = Point {
             x: position.x - origin.x,

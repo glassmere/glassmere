@@ -811,12 +811,7 @@ impl Context {
             rect.height = height;
         }
         if let Some(size) = measured.filter(|size| size.height > 0.0) {
-            let spare = (rect.height - size.height).max(0.0);
-            rect.y += match node.style.align_items {
-                crate::Align::Center => spare / 2.0,
-                crate::Align::End => spare,
-                _ => 0.0,
-            };
+            rect.y += node.line_share((rect.height - size.height).max(0.0));
         }
         (rect, measured, width)
     }
@@ -978,7 +973,7 @@ impl Context {
             scene.primitives.push(Primitive::StyledText {
                 rect: Rect {
                     x: node.bounds.x + padding + offset,
-                    y: node.bounds.y + padding,
+                    y: self.text_place(node).0.y,
                     width: node.hint_width,
                     height: (node.bounds.height - 2.0 * padding).max(0.0),
                 },
@@ -1006,16 +1001,22 @@ impl Context {
     }
 
     /// The accent bar near the start edge of a selected row of a list, tree or
-    /// grid, inside its box and over its content, so that a child with a fill
-    /// of its own, such as a grid's current cell, does not hide it. The
-    /// selection's fill is under 3:1 against the other rows, so this is what
-    /// shows which one is selected; a hovered or current row has none. Content
+    /// grid, in the `accent_color` the collection gave its rows and not drawn
+    /// when that is transparent, inside its box and over its content, so that
+    /// a child with a fill of its own, such as a grid's current cell, does not
+    /// hide it. The selection's fill is under 3:1 against the other rows, so
+    /// this is what shows which one is selected; a hovered or current row has
+    /// none. Content
     /// that starts within 5 px of the start edge is under the bar, except a
     /// text field, text area, rich editor or combo box in the row that has the
     /// keyboard and whose box covers it, such as the cell editor of the first
     /// column, which has a fill and a ring of its own there.
     fn paint_selected_row_bar(&self, id: NodeId, node: &Node, scene: &mut Scene) {
         if !matches!(node.control, Control::CollectionRow { selected: true, .. }) {
+            return;
+        }
+        let color = self.accent_of(node);
+        if color.3 == 0 {
             return;
         }
         let Rect {
@@ -1055,7 +1056,7 @@ impl Context {
         }
         scene.primitives.push(Primitive::Quad {
             rect,
-            color: self.config.theme.accent,
+            color,
             radius: bar / 2.0,
         });
     }
