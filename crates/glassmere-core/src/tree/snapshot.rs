@@ -104,6 +104,7 @@ impl Context {
                 .as_ref()
                 .is_some_and(|field| field.error.is_some()),
             required: node.field.as_ref().is_some_and(|field| field.required),
+            labelled_by: self.labelled_by_of(node),
             orientation: match node.control {
                 Control::Widget(ref widget) => widget.orientation(),
                 Control::Sizer { .. } => Some(crate::Axis::Horizontal),
@@ -112,6 +113,23 @@ impl Context {
             drag: self.drag_of(id, node),
             collection: collection_of(node),
         })
+    }
+
+    /// The `$label` of the nearest form field around a control that the field
+    /// has a label for.
+    fn labelled_by_of(&self, node: &Node) -> Option<NodeId> {
+        if node.field.as_ref()?.label.is_empty() {
+            return None;
+        }
+        let key = WidgetKey::Named("$label".into());
+        let mut ancestor = node.parent;
+        while let Some(parent) = ancestor.and_then(|id| self.nodes.get(&id)) {
+            if let Some(label) = parent.child_by_key(&self.nodes, &key) {
+                return Some(*label);
+            }
+            ancestor = parent.parent;
+        }
+        None
     }
 
     /// The node's semantics, with the label of a widget of the application's own

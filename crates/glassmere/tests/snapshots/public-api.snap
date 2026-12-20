@@ -432,6 +432,7 @@ glassmere-core   field NodeSnapshot::focused: bool
 glassmere-core   field NodeSnapshot::id: NodeId
 glassmere-core   field NodeSnapshot::invalid: bool
 glassmere-core   field NodeSnapshot::is_popup: bool
+glassmere-core   field NodeSnapshot::labelled_by: Option<NodeId>
 glassmere-core   field NodeSnapshot::live: Option<Live>
 glassmere-core   field NodeSnapshot::modal: bool
 glassmere-core   field NodeSnapshot::numeric: Option<NumericValue>

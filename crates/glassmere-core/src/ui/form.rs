@@ -110,7 +110,8 @@ impl<M: 'static> Ui<'_, M> {
     ///
     /// The label is keyed `$label` and the line under the control `$note`,
     /// so that the content's own widgets keep their place when an error
-    /// comes and goes.
+    /// comes and goes. The control's
+    /// [`NodeSnapshot::labelled_by`](crate::NodeSnapshot::labelled_by) is the label.
     #[track_caller]
     pub fn form_field(
         &mut self,

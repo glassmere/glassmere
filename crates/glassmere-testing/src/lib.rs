@@ -134,7 +134,9 @@ impl<S> Harness<S> {
     }
 
     /// The unique node whose semantic label is exactly `label`; the root is
-    /// not searched.
+    /// not searched. The label a [`form_field`](glassmere_core::Ui::form_field)
+    /// shows does not count when the field's control has the label too: the
+    /// control is the node.
     ///
     /// # Panics
     ///
@@ -164,9 +166,16 @@ impl<S> Harness<S> {
         let matches = self.labelled(label);
         (matches.len() == 1).then(|| matches[0].0)
     }
+    /// The nodes labelled `label`, but for a form field's label when the
+    /// control it names is one too: the control is the match.
     fn labelled(&self, label: &str) -> Vec<(NodeId, String)> {
-        self.snapshots()
+        let found: Vec<_> = self
+            .snapshots()
             .filter(|node| node.semantics.label == label)
+            .collect();
+        found
+            .iter()
+            .filter(|node| !found.iter().any(|named| named.labelled_by == Some(node.id)))
             .map(|node| (node.id, self.path(node.id)))
             .collect()
     }

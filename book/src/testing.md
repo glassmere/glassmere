@@ -21,7 +21,7 @@ Here is the app under test, a stripped-down task list:
 {{#include ../snippets/tests/tasks.rs:behaviour}}
 ```
 
-Finders go by **accessible label**: `by_label("New task")` finds the one node whose label is exactly that, which is what a screen reader would announce, and panics if there is none or more than one. That keeps tests honest about accessibility (a widget nobody can name is a widget a test can't find), and it keeps them independent of the layout. `find(&["page", "list", "row"])` addresses by explicit key path when you need that, and the failure message lists the keys that *were* there.
+Finders go by **accessible label**: `by_label("New task")` finds the one node whose label is exactly that, which is what a screen reader would announce, and panics if there is none or more than one (the label a `form_field` shows does not count when its control has the label too, so the control is the one). That keeps tests honest about accessibility (a widget nobody can name is a widget a test can't find), and it keeps them independent of the layout. `find(&["page", "list", "row"])` addresses by explicit key path when you need that, and the failure message lists the keys that *were* there.
 
 `ui.state()` borrows your `App`, so assertions read plain fields.
 
