@@ -454,17 +454,18 @@ ScrollView ""
       Group ""
         Label "System"
         Group ""
-          Label "CPU"
-          ProgressBar "CPU" value="0%" number=0.0
-          Label "0%"
-        Group ""
-          Label "Memory"
-          ProgressBar "Memory" value="0%" number=0.0
-          Label "0%"
-        Group ""
-          Label "Queue depth"
-          ProgressBar "Queue depth" value="0%" number=0.0
-          Label "0%"
+          Group ""
+            Label "CPU"
+            ProgressBar "CPU" value="0%" number=0.0
+            Label "0%"
+          Group ""
+            Label "Memory"
+            ProgressBar "Memory" value="0%" number=0.0
+            Label "0%"
+          Group ""
+            Label "Queue depth"
+            ProgressBar "Queue depth" value="0%" number=0.0
+            Label "0%"
       Label "Events · newest first · 0 kept"
       ListBox "Events" collection=0/0
       Label "Select an event for its details"

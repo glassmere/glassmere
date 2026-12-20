@@ -16,9 +16,9 @@
 #![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::UiWidgets;
 use glassmere::{
-    Align, App, AppOptions, Button, Color, Effects, GridColumn, GridModel, GridMsg, GridState,
-    ItemId, Label, Length, ListModel, ListState, MessageSender, Progress, Size, SortDirection,
-    Style, Theme, Ui, VirtualListOptions, run, text_matches,
+    Align, App, AppOptions, Button, Color, Corners, Effects, GridColumn, GridModel, GridMsg,
+    GridState, ItemId, Label, Length, ListModel, ListState, MessageSender, Progress, Size,
+    SortDirection, Style, Theme, Ui, VirtualListOptions, run, text_matches,
 };
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -741,47 +741,64 @@ impl Dashboard {
         ui.column(
             Style::default()
                 .width(Length::Percent(1.0))
-                .padding(14.0)
-                .gap(8.0)
                 .radius(10.0)
                 .background(theme.surface),
             |ui| {
-                ui.label(Label::new("System").style(Style::default().font_weight(700)));
-                for (name, value, color) in [
-                    ("CPU", self.sample.cpu, BLUE),
-                    ("Memory", self.sample.memory, PURPLE),
-                    ("Queue depth", self.sample.queue, theme.warning),
-                ] {
-                    ui.keyed(name, |ui| {
-                        ui.row(
-                            Style::default()
-                                .width(Length::Percent(1.0))
-                                .gap(10.0)
-                                .align_items(Align::Center),
-                            |ui| {
-                                ui.label(
-                                    Label::new(name)
-                                        .style(Style::default().width(Length::Px(112.0))),
+                // A header with a fill of its own rounds the corners it shares
+                // with the card and leaves the two below it square.
+                ui.label(
+                    Label::new("System").style(
+                        Style::default()
+                            .width(Length::Percent(1.0))
+                            .padding(14.0)
+                            .font_weight(700)
+                            .radius_corners(Corners::top(10.0))
+                            .background(theme.control),
+                    ),
+                );
+                ui.column(
+                    Style::default()
+                        .width(Length::Percent(1.0))
+                        .padding(14.0)
+                        .gap(8.0),
+                    |ui| {
+                        for (name, value, color) in [
+                            ("CPU", self.sample.cpu, BLUE),
+                            ("Memory", self.sample.memory, PURPLE),
+                            ("Queue depth", self.sample.queue, theme.warning),
+                        ] {
+                            ui.keyed(name, |ui| {
+                                ui.row(
+                                    Style::default()
+                                        .width(Length::Percent(1.0))
+                                        .gap(10.0)
+                                        .align_items(Align::Center),
+                                    |ui| {
+                                        ui.label(
+                                            Label::new(name)
+                                                .style(Style::default().width(Length::Px(112.0))),
+                                        );
+                                        ui.progress(
+                                            Progress::new(name).style(
+                                                Style::default()
+                                                    .grow(1.0)
+                                                    .height(Length::Px(8.0))
+                                                    .radius(4.0)
+                                                    .background(theme.control)
+                                                    .foreground(color),
+                                            ),
+                                            Some(value),
+                                        );
+                                        ui.label(
+                                            Label::new(format!("{:.0}%", value * 100.0))
+                                                .style(Style::default().width(Length::Px(40.0))),
+                                        );
+                                    },
                                 );
-                                ui.progress(
-                                    Progress::new(name).style(
-                                        Style::default()
-                                            .grow(1.0)
-                                            .height(Length::Px(8.0))
-                                            .radius(4.0)
-                                            .background(theme.control)
-                                            .foreground(color),
-                                    ),
-                                    Some(value),
-                                );
-                                ui.label(
-                                    Label::new(format!("{:.0}%", value * 100.0))
-                                        .style(Style::default().width(Length::Px(40.0))),
-                                );
-                            },
-                        );
-                    });
-                }
+                            });
+                        }
+                    },
+                );
             },
         );
     }
@@ -1315,6 +1332,19 @@ mod tests {
         }
         harness.by_label("20.0%");
         harness.by_label("10");
+    }
+
+    #[test]
+    fn the_system_card_has_a_header_round_on_top_and_square_below() {
+        let harness = dashboard(false);
+        let headers: Vec<_> = (harness.context().scene().primitives.iter())
+            .filter_map(|primitive| match primitive {
+                Primitive::RoundedQuad { rect, corners, .. } => Some((rect.height, *corners)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(headers.len(), 1, "{headers:?}");
+        assert_eq!(headers[0].1, Corners::top(10.0));
     }
 
     /// Whether something of the window is painted as a quad in `color`.
