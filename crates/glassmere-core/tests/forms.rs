@@ -84,6 +84,25 @@ fn the_label_names_the_control_and_the_help_describes_it() {
 }
 
 #[test]
+fn the_control_is_labelled_by_the_label_the_field_shows() {
+    let app = Driven::new(ROOT, State::default(), view);
+    let label = |path: &[&str]| node(&app, path).id;
+    assert_eq!(
+        node(&app, &["email", "input"]).labelled_by,
+        Some(label(&["email", "$label"]))
+    );
+    // The check box is the control of its field, a level further in.
+    assert_eq!(
+        node(&app, &["terms", "row", "box"]).labelled_by,
+        Some(label(&["terms", "$label"]))
+    );
+    // The label, the note and the field around them are labelled by nothing.
+    for path in [&["email", "$label"][..], &["email", "$note"], &["email"]] {
+        assert_eq!(node(&app, path).labelled_by, None, "{path:?}");
+    }
+}
+
+#[test]
 fn an_error_replaces_the_help_outlines_the_control_and_marks_it_invalid() {
     let mut app = Driven::new(ROOT, State::default(), view);
     let point = center(&app.context, &["email", "input"]);

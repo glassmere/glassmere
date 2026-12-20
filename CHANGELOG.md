@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `GraphicsBackend::Adaptive` in `GraphicsOptions::backend` starts desktop windows on the CPU renderer and gets a graphics device only once one is needed: at the first frame for an application that set `AppOptions::gpu`, otherwise after six of the last twelve frames take the CPU renderer over 4 ms (less on a display faster than 100 Hz). The device is made off the event loop's thread, every window moves to it, and none moves back. The minimal app then shows its first frame after about 60 ms instead of 500, holds 10 MiB private instead of 54 and is not woken while idle. `AppOptions::gpu` is then called when the device is made rather than when the window opens. The default stays `Auto`.
 - `glassmere_render_wgpu::Pipelines` with `Renderer::with_pipelines`, which compile a renderer's pipelines on another thread.
 - `ListModel::row_revision` lets a model say when a row changed. With `Some`, `virtual_list`, `tree_view` and `data_grid` leave a row they already show as it is until that number changes, or the row's index, its selection, the cell cursor, an edit, the columns or the theme does; `None`, the default, declares every row on every frame as before. `TreeModel` answers it for its rows. With it, scrolling a 1,000,000-row table ten rows a frame takes 23% fewer instructions, moving the cell cursor 61% and selecting a row 40%; scrolling a 100,000-node tree takes 16% fewer.
+- `Harness::press_with` presses a key with modifiers, and `Harness::press_shortcut` presses a `Shortcut`, which can be a character such as Ctrl+S.
+- `NodeSnapshot::labelled_by` is the label a form field shows for its control.
 
 ### Changed
 
@@ -46,6 +48,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `Harness::by_label` and `query_label` find the control of a `form_field` by the field's label: the label no longer makes the name ambiguous.
+- `Harness::press` and `press_shift` offer the key as a shortcut before they deliver it, as a window does, so a command bound to the key runs under a test; the key down goes to the focused widget only if no command took it.
 - On Windows a window no longer flashes white as it opens on the CPU renderer, and one without the system's frame no longer flashes black in a light theme.
 - A data grid with `Auto` or `grow` width shows its columns again after it had no rows; it stayed empty for good.
 - A widget that holds a popover or a popup keeps the size it has without it. A custom widget or an image collapsed to nothing while a popover was open on it (and what followed moved), and a check box, radio button or switch lost its `min_height`, a wrapped label its lines, and a label or button its explicit width or `min_width`.
