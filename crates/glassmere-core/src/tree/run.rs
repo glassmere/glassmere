@@ -255,7 +255,7 @@ impl Context {
         self.layout
             .set_style(
                 root.layout_id,
-                layout_style(&root.style, Kind::Column, false, direction),
+                layout_style(&root.style, Kind::Column, false, false, direction),
             )
             .expect(TAFFY_NODE);
         self.pending |= Dirty::LAYOUT | Dirty::PAINT;
@@ -267,9 +267,13 @@ impl Context {
         // One walk finds the few nodes that are asked about by what they
         // are: a long table has hundreds that are none of them.
         let mut commands = Vec::new();
+        let mut contents = Vec::new();
         let mut captions = [None; 3];
         let mut areas = HashMap::default();
         for (id, node) in &self.nodes {
+            if node.control.holds_content() {
+                contents.push(*id);
+            }
             match &node.control {
                 Control::Command {
                     shortcut: Some(shortcut),
@@ -306,6 +310,17 @@ impl Context {
                 );
             }
         }
+        for id in contents {
+            if let Some(input) = self.input_inside(id) {
+                self.misuse(
+                    Some(input),
+                    String::from(
+                        "a button's content takes no input: the button is the one target, \
+                         so a widget that takes input inside it is never reached",
+                    ),
+                );
+            }
+        }
         self.window.caption_buttons = captions;
         self.dispatch.areas = areas;
         self.prune_side_tables();
@@ -325,6 +340,24 @@ impl Context {
         }
         self.update_tooltip();
         self.note_focus();
+    }
+
+    /// A node inside the button `id`, which holds content, that a press
+    /// could land on: the button is the one target, so it would hide the
+    /// button from the pointer, or never be reached.
+    fn input_inside(&self, id: NodeId) -> Option<NodeId> {
+        let mut inside = self.nodes[&id].children.clone();
+        while let Some(id) = inside.pop() {
+            let node = &self.nodes[&id];
+            if matches!(node.kind, Kind::Popup | Kind::Popover) {
+                continue;
+            }
+            if node.takes_pointer() {
+                return Some(id);
+            }
+            inside.extend_from_slice(&node.children);
+        }
+        None
     }
 
     /// Computes layout when something asked for it, then the bounds that
@@ -878,6 +911,7 @@ impl Context {
                 &element.style,
                 element.kind,
                 text_leaf && node.one_line,
+                element.control.holds_content(),
                 resolved.direction,
             );
             if *self.layout.style(node.layout_id).expect(TAFFY_NODE) != layout_style {
@@ -1230,6 +1264,7 @@ impl Context {
             &element.style,
             element.kind,
             element.kind.text_leaf(&element.control) && ellipsis::one_line(&element.text),
+            element.control.holds_content(),
             resolved.direction,
         );
         if let Some(id) = self.declaration.layout_spare.pop() {

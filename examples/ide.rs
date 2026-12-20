@@ -21,9 +21,9 @@ use glassmere::syntax::SyntectHighlighter;
 use glassmere::{
     Align, App, AppOptions, Button, CodeEditorOptions, Color, Command, Diagnostic, DockAction,
     DockLayout, DockNode, DockOptions, DockPanel, DockTarget, DockZone, EditorCommand, Effects,
-    FindState, GridMsg, HighlightSpan, Highlighter, ItemId, Label, Length, ListModel, ListState,
-    Severity, Shortcut, Size, Style, TextDocument, TextOp, TextWrap, Theme, Toast, TreeItem,
-    TreeModel, Ui, VirtualListOptions, run,
+    FindState, GridMsg, HighlightSpan, Highlighter, ItemId, Justify, Label, Length, ListModel,
+    ListState, Severity, Shortcut, Size, Style, TextDocument, TextOp, TextWrap, Theme, Toast,
+    TreeItem, TreeModel, Ui, UiWidgets, VirtualListOptions, run,
 };
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -1112,17 +1112,43 @@ impl App for Ide {
                         })
                         .enabled(any_modified)
                         .while_editing();
-                    ui.command_button(&save, Msg::Save);
-                    ui.command_button(&save_all, Msg::SaveAll);
-                    ui.enabled(self.current.is_some(), |ui| {
-                        ui.button(Button::new("Find").on_click(Msg::Find { replace: false }));
-                        ui.button(Button::new("Replace").on_click(Msg::Find { replace: true }));
-                    });
-                    ui.button(Button::new("Reset layout").on_click(Msg::ResetLayout));
-                    ui.button(
-                        Button::new(if dark { "Light theme" } else { "Dark theme" })
-                            .on_click(Msg::Dark(!dark)),
+                    // The editor takes Ctrl+F and Ctrl+H itself while it has
+                    // the keyboard; these work from everywhere else.
+                    let editing = self.current.is_some();
+                    let find = Command::with_id("find", "Find", Some(Shortcut::primary('f')))
+                        .enabled(editing);
+                    let replace =
+                        Command::with_id("replace", "Replace", Some(Shortcut::primary('h')))
+                            .enabled(editing);
+                    let theme = Command::with_id(
+                        "theme",
+                        if dark { "Light theme" } else { "Dark theme" },
+                        Some(Shortcut::primary('t')),
                     );
+                    key_button(ui, &save, Msg::Save, Style::button(), false);
+                    key_button(ui, &save_all, Msg::SaveAll, Style::button(), false);
+                    key_button(
+                        ui,
+                        &find,
+                        Msg::Find { replace: false },
+                        Style::button(),
+                        true,
+                    );
+                    key_button(
+                        ui,
+                        &replace,
+                        Msg::Find { replace: true },
+                        Style::button(),
+                        true,
+                    );
+                    ui.button(Button::new("Reset layout").on_click(Msg::ResetLayout));
+                    // A wide button keeps its shortcut at the far end.
+                    let wide = Style {
+                        width: Length::Px(190.0),
+                        justify_content: Justify::SpaceBetween,
+                        ..Style::button()
+                    };
+                    key_button(ui, &theme, Msg::Dark(!dark), wide, false);
                 },
             );
             ui.dock(
@@ -1141,6 +1167,36 @@ impl App for Ide {
             self.status_bar(ui);
         });
     }
+}
+
+/// A button for `command` that shows its shortcut, as the user has bound it,
+/// in a key cap after the label, or before it when `cap_first`.
+fn key_button(
+    ui: &mut Ui<'_, Msg>,
+    command: &Command,
+    message: Msg,
+    style: Style,
+    cap_first: bool,
+) {
+    let shortcut = ui.command(command).shortcut;
+    let button = Button::new("")
+        .command(command)
+        .style(style.gap(8.0))
+        .on_click(message);
+    ui.button_with(button, |ui| {
+        let cap = |ui: &mut Ui<'_, Msg>| {
+            if let Some(shortcut) = &shortcut {
+                ui.key_cap(shortcut);
+            }
+        };
+        if cap_first {
+            cap(ui);
+        }
+        ui.label(command.label.clone());
+        if !cap_first {
+            cap(ui);
+        }
+    });
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -1171,7 +1227,7 @@ fn editor_key(file: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glassmere::{FindEdit, MIN_TEXT_CONTRAST, NodeId, Primitive, Role};
+    use glassmere::{Event, FindEdit, MIN_TEXT_CONTRAST, NodeId, Primitive, Role};
     use glassmere_testing::{Harness, assert_snapshot};
 
     const SNAPSHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/snapshots");
@@ -1492,6 +1548,21 @@ mod tests {
             symbols(FileType::Toml, &cargo)[2],
             (10, "[features]".to_owned())
         );
+    }
+
+    /// A toolbar button is named by its command alone, and its shortcut works
+    /// though the key cap beside the label is not a node of its own.
+    #[test]
+    fn the_toolbar_buttons_show_their_shortcuts_and_the_shortcuts_work() {
+        let mut harness = ide();
+        let theme = harness.by_label("Light theme");
+        harness.click(theme);
+        harness.by_label("Dark theme");
+        assert!(harness.event(Event::Shortcut(Shortcut::primary('t'))));
+        harness.run();
+        harness.by_label("Light theme");
+        let (find, replace) = (harness.by_label("Find"), harness.by_label("Replace"));
+        assert!(harness.bounds(replace).x > harness.bounds(find).x);
     }
 
     /// What a screen reader is given at startup: every control's role, label

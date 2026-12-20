@@ -869,6 +869,34 @@ fn a_command_buttons_shortcut_is_its_keyboard_shortcut_and_not_its_name() {
 }
 
 #[test]
+fn a_button_with_content_is_one_node_with_the_shortcut_and_no_children() {
+    let mut context = Context::new();
+    let save = glassmere_core::Command::new("Save", Some(glassmere_core::Shortcut::primary('s')));
+    context.run(Size::new(400.0, 300.0), &mut MonospaceMeasurer, |ui| {
+        ui.keyed("save", |ui| {
+            ui.button_with(glassmere_core::Button::new("").command(&save), |ui| {
+                ui.label("Save");
+                ui.label("Ctrl+S");
+            });
+        });
+    });
+    let update = tree(&context, "Commands", 1.0);
+    let node = node_in(&update, NodeId(context.find(&["save"]).unwrap().0));
+    let shortcut = glassmere_core::Shortcut::primary('s').describe();
+    assert_eq!(node.role(), Role::Button);
+    assert_eq!(node.label(), Some("Save"));
+    assert_eq!(node.keyboard_shortcut(), Some(shortcut.as_str()));
+    assert!(node.children().is_empty(), "the content is presentational");
+    let named = |label| {
+        update
+            .nodes
+            .iter()
+            .filter(move |(_, node)| node.label() == Some(label))
+    };
+    assert_eq!((named("Save").count(), named("Ctrl+S").count()), (1, 0));
+}
+
+#[test]
 fn a_collapsible_header_reports_and_takes_expand_and_collapse() {
     use std::cell::Cell;
     let open = Cell::new(false);

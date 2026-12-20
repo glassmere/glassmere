@@ -177,6 +177,18 @@ impl Context {
         self.drop_paint_caches(id, cached, parent);
     }
 
+    /// Drops the paint of everything inside the node `id`.
+    fn drop_content_paint(&mut self, id: NodeId) {
+        let mut inside = self.nodes[&id].children.clone();
+        while let Some(id) = inside.pop() {
+            let node = live_mut(&mut self.nodes, id);
+            inside.extend_from_slice(&node.children);
+            if let Some(chunk) = node.paint_cache.take() {
+                self.paint.spare_chunks.insert(id, chunk);
+            }
+        }
+    }
+
     /// Paints the widget around `id` that follows the pointer again, for the
     /// pointer arriving at `id` or leaving it; see
     /// [`WidgetKind::follows_pointer`](crate::widget_kind::WidgetKind::follows_pointer).
@@ -362,11 +374,21 @@ impl Context {
         }
         let in_row = self.paint.in_row;
         self.paint.in_row |= is_row;
+        // What a button holds is drawn in the ink the button is shown in,
+        // which a hover or a press changes without declaring the content
+        // again, so what was painted of it before is painted again.
+        let content_ink = self.paint.content_ink;
+        let node = &self.nodes[&id];
+        if node.control.holds_content() {
+            self.paint.content_ink = Some((node.resolved.foreground, shown.foreground));
+            self.drop_content_paint(id);
+        }
         let children = children
             .into_iter()
             .map(|child| self.paint(child))
             .collect();
         self.paint.in_row = in_row;
+        self.paint.content_ink = content_ink;
         // A node that drew a great many primitives once does not keep the
         // room for them.
         let room = scene.primitives.len().max(CHUNK_PRIMITIVES);
@@ -578,7 +600,7 @@ impl Context {
                 });
             }
         }
-        if node.style.border_sides.is_some() && node.kind.holds_nodes() {
+        if node.style.border_sides.is_some() && node.has_sides() {
             self.paint_border_sides(node, scene);
         } else if node.style.border > 0.0 {
             self.paint_border(node, radius, scene);

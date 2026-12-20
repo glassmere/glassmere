@@ -586,7 +586,8 @@ pub(super) fn item_style(highlighted: bool, selection: Color) -> Style {
 impl<'a, M: 'static> Ui<'a, M> {
     /// One command declaration per window, whose click sends `message`. Its
     /// shortcut and a menu pick of the command reach the same message, since
-    /// they activate this button.
+    /// they activate this button. It is `Button::new("").command(command)
+    /// .on_click(message)`: declare that to style the button.
     ///
     /// # Panics
     ///
@@ -596,24 +597,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// leaves both in the view.
     #[track_caller]
     pub fn command_button(&mut self, command: &crate::Command, message: M) -> Response<'a> {
-        let command = self.command(command);
-        let response = self.button(
-            Button::new(&command.label)
-                .enabled(command.enabled)
-                .style(Style::button()),
-        );
-        self.set_control(Control::Command {
-            id: command.id,
-            shortcut: command.shortcut,
-            while_editing: command.while_editing,
-            scoped: command.scoped,
-            label: command.label,
-            icon: None,
-            checked: None,
-            lead: 0.0,
-        });
-        self.set_handler(Handler::Message(message));
-        response
+        self.button(Button::new("").command(command).on_click(message))
     }
 
     /// The command as the user's bindings leave it. `command_button` applies

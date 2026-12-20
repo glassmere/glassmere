@@ -91,7 +91,7 @@ impl fmt::Display for Shortcut {
 
 /// An action the user can reach by a button, a menu item or a keyboard
 /// shortcut, and that a command palette lists. Declare it with
-/// `Ui::command_button`: its shortcut and a menu pick of it activate that
+/// `Ui::command_button` or `Button::command`: its shortcut and a menu pick of it activate that
 /// button, and a palette reports the index of the command picked.
 ///
 /// Build one with [`Command::new`] or [`Command::with_id`], or as a literal

@@ -268,6 +268,10 @@ struct PaintState {
     reference_layout: bool,
     /// Whether the node being painted is in a row of a list, tree or grid.
     in_row: bool,
+    /// While the children of a button that holds content are painted: the
+    /// ink the button resolved to, and the ink it is shown in now, which
+    /// the text inside it that inherited the first is drawn in.
+    content_ink: Option<(Color, Color)>,
     /// Whether every node is painted where it is, which the tests compare
     /// painting from a node's corner with.
     #[cfg(test)]
@@ -296,6 +300,7 @@ impl Default for PaintState {
             #[cfg(test)]
             reference_layout: false,
             in_row: false,
+            content_ink: None,
             #[cfg(test)]
             in_place: false,
             clips_valid: false,

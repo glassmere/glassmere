@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `Button::command` makes a button the button of a `Command` and keeps the style it was given: the command's label, enabled state and shortcut, and a menu pick of it, work as on `Ui::command_button`, which is now this with the default style.
+- `Ui::button_with` is a button that shows what a closure declares, laid out as a row by the button's own style and drawn in its colours, and `UiWidgets::key_cap` is a small bordered cap for a key, so a button can read `Edit [F2]`, `[F3] Filter` or `Search ... Ctrl K`. The button is one target and one named node to the pointer, the keyboard and assistive technology; a widget that takes input inside it is a misuse. `examples/ide.rs` has them.
 - `Style::radius_corners` gives each corner a radius of its own (`Corners::top(8.0)` for a header on a rounded card), and a stylesheet takes `radius: 8 8 0 0` and `radius-top-left` and the like. The scene has `Primitive::RoundedQuad` and `Path::rounded_rect_corners`, and the CPU, wgpu and embedded renderers draw them; where the four radii are equal the kernel still sends a `Quad`.
 - `Ui::range_calendar` with `RangeCalendar` and `DateRange` picks a range of days over one or more months (`months(2)`) with one pair of buttons; the first pick sets one end, the second sends the ordered `DateRange`, Escape drops the first, and the days between are drawn on a band. See `examples/dates.rs`.
 - `Ui::calendar_month` is `Ui::calendar` with the month shown owned by the application: the buttons and keys send `on_month`, so several calendars can turn together.
@@ -24,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `examples/ide.rs` has a Find, Replace and theme command with a shortcut in its toolbar, and shows the shortcuts in key caps: its accessibility snapshot and its toolbar look differ.
 - A program made from the template has a release profile that makes it much smaller: a minimal Windows program is 10.0 MB instead of 15.0 MB, and a Linux one 12.9 MB instead of 27.0 MB ([performance](docs/performance.md#footprint)). The link takes longer. An existing program gets it by copying `[profile.release]` and `[profile.release.package]` from `templates/app/Cargo.toml`.
 - `TextOverflow::default()` is `Ellipsis`, the text overflow `Style::default()` already has; it was `Clip`.
 

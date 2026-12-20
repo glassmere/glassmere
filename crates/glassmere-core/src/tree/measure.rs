@@ -89,10 +89,12 @@ pub(super) fn layout_style(
     style: &Style,
     kind: Kind,
     one_line_leaf: bool,
+    content: bool,
     direction: crate::Direction,
 ) -> taffy::Style {
     let mut result = style.layout(match kind {
         Kind::Row | Kind::SplitRow | Kind::TabList | Kind::Toast => Flow::Row,
+        Kind::Button if content => Flow::Row,
         Kind::Grid => Flow::Grid,
         _ => Flow::Column,
     });
@@ -108,7 +110,9 @@ pub(super) fn layout_style(
     }
     // Only a node that holds others is laid out by its padding alone; the rest
     // draw their content at the one `padding` and so keep it.
-    if (style.padding_sides.is_some() || style.border_sides.is_some()) && !kind.holds_nodes() {
+    if (style.padding_sides.is_some() || style.border_sides.is_some())
+        && !(content || kind.holds_nodes())
+    {
         result.padding = taffy::Rect::length(style.inset());
     }
     let rtl = direction == crate::Direction::Rtl;

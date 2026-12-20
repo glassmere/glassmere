@@ -67,6 +67,7 @@ pub struct Button<M = ()> {
     pub(crate) style: Option<Style>,
     pub(crate) enabled: bool,
     pub(crate) on_click: Option<M>,
+    pub(crate) command: Option<crate::Command>,
 }
 
 impl<M> Default for Button<M> {
@@ -85,6 +86,7 @@ impl<M> Button<M> {
             style: None,
             enabled: true,
             on_click: None,
+            command: None,
         }
     }
 
@@ -105,6 +107,40 @@ impl<M> Button<M> {
     /// same to everything declared in it.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+
+    /// Makes this the button of `command`, whatever its style: the shortcut of
+    /// the command, as the user has bound it (see [`Ui::command`](crate::Ui::command)), and a menu
+    /// pick of it, activate the button, which sends the message of
+    /// [`Button::on_click`]. [`Ui::command_button`](crate::Ui::command_button) is this with the
+    /// default style. A debug build panics if another enabled command in the same
+    /// scope has the shortcut; see `Ui::command_button`.
+    ///
+    /// The command's label becomes the button's text and its accessible name,
+    /// replacing the text given to [`Button::new`]. The button is enabled only
+    /// when the command is and [`Button::enabled`] says so, whether that is
+    /// called before or after this: a disabled command is not enabled by
+    /// `enabled(true)`, and `enabled(false)` disables a command that is
+    /// enabled. A button with a command and no `on_click` is declared as the
+    /// command's button like any other, so it takes the shortcut, and sends
+    /// nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::{Button, Command, Shortcut, Style};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # #[derive(Clone)]
+    /// # enum Msg { Save }
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| ui.map(|_: Msg| (), |ui| {
+    /// let save = Command::with_id("save", "Save", Some(Shortcut::primary('s')));
+    /// ui.button(Button::new("").command(&save).style(Style::default().padding(4.0)).on_click(Msg::Save));
+    /// # }));
+    /// ```
+    pub fn command(mut self, command: &crate::Command) -> Self {
+        self.command = Some(command.clone());
         self
     }
 }
