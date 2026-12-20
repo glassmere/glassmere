@@ -334,6 +334,7 @@ impl Context {
         self.diagnose_accessibility();
         if self.pending.contains(Dirty::LAYOUT) {
             let root = self.nodes[&self.root].layout_id;
+            self.sync_measures();
             self.layout_run += 1;
             let pass = self.layout_run;
             self.layout
@@ -853,29 +854,23 @@ impl Context {
             // Where it is is read by the bounds walk.
             self.paint.geometry_dirty = true;
         }
-        // The layout style comes from the style, the kind, the direction
-        // and, for a text leaf that anchors an overlay, its measured size.
+        // The layout style comes from the style, the kind and the direction.
         // With none of those changed it is the one the layout already has.
         let text_leaf = element.kind.text_leaf(&element.control);
-        let anchors = (!element.children.is_empty() || !node.children.is_empty()) && text_leaf;
         // A text that gains or loses a line break is held to its box or not.
         let lines_changed = node.update_one_line(&element.text) && text_leaf;
         if placed.is_none()
             && (!style_same
-                || anchors
                 || lines_changed
                 || unplaced
                 || node.resolved.direction != resolved.direction)
         {
-            let mut layout_style = layout_style(
+            let layout_style = layout_style(
                 &element.style,
                 element.kind,
                 text_leaf && node.one_line,
                 resolved.direction,
             );
-            if let Some(measurement) = self.layout.get_node_context(node.layout_id) {
-                anchor_minimum(&mut layout_style, element, measurement.size);
-            }
             if *self.layout.style(node.layout_id).expect(TAFFY_NODE) != layout_style {
                 self.layout
                     .set_style(node.layout_id, layout_style)
@@ -906,10 +901,9 @@ impl Context {
         // custom widget, whose images the painted chunk holds until the
         // next paint anyway, are taken the same way to leave nothing
         // behind. The control and the children are taken last because they
-        // are read until then (the children by the anchor's layout style);
-        // nothing reads the others again. A None over a None is not written:
-        // the move would copy a whole widget or control to leave everything
-        // as it was. Nor is a style that is the same, which is half a
+        // are read until then; nothing reads the others again. A None over a
+        // None is not written: the move would copy a whole widget or control
+        // to leave everything as it was. Nor is a style that is the same, which is half a
         // kilobyte copied twice for every node of every frame: the one
         // declared holds nothing the node's does not, so it goes with the
         // elements and nothing is dropped for the last time there.
@@ -1223,13 +1217,12 @@ impl Context {
                 .new_leaf_with_context(taffy::Style::DEFAULT, measured)
                 .expect("Taffy adds a leaf without failing");
         }
-        let mut leaf_style = layout_style(
+        let leaf_style = layout_style(
             &element.style,
             element.kind,
             element.kind.text_leaf(&element.control) && ellipsis::one_line(&element.text),
             resolved.direction,
         );
-        anchor_minimum(&mut leaf_style, element, measured.size);
         if let Some(id) = self.declaration.layout_spare.pop() {
             // Both mark it to be laid out, as a new leaf is.
             self.layout.set_style(id, leaf_style).expect(TAFFY_NODE);
@@ -1284,6 +1277,8 @@ impl Context {
                     .map(|child| child.layout_id),
             );
         }
+        self.measure_anchor(parent, &mut layout_children);
+        let node = &self.nodes[&parent];
         if !layout_children.is_empty()
             || taffy::TraversePartialTree::child_count(&self.layout, node.layout_id) > 0
         {
@@ -1297,6 +1292,60 @@ impl Context {
         node.children_by_key = core::cell::OnceCell::new();
         self.invalidate_paint(parent);
         self.pending |= Dirty::TREE | Dirty::LAYOUT | Dirty::PAINT | Dirty::ACCESSIBILITY;
+    }
+
+    /// Keeps a node that is sized by measuring sized so while it holds an
+    /// overlay. Taffy measures only a node with no children, and an overlay
+    /// (a popover, a popup) is one of its children: without this the node
+    /// would be as large as its padding, whatever it measures. So the node
+    /// is given a leaf of its own that carries the measurement, in flow and
+    /// first among its children, and the overlay stays out of flow beside
+    /// it; `sync_measures` keeps the measurement current. The node is then
+    /// the size it is without the overlay, with the same limits and wrapping.
+    /// `layout_children` are the node's children as Taffy has them.
+    fn measure_anchor(&mut self, parent: NodeId, layout_children: &mut Vec<taffy::NodeId>) {
+        let node = &self.nodes[&parent];
+        let owner = node.layout_id;
+        // Nearly no node holds an overlay.
+        let held = self
+            .declaration
+            .measures
+            .iter()
+            .position(|(held, _)| *held == owner);
+        let wanted = !layout_children.is_empty() && node.measured();
+        match (wanted, held) {
+            (true, Some(at)) => layout_children.insert(0, self.declaration.measures[at].1),
+            (true, None) => {
+                let measured = self.layout.get_node_context(owner).cloned();
+                let leaf = self
+                    .layout
+                    .new_leaf_with_context(
+                        taffy::Style::DEFAULT,
+                        measured.unwrap_or(Measurement::fixed(Size::default())),
+                    )
+                    .expect("Taffy adds a leaf without failing");
+                self.declaration.measures.push((owner, leaf));
+                layout_children.insert(0, leaf);
+            }
+            (false, Some(at)) => {
+                let (_, leaf) = self.declaration.measures.swap_remove(at);
+                self.layout.remove(leaf).expect(TAFFY_NODE);
+            }
+            (false, None) => {}
+        }
+    }
+
+    /// Gives each leaf that measures in place of a node that holds an overlay
+    /// what that node measures as now.
+    fn sync_measures(&mut self) {
+        for &(owner, leaf) in &self.declaration.measures {
+            let measured = self.layout.get_node_context(owner).cloned();
+            if self.layout.get_node_context(leaf) != measured.as_ref() {
+                self.layout
+                    .set_node_context(leaf, measured)
+                    .expect(TAFFY_NODE);
+            }
+        }
     }
 
     /// Drops what the tables keyed by node hold for nodes that are gone, and
@@ -1437,6 +1486,15 @@ impl Context {
         // Ahead of its children, which then have no parent to be taken from,
         // one at a time and each with a walk to the root that marks the
         // layout stale.
+        if let Some(at) = self
+            .declaration
+            .measures
+            .iter()
+            .position(|(held, _)| *held == node.layout_id)
+        {
+            let (_, leaf) = self.declaration.measures.swap_remove(at);
+            self.layout.remove(leaf).expect(TAFFY_NODE);
+        }
         self.keep_layout(node.layout_id);
         for child in node.children {
             self.remove(child);

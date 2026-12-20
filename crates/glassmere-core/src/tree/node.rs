@@ -133,6 +133,15 @@ impl Node {
         }
     }
 
+    /// Whether the layout gives the node the size of what it draws, by
+    /// measuring it, as it does a leaf: text, a widget of the application's
+    /// own, or an image.
+    pub(super) fn measured(&self) -> bool {
+        self.kind.text_leaf(&self.control)
+            || self.custom.is_some()
+            || matches!(self.control, Control::Image { .. })
+    }
+
     /// The child `key` names. The table of the children's keys is made the
     /// first time one of them is asked for, and not with the children: a row
     /// a table shows for one frame is never declared again, so nothing asks

@@ -45,6 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A widget that holds a popover or a popup keeps the size it has without it. A custom widget or an image collapsed to nothing while a popover was open on it (and what followed moved), and a check box, radio button or switch lost its `min_height`, a wrapped label its lines, and a label or button its explicit width or `min_width`.
 - On Windows a window no longer flashes white as it opens on the CPU renderer, and one without the system's frame no longer flashes black in a light theme.
 - A data grid with `Auto` or `grow` width shows its columns again after it had no rows; it stayed empty for good.
 - Where focus returns when several dock panels with popovers leave a layout at once is the same every run; it was random, and focus was sometimes lost. Grid filters whose delays pass together and the contacts of a touch screen are handled in the order of their ids too.
