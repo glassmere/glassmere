@@ -14,9 +14,9 @@
 //! failed comparison writes what it drew next to the snapshot, as
 //! `<name>.actual.png`, to look at.
 use glassmere_core::{
-    App, AppDriver, Button, CellEditor, Context, DialogOptions, Direction, DragPayload,
-    DragSourceBuilder, DropKind, DropTargetBuilder, Effects, Event, GridColumn, GridModel,
-    GridState, Icon, ItemId, Key, Label, Length, ListModel, ListState, Modifiers, Role,
+    Action, App, AppDriver, Button, CellEditor, CellStyle, Context, DialogOptions, Direction,
+    DragPayload, DragSourceBuilder, DropKind, DropTargetBuilder, Effects, Event, GridColumn,
+    GridModel, GridState, Icon, ItemId, Key, Label, Length, ListModel, ListState, Modifiers, Role,
     SortDirection, Style, Tab, Theme, TreeItem, TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_core::{
@@ -25,7 +25,7 @@ use glassmere_core::{
     RichDocument, RichEditorOptions, TextDocument, TextEdit, TextInput, Time,
 };
 use glassmere_render_cpu::CpuRenderer;
-use glassmere_scene::{Color, Image, Point, Primitive, Rect, Size};
+use glassmere_scene::{Color, Image, Point, Primitive, Rect, Size, TextAlign};
 use glassmere_text::TextSystem;
 use glassmere_widgets::{ColorPicker, DatePicker, TimeInput, UiWidgets};
 use std::cell::RefCell;
@@ -187,6 +187,86 @@ fn long_grid(ui: &mut Ui<'_, Msg>) {
     ui.data_grid(&sheet, &state, rows_of(6, 300.0), |_| Msg::Ignored);
 }
 
+/// Money in and out: the amounts end where their heading and total do, a loss
+/// is red on a red tint, and a late payment is red.
+struct Ledger(Vec<GridColumn>);
+
+const LEDGER: [(&str, f64, &str); 4] = [
+    ("Salary", 3400.0, "paid"),
+    ("Rent", -1200.0, "late"),
+    ("Food", -310.5, "paid"),
+    ("Refund", 45.0, "paid"),
+];
+const LOSS: Color = Color(220, 38, 38, 255);
+
+impl ListModel for Ledger {
+    fn len(&self) -> usize {
+        LEDGER.len()
+    }
+    fn item_id(&self, index: usize) -> ItemId {
+        ItemId(index as u64)
+    }
+    fn index_of(&self, id: ItemId) -> Option<usize> {
+        Some(id.0 as usize).filter(|index| *index < LEDGER.len())
+    }
+    fn label(&self, index: usize) -> String {
+        LEDGER[index].0.into()
+    }
+}
+
+impl GridModel for Ledger {
+    fn columns(&self) -> &[GridColumn] {
+        &self.0
+    }
+    fn cell(&self, row: usize, column: usize) -> String {
+        let (item, amount, status) = LEDGER[row];
+        match column {
+            0 => item.into(),
+            1 => format!("{amount:.2}"),
+            _ => status.into(),
+        }
+    }
+    fn sort(&mut self, _: usize, _: SortDirection) -> bool {
+        false
+    }
+    fn footer(&self) -> Vec<Vec<String>> {
+        let total: f64 = LEDGER.iter().map(|row| row.1).sum();
+        vec![vec!["Total".into(), format!("{total:.2}"), String::new()]]
+    }
+    fn column_align(&self, column: usize) -> TextAlign {
+        if column == 1 {
+            TextAlign::End
+        } else {
+            TextAlign::Start
+        }
+    }
+    fn cell_style(&self, row: usize, column: usize) -> CellStyle {
+        let style = CellStyle::default();
+        match (column, LEDGER[row]) {
+            (1, (_, amount, _)) if amount < 0.0 => style
+                .foreground(LOSS)
+                .background(Color(LOSS.0, LOSS.1, LOSS.2, 48)),
+            (2, (_, _, "late")) => style.foreground(LOSS),
+            _ => style,
+        }
+    }
+}
+
+/// The ledger with its second row selected, the amount heading sorted.
+fn ledger_grid(ui: &mut Ui<'_, Msg>) {
+    let ledger = Ledger(vec![
+        GridColumn::new("Item", 110.0).sortable(true),
+        GridColumn::new("Amount", 110.0).sortable(true),
+        GridColumn::new("Status", 90.0),
+    ]);
+    let mut state = GridState::default();
+    state.rows.select(Some(ItemId(1)));
+    state.sort = Some((1, SortDirection::Descending));
+    ui.keyed("grid", |ui| {
+        ui.data_grid(&ledger, &state, rows_of(6, 330.0), |_| Msg::Ignored);
+    });
+}
+
 /// A round dot, drawn in the text colour.
 fn dot() -> Icon {
     let rgba = (0..16 * 16)
@@ -286,6 +366,7 @@ impl App for Gallery {
             }),
             "editing" => ui.column(page, selection_grid),
             "grid" => ui.column(page, long_grid),
+            "grid-style" => ui.column(page, ledger_grid),
             "controls" => ui.column(page, |ui| {
                 ui.slider("Volume", 30.0, 0.0..=100.0, 1.0, |_| Msg::Ignored);
                 ui.enabled(false, |ui| {
@@ -953,6 +1034,46 @@ fn a_grid_shows_the_row_under_the_pointer_its_headers_and_its_thumbs() {
             assert!(is(&pixels, x, y, theme.scrollbar), "{name}: a thumb");
         }
         snapshot(&format!("gallery-grid-{name}"), &pixels);
+    }
+}
+
+/// A grid whose amounts are right-aligned with their heading and total, whose
+/// losses are coloured, and whose selected row keeps its bar and its current
+/// cell over the colour.
+#[test]
+fn a_grid_aligns_and_colours_cells_under_the_selection_and_the_cursor() {
+    for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+        let mut rig = Rig::new("grid-style", theme);
+        let rows = rig
+            .context
+            .snapshots()
+            .into_iter()
+            .find(|node| node.collection.is_some_and(|rows| rows.total == 5))
+            .expect("the rows")
+            .id;
+        rig.context.action(rows, Action::Focus);
+        rig.frame();
+        // The cursor goes to the amount of the selected row.
+        rig.event(Event::KeyDown {
+            key: Key::ArrowRight,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+        let pixels = rig.pixels();
+        let theme = rig.context.theme();
+        let row = rig.selectable("Rent", true);
+        let y = row.y + row.height / 2.0;
+        assert!(is(&pixels, row.x + 3.5, y, theme.accent), "{name}: the bar");
+        // The losses are not in the colour of the row they are on.
+        let amount = label_box(&rig, "-1200.00");
+        assert!(!alike(
+            colour_at(&pixels, amount.x - 4.0, y),
+            theme.selection
+        ));
+        for text in ["↓ Amount", "-1200.00", "1934.50"] {
+            label_box(&rig, text);
+        }
+        snapshot(&format!("gallery-grid-style-{name}"), &pixels);
     }
 }
 

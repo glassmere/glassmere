@@ -14,7 +14,7 @@ use crate::{CollectionInfo, Role};
 )]
 use crate::float::FloatExt as _;
 use crate::{
-    GridModel, GridMsg, GridState, Length, SortDirection, VirtualListOptions,
+    CellStyle, GridModel, GridMsg, GridState, Length, SortDirection, VirtualListOptions,
     collection::{After, CollectionInput, CollectionKind, FilterNote},
 };
 use alloc::borrow::ToOwned;
@@ -24,6 +24,7 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::string::ToString;
 use alloc::vec::Vec;
+use glassmere_scene::{Color, TextAlign};
 
 impl<Msg: 'static> Ui<'_, Msg> {
     /// A virtual grid whose changes are sent as [`GridMsg`]s, shown from
@@ -36,7 +37,10 @@ impl<Msg: 'static> Ui<'_, Msg> {
     /// `FiltersApplied` once typing pauses; filter text the application set
     /// itself applies at once. Committing a cell edit sends `Edit`, and Enter
     /// on a cell that cannot be edited sends `Activate`. The model's
-    /// [`footer`](GridModel::footer) rows are pinned under the body.
+    /// [`footer`](GridModel::footer) rows are pinned under the body. A
+    /// column's text is aligned by [`column_align`](GridModel::column_align)
+    /// in its header, body and footer alike, and a body cell is coloured, or
+    /// aligned on its own, by [`cell_style`](GridModel::cell_style).
     ///
     /// The cell cursor, the sideways scroll and the cell being edited belong
     /// to the grid's node, not to `state`. An edit stays open, showing its
@@ -313,6 +317,12 @@ impl<Msg: 'static> Ui<'_, Msg> {
             theme.window,
             theme.control,
         );
+        let fills = RowFills {
+            cursor: cursor_fill,
+            selected: theme.selection,
+            even: theme.row,
+            odd: theme.row_alternate,
+        };
         let footer = model.footer();
         // Set by the editor in its cell, applied after the rows are declared:
         // a choice was picked, or the keyboard left the cell.
@@ -321,7 +331,8 @@ impl<Msg: 'static> Ui<'_, Msg> {
         // row height for every row, the cell cursor for the selected one. The
         // row being edited is declared every frame.
         let (cursor, editing) = (grid.cursor, grid.edit.as_ref().map(|edit| edit.item));
-        let line = plan.line(options.row_height);
+        let align = |column| model.column_align(column);
+        let line = plan.line(options.row_height, align);
         let seen = move |item, is_selected: bool| {
             (editing != Some(item)).then(|| {
                 line ^ if is_selected {
@@ -359,6 +370,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
                     visible: &visible,
                     on: &on,
                     row_height: options.row_height,
+                    align: &align,
                 };
                 // Everything the header is declared from, when it can be
                 // kept. An open menu may be one of its own, which is declared
@@ -518,11 +530,23 @@ impl<Msg: 'static> Ui<'_, Msg> {
                                     return;
                                 }
                                 let current = is_selected && column == cursor && rows_focused;
+                                let look = model.cell_style(index, column);
+                                // A model that styles nothing is a constant here.
+                                let (background, foreground) =
+                                    if look.background.is_none() && look.foreground.is_none() {
+                                        (current.then_some(cursor_fill), None)
+                                    } else {
+                                        cell_colors(&look, fills, index, is_selected, current)
+                                    };
                                 ui.label_at(
                                     ui.context.name_of(format_args!("{column}")),
                                     model.cell(index, column),
                                     Style {
-                                        background: current.then_some(cursor_fill),
+                                        background,
+                                        foreground,
+                                        text_align: aligned(
+                                            look.align.unwrap_or_else(|| align(column)),
+                                        ),
                                         ..cell
                                     },
                                 );
@@ -626,6 +650,59 @@ struct GridParts<'g, Msg> {
     visible: &'g [usize],
     on: &'g Rc<dyn Fn(GridMsg) -> Msg>,
     row_height: f32,
+    /// Where the text of a model column sits, from `GridModel::column_align`.
+    align: &'g dyn Fn(usize) -> TextAlign,
+}
+
+/// What a cell of this alignment sets as its `text_align`: the start sets none,
+/// so a cell with no alignment still takes what the style above the grid says.
+fn aligned(align: TextAlign) -> Option<TextAlign> {
+    (align != TextAlign::Start).then_some(align)
+}
+
+/// The fills a body cell is drawn over, in the theme in use.
+#[derive(Clone, Copy)]
+struct RowFills {
+    /// The current cell's.
+    cursor: Color,
+    /// A selected row's.
+    selected: Color,
+    /// An even row's, and an odd row's.
+    even: Color,
+    odd: Color,
+}
+
+/// The fill and the text colour of row `index`'s body cell with this `look`.
+/// A fill of its own is moved half way to the cursor's on the current cell and
+/// half way to the selection's on a selected row, so the cell shows both what
+/// the application gave it and where the user is; a cell with none has the
+/// cursor's on the current cell and the row's otherwise. A text colour that
+/// cannot be read on what is under it is moved just far enough that it can.
+fn cell_colors(
+    look: &CellStyle,
+    fills: RowFills,
+    index: usize,
+    selected: bool,
+    current: bool,
+) -> (Option<Color>, Option<Color>) {
+    use crate::animation::lerp_color;
+    let fill = match look.background {
+        Some(own) if current => Some(lerp_color(own, fills.cursor, 0.5)),
+        Some(own) if selected => Some(lerp_color(own, fills.selected, 0.5)),
+        own => own.or(current.then_some(fills.cursor)),
+    };
+    let foreground = look.foreground.map(|ink| {
+        let row = match (selected, index % 2) {
+            (true, _) => fills.selected,
+            (false, 0) => fills.even,
+            (false, _) => fills.odd,
+        };
+        crate::contrast::legible(
+            ink,
+            fill.map_or(row, |fill| crate::contrast::over(fill, row)),
+        )
+    });
+    (fill, foreground)
 }
 
 /// Leaves the header as it is, its handlers too, when it was last declared
@@ -683,15 +760,13 @@ fn grid_header<Msg: 'static>(
                 .sort
                 .filter(|(selected, _)| *selected == column)
                 .map(|(_, direction)| direction);
-            let label = format!(
-                "{}{}",
-                descriptor.label,
-                match direction {
-                    Some(SortDirection::Ascending) => " ↑",
-                    Some(SortDirection::Descending) => " ↓",
-                    None => "",
-                }
-            );
+            let align = (parts.align)(column);
+            let label = header_label(&descriptor.label, direction, align);
+            // The start edge of a header's text is where a body cell's is. In
+            // another alignment the button reaches to the end of the column,
+            // under the resize handle, which lies over its last few pixels.
+            let beneath = align != TextAlign::Start;
+            let reach = if beneath { width } else { width - SIZER };
             let cell = Style {
                 width: Length::Px(width),
                 height: Length::Px(parts.row_height),
@@ -716,7 +791,7 @@ fn grid_header<Msg: 'static>(
                             domain: domain.clone(),
                             id: crate::ItemId(column as u64),
                         };
-                        let grip = cell.clone().width(Length::Px(width - SIZER));
+                        let grip = cell.clone().width(Length::Px(reach));
                         // The drop's handler follows: it takes only this
                         // grid's columns.
                         let target = DropTargetBuilder::new("", crate::DropKind::Item);
@@ -726,9 +801,10 @@ fn grid_header<Msg: 'static>(
                                 let sort = Style {
                                     padding: 6.0,
                                     radius: 0.0,
+                                    text_align: aligned(align),
                                     ..Style::button()
                                 }
-                                .width(Length::Px(width - SIZER))
+                                .width(Length::Px(reach))
                                 .height(Length::Px(parts.row_height))
                                 // Tab passes a header that does nothing.
                                 .focusable(descriptor.sortable);
@@ -753,13 +829,29 @@ fn grid_header<Msg: 'static>(
                                 })));
                             });
                         });
-                        header_edge(ui, parts, column, width, domain);
+                        header_edge(ui, parts, column, width, domain, beneath.then_some(rtl));
                     });
                 });
         },
     );
     if let Some(hash) = kept_by {
         ui.set_control(Control::Memo(hash));
+    }
+}
+
+/// The text of a header: the label and the arrow of the sort. An `End` header
+/// has its arrow before the label, so that the label, which the numbers below
+/// end with, stays where it is.
+fn header_label(label: &str, direction: Option<SortDirection>, align: TextAlign) -> String {
+    let arrow = match direction {
+        Some(SortDirection::Ascending) => "↑",
+        Some(SortDirection::Descending) => "↓",
+        None => return label.to_owned(),
+    };
+    if align == TextAlign::End {
+        format!("{arrow} {label}")
+    } else {
+        format!("{label} {arrow}")
     }
 }
 
@@ -889,13 +981,16 @@ fn column_pick<Msg: 'static>(
 }
 
 /// The end of a column's header: where a dropped header lands, and the
-/// handle that resizes the column.
+/// handle that resizes the column. `over` is `Some(rtl)` when the header's
+/// button reaches under the handle, which then lies over the end of the column
+/// by its edge in that direction, and `None` when the handle follows the button.
 fn header_edge<Msg: 'static>(
     ui: &mut Ui<'_, Msg>,
     parts: &GridParts<'_, Msg>,
     column: usize,
     width: f32,
     domain: &str,
+    over: Option<bool>,
 ) {
     let (columns, state, on, visible) = (parts.columns, parts.state, parts.on, parts.visible);
     let resize_label = ui.context.tr(
@@ -919,10 +1014,15 @@ fn header_edge<Msg: 'static>(
             _ => None,
         },
     )));
+    let sizer = Style::default()
+        .width(Length::Px(SIZER))
+        .height(Length::Px(parts.row_height));
     ui.push(Element {
-        style: Style::default()
-            .width(Length::Px(SIZER))
-            .height(Length::Px(parts.row_height)),
+        style: match over {
+            None => sizer,
+            Some(false) => sizer.offset_end(0.0, 0.0),
+            Some(true) => sizer.offset(0.0, 0.0),
+        },
         enabled: ui.enabled,
         control: Control::Sizer {
             label: resize_label,
@@ -1038,6 +1138,7 @@ fn grid_footer<Msg: 'static>(
                             padding: 6.0,
                             background: Some(fill),
                             font_weight: Some(700),
+                            text_align: aligned((parts.align)(column)),
                             ..Style::default()
                         },
                     );

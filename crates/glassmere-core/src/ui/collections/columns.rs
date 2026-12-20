@@ -111,12 +111,17 @@ impl ColumnPlan {
         }
     }
 
-    /// A hash of everything [`spread`] reads to lay a line `height` high.
-    pub(super) fn line(&self, height: f32) -> u64 {
+    /// A hash of everything [`spread`] reads to lay a line `height` high, and
+    /// of how `align` places the text of each of its columns.
+    pub(super) fn line(
+        &self,
+        height: f32,
+        align: impl Fn(usize) -> glassmere_scene::TextAlign,
+    ) -> u64 {
         use core::hash::{Hash, Hasher};
         let mut hasher = crate::collections::StableHasher::new();
         for (position, column, width) in self.frozen.iter().chain(&self.realized) {
-            (position, column, width.to_bits()).hash(&mut hasher);
+            (position, column, width.to_bits(), align(*column)).hash(&mut hasher);
         }
         (self.frozen.len(), height.to_bits()).hash(&mut hasher);
         (self.view.to_bits(), self.strip_x.to_bits()).hash(&mut hasher);

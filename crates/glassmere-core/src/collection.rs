@@ -10,6 +10,7 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use glassmere_scene::{Color, TextAlign};
 
 /// What a grid, list or tree view sends when the user changes it. The
 /// application applies it to its [`GridState`] with [`GridState::apply`] in
@@ -884,6 +885,58 @@ impl CellEditor {
     }
 }
 
+/// How one body cell of a data grid looks, from [`GridModel::cell_style`]. A
+/// field left `None` is what the grid draws without it.
+///
+/// ```
+/// use glassmere_core::{CellStyle, TextAlign};
+/// use glassmere_scene::Color;
+///
+/// let loss = CellStyle::default().foreground(Color::rgb(220, 38, 38)).align(TextAlign::End);
+/// assert_eq!(loss.align, Some(TextAlign::End));
+/// ```
+#[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct CellStyle {
+    /// The colour of the text. A colour below 4.5:1 on what the cell is drawn
+    /// on, which on a selected row is the selection's fill, is moved toward
+    /// white or black just far enough to be read, as the code editor does for
+    /// its syntax colours. `None` is the theme's text colour.
+    pub foreground: Option<Color>,
+    /// The fill of the cell, over the row's. A translucent one lets the row's
+    /// fill show through. On a selected row it is moved half way to the
+    /// selection's fill, and on the current cell half way to the cell cursor's,
+    /// so that both still show; the accent bar of a selected row is drawn over
+    /// it. `None` leaves the row's fill.
+    pub background: Option<Color>,
+    /// Where the text sits in the cell, instead of the column's
+    /// [`GridModel::column_align`], for this cell only.
+    pub align: Option<TextAlign>,
+}
+
+impl CellStyle {
+    /// Sets the colour of the text.
+    #[must_use]
+    pub fn foreground(mut self, color: Color) -> Self {
+        self.foreground = Some(color);
+        self
+    }
+
+    /// Sets the fill of the cell.
+    #[must_use]
+    pub fn background(mut self, color: Color) -> Self {
+        self.background = Some(color);
+        self
+    }
+
+    /// Sets where the text sits in the cell.
+    #[must_use]
+    pub fn align(mut self, align: TextAlign) -> Self {
+        self.align = Some(align);
+        self
+    }
+}
+
 /// Describes one column of a [`GridModel`].
 #[derive(Clone, Debug)]
 #[must_use]
@@ -977,6 +1030,35 @@ pub trait GridModel: ListModel {
     /// Read at every declaration of the grid, so compute what is costly once.
     fn footer(&self) -> Vec<Vec<String>> {
         Vec::new()
+    }
+    /// Where the text of model column `column` sits in its cells: in the
+    /// header, the body and the footer alike, so that a number column lines
+    /// up with its heading and its totals. `End` is the right edge in a
+    /// left-to-right window and the left in a right-to-left one. The default,
+    /// `TextAlign::Start`, leaves the text where the grid's surroundings put it
+    /// (the start edge, unless a style above the grid sets `text_align`). A
+    /// sorted header of an `End` column shows its arrow before the label, so
+    /// the label stays where it was. Read at every declaration of the grid;
+    /// the header and every row kept by [`ListModel::row_revision`] are
+    /// declared again when it changes.
+    fn column_align(&self, column: usize) -> TextAlign {
+        let _ = column;
+        TextAlign::Start
+    }
+    /// How the body cell of model row `row` and model column `column` looks,
+    /// beyond what [`column_align`](Self::column_align) says: its text colour,
+    /// its fill and, for this cell alone, its alignment. Called for each cell
+    /// the grid declares, as [`cell`](Self::cell) is, so the colours follow the
+    /// data through sorting and filtering; the default is free.
+    ///
+    /// A model that answers [`ListModel::row_revision`] has to change the
+    /// revision of a row when what this returns for it changes, as it does for
+    /// what `cell` returns: a row that keeps its revision is not asked again
+    /// and keeps the style it had. Rows are asked only while they are declared
+    /// and are not styled while their cell is being edited.
+    fn cell_style(&self, row: usize, column: usize) -> CellStyle {
+        let _ = (row, column);
+        CellStyle::default()
     }
 }
 
