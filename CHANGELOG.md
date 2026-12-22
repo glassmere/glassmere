@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- The GPU renderer draws a box with both round and square corners (`Style::radius_corners`) without a seam one pixel wide through its middle, which showed at some sizes.
+
 ## [0.2.1] - 2026-12-20
 
 The API only grows in this release. These changes in behaviour need no edit to compile, but an application or its tests may notice them; the entries are under Changed:
