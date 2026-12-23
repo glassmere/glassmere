@@ -141,7 +141,18 @@ impl Context {
     pub(super) fn deepest_at(&self, point: Point) -> Option<NodeId> {
         // The last node, in painting order, whose clip holds the point, in
         // the layer on top there: nothing under a layer is inside it.
-        self.last_at(self.layer_at(point), point, false, &mut |_, _| true)
+        self.last_at(self.layer_at(point), point, false, &mut |_, node| {
+            !self.frames_grips(node)
+        })
+    }
+
+    /// Whether the node is the frame `Ui::resize_frame` puts over the whole
+    /// window to place its grips in. Only the grips are something to be over;
+    /// between them is what the window shows.
+    fn frames_grips(&self, node: &Node) -> bool {
+        node.children
+            .first()
+            .is_some_and(|child| matches!(self.nodes[child].control, Control::ResizeGrip(_)))
     }
 
     /// Where an event goes: what it is over, or what has the focus.
