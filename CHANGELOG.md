@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - An event area in a window with its own title bar (`Ui::title_bar`, `Ui::app_bar` or `Ui::resize_frame`) hears the pointer and the wheel again. The frame that holds the resize edges lies over the whole window, and everything was taken to have happened on it.
+- The GPU renderer draws a box with both round and square corners (`Style::radius_corners`) without a seam one pixel wide through its middle, which showed at some sizes.
 
 ## [0.2.1] - 2026-12-20
 

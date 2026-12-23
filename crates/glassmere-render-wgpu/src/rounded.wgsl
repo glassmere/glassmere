@@ -43,7 +43,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let tile_y = radius <= 0.0 && select(square.x && square.y, square.w && square.z, below);
     let edge = vec2<f32>(select(q.x, -1.0e9, tile_x), select(q.y, -1.0e9, tile_y));
     let distance = length(max(edge, vec2<f32>(0.0))) + min(max(edge.x, edge.y), 0.0) - radius;
-    let rounded = 1.0 - smoothstep(-fwidth(distance), fwidth(distance), distance);
+    // Between two pixels a distance changes by no more than the way between
+    // them. `fwidth` says far more where the nearest corner changes to one of
+    // another kind, which would leave a seam through the middle of the quad.
+    let reach = fwidth(input.local.x) + fwidth(input.local.y);
+    let soft = min(fwidth(distance), reach);
+    let rounded = 1.0 - smoothstep(-soft, soft, distance);
     let coverage = select(rounded, 1.0, tile_x && tile_y);
     return vec4<f32>(input.color.rgb, input.color.a * coverage);
 }

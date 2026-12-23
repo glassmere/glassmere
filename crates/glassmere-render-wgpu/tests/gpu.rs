@@ -2473,6 +2473,31 @@ fn the_side_of_a_header_is_as_soft_above_the_square_corner_as_it_is_beside_the_r
 
 #[test]
 #[ignore = "requires a graphics adapter"]
+fn corners_of_different_kinds_leave_no_seam_where_they_meet() {
+    let mut gpu = Gpu::new();
+    for corners in [
+        Corners::top(10.0),
+        Corners::bottom(10.0),
+        Corners::new(10.0, 0.0, 0.0, 10.0),
+        Corners::new(0.0, 10.0, 10.0, 0.0),
+        Corners::new(10.0, 0.0, 0.0, 0.0),
+    ] {
+        // The middle falls inside a block of two by two pixels, whose
+        // differences the edges are softened by, for some of the sizes only.
+        for side in 60..64 {
+            let area = rect(10.0, 10.0, side as f32, side as f32 + 1.0);
+            let pixels = gpu.render(1.0, &[rounded(area, RED, corners)], true);
+            for y in 21..60 {
+                for x in 21..59 {
+                    assert_pixel(&pixels, x, y, [255, 0, 0]);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
 fn four_equal_corners_are_drawn_as_a_quad_of_that_radius_is() {
     let mut gpu = Gpu::new();
     for scale in [1.0, 1.25, 2.0] {
