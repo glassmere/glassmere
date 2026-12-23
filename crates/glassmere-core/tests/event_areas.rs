@@ -3,8 +3,8 @@ mod support;
 use glassmere_core::app::Action;
 use glassmere_core::{
     AreaBuilder, Button, Context, CustomWidget, Event, EventArea, Key, Label, Length, Modifiers,
-    PointerButton, Role, Semantics, Style, TextEdit, TouchPhase, Ui, UiEvent, WidgetBuilder,
-    WidgetInput,
+    PointerButton, ResizeEdge, Role, Semantics, Style, TextEdit, TouchPhase, Ui, UiEvent,
+    WidgetBuilder, WidgetInput, WindowCommand,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use std::time::Duration;
@@ -853,4 +853,59 @@ fn a_button_other_than_the_primary_one_is_nothing_without_an_area() {
     }
     driven.frame();
     assert_eq!(driven.state().clicks, 0);
+}
+
+#[test]
+fn an_area_in_a_window_with_its_own_title_bar_hears_all_but_the_edges() {
+    let mut driven = Driven::new(
+        ROOT,
+        Seen {
+            outer_area: EventArea {
+                pointer: true,
+                scroll: true,
+                ..EventArea::default()
+            },
+            ..Seen::default()
+        },
+        |state, ui| {
+            // First, so that the area starts where the window does.
+            page(state, ui);
+            // Which also lays the edges of the window over everything else.
+            ui.keyed("bar", |ui| ui.title_bar(Style::default(), |_| {}));
+        },
+    );
+    // The edges are placed from the size of the frame before.
+    driven.frame();
+    let button = centre(&driven.context, &["outer", "inner", "press"]);
+    click(&mut driven.context, button);
+    driven.context.event(Event::scroll(0.0, 12.0));
+    driven.frame();
+    assert_eq!(driven.state().clicks, 1);
+    assert_eq!(
+        driven.state().outer,
+        [
+            heard_moved(button),
+            heard_down(button),
+            heard_up(button),
+            UiEvent::Scroll {
+                delta_x: 0.0,
+                delta_y: 12.0,
+                modifiers: Modifiers::default(),
+            },
+        ]
+    );
+
+    // A press on an edge pulls the window and reaches nothing under it.
+    let edge = Point {
+        x: 2.0,
+        y: button.y,
+    };
+    let heard = driven.state().outer.len();
+    click(&mut driven.context, edge);
+    driven.frame();
+    assert_eq!(driven.state().outer.len(), heard);
+    assert_eq!(
+        driven.context.take_window_commands(),
+        [WindowCommand::Resize(ResizeEdge::West)]
+    );
 }
