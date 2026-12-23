@@ -123,6 +123,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         self.host.in_title_bar = outer;
         self.set_control(Control::TitleBar);
         self.host.frameless = true;
+        self.host.outside += 1;
     }
 
     /// Minimize, maximize or restore, and close, as three buttons. The
@@ -242,9 +243,10 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     /// The eight edges and corners of a window that has no system border,
-    /// as narrow strips over everything else. Declare it once, at the end of
-    /// the view, so it lies above the content; a press on one starts a
-    /// resize. `thickness` is in logical pixels, and six is comfortable.
+    /// as narrow strips over the content and the dialogs, so that an open
+    /// dialog does not keep the window at its size. Declare it once, anywhere
+    /// in the view; a press on one starts a resize. `thickness` is in logical
+    /// pixels, and six is comfortable.
     ///
     /// The grips are placed from the size the window had last frame, so a
     /// resize moves them a frame later, which nothing can see while the
@@ -296,6 +298,11 @@ impl<'a, M: 'static> Ui<'a, M> {
                 ui.set_control(Control::ResizeGrip(edge));
             }
         });
+        // Above dialogs, whose scrim would take the presses on it.
+        if let Some(frame) = self.take_declared() {
+            self.layers.push(frame);
+            self.host.outside += 1;
+        }
     }
 
     /// Draws `menu` as a menu bar, a row of flat headings each opening its
@@ -372,6 +379,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         });
         self.set_control(Control::TitleBar);
         self.host.frameless = true;
+        self.host.outside += 1;
     }
 
     /// The row of headings behind `menu_bar` and the menu of an `AppBar`:
@@ -380,6 +388,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     #[track_caller]
     fn draw_menu_bar(&mut self, menu: &crate::Menu, strip: Style) {
         self.host.drawn_menus.push(menu.clone());
+        self.host.outside += 1;
         let foreground = self.theme().text;
         // A wash of the text colour, as the caption buttons use but fainter,
         // for a heading is no button: light over a dark bar, dark over a

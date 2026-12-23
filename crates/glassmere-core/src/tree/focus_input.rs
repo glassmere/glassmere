@@ -435,8 +435,8 @@ impl Context {
             Event::Scroll { .. } => {
                 let top = self.top_modal()?;
                 let pointer = self.pointer.position?;
-                let hit = self.hit_test(pointer)?;
-                (!self.within(hit, top) || hit == top).then_some(false)
+                let layer = self.layer_at(pointer);
+                (!self.within(layer, top) || layer == top).then_some(false)
             }
             _ => None,
         }

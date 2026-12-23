@@ -490,6 +490,11 @@ impl Node {
                     )))
     }
 
+    /// Whether this is an edge or corner of the window, to resize it by.
+    pub(super) fn resize_grip(&self) -> bool {
+        matches!(self.control, Control::ResizeGrip(_))
+    }
+
     pub(super) fn activatable(&self) -> bool {
         self.enabled
             && (matches!(

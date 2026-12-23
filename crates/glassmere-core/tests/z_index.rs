@@ -1,8 +1,9 @@
 //! Siblings that overlap are stacked by `z_index`, then by declaration order.
 use glassmere_core::{
-    Button, Context, Edges, Event, Length, MonospaceMeasurer, NodeId, Style, StyleSheet, Ui,
+    Button, Context, DialogOptions, Edges, Event, Length, MonospaceMeasurer, NodeId, Style,
+    StyleSheet, Ui,
 };
-use glassmere_scene::{Point, Size};
+use glassmere_scene::{Point, Primitive, Size};
 
 fn piece(z: i32, x: f32) -> Style {
     Style::button()
@@ -77,6 +78,40 @@ fn a_lifted_sibling_is_painted_last_and_a_click_reaches_it() {
     assert!(order(a) > order(c), "a is painted after c");
     context.event(Event::pointer_moved(Point { x: 70.0, y: 30.0 }));
     assert_eq!(context.hovered(), Some(a));
+}
+
+#[test]
+fn a_dialog_lies_over_a_widget_lifted_in_the_view() {
+    let mut context = Context::new();
+    context.run(
+        Size::new(300.0, 100.0),
+        &mut MonospaceMeasurer,
+        |ui: &mut Ui<'_, ()>| {
+            ui.keyed("lifted", |ui| {
+                ui.button(Button::new("a").style(piece(5, 0.0)))
+            });
+            ui.dialog("sure", true, DialogOptions::new("Sure?"), |_| (), |_| {});
+        },
+    );
+    let scene = context.scene();
+    let order = |wanted: &str| {
+        scene
+            .primitives
+            .iter()
+            .position(
+                |p| matches!(p, Primitive::Text { text, .. } | Primitive::StyledText { text, .. } if text == wanted),
+            )
+            .unwrap()
+    };
+    assert!(
+        order("Sure?") > order("a"),
+        "the dialog is painted after it"
+    );
+    assert_eq!(
+        over(&context, Point { x: 5.0, y: 30.0 }),
+        context.find(&["$dialog:sure"]),
+        "the scrim takes the pointer"
+    );
 }
 
 #[test]

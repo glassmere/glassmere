@@ -139,20 +139,22 @@ impl Context {
     /// things rather than taking the pointer themselves, so this is not the
     /// hit test.
     pub(super) fn deepest_at(&self, point: Point) -> Option<NodeId> {
-        // The last node, in painting order, whose clip holds the point, in
-        // the layer on top there: nothing under a layer is inside it.
-        self.last_at(self.layer_at(point), point, false, &mut |_, node| {
-            !self.frames_grips(node)
-        })
+        self.topmost_at(point, |node| !self.only_places(node))
     }
 
-    /// Whether the node is the frame `Ui::resize_frame` puts over the whole
-    /// window to place its grips in. Only the grips are something to be over;
-    /// between them is what the window shows.
-    fn frames_grips(&self, node: &Node) -> bool {
-        node.children
-            .first()
-            .is_some_and(|child| matches!(self.nodes[child].control, Control::ResizeGrip(_)))
+    /// Whether the node lies over the window only to place what is in it: the
+    /// grips of `Ui::resize_frame`, the toasts, the panel of a dialog that is
+    /// not modal. Only those are something to be over; beside them is what the
+    /// window shows.
+    fn only_places(&self, node: &Node) -> bool {
+        match node.kind {
+            Kind::Toasts => true,
+            Kind::Dialog => !self.covers(node),
+            _ => node
+                .children
+                .first()
+                .is_some_and(|child| self.nodes[child].resize_grip()),
+        }
     }
 
     /// Where an event goes: what it is over, or what has the focus.
@@ -237,7 +239,11 @@ impl Context {
                     delta_y: *delta_y,
                     modifiers: *modifiers,
                 }),
-                pointer.and_then(|at| self.deepest_at(at)),
+                // A grip is there to be pressed. The wheel goes to what lies
+                // under it, which is also what it scrolls.
+                pointer.and_then(|at| {
+                    self.topmost_at(at, |node| !self.only_places(node) && !node.resize_grip())
+                }),
             ),
             Event::KeyDown { key, modifiers, .. } => (
                 Some(crate::UiEvent::Key {
@@ -285,9 +291,18 @@ impl Context {
         {
             return None;
         }
+        self.topmost_at(position, |node| node.takes_pointer() || self.covers(node))
+    }
+
+    /// The last node, in painting order, whose clip holds `point` and that
+    /// `wanted` accepts.
+    pub(super) fn topmost_at(
+        &self,
+        point: Point,
+        wanted: impl Fn(&Node) -> bool,
+    ) -> Option<NodeId> {
         let popovers = self.popovers();
         let panels = self.popup_panels();
-        let mut hit = |_, node: &Node| node.takes_pointer() || self.covers(node);
         // Without popups and popovers there are no panels to search, and the
         // clips of the tree rule out whole subtrees.
         let prune = self.can_prune_at();
@@ -298,7 +313,7 @@ impl Context {
             .rev()
             .chain(popovers.iter().rev())
             .chain(core::iter::once(&self.root))
-            .find_map(|top| self.last_at(*top, position, prune, &mut hit))
+            .find_map(|top| self.last_at(*top, point, prune, &mut |_, node| wanted(node)))
     }
 
     /// Whether `node` is a layer that blocks the pointer and the wheel from

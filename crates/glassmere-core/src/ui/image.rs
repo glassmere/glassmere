@@ -31,6 +31,7 @@ impl<M: 'static> Ui<'_, M> {
     pub fn image_file(&mut self, path: impl AsRef<std::path::Path>, options: ImageOptions) {
         let key = self.next_key();
         let path = path.as_ref();
+        self.host.outside += 1;
         if !self.host.images.iter().any(|known| known == path) {
             self.host.images.push(path.to_owned());
         }

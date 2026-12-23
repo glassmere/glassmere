@@ -177,7 +177,7 @@ It is single threaded, like everything else a view touches. Work on another thre
 ui.memo(&(&self.rows, self.selected), style, |ui| { .. });
 ```
 
-The retained subtree stays exactly as it was, so it still paints and scrolls, and the handlers it left keep sending. The state must cover everything the content reads. `Store::version` and `Signal::version` are hashable, so a store plugs straight in.
+The retained subtree stays exactly as it was, so it still paints and scrolls, and the handlers it left keep sending. The state must cover everything the content reads. `Store::version` and `Signal::version` are hashable, so a store plugs straight in. Content that declares something outside its subtree is not skipped: a dialog, a title bar, a menu bar, a file (as an image, a background or a text), or `ui.observe`. Keep those out of a memo that should be.
 
 `examples/memo.rs` keys a 500-row list on the two values it reads, so a click on a counter beside it declares the counter and skips the list; a switch turns the memo off for comparison. `FrameStats::skipped` counts the memos a frame skipped, and the inspector's Frames tab shows the declare time it saves.
 

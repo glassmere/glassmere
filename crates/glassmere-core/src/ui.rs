@@ -330,6 +330,10 @@ impl Keys {
 /// What a declaration hands to the host besides the tree.
 #[derive(Default)]
 pub(crate) struct HostOutbox {
+    /// How often something was declared that is not in the tree where it was
+    /// declared, or not in it at all, and that goes when a frame does not
+    /// declare it: a layer, a title bar, a drawn menu, a file, a store.
+    pub outside: u32,
     #[cfg(feature = "std")]
     pub watched: Vec<std::path::PathBuf>,
     /// The native menu and tray icon as the view last declared them.
@@ -772,6 +776,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     #[track_caller]
     pub fn observe(&mut self, store: &crate::Store) {
         *self.observed = Some(store.clone());
+        self.host.outside += 1;
     }
 
     /// Asks the host for another frame after this one, for work that spreads
@@ -789,6 +794,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     #[track_caller]
     pub fn watched_bytes(&mut self, path: impl AsRef<std::path::Path>) -> Option<Arc<[u8]>> {
         let path = path.as_ref();
+        self.host.outside += 1;
         if !self.host.watched.iter().any(|known| known == path) {
             self.host.watched.push(path.to_owned());
         }
@@ -857,6 +863,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         if let Some(background) = &mut element.style.background_image
             && let crate::ImageSource::File(path) = &background.source
         {
+            self.host.outside += 1;
             if !self.host.images.contains(path) {
                 self.host.images.push(path.clone());
             }
@@ -1424,6 +1431,10 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// `Response` values are not delivered on a frame that was skipped. Use it
     /// for a large subtree over stable data, not for a handful of widgets.
     /// Returns whether the content ran.
+    ///
+    /// What lies outside the subtree is not kept with it, so content that
+    /// declares a dialog, a title bar, a menu bar or a file, or observes a
+    /// store, runs every frame.
     #[track_caller]
     pub fn memo<S: core::hash::Hash>(
         &mut self,
@@ -1442,13 +1453,21 @@ impl<'a, M: 'static> Ui<'a, M> {
         let declare = existing.is_none_or(|id| {
             self.context.memo_hash(id) != Some(hash) || self.context.awaits_declaration(id)
         });
+        let mut outside = 0;
         if declare {
-            self.group(key, Kind::Memo, style, content);
+            self.group(key, Kind::Memo, style, |ui| {
+                let before = ui.host.outside;
+                content(ui);
+                outside = ui.host.outside - before;
+            });
         } else {
             self.group(key, Kind::Memo, style, |_| {});
             self.context.count_skipped();
         }
-        self.set_control(Control::Memo(hash));
+        // Without its hash it is declared again by the next frame.
+        if outside == 0 {
+            self.set_control(Control::Memo(hash));
+        }
         declare
     }
 
