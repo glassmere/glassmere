@@ -2484,12 +2484,16 @@ fn corners_of_different_kinds_leave_no_seam_where_they_meet() {
     ] {
         // The middle falls inside a block of two by two pixels, whose
         // differences the edges are softened by, for some of the sizes only.
-        for side in 60..64 {
-            let area = rect(10.0, 10.0, side as f32, side as f32 + 1.0);
+        // Two round corners beside each other show it in a long box alone.
+        for (width, height) in [(60, 61), (61, 62), (62, 63), (63, 64), (100, 22), (22, 100)] {
+            let area = rect(10.0, 10.0, width as f32, height as f32);
             let pixels = gpu.render(1.0, &[rounded(area, RED, corners)], true);
-            for y in 21..60 {
-                for x in 21..59 {
-                    assert_pixel(&pixels, x, y, [255, 0, 0]);
+            for y in 11..height + 9 {
+                for x in 11..width + 9 {
+                    let in_corner = (x < 21 || x >= width - 1) && (y < 21 || y >= height - 1);
+                    if !in_corner {
+                        assert_pixel(&pixels, x, y, [255, 0, 0]);
+                    }
                 }
             }
         }
