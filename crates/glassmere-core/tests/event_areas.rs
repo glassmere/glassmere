@@ -909,3 +909,67 @@ fn an_area_in_a_window_with_its_own_title_bar_hears_all_but_the_edges() {
         [WindowCommand::Resize(ResizeEdge::West)]
     );
 }
+
+/// A title bar with a custom widget in it that hears the pointer, but leaves
+/// a press on it to the bar.
+fn widget_in_a_title_bar(_: &Pressed, ui: &mut Ui<'_, Action<Pressed>>) {
+    ui.keyed("bar", |ui| {
+        ui.title_bar(Style::default(), |ui| {
+            ui.keyed("widget", |ui| {
+                ui.widget(
+                    Style::default(),
+                    WidgetBuilder::new(|_: &WidgetInput| CustomWidget {
+                        size: Size::new(40.0, 20.0),
+                        input: EventArea::pointer(),
+                        ..CustomWidget::default()
+                    })
+                    .on_event(|event| {
+                        Some(act(move |s: &mut Pressed| s.heard.push(event.clone())))
+                    }),
+                );
+            });
+        });
+    });
+}
+
+#[test]
+fn a_widget_in_a_title_bar_is_let_go_of_when_a_press_on_it_moves_the_window() {
+    let mut driven = Driven::new(ROOT, Pressed::default(), widget_in_a_title_bar);
+    let widget = centre(&driven.context, &["bar", "widget"]);
+    driven.context.event(Event::pointer_moved(widget));
+    driven.context.event(Event::pointer_down());
+    assert_eq!(driven.context.take_window_commands(), [WindowCommand::Drag]);
+    // The platform has the pointer from here on, and not every one of them
+    // sends the release when the drag is done.
+    let elsewhere = Point { x: 150.0, y: 200.0 };
+    driven.context.event(Event::pointer_moved(elsewhere));
+    driven.frame();
+    assert_eq!(
+        driven.state().heard,
+        [heard_moved(widget), heard_down(widget)]
+    );
+}
+
+#[test]
+fn a_finger_on_a_widget_in_a_title_bar_stays_with_it_until_it_lifts() {
+    let mut driven = Driven::new(ROOT, Pressed::default(), widget_in_a_title_bar);
+    let widget = centre(&driven.context, &["bar", "widget"]);
+    let elsewhere = Point { x: 150.0, y: 200.0 };
+    for (phase, position) in [
+        (TouchPhase::Started, widget),
+        (TouchPhase::Moved, elsewhere),
+        (TouchPhase::Ended, elsewhere),
+    ] {
+        driven.context.event(Event::Touch {
+            id: 1,
+            phase,
+            position,
+            force: None,
+            pen: None,
+        });
+    }
+    driven.frame();
+    let heard = &driven.state().heard;
+    assert!(heard.contains(&heard_moved(elsewhere)), "{heard:?}");
+    assert_eq!(heard.last(), Some(&heard_up(elsewhere)));
+}
