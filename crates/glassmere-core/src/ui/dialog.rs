@@ -139,5 +139,6 @@ impl<M: 'static> Ui<'_, M> {
         // this one below them so children stack on top of their parents.
         element.handler = Some(self.handler_index(dismiss));
         self.layers.insert(index, element);
+        self.host.outside += 1;
     }
 }

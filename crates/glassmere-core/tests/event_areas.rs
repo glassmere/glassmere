@@ -2,13 +2,13 @@ mod support;
 
 use glassmere_core::app::Action;
 use glassmere_core::{
-    AreaBuilder, Button, Context, CustomWidget, Event, EventArea, Key, Label, Length, Modifiers,
-    PointerButton, ResizeEdge, Role, Semantics, Style, TextEdit, TouchPhase, Ui, UiEvent,
-    WidgetBuilder, WidgetInput, WindowCommand,
+    AreaBuilder, Button, Context, CustomWidget, DialogOptions, Event, EventArea, Key, Label,
+    Length, Modifiers, PointerButton, ResizeEdge, Role, Semantics, Style, TextEdit, Toast,
+    TouchPhase, Ui, UiEvent, WidgetBuilder, WidgetInput, WindowCommand,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use std::time::Duration;
-use support::{Driven, act, click, heard_down, heard_moved, heard_up, key, on};
+use support::{Driven, act, bounds, click, heard_down, heard_moved, heard_up, key, on};
 
 const ROOT: Size = Size::new(300.0, 300.0);
 
@@ -908,6 +908,196 @@ fn an_area_in_a_window_with_its_own_title_bar_hears_all_but_the_edges() {
         driven.context.take_window_commands(),
         [WindowCommand::Resize(ResizeEdge::West)]
     );
+}
+
+/// An area around a list of the size given, which scrolls.
+fn list_in_an_area(state: &Seen, ui: &mut Ui<'_, Action<Seen>>, width: Length, height: Length) {
+    ui.keyed("outer", |ui| {
+        ui.event_area(
+            Style::default().width(width).height(height),
+            AreaBuilder::new(state.outer_area).on_event(outer_event),
+            |ui| {
+                ui.keyed("list", |ui| {
+                    let whole = Length::Percent(1.0);
+                    ui.scroll(Style::default().width(whole).height(whole), |ui| {
+                        for n in 0..40 {
+                            ui.keyed(n.to_string(), |ui| ui.label(format!("Row {n}")));
+                        }
+                    });
+                });
+            },
+        );
+    });
+}
+
+/// The same over the whole window.
+fn whole_window(state: &Seen, ui: &mut Ui<'_, Action<Seen>>) {
+    list_in_an_area(state, ui, Length::Percent(1.0), Length::Percent(1.0));
+}
+
+fn offset(context: &Context, path: &[&str]) -> f32 {
+    let list = context.node(context.find(path).unwrap()).unwrap();
+    list.scroll.unwrap().offset
+}
+
+#[test]
+fn an_area_hears_the_pointer_beside_a_dialog_that_is_not_modal_but_not_on_it() {
+    let mut driven = Driven::new(
+        ROOT,
+        Seen {
+            outer_area: EventArea::pointer(),
+            ..Seen::default()
+        },
+        |state, ui| {
+            whole_window(state, ui);
+            ui.dialog(
+                "find",
+                true,
+                DialogOptions::new("Find")
+                    .modal(false)
+                    .width(Length::Px(100.0)),
+                on(|_: &mut Seen, _: bool| {}),
+                |_| {},
+            );
+        },
+    );
+    let beside = Point { x: 20.0, y: 150.0 };
+    let panel = Point { x: 150.0, y: 150.0 };
+    click(&mut driven.context, beside);
+    click(&mut driven.context, panel);
+    driven.frame();
+    assert_eq!(
+        driven.state().outer,
+        [heard_moved(beside), heard_down(beside), heard_up(beside)]
+    );
+}
+
+#[test]
+fn an_area_hears_the_pointer_between_two_toasts_but_not_on_one() {
+    let mut driven = Driven::new(
+        Size::new(600.0, 300.0),
+        Seen {
+            outer_area: EventArea::pointer(),
+            ..Seen::default()
+        },
+        whole_window,
+    );
+    for text in ["First", "Second"] {
+        driven.context.push_toast(Toast::new(text).sticky());
+    }
+    driven.frame();
+    // Past their slide into place.
+    driven.context.set_now(Duration::from_secs(1));
+    driven.frame();
+    let upper = bounds(&driven.context, &["$toasts", "1"]);
+    let lower = bounds(&driven.context, &["$toasts", "2"]);
+    let bottom = upper.y + upper.height;
+    assert!(bottom < lower.y, "{upper:?} {lower:?}");
+    let between = Point {
+        x: upper.x + 40.0,
+        y: (bottom + lower.y) / 2.0,
+    };
+    click(&mut driven.context, between);
+    click(
+        &mut driven.context,
+        Point {
+            x: between.x,
+            y: upper.y + 4.0,
+        },
+    );
+    driven.frame();
+    assert_eq!(
+        driven.state().outer,
+        [heard_moved(between), heard_down(between), heard_up(between)]
+    );
+}
+
+#[test]
+fn a_wheel_on_the_edge_of_the_window_goes_to_the_area_there_before_the_list_in_it() {
+    let wheel = EventArea {
+        scroll: true,
+        ..EventArea::default()
+    };
+    let mut driven = Driven::new(
+        ROOT,
+        Seen {
+            outer_area: wheel.capturing().consuming(),
+            ..Seen::default()
+        },
+        |state, ui| {
+            whole_window(state, ui);
+            ui.resize_frame(6.0);
+        },
+    );
+    // The edges are placed from the size of the frame before.
+    driven.frame();
+    let edge = Point { x: 2.0, y: 150.0 };
+    driven.context.event(Event::pointer_moved(edge));
+    let hovered = driven.context.hovered().unwrap();
+    assert_eq!(driven.context.resize_grip(hovered), Some(ResizeEdge::West));
+    driven.context.event(Event::scroll(0.0, 12.0));
+    driven.frame();
+    assert_eq!(
+        driven.state().outer,
+        [UiEvent::Scroll {
+            delta_x: 0.0,
+            delta_y: 12.0,
+            modifiers: Modifiers::default(),
+        }]
+    );
+    assert_eq!(offset(&driven.context, &["outer", "list"]), 0.0);
+}
+
+#[test]
+fn an_area_in_a_dialog_taller_than_the_window_hears_all_but_a_press_on_the_edges() {
+    let mut driven = Driven::new(
+        ROOT,
+        Seen {
+            outer_area: EventArea {
+                pointer: true,
+                scroll: true,
+                ..EventArea::default()
+            },
+            ..Seen::default()
+        },
+        |state, ui| {
+            ui.dialog(
+                "tall",
+                true,
+                DialogOptions::new(""),
+                on(|_: &mut Seen, _: bool| {}),
+                |ui| list_in_an_area(state, ui, Length::Px(200.0), Length::Px(400.0)),
+            );
+            ui.resize_frame(6.0);
+        },
+    );
+    driven.frame();
+    let area = ["$dialog:tall", "$panel", "outer"];
+    let top = bounds(&driven.context, &area).y;
+    assert!(top < 0.0, "it reaches past the window: {top}");
+
+    let edge = Point { x: 150.0, y: 2.0 };
+    click(&mut driven.context, edge);
+    driven.frame();
+    assert_eq!(
+        driven.context.take_window_commands(),
+        [WindowCommand::Resize(ResizeEdge::North)]
+    );
+    assert!(driven.state().outer.is_empty());
+
+    // The wheel is not for the edge, and goes on to what lies under it.
+    driven.context.event(Event::scroll(0.0, 12.0));
+    driven.frame();
+    assert_eq!(
+        driven.state().outer,
+        [UiEvent::Scroll {
+            delta_x: 0.0,
+            delta_y: 12.0,
+            modifiers: Modifiers::default(),
+        }]
+    );
+    let list = ["$dialog:tall", "$panel", "outer", "list"];
+    assert_eq!(offset(&driven.context, &list), 12.0);
 }
 
 /// A title bar with a custom widget in it that hears the pointer, but leaves

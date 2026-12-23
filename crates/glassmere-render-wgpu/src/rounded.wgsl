@@ -42,12 +42,16 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let tile_x = radius <= 0.0 && select(square.x && square.w, square.y && square.z, right);
     let tile_y = radius <= 0.0 && select(square.x && square.y, square.w && square.z, below);
     let edge = vec2<f32>(select(q.x, -1.0e9, tile_x), select(q.y, -1.0e9, tile_y));
-    let distance = length(max(edge, vec2<f32>(0.0))) + min(max(edge.x, edge.y), 0.0) - radius;
-    // Between two pixels a distance changes by no more than the way between
-    // them. `fwidth` says far more where the nearest corner changes to one of
-    // another kind, which would leave a seam through the middle of the quad.
-    let reach = fwidth(input.local.x) + fwidth(input.local.y);
-    let soft = min(fwidth(distance), reach);
+    let outside = max(edge, vec2<f32>(0.0));
+    let distance = length(outside) + min(max(edge.x, edge.y), 0.0) - radius;
+    // How far the distance goes in a pixel, from the way it grows: out of a
+    // round corner, or else across the nearer side. `fwidth(distance)` asks the
+    // pixels beside this one, which may be nearest to another corner or side.
+    // It says far more in the middle of the quad, which leaves a seam there,
+    // and nothing at a square corner between two softened sides.
+    let side = select(vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), edge.x > edge.y);
+    let grows = select(side, normalize(outside), max(edge.x, edge.y) > 0.0);
+    let soft = dot(grows, fwidth(input.local));
     let rounded = 1.0 - smoothstep(-soft, soft, distance);
     let coverage = select(rounded, 1.0, tile_x && tile_y);
     return vec4<f32>(input.color.rgb, input.color.a * coverage);

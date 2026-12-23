@@ -196,6 +196,17 @@ fn layer_reference(context: &Context, position: Point) -> NodeId {
         .unwrap_or(context.root)
 }
 
+/// The innermost node at a point, found the same way. The stack of toasts and
+/// a dialog that is not modal are not something to be over.
+fn deepest_reference(context: &Context, position: Point) -> Option<NodeId> {
+    flat(context).into_iter().rev().find(|id| {
+        let node = &context.nodes[id];
+        let places =
+            node.kind == Kind::Toasts || node.kind == Kind::Dialog && !covering(context, node);
+        !places && node.clip.contains(position)
+    })
+}
+
 fn grid() -> Vec<Point> {
     let mut points = vec![
         Point {
@@ -252,9 +263,9 @@ fn probes(context: &Context) -> Vec<Point> {
     points
 }
 
-/// Hit tests the probes and finds their layers against the flat search, and
-/// returns how many different nodes were found and whether one of each of
-/// `kinds` was.
+/// Hit tests the probes and finds their layers and innermost nodes against the
+/// flat search, and returns how many different nodes were found and whether
+/// one of each of `kinds` was.
 fn agrees(context: &Context, kinds: &[Kind]) -> usize {
     let mut found = BTreeSet::new();
     for position in probes(context) {
@@ -264,6 +275,11 @@ fn agrees(context: &Context, kinds: &[Kind]) -> usize {
             context.layer_at(position),
             layer_reference(context, position),
             "layer at {position:?}"
+        );
+        assert_eq!(
+            context.deepest_at(position),
+            deepest_reference(context, position),
+            "innermost at {position:?}"
         );
         found.insert(hit.map(|id| id.0));
     }

@@ -128,15 +128,7 @@ impl Context {
         if self.census.popup_count + self.census.popover_count + self.census.layer_count == 0 {
             return self.root;
         }
-        let popovers = self.popovers();
-        let panels = self.popup_panels();
-        let prune = self.can_prune_at();
-        panels
-            .iter()
-            .rev()
-            .chain(popovers.iter().rev())
-            .chain(core::iter::once(&self.root))
-            .find_map(|top| self.last_at(*top, point, prune, &mut |_, node| self.covers(node)))
+        self.topmost_at(point, |node| self.covers(node))
             .unwrap_or(self.root)
     }
 

@@ -1,6 +1,8 @@
 mod support;
 
-use glassmere_core::{Button, Event, Length, Style, Ui};
+use glassmere_core::{
+    Button, Context, DialogOptions, Event, Length, Menu, MenuEntry, MonospaceMeasurer, Style, Ui,
+};
 use glassmere_scene::{Point, Size};
 use std::cell::Cell;
 use support::{Driven, act, on};
@@ -203,6 +205,129 @@ fn memos_nest_and_hold_the_state_of_the_widgets_inside() {
         "kept its id"
     );
     assert_eq!(driven.state().typed, "edited", "and what was typed into it");
+}
+
+/// Runs `view` for as many frames as show whether what is in a memo stays.
+fn frames(view: impl Fn(&mut Ui<'_, ()>)) -> Context {
+    let mut context = Context::new();
+    for _ in 0..3 {
+        context.run(ROOT, &mut MonospaceMeasurer, &view);
+    }
+    context
+}
+
+#[test]
+fn a_dialog_in_a_memo_stays_open() {
+    let context = frames(|ui| {
+        ui.memo(&(), Style::default(), |ui| {
+            ui.dialog("sure", true, DialogOptions::new("Sure?"), |_| (), |_| {});
+        });
+    });
+    assert!(context.find(&["$dialog:sure"]).is_some());
+}
+
+#[test]
+fn a_title_bar_and_the_menu_in_it_stay_the_windows_in_a_memo() {
+    let menu = Menu::new([MenuEntry::submenu("File", [])]);
+    let context = frames(|ui| {
+        ui.set_menu(menu.clone());
+        ui.memo(&(), Style::default(), |ui| {
+            ui.title_bar(Style::default(), |ui| ui.menu_bar(&menu));
+        });
+    });
+    assert!(context.wants_frameless(), "the system's title bar is back");
+    assert!(context.menu_drawn(), "the system shows the menu as well");
+}
+
+#[test]
+fn the_edges_of_the_window_stay_in_a_memo() {
+    let mut context = frames(|ui| {
+        ui.memo(&(), Style::default(), |ui| ui.resize_frame(6.0));
+    });
+    context.event(Event::pointer_moved(Point { x: 2.0, y: 200.0 }));
+    let grip = context.hovered().and_then(|id| context.resize_grip(id));
+    assert_eq!(grip, Some(glassmere_core::ResizeEdge::West));
+}
+
+#[cfg(feature = "std")]
+#[test]
+fn a_file_in_a_memo_is_asked_for_until_it_comes_and_then_shown() {
+    use glassmere_core::{BackgroundImage, ImageOptions};
+    use glassmere_scene::{Image, Primitive};
+
+    type Ask = fn(&mut Ui<'_, ()>);
+    let asks: [(&str, Ask); 3] = [
+        ("an image", |ui| {
+            ui.image_file("file", ImageOptions::default());
+        }),
+        ("a background", |ui| {
+            let mut style = Style::default()
+                .width(Length::Px(40.0))
+                .height(Length::Px(40.0));
+            style.background_image = Some(Box::new(BackgroundImage::file("file")));
+            ui.container(style, |_| {});
+        }),
+        ("a text", |ui| {
+            let text = ui.watched_text("file");
+            ui.label(text.as_deref().unwrap_or("nothing yet"));
+        }),
+    ];
+    for (name, ask) in asks {
+        // Asked for before the memo as well, the file is on the host's list
+        // whether the memo asks for it or not.
+        for before in [false, true] {
+            let view = |ui: &mut Ui<'_, ()>| {
+                if before {
+                    ui.keyed("before", |ui| ui.column(Style::default(), ask));
+                }
+                ui.keyed("memo", |ui| ui.memo(&(), Style::default(), ask));
+            };
+            let mut context = frames(view);
+            let asked = context.image_paths().len() + context.watched_paths().len();
+            assert_eq!(asked, 1, "{name}, asked for before the memo: {before}");
+
+            let file = std::path::Path::new("file");
+            if context.image_paths().is_empty() {
+                context.set_watched_file(file, Ok(b"hello".to_vec()));
+            } else {
+                context.set_image_file(file, Ok(Image::from_rgba8(1, 1, vec![9; 4]).unwrap()));
+            }
+            context.run(ROOT, &mut MonospaceMeasurer, view);
+            let shown = context.scene().primitives.iter().filter(|primitive| {
+                matches!(primitive, Primitive::Image { .. })
+                    || matches!(primitive, Primitive::Text { text, .. } if text == "hello")
+            });
+            assert_eq!(
+                shown.count(),
+                1 + usize::from(before),
+                "{name}, asked for before the memo: {before}"
+            );
+        }
+    }
+}
+
+/// The style of a memo is declared by every frame, skipped or not.
+#[cfg(feature = "std")]
+#[test]
+fn a_file_behind_a_memo_neither_empties_it_nor_declares_it_again() {
+    let runs = Cell::new(0);
+    let mut context = Context::new();
+    for file in [false, true, true] {
+        context.run(ROOT, &mut MonospaceMeasurer, |ui: &mut Ui<'_, ()>| {
+            let mut style = Style::default();
+            if file {
+                let picture = glassmere_core::BackgroundImage::file("file");
+                style.background_image = Some(Box::new(picture));
+            }
+            ui.memo(&(), style, |ui| {
+                runs.set(runs.get() + 1);
+                ui.label("kept");
+            });
+        });
+        assert_eq!(labels(&context), ["kept"], "with a file: {file}");
+        assert_eq!(context.image_paths().len(), usize::from(file));
+        assert_eq!(runs.get(), 1, "with a file: {file}");
+    }
 }
 
 #[derive(Default)]

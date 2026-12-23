@@ -73,7 +73,12 @@ fn rounded_box_shadow(half_size: vec2<f32>, p: vec2<f32>, sigma: f32, corner: f3
 fn rounded(p: vec2<f32>, half_size: vec2<f32>, corner: f32) -> f32 {
     let q = abs(p) - half_size + vec2<f32>(corner);
     let distance = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - corner;
-    return 1.0 - smoothstep(-fwidth(distance), fwidth(distance), distance);
+    let soft = 1.0 - smoothstep(-fwidth(distance), fwidth(distance), distance);
+    // A square one tiles, as `quad.wgsl` says. A pixel whose centre is on the
+    // edge is drawn only where the rasterizer gave it to this shape. One that a
+    // spread ate covers nothing, not the pixel it shrank to either.
+    let square = select(0.0, step(distance, 0.01), min(half_size.x, half_size.y) > 0.0);
+    return select(soft, square, corner <= 0.0);
 }
 
 @fragment

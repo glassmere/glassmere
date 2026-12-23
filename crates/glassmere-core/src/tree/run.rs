@@ -1628,18 +1628,24 @@ impl Context {
     }
 }
 
-/// Adds the dialogs the view declared to `elements`, one for each key; a key
-/// declared twice is reported as misuse.
+/// Adds the dialogs the view declared to `elements`, one for each key, and
+/// over them the resize frame and the toasts; a dialog whose key is taken is
+/// reported as misuse.
 fn append_layers(
     elements: &mut Vec<Element>,
-    layers: Vec<Element>,
+    mut layers: Vec<Element>,
     host: &mut crate::ui::HostOutbox,
 ) {
-    let mut dialog_keys = HashSet::new();
-    for layer in layers {
-        if dialog_keys.insert(layer.key.clone()) {
+    // The view may declare a dialog after the frame that goes over it.
+    layers.sort_by_key(|layer| layer.kind != Kind::Dialog);
+    // As high as whatever the view lifted beside them, so over it as well.
+    let lifted = elements.iter().map(|element| element.style.z_index).max();
+    let mut keys = HashSet::new();
+    for mut layer in layers {
+        layer.style.z_index = lifted.unwrap_or(0).max(0);
+        if keys.insert(layer.key.clone()) {
             elements.push(layer);
-        } else {
+        } else if layer.kind == Kind::Dialog {
             host.misuse
                 .push((None, format!("duplicate dialog key: {:?}", layer.key)));
         }

@@ -1806,6 +1806,46 @@ fn linear_gradient_mixes_its_stops_in_linear_light() {
 /// units, so the ramp ends where the corner is.
 #[test]
 #[ignore = "requires a graphics adapter"]
+fn square_gradients_and_hard_shadows_tile_as_square_quads_do() {
+    let mut gpu = Gpu::new();
+    let page = quad(rect(0.0, 0.0, 128.0, 128.0), BLUE);
+    let ramp = |area| Primitive::Gradient {
+        rect: area,
+        radius: 0.0,
+        from: point(0.0, 0.0),
+        to: point(1.0, 0.0),
+        stops: vec![stop(0.0, RED), stop(1.0, RED)],
+        radial: false,
+    };
+    let cast = |area, spread, inset| Primitive::Shadow {
+        rect: area,
+        radius: 0.0,
+        color: RED,
+        blur: 0.0,
+        spread,
+        offset: point(0.0, 0.0),
+        inset,
+    };
+    let (left, right) = (rect(10.0, 10.0, 21.0, 41.0), rect(31.0, 10.0, 20.0, 41.0));
+    // At 125% the two meet between device pixels.
+    for scale in [1.0, 1.25] {
+        let quads = [page.clone(), quad(left, RED), quad(right, RED)];
+        let quads = gpu.render(scale, &quads, true);
+        for (name, piece) in [
+            ("gradients", [ramp(left), ramp(right)]),
+            ("shadows", [left, right].map(|area| cast(area, 0.0, false))),
+            // A spread that eats the shape leaves an inset shadow all of the box,
+            // the pixel in the middle of it too.
+            ("inset", [left, right].map(|area| cast(area, -40.0, true))),
+        ] {
+            let pixels = gpu.render(scale, &[&[page.clone()][..], &piece].concat(), true);
+            assert!(pixels == quads, "{name} at scale {scale}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
 fn radial_gradient_runs_from_its_centre_to_the_far_corner() {
     let mut gpu = Gpu::new();
     let square = rect(24.0, 24.0, 81.0, 81.0);
@@ -2502,6 +2542,27 @@ fn corners_of_different_kinds_leave_no_seam_where_they_meet() {
 
 #[test]
 #[ignore = "requires a graphics adapter"]
+fn a_square_corner_between_two_soft_sides_is_as_soft_as_they_are() {
+    let mut gpu = Gpu::new();
+    let page = quad(rect(0.0, 0.0, 128.0, 128.0), BLUE);
+    let corners = Corners::new(8.0, 0.0, 16.0, 0.0);
+    // The corner falls on each place in a block of two by two pixels, whose
+    // differences are not the same on every driver.
+    for (x, y) in [(10, 10), (11, 10), (10, 11), (11, 11)] {
+        let area = rect(x as f32, y as f32, 60.0, 40.0);
+        let pixels = gpu.render(1.0, &[page.clone(), rounded(area, RED, corners)], true);
+        let pixel = |x: usize, y: usize| &pixels[(y * SIDE + x) * 4..][..3];
+        let side = pixel(x + 40, y);
+        assert_eq!(pixel(x + 59, y), side, "top right, box at ({x}, {y})");
+        assert_eq!(pixel(x, y + 39), side, "bottom left, box at ({x}, {y})");
+        // A pixel in from both sides is whole.
+        assert_pixel(&pixels, x + 58, y + 1, [255, 0, 0]);
+        assert_pixel(&pixels, x + 1, y + 38, [255, 0, 0]);
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
 fn four_equal_corners_are_drawn_as_a_quad_of_that_radius_is() {
     let mut gpu = Gpu::new();
     for scale in [1.0, 1.25, 2.0] {
@@ -2544,8 +2605,9 @@ fn rounded_quads_share_a_draw_list_with_quads_and_replay_from_the_cache() {
         4,
         "a rounded quad is a quad draw"
     );
-    // The square corner is red, the round one lets the blue page through.
+    // The square corner is red, but for the softness of the sides it is
+    // between; the round one lets the blue page through.
     assert_pixel(&first, 10, 10, [0, 0, 255]);
-    assert_pixel(&first, 69, 10, [255, 0, 0]);
+    assert_pixel(&first, 68, 11, [255, 0, 0]);
     assert_pixel(&first, 10, 109, [0, 0, 255]);
 }
