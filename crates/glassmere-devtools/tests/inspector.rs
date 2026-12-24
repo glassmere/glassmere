@@ -285,9 +285,10 @@ fn the_state_tab_lists_a_stores_values_their_edges_and_what_moved_last() {
     assert_eq!(row(2).text, "signal  unit        v0");
     // What moved last, the signal and the memo that follows it, is picked out
     // in the accent colour; what did not move is muted.
-    assert_eq!(row(0).style.foreground, Some(Color::rgb(103, 232, 206)));
-    assert_eq!(row(1).style.foreground, Some(Color::rgb(103, 232, 206)));
-    assert_eq!(row(2).style.foreground, Some(Color::rgb(162, 180, 198)));
+    let theme = host.theme();
+    assert_eq!(row(0).style.foreground, Some(theme.accent));
+    assert_eq!(row(1).style.foreground, Some(theme.accent));
+    assert_eq!(row(2).style.foreground, Some(theme.text_muted));
     assert!(host.diagnostics().is_empty(), "{:?}", host.diagnostics());
 }
 
@@ -378,9 +379,10 @@ fn the_events_tab_follows_the_newest_event_in_its_own_row_style() {
     let text = newest_row.text;
     assert!(text.contains("Event 149"), "{text}");
     // Event 149 went unhandled: a hollow marker, in the muted shade. The one
-    // before it was handled: a solid marker, in white.
+    // before it was handled: a solid marker, in the text's own colour.
     assert!(text.contains("\u{25cb}"), "{text}");
-    assert_eq!(newest_row.style.foreground, Some(Color::rgb(162, 180, 198)));
+    let muted = shown.context.theme().text_muted;
+    assert_eq!(newest_row.style.foreground, Some(muted));
     let before = shown
         .context
         .find(&[
@@ -398,7 +400,7 @@ fn the_events_tab_follows_the_newest_event_in_its_own_row_style() {
         "{}",
         before.text
     );
-    assert_eq!(before.style.foreground, Some(Color::WHITE));
+    assert_eq!(before.style.foreground, None);
     assert!(
         shown
             .context
