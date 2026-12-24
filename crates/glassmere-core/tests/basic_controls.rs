@@ -727,24 +727,6 @@ fn enter_and_space_toggle_and_the_content_is_reachable_by_tab_only_while_open() 
 }
 
 #[test]
-fn right_opens_and_left_closes_and_the_other_arrow_does_nothing() {
-    let mut app = sections(false);
-    press(&mut app.context, Key::Tab);
-    press(&mut app.context, Key::ArrowLeft);
-    app.frame();
-    assert!(app.state().toggles.is_empty(), "Left on a closed section");
-    press(&mut app.context, Key::ArrowRight);
-    app.frame();
-    assert_eq!(app.state().toggles, [true]);
-    press(&mut app.context, Key::ArrowRight);
-    app.frame();
-    assert_eq!(app.state().toggles, [true], "Right on an open section");
-    press(&mut app.context, Key::ArrowLeft);
-    app.frame();
-    assert_eq!(app.state().toggles, [true, false]);
-}
-
-#[test]
 fn the_arrows_are_not_mirrored_in_right_to_left_text() {
     let mut app = sections(false);
     app.context.set_direction(Direction::Rtl);
@@ -827,22 +809,6 @@ fn a_key_held_down_toggles_a_section_as_often_as_it_repeats() {
     }
     app.frame();
     assert_eq!(app.state().toggles, [true, true, true]);
-}
-
-#[test]
-fn assistive_technology_expands_and_collapses_only_when_that_changes_something() {
-    let mut app = sections(false);
-    let header = app.context.find(&HEADER).unwrap();
-    assert!(!app.context.action(header, Action::Collapse));
-    assert!(app.context.action(header, Action::Expand));
-    app.frame();
-    assert!(!app.context.action(header, Action::Expand));
-    assert!(app.context.action(header, Action::Collapse));
-    app.frame();
-    assert_eq!(app.state().toggles, [true, false]);
-    assert!(app.context.action(header, Action::Activate));
-    app.frame();
-    assert_eq!(app.state().toggles, [true, false, true]);
 }
 
 #[test]

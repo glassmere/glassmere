@@ -68,5 +68,26 @@ fn a_differing_line_is_named() {
     }));
     assert!(text.contains("mismatch at line 2"), "{text}");
     assert!(text.contains("expected: two"), "{text}");
+    assert!(text.contains("actual:   2"), "{text}");
+    let text = message(catch_unwind(|| {
+        assert_snapshot(&dir, "a", "1\ntwo\n");
+    }));
+    assert!(text.contains("mismatch at line 1"), "{text}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Such as a snapshot an editor saved as UTF-16: the reviewed file stays.
+#[test]
+fn a_snapshot_that_cannot_be_read_is_not_written_over() {
+    if in_a_child_without_updating("a_snapshot_that_cannot_be_read_is_not_written_over") {
+        return;
+    }
+    let dir = dir("unreadable");
+    let file = dir.join("a.snap");
+    std::fs::write(&file, [0xff, 0xfe, b'o', 0]).unwrap();
+    let text = message(catch_unwind(|| assert_snapshot(&dir, "a", "one\n")));
+    assert!(text.contains("a.snap"), "{text}");
+    assert!(!text.contains("created"), "{text}");
+    assert_eq!(std::fs::read(&file).unwrap(), [0xff, 0xfe, b'o', 0]);
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -66,6 +66,8 @@ pub(super) struct Node {
     /// declared it, and whether the declaration running now has. A change in
     /// an observed state declares again; in any other it only repaints.
     pub(super) observed: core::cell::Cell<bool>,
+    /// The scroll offset at the last look for unstable keys.
+    pub(super) churn_at: f32,
     pub(super) observing: core::cell::Cell<bool>,
     /// The text this label follows, and the version of it last shown. Set
     /// only by a declaration; `Context::refresh_bound` is what reads it.
@@ -117,6 +119,7 @@ impl Node {
             placed: false,
             handler: None,
             observed: core::cell::Cell::new(false),
+            churn_at: 0.0,
             observing: core::cell::Cell::new(false),
             bound: None,
             spare: core::cell::Cell::default(),

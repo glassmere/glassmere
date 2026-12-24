@@ -7,9 +7,11 @@ mod support;
 
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Action, Date, DateStyle, Event, Key, LocaleFormat, Modifiers, Role, TextEdit, Time, Ui,
+    Action, Date, DateStyle, Edges, Event, Key, Length, LocaleFormat, Modifiers, Role, Style,
+    TextEdit, Time, Ui,
 };
-use glassmere_scene::Size;
+use glassmere_core::{Animation, Direction, Effect, Keyframe, Transition};
+use glassmere_scene::{Color, Size};
 use glassmere_widgets::{DatePicker, TimeInput, UiWidgets};
 use support::{Driven, center, click, on};
 
@@ -329,6 +331,29 @@ fn a_typed_time_that_reads_as_no_time_is_flagged_invalid_until_the_field_is_left
     assert_eq!(app.state().time, time(9, 5));
 }
 
+/// What they show goes by whether they have the keyboard.
+#[test]
+fn a_typed_field_in_a_memo_is_declared_again_when_the_focus_comes_and_goes() {
+    let memo = |state: &State, ui: &mut Ui<'_, Msg<State>>| {
+        ui.keyed("memo", |ui| {
+            ui.memo(&0, Style::default(), |ui| view(state, ui));
+        });
+    };
+    let mut app = Driven::new(ROOT, State::default(), memo);
+    press(&mut app, Key::Tab);
+    press(&mut app, Key::ArrowDown);
+    press(&mut app, Key::Enter);
+    assert_eq!(app.state().time, time(0, 0));
+    for path in [&["memo", "time"][..], &["memo", "date", "$field"]] {
+        let mut app = Driven::new(ROOT, State::default(), memo);
+        type_into(&mut app, path, "99:99");
+        press(&mut app, Key::Enter);
+        assert!(node(&app, path).invalid);
+        press(&mut app, Key::Tab);
+        assert_eq!(node(&app, path).value.as_deref(), Some(""));
+    }
+}
+
 #[test]
 fn assistive_technology_setting_the_text_of_a_time_field_commits_it() {
     let mut app = Driven::new(
@@ -394,6 +419,19 @@ fn picking_a_time_from_the_list_sends_it_at_once() {
     press(&mut app, Key::Enter);
     assert_eq!(app.state().time, time(2, 0));
     assert_eq!(node(&app, &["time"]).value.as_deref(), Some("02:00"));
+}
+
+/// No time of the list starts with it, so the list has nothing to show until
+/// the field has sent what was typed.
+#[test]
+fn enter_after_a_time_the_list_does_not_have_leaves_the_list_closed() {
+    let mut app = Driven::new(ROOT, State::default(), view);
+    type_slowly(&mut app, &["time"], "14:05");
+    press(&mut app, Key::Enter);
+    assert_eq!(app.state().time, time(14, 5));
+    app.frame();
+    assert_eq!(node(&app, &["time"]).expanded, Some(false));
+    assert_eq!(app.context.find(&["time", "$popup"]), None);
 }
 
 #[test]
@@ -758,4 +796,133 @@ fn an_answer_of_another_time_replaces_the_typing() {
     press(&mut app, Key::Enter);
     assert_eq!(app.state().time, time(17, 0));
     assert_eq!(node(&app, &["time"]).value.as_deref(), Some("17:00"));
+}
+
+/// Writes times as a locale with its own words for the halves of the day does.
+struct Halves;
+
+impl LocaleFormat for Halves {
+    fn number(&self, value: f64, decimals: usize) -> String {
+        format!("{value:.decimals$}")
+    }
+
+    fn parse_number(&self, text: &str) -> Option<f64> {
+        text.parse().ok()
+    }
+
+    fn date(&self, date: Date, _style: DateStyle) -> String {
+        format!("{}-{:02}-{:02}", date.year, date.month, date.day)
+    }
+
+    fn time(&self, time: Time, _seconds: bool) -> String {
+        let half = if time.hour < 12 { "오전" } else { "오후" };
+        let hour = (time.hour + 11) % 12 + 1;
+        format!("{half} {hour}:{:02}", time.minute)
+    }
+}
+
+#[test]
+fn a_time_picked_from_the_list_is_sent_whatever_the_locale_writes() {
+    let mut app = Driven::new(ROOT, State::default(), view);
+    app.context.set_format(Some(Box::new(Halves)));
+    app.frame();
+    let point = center(&app.context, &["time"]);
+    click(&mut app.context, point);
+    app.frame();
+    press(&mut app, Key::ArrowDown);
+    press(&mut app, Key::ArrowDown);
+    press(&mut app, Key::Enter);
+    // The second of the hours.
+    assert_eq!(app.state().time, time(1, 0));
+}
+
+#[test]
+fn a_date_with_digits_the_field_does_not_read_is_no_date() {
+    let mut app = Driven::new(ROOT, State::default(), view);
+    type_into(&mut app, &["date", "$field"], "2026-09-2\u{ff11}");
+    press(&mut app, Key::Enter);
+    assert_eq!(app.state().date, None);
+}
+
+#[test]
+fn a_styled_date_field_takes_its_margin_and_border_once() {
+    let app = Driven::new(ROOT, State::default(), |_: &State, ui| {
+        let style = Style {
+            margin: Edges::all(20.0),
+            border: 2.0,
+            border_color: Some(Color::rgb(255, 0, 0)),
+            ..Style::default().width(Length::Px(300.0))
+        };
+        ui.keyed("date", |ui| {
+            ui.date_input(
+                DatePicker::new("Due").style(style),
+                None,
+                on(|s: &mut State, date| s.date = date),
+            )
+        });
+    });
+    let (row, field) = (node(&app, &["date"]), node(&app, &["date", "$field"]));
+    assert_eq!(
+        (field.bounds.x, field.bounds.y),
+        (row.bounds.x, row.bounds.y)
+    );
+    let id = app.context.find(&["date"]).unwrap();
+    assert_eq!(app.context.details(id).unwrap().style.border, 0.0);
+}
+
+fn styled(style: Style) -> Driven<State> {
+    Driven::new(ROOT, State::default(), move |_: &State, ui| {
+        let style = style.clone();
+        ui.keyed("date", |ui| {
+            ui.date_input(
+                DatePicker::new("Due").style(style),
+                None,
+                on(|s: &mut State, date| s.date = date),
+            )
+        });
+    })
+}
+
+#[test]
+fn a_right_to_left_date_field_has_its_button_on_the_left() {
+    let app = styled(Style {
+        direction: Some(Direction::Rtl),
+        ..Style::default().width(Length::Px(300.0))
+    });
+    let field = node(&app, &["date", "$field"]).bounds;
+    let button = node(&app, &["date", "$calendar"]).bounds;
+    assert!(button.x < field.x, "{button:?} {field:?}");
+}
+
+#[test]
+fn a_date_field_and_its_button_move_and_fade_as_one() {
+    let app = styled(Style {
+        opacity: 0.5,
+        foreground: Some(Color::rgb(1, 2, 3)),
+        enter: Some(Box::new(Effect::fade(200))),
+        exit: Some(Box::new(Effect::fade(200))),
+        layout_transition: Some(Box::new(Transition::new(200))),
+        transition: Some(Box::new(Transition::new(200))),
+        animation: Some(Box::new(Animation::new(
+            vec![
+                Keyframe::at(0.0).opacity(0.0),
+                Keyframe::at(1.0).background(Color::rgb(9, 9, 9)),
+            ],
+            200,
+        ))),
+        ..Style::default()
+    });
+    let style = |path: &[&str]| {
+        let id = app.context.find(path).unwrap();
+        app.context.details(id).unwrap().style.clone()
+    };
+    let (row, field) = (style(&["date"]), style(&["date", "$field"]));
+    assert!(row.enter.is_some() && row.exit.is_some() && row.layout_transition.is_some());
+    assert!(field.enter.is_none() && field.exit.is_none() && field.layout_transition.is_none());
+    assert!(row.transition.is_some() && field.transition.is_some());
+    let stops = |style: &Style| style.animation.as_ref().unwrap().keyframes.clone();
+    assert!(stops(&row).iter().all(|stop| stop.background.is_none()));
+    assert!(stops(&field).iter().all(|stop| stop.opacity.is_none()));
+    // The button's glyph takes the colour of the field's text.
+    assert_eq!(row.foreground, field.foreground);
 }

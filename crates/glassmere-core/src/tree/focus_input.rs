@@ -2,11 +2,13 @@
 //! navigation inside a scope, keeping focus within a modal dialog, and
 //! Escape dismissing a dialog or popover.
 
+use super::scrolling::is_grid;
 use super::*;
+use alloc::vec;
 use alloc::vec::Vec;
 
 impl Context {
-    pub(super) fn within(&self, id: NodeId, ancestor: NodeId) -> bool {
+    pub(crate) fn within(&self, id: NodeId, ancestor: NodeId) -> bool {
         let mut next = Some(id);
         while let Some(current) = next {
             if current == ancestor {
@@ -58,23 +60,10 @@ impl Context {
         }
     }
 
-    /// The topmost modal dialog layer, if one is open.
+    /// The topmost modal dialog layer, if one is open: an enabled one or not,
+    /// as for the pointer ([`Self::covers`]), so that a dialog under a disabled
+    /// ancestor still holds back the keyboard and the commands outside it.
     pub(super) fn top_modal(&self) -> Option<NodeId> {
-        self.nodes[&self.root]
-            .children
-            .iter()
-            .rev()
-            .copied()
-            .find(|id| {
-                matches!(self.nodes[id].control, Control::Dialog { modal: true, .. })
-                    && self.nodes[id].enabled
-            })
-    }
-
-    /// The topmost modal dialog layer as the pointer sees it ([`Self::covers`]):
-    /// an enabled one or not, so a dialog under a disabled ancestor still holds
-    /// the commands outside it back.
-    pub(super) fn top_modal_layer(&self) -> Option<NodeId> {
         self.nodes[&self.root]
             .children
             .iter()
@@ -139,8 +128,24 @@ impl Context {
 
     fn tab(&mut self, shift: bool) {
         let root = self.traversal_root();
-        let order = self.tab_candidates(root);
-        let current = order.iter().position(|id| Some(*id) == self.focus.current);
+        let mut order = self.tab_candidates(root);
+        if order.is_empty() && self.top_modal() == Some(root) {
+            // The dialogs that float above one with nothing to focus.
+            order = self.tab_candidates(self.root);
+            order.retain(|id| self.withheld_by(*id).is_none());
+        }
+        // A radio button that has the focus without being the one of its
+        // group in the order stands where that one does.
+        let group = |id: NodeId| {
+            let node = self.nodes.get(&id)?;
+            node.radio().then_some(node.parent)?
+        };
+        let current = self.focus.current.and_then(|focused| {
+            order.iter().position(|id| *id == focused).or_else(|| {
+                let own = group(focused)?;
+                order.iter().position(|id| group(*id) == Some(own))
+            })
+        });
         let Some(mut next) = (!order.is_empty()).then(|| {
             let index = match (current, shift) {
                 (Some(index), true) => (index + order.len() - 1) % order.len(),
@@ -190,24 +195,93 @@ impl Context {
         }
         let previous = self.focus.noted;
         self.focus.noted = focused;
+        self.cancel_compositions_except(focused);
         self.blur_tooltip();
         if let Some(old) = previous.filter(|old| Some(*old) != focused) {
             self.queue_blur(old);
         }
+        // Such a field lists what to pick, and keeps text that it refused,
+        // only while it has the keyboard, and a grid marks its current cell.
+        for id in previous.into_iter().chain(focused) {
+            if self.commits_text(id) || self.nodes.get(&id).is_some_and(is_grid) {
+                self.declare_again(id);
+            }
+        }
+        self.leave_popup(focused);
         let Some(new) = focused else {
             return;
         };
-        // Focus coming back from a node that is gone, such as a closed nested
-        // dialog, keeps the scope's earlier target instead of the dead node.
-        let previous = previous.filter(|old| self.attached(*old));
-        for scope in self.scopes_of(new) {
-            let outside = previous.is_none_or(|old| !self.within(old, scope));
+        let from = match previous {
+            // Focus coming back from a node that is gone, such as a closed
+            // nested dialog, keeps the scope's earlier target instead of the
+            // dead node.
+            Some(old) => Some(old).filter(|old| self.attached(*old)),
+            // Into a dialog above one with nothing to focus: from where the
+            // focus was before that one.
+            None => (self.top_modal().filter(|top| !self.within(new, *top)))
+                .and_then(|top| self.before(top)),
+        };
+        self.enter_scopes(from, new);
+    }
+
+    /// What `scope` gives the focus back to.
+    fn before(&self, scope: NodeId) -> Option<NodeId> {
+        let targets = &self.nodes[&scope].scope.as_ref().unwrap().restore_to;
+        targets.iter().copied().find(|id| self.attached(*id))
+    }
+
+    /// Records in the scopes around `to` that the focus came there from `from`.
+    fn enter_scopes(&mut self, from: Option<NodeId>, to: NodeId) {
+        for scope in self.scopes_of(to) {
+            if let Some(from) = from.filter(|from| !self.within(*from, scope)) {
+                self.restore_after(scope, from);
+            }
             let state = live_mut(&mut self.nodes, scope).scope.as_mut().unwrap();
-            state.last_focused = Some(new);
-            if outside && previous.is_some() {
-                state.restore_to = previous;
+            state.last_focused = Some(to);
+        }
+    }
+
+    /// Has `from` take the focus once `scope` is gone. `from` may be gone by
+    /// then too, alone or with a dialog that it is in: after it comes what had
+    /// the focus before that dialog, and then what had it before `from`.
+    fn restore_after(&mut self, scope: NodeId, from: NodeId) {
+        let left = self.scopes_of(from).into_iter();
+        let left = left.filter(|around| !self.within(scope, *around));
+        let mut targets = vec![from];
+        for around in left.chain([scope]) {
+            for id in &self.nodes[&around].scope.as_ref().unwrap().restore_to {
+                let there = self.nodes.contains_key(id) && !self.within(*id, scope);
+                if there && !targets.contains(id) {
+                    targets.push(*id);
+                }
             }
         }
+        let state = live_mut(&mut self.nodes, scope).scope.as_mut().unwrap();
+        state.restore_to = targets;
+    }
+
+    /// Gives the focus to `id`, which asks for it. A modal dialog above it that
+    /// has the focus keeps it, with the draft, the open list or the key held
+    /// down that would go with it, and `id` has it once the dialog is gone.
+    pub(super) fn request_focus(&mut self, id: NodeId) {
+        // One that opens in this very declaration takes the focus after it.
+        let opens = self
+            .focus
+            .current
+            .is_some_and(|id| self.withheld_by(id).is_some());
+        let Some(dialog) = self.withheld_by(id).filter(|_| !opens) else {
+            self.focus_control(id);
+            return;
+        };
+        self.enter_scopes(self.before(dialog), id);
+        self.restore_after(dialog, id);
+        self.reveal_focus(id);
+    }
+
+    /// The modal dialog that keeps the focus from `id`, if one is open.
+    fn withheld_by(&self, id: NodeId) -> Option<NodeId> {
+        self.top_modal()
+            .filter(|top| !self.within(id, *top) && !self.took_focus_above(id, *top))
     }
 
     /// Keeps focus inside the top modal dialog, choosing its remembered child
@@ -216,8 +290,12 @@ impl Context {
         let Some(top) = self.top_modal() else {
             return;
         };
-        if self.focus.current.is_some_and(|id| self.within(id, top)) {
-            return;
+        if let Some(id) = self.focus.current {
+            if self.withheld_by(id).is_none() {
+                return;
+            }
+            // What this declaration gave the focus has it again after the dialog.
+            self.note_focus();
         }
         let remembered = self.nodes[&top]
             .scope
@@ -230,10 +308,25 @@ impl Context {
             None => {
                 if let Some(old) = self.focus.current.take() {
                     self.invalidate_paint(old);
+                    self.restore_after(top, old);
                 }
                 self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
             }
         }
+    }
+
+    /// Whether `id` is in a dialog that floats above the modal dialog `top` and
+    /// has the focus since that one had it. A modal dialog that opens beneath
+    /// a floating one takes the focus first, if it has something to focus.
+    fn took_focus_above(&self, id: NodeId, top: NodeId) -> bool {
+        let scope = self.nodes[&top].scope.as_ref();
+        !self.beneath(id, top)
+            && (scope.is_some_and(|state| state.last_focused.is_some())
+                || self.tab_candidates(top).is_empty())
+            && self
+                .scopes_of(id)
+                .iter()
+                .any(|scope| matches!(self.nodes[scope].control, Control::Dialog { .. }))
     }
 
     fn dismiss(&mut self, dialog: NodeId) -> bool {
@@ -263,6 +356,16 @@ impl Context {
                     .find(|scope| matches!(self.nodes[scope].control, Control::Dialog { .. }))
             })
             .or_else(|| self.top_modal())
+    }
+
+    /// The popover Escape closes when none is around the focus, as one with
+    /// nothing to focus never is: the last one, within the dialog the key is
+    /// for where there is one.
+    fn unfocused_popover(&self) -> Option<NodeId> {
+        let dialog = self.escape_target();
+        self.popovers().into_iter().rev().find(|popover| {
+            !self.nodes[popover].hidden && dialog.is_none_or(|dialog| self.within(*popover, dialog))
+        })
     }
 
     fn consumes_arrows(&self, id: NodeId) -> bool {
@@ -401,7 +504,7 @@ impl Context {
                 repeat: false,
                 ..
             } => {
-                if let Some(popover) = self.focused_popover() {
+                if let Some(popover) = self.focused_popover().or_else(|| self.unfocused_popover()) {
                     self.pointer.captured = None;
                     self.input.keyboard_pressed = None;
                     return Some(self.dismiss_popover(popover));

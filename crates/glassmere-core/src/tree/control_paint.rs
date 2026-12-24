@@ -121,7 +121,7 @@ impl Context {
                 rows += 1;
             }
             match node.kind {
-                Kind::TextArea => {
+                Kind::TextArea if self.attached(*id) => {
                     assert_eq!(found.text_areas.get(areas), Some(id));
                     areas += 1;
                 }
@@ -129,7 +129,7 @@ impl Context {
                     assert_eq!(found.rich_texts.get(texts), Some(id));
                     texts += 1;
                 }
-                Kind::RichEditor => {
+                Kind::RichEditor if self.attached(*id) => {
                     assert_eq!(found.rich_editors.get(rich), Some(id));
                     rich += 1;
                 }
@@ -194,9 +194,10 @@ impl Context {
                     found.baseline_rows.push(*id);
                 }
                 match node.kind {
-                    Kind::TextArea => found.text_areas.push(*id),
+                    // An editor in a dock tab that is not selected waits until it is.
+                    Kind::TextArea if self.attached(*id) => found.text_areas.push(*id),
                     Kind::RichText => found.rich_texts.push(*id),
-                    Kind::RichEditor => found.rich_editors.push(*id),
+                    Kind::RichEditor if self.attached(*id) => found.rich_editors.push(*id),
                     Kind::Slider | Kind::RangeSlider
                         if node.changed_frame == frame && node.resolved.rtl() =>
                     {
@@ -518,12 +519,14 @@ impl Context {
     }
 
     /// Whether the focused widget takes typed text: an editable field, text
-    /// area or rich editor. A read-only one does not. Hosts use
+    /// area or rich editor, or a data grid that is about to open an editor
+    /// that does. A read-only one does not. Hosts use
     /// it to turn the input method on and to decide whether a key press is
     /// text or a shortcut.
     pub fn accepts_text(&self) -> bool {
         self.area_accepts_text()
             || self.rich_accepts_text()
+            || self.grid_opens_editor()
             || self
                 .focus
                 .current
@@ -566,7 +569,10 @@ impl Context {
 mod tests {
     use super::*;
     use crate::widget_kind::WidgetFlags;
-    use crate::{Label, Length, MonospaceMeasurer, TextInput, TextMove};
+    use crate::{
+        DockLayout, DockNode, DockOptions, DockPanel, Label, Length, MonospaceMeasurer,
+        RichDocument, RichEditorOptions, TextInput, TextMove,
+    };
     use alloc::boxed::Box;
     use alloc::string::String;
     use core::cell::RefCell;
@@ -697,6 +703,38 @@ mod tests {
         });
         context.refresh(WINDOW, &mut MonospaceMeasurer);
         assert_eq!(field(&context).scroll_x, 0.0);
+    }
+
+    /// Such an editor would go through all its paragraphs in every frame.
+    #[test]
+    fn an_editor_in_a_dock_tab_that_is_not_selected_is_not_prepared() {
+        let document = RichDocument::new();
+        #[cfg(feature = "std")]
+        let code = crate::TextDocument::new();
+        let panels = [DockPanel::new("a", "A"), DockPanel::new("b", "B")];
+        let mut layout = DockLayout::new(DockNode::tabs(["a", "b"]));
+        let mut context = Context::new();
+        for tab in ["a", "b"] {
+            layout.activate(tab);
+            context.run(WINDOW, &mut MonospaceMeasurer, |ui| {
+                ui.dock(
+                    &layout,
+                    &panels,
+                    DockOptions::default(),
+                    |_| (),
+                    |ui, _| {
+                        ui.rich_editor(&document, RichEditorOptions::default(), |_| ());
+                        #[cfg(feature = "std")]
+                        ui.text_area(&code, crate::CodeEditorOptions::default(), |_| ());
+                    },
+                );
+            });
+        }
+        let count = |kind| context.nodes.values().filter(|n| n.kind == kind).count();
+        let found = &context.census.preparing;
+        assert_eq!(count(Kind::RichEditor), 2);
+        assert_eq!(found.rich_editors.len(), 1);
+        assert_eq!(found.text_areas.len(), count(Kind::TextArea) / 2);
     }
 
     /// Three one-line labels, each as wide as the window, with the second one

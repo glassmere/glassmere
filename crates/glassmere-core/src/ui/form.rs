@@ -137,7 +137,9 @@ impl<M: 'static> Ui<'_, M> {
             if !label.is_empty() {
                 ui.keyed("$label", |ui| ui.label(label));
             }
+            let outer = core::mem::replace(&mut ui.host.in_field, true);
             content(ui);
+            ui.host.in_field = outer;
             if let Some((text, color)) = note {
                 let style = Style {
                     foreground: Some(color),

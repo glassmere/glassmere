@@ -89,18 +89,18 @@ impl<'a, M: 'static> Ui<'a, M> {
         self.enabled.then_some(update).flatten()
     }
 
-    /// The steps an arrow key, the wheel or assistive technology asked of the
-    /// number field declared under `key` since the last declaration. Typed
-    /// text that arrived stays for `take_update`.
+    /// What was typed in the number field declared under `key` since the last
+    /// declaration, and the steps from there that an arrow key, the wheel or
+    /// assistive technology asked of it.
     #[track_caller]
-    pub(crate) fn take_steps(&mut self, key: &WidgetKey) -> Option<f64> {
+    pub(crate) fn take_number(&mut self, key: &WidgetKey) -> Option<(String, Option<f64>)> {
         let id = self.context.child(self.parent, key, Kind::TextInput)?;
-        let Some(ControlUpdate::Number(steps)) = self.updates.get(&id) else {
-            return None;
+        let steps = match self.updates.remove(&id)? {
+            ControlUpdate::Number(steps) => Some(steps),
+            _ => None,
         };
-        let steps = *steps;
-        self.updates.remove(&id);
-        self.enabled.then_some(steps)
+        let text = self.context.field_state(id)?.text;
+        self.enabled.then_some((text, steps))
     }
 
     #[doc(hidden)]
@@ -296,10 +296,11 @@ impl<'a, M: 'static> Ui<'a, M> {
     ) -> Response<'a> {
         let combo = combo.into();
         let key = self.next_key();
-        let selected = selected.min(items.len().saturating_sub(1));
-        let response = self.combo_shown(combo, key, selected, items, "—");
+        let shown = selected.min(items.len().saturating_sub(1));
+        let response = self.combo_shown(combo, key, shown, items, "—");
         // Choosing what is already chosen changes nothing, so it sends
-        // nothing, as a `<select>`'s `change` does not fire either.
+        // nothing, as a `<select>`'s `change` does not fire either. A
+        // selection past the list is none of the items, so any of them sends.
         self.set_handler(Handler::Map(Box::new(move |update| match update {
             ControlUpdate::Choice(index) if index != selected => Some(on_choose(index)),
             _ => None,

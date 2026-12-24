@@ -157,7 +157,10 @@ pub struct FindState {
     /// write the boundaries into the pattern.
     pub regex: bool,
     matches: Vec<Range<usize>>,
-    searched: Option<(u64, String, bool, bool, bool)>,
+    /// The text that was searched, kept as the rope to know it again: two
+    /// documents may well be at the same revision. Then the query and its
+    /// case, whole-word and regex switches.
+    searched: Option<(ropey::Rope, String, bool, bool, bool)>,
     error: Option<String>,
 }
 
@@ -177,14 +180,15 @@ impl FindState {
         self.error.as_deref()
     }
 
-    fn key(&self, document: &TextDocument) -> (u64, String, bool, bool, bool) {
-        (
-            document.revision(),
-            self.query.clone(),
-            self.case_sensitive,
-            self.whole_word,
-            self.regex,
-        )
+    /// Whether the last search is of this text and these settings.
+    fn is_current(&self, document: &TextDocument) -> bool {
+        self.searched
+            .as_ref()
+            .is_some_and(|(rope, query, case, word, regex)| {
+                rope.is_instance(document.rope())
+                    && *query == self.query
+                    && (*case, *word, *regex) == (self.case_sensitive, self.whole_word, self.regex)
+            })
     }
 
     fn search(&self, document: &TextDocument) -> (Vec<Range<usize>>, Option<String>) {
@@ -205,10 +209,15 @@ impl FindState {
     /// calls this itself; an application that searches without it calls it
     /// before reading `matches`.
     pub fn refresh(&mut self, document: &TextDocument) {
-        let key = self.key(document);
-        if self.searched.as_ref() != Some(&key) {
+        if !self.is_current(document) {
             (self.matches, self.error) = self.search(document);
-            self.searched = Some(key);
+            self.searched = Some((
+                document.rope().clone(),
+                self.query.clone(),
+                self.case_sensitive,
+                self.whole_word,
+                self.regex,
+            ));
         }
     }
 
@@ -220,7 +229,7 @@ impl FindState {
         &self,
         document: &TextDocument,
     ) -> (Cow<'_, [Range<usize>]>, Option<Cow<'_, str>>) {
-        if self.searched.as_ref() == Some(&self.key(document)) {
+        if self.is_current(document) {
             (
                 Cow::Borrowed(&self.matches),
                 self.error.as_deref().map(Cow::Borrowed),
@@ -464,7 +473,7 @@ pub enum TextOp {
     Undo,
     /// Redo the edit step last undone.
     Redo,
-    /// Copy or cut the selected text, or the primary caret's whole line when nothing is selected; `TextDocument::apply_with` puts it on the clipboard.
+    /// Copy or cut the selected text, or the whole line of every caret when nothing is selected; `TextDocument::apply_with` puts it on the clipboard.
     Clipboard {
         /// Remove the selection after copying it, or the line of each caret when nothing is selected.
         cut: bool,
@@ -607,9 +616,10 @@ impl TextDocument {
             },
             // The find bar's own edits belong to `FindState::apply`.
             TextOp::Find(_) => {}
-            TextOp::Insert(text) | TextOp::Paste(text) => {
+            TextOp::Insert(text) => {
                 self.insert(&text);
             }
+            TextOp::Paste(text) => self.paste(&text),
             TextOp::InsertPaired(text) => {
                 self.insert_paired(&text);
             }

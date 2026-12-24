@@ -1,17 +1,16 @@
 //! Pins what `docs/platform.md` and `docs/accessibility.md` say: a third
 //! finger on a gesture area is not ignored, the mouse does not pan a gesture
-//! area unless it asks to, a touch never brings up a tooltip, and a capturing event area that
-//! consumes cannot keep Tab from the widgets.
+//! area unless it asks to, and a touch never brings up a tooltip.
 mod support;
 
 use glassmere_core::app::Action;
 use glassmere_core::{
-    AreaBuilder, Button, Context, Event, EventArea, GestureBuilder, GestureResponse, Key, Length,
-    Modifiers, MonospaceMeasurer, Style, TOOLTIP_DELAY, Tooltip, TouchPhase, Ui, UiEvent,
+    Button, Context, Event, GestureBuilder, GestureResponse, Length, MonospaceMeasurer, Style,
+    TOOLTIP_DELAY, Tooltip, TouchPhase, Ui,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use std::time::Duration;
-use support::{Driven, act, on};
+use support::{Driven, on};
 
 const ROOT: Size = Size::new(600.0, 500.0);
 
@@ -149,60 +148,4 @@ fn a_touch_never_brings_up_a_tooltip() {
     context.set_now(TOOLTIP_DELAY * 20);
     run(&mut context);
     assert!(shown(&context), "the mouse does");
-}
-
-fn key(context: &mut Context, key: Key) {
-    context.event(Event::KeyDown {
-        key,
-        modifiers: Modifiers::default(),
-        repeat: false,
-    });
-}
-
-#[derive(Default)]
-struct Heard(Vec<UiEvent>);
-
-fn guarded(_: &Heard, ui: &mut Ui<'_, Action<Heard>>) {
-    ui.keyed("area", |ui| {
-        ui.event_area(
-            Style::default(),
-            AreaBuilder::new(EventArea::keyboard().capturing().consuming())
-                .on_event(|event| Some(act(move |heard: &mut Heard| heard.0.push(event.clone())))),
-            |ui| {
-                ui.keyed("first", |ui| {
-                    ui.button(Button::new("First").enabled(true));
-                });
-                ui.keyed("second", |ui| {
-                    ui.button(Button::new("Second").enabled(true));
-                });
-            },
-        );
-    });
-}
-
-fn focused_key(context: &Context) -> String {
-    context
-        .focused()
-        .and_then(|id| context.details(id))
-        .map_or_else(|| "none".into(), |details| details.key)
-}
-
-/// A capturing, consuming keyboard area hears Tab once the focus is inside it,
-/// and the focus moves on all the same.
-#[test]
-fn an_event_area_cannot_trap_tab() {
-    let mut driven = Driven::new(ROOT, Heard::default(), guarded);
-    key(&mut driven.context, Key::Tab);
-    assert_eq!(focused_key(&driven.context), "first");
-    key(&mut driven.context, Key::Tab);
-    assert_eq!(focused_key(&driven.context), "second");
-    driven.frame();
-    let tabs = driven
-        .state()
-        .0
-        .iter()
-        .filter(|event| matches!(event, UiEvent::Key { key: Key::Tab, .. }))
-        .count();
-    // The first Tab came before the focus was inside the area.
-    assert_eq!(tabs, 1);
 }

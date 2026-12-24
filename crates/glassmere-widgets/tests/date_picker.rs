@@ -752,3 +752,14 @@ fn a_dimmed_day_under_the_pointer_takes_the_text_colour() {
     let november = day(&open, 0, 0);
     assert_eq!(over(&mut open, november), text, "a day of the month before");
 }
+
+#[test]
+fn the_popup_starts_at_the_value_each_time_it_opens() {
+    let mut app = opened(valued(date(2026, 9, 21)));
+    key(&mut app, Key::PageDown);
+    assert_eq!(title(&app), "October 2026");
+    key(&mut app, Key::Escape);
+    app.context.event(alt_down());
+    app.frame();
+    assert_eq!(title(&app), "September 2026");
+}

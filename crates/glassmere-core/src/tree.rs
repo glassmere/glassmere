@@ -26,7 +26,7 @@
 )]
 use crate::float::FloatExt as _;
 use crate::{
-    CustomWidget, Length, Shortcut, Style, Ui,
+    Axis, CustomWidget, Length, Shortcut, Style, Ui,
     focus::ScopeState,
     style::{Flow, Paint, ResolvedText},
     stylesheet::StyleSheet,
@@ -40,6 +40,7 @@ use crate::{
 };
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
+use alloc::collections::VecDeque;
 #[cfg(any(test, debug_assertions))]
 use alloc::format;
 use alloc::string::String;
@@ -252,6 +253,8 @@ struct PaintState {
     /// nodes, so nothing invalidates them: the frame one appears, moves or
     /// goes has to name its rectangle itself.
     painted_overlays: Vec<Rect>,
+    /// The panels of the menus in the last scene.
+    painted_panels: Vec<NodeId>,
     geometry_dirty: bool,
     /// A node was hidden or shown by the last bounds walk, so what the user
     /// was focused on or holding may no longer be there to be.
@@ -292,6 +295,7 @@ impl Default for PaintState {
             damage: Vec::new(),
             transformed: HashMap::default(),
             painted_overlays: Vec::new(),
+            painted_panels: Vec::new(),
             geometry_dirty: false,
             hidden_changed: false,
             has_unclipped: false,
@@ -357,6 +361,11 @@ struct Census {
 /// because `Ui` holds the context by a shared reference.
 #[derive(Default)]
 struct Declaration {
+    /// The owners of the menus and lists that were open at the last
+    /// declaration, and the widgets that changed themselves since.
+    popup_owners: Vec<NodeId>,
+    /// Who was hovered, focused and pressed at the last declaration.
+    interaction: Interaction,
     /// Nodes that contain something with input waiting, so that a memoized
     /// container above it declares again. Rebuilt for each declaration.
     awaiting: HashSet<NodeId>,
@@ -455,9 +464,12 @@ struct Dispatch {
     updates: HashMap<NodeId, ControlUpdate>,
     /// Activations, edits and submissions in the order they arrived, beside
     /// the per-kind maps.
-    queued: Vec<(NodeId, Queued)>,
+    queued: VecDeque<(NodeId, Queued)>,
     /// Nodes whose text the user edited in the batch being resolved.
     text_typed: HashSet<NodeId>,
+    /// Events that came before the declaration they have to wait for, and
+    /// when they came. The next batch delivers them.
+    early: Vec<(Duration, Event)>,
     /// Event areas of the last declaration, and what has reached each of them
     /// since. Both are empty in a view that declares none, and the dispatch
     /// then costs a lookup.
@@ -506,7 +518,8 @@ struct InputState {
     bar_hovered: Option<NodeId>,
     /// When a selection drag held outside an editor last scrolled it.
     edge_scroll_at: Option<Duration>,
-    /// The find bar's query, to focus and select at the next declaration.
+    /// The text whose find bar's query to focus and select at the next
+    /// declaration.
     find_query_wanted: Option<NodeId>,
 }
 
@@ -537,7 +550,7 @@ struct TouchState {
     /// Ordered by id, so that what is done for each is done in one order.
     touches: alloc::collections::BTreeMap<u64, touch_input::Touch>,
     /// When and where the last tap ended, for telling a double tap.
-    last_tap: Option<(Duration, Point)>,
+    last_tap: Option<(Duration, Point, Option<NodeId>)>,
     fling: Option<touch_input::Fling>,
     /// The primary button is down in a gesture area that the mouse pans.
     mouse_pan: Option<touch_input::MousePan>,
@@ -644,9 +657,9 @@ pub(crate) struct Config {
     /// otherwise; a hand by default.
     pressable_cursor: crate::Cursor,
     bindings: HashMap<String, Option<Shortcut>>,
-    /// How many theme, messages and format requests of the app this context
-    /// has applied.
-    pub(crate) settings: (u64, u64, u64),
+    /// How many theme, messages, format and binding requests of the app this
+    /// context has applied.
+    pub(crate) settings: (u64, u64, u64, u64),
     pub(crate) messages: Option<Box<dyn crate::Messages>>,
     pub(crate) format: Option<Box<dyn crate::LocaleFormat>>,
     pub(crate) missing_messages: core::cell::RefCell<Vec<String>>,
@@ -665,7 +678,7 @@ impl Default for Config {
             caret_movement: crate::CaretMovement::Visual,
             pressable_cursor: crate::Cursor::Pointer,
             bindings: HashMap::new(),
-            settings: (0, 0, 0),
+            settings: (0, 0, 0, 0),
             messages: None,
             format: None,
             missing_messages: core::cell::RefCell::new(Vec::new()),
@@ -730,10 +743,14 @@ struct Redeclare {
     /// view again only in the second case: nothing else reads the offset.
     reading_scroll: core::cell::Cell<bool>,
     view_reads_scroll: bool,
-    /// The laid-out size of each node the last declaration built a virtual
-    /// range from, and of those the declaration before it did.
-    viewports: core::cell::RefCell<Vec<(NodeId, Size)>>,
-    last_viewports: Vec<(NodeId, Size)>,
+    /// The laid-out widths, and heights (`true`), that something was last
+    /// built from, a virtual range for one: in this declaration, or in an
+    /// earlier one that a memo has kept since.
+    sizes: core::cell::RefCell<crate::collections::FastMap<(NodeId, bool), BuiltFor>>,
+    /// Whether the last declaration had something new in it that is to be
+    /// built again once layout has seen it.
+    awaits_layout: bool,
+    settling: Settling,
     /// What the wheel step in progress moved: a plain scroll area, whose
     /// offset only the kernel uses, and anything else, which the view reads.
     wheel_moved_plain: bool,
@@ -743,6 +760,24 @@ struct Redeclare {
     looks: u64,
 }
 
+/// A width or height that something was built from.
+#[derive(Default)]
+struct BuiltFor {
+    /// `None` from when it is not the node's any longer until something is
+    /// built from the node's again.
+    size: Option<f32>,
+    /// What it was in the declaration before.
+    before: Option<f32>,
+}
+
+/// The declarations in a row that nothing but what layout did asked for.
+#[derive(Default)]
+struct Settling {
+    rounds: u8,
+    /// Whether the last one had every size go back to what it was before it.
+    went_back: bool,
+}
+
 impl Default for Redeclare {
     fn default() -> Self {
         Self {
@@ -750,8 +785,9 @@ impl Default for Redeclare {
             view_stale_handled: false,
             reading_scroll: core::cell::Cell::new(false),
             view_reads_scroll: false,
-            viewports: core::cell::RefCell::default(),
-            last_viewports: Vec::new(),
+            sizes: core::cell::RefCell::default(),
+            awaits_layout: false,
+            settling: Settling::default(),
             wheel_moved_plain: false,
             wheel_moved_other: false,
             looks: 0,
@@ -770,12 +806,29 @@ pub(crate) enum Queued {
 
 /// Who is hovered, focused and pressed, compared from frame to frame for the
 /// nodes the view observed.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Interaction {
     hovered: Option<NodeId>,
     focused: Option<NodeId>,
-    pressed: Option<NodeId>,
-    keyboard: Option<NodeId>,
+    /// By the pointer, a key or a finger.
+    pressed: Vec<NodeId>,
+}
+
+impl Interaction {
+    fn each(&self) -> [&[NodeId]; 3] {
+        [
+            self.hovered.as_slice(),
+            self.focused.as_slice(),
+            &self.pressed,
+        ]
+    }
+
+    /// The nodes that one of `was` and `is` has and the other has not.
+    fn moved<'a>(was: &'a [NodeId], is: &'a [NodeId]) -> impl Iterator<Item = NodeId> + 'a {
+        let gone = was.iter().filter(|id| !is.contains(id));
+        gone.chain(is.iter().filter(|id| !was.contains(id)))
+            .copied()
+    }
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 mod support;
 
 use glassmere_core::app::Action;
-use glassmere_core::{Button, GestureBuilder, Label};
+use glassmere_core::{Button, DialogOptions, GestureBuilder, Label};
 use glassmere_core::{
     Context, Event, GestureResponse, Length, MenuItem, Modifiers, PointerButton, Style, TouchPhase,
     Ui,
@@ -42,6 +42,7 @@ struct Canvas {
     menu: Option<usize>,
     with_menu: bool,
     mouse_pans: bool,
+    asking: bool,
 }
 
 /// A 40 px strip, then a 400 by 300 canvas with a button in its corner,
@@ -499,4 +500,90 @@ fn a_second_tap_and_a_flick_are_told_apart_from_a_tap_and_a_pan() {
     let gesture = frame(&mut driven);
     assert!(gesture.swipe.is_none());
     assert!(gesture.pan_x < -100.0, "it panned instead");
+}
+
+fn contact(context: &mut Context, phase: TouchPhase) {
+    context.event(Event::Touch {
+        id: 1,
+        phase,
+        position: Point { x: 200.0, y: 200.0 },
+        force: None,
+        pen: None,
+    });
+}
+
+/// A contact the system takes away is up, and the area is told so, as it is
+/// when the window loses focus.
+#[test]
+fn an_area_is_told_that_a_contact_taken_away_is_up() {
+    for end in [None, Some(TouchPhase::Cancelled)] {
+        let mut driven = Driven::new(Size::new(600.0, 500.0), Canvas::default(), view);
+        contact(&mut driven.context, TouchPhase::Started);
+        driven.frame();
+        assert!(driven.state().gesture.active);
+        match end {
+            Some(phase) => contact(&mut driven.context, phase),
+            None => {
+                driven.context.event(Event::FocusLost);
+            }
+        }
+        driven.frame();
+        assert!(!driven.state().gesture.active, "{end:?}");
+    }
+}
+
+/// The same for a mouse drag that pans the area when the window loses focus.
+#[test]
+fn an_area_is_told_that_a_mouse_pan_ended_with_the_focus() {
+    let canvas = Canvas {
+        mouse_pans: true,
+        ..Canvas::default()
+    };
+    let mut driven = Driven::new(Size::new(600.0, 500.0), canvas, view);
+    driven
+        .context
+        .event(Event::pointer_moved(Point { x: 200.0, y: 200.0 }));
+    driven.context.event(Event::pointer_down());
+    driven.frame();
+    assert!(driven.state().gesture.active);
+    driven.context.event(Event::FocusLost);
+    driven.frame();
+    assert!(!driven.state().gesture.active);
+}
+
+/// And for both when a modal dialog opens over the area, which went on panning
+/// beneath it.
+#[test]
+fn a_modal_dialog_that_opens_ends_a_pan_beneath_it() {
+    for finger in [true, false] {
+        let canvas = Canvas {
+            mouse_pans: true,
+            ..Canvas::default()
+        };
+        let mut driven = Driven::new(ROOT, canvas, |state, ui| {
+            view(state, ui);
+            let dialog = DialogOptions::default();
+            ui.dialog("ask", state.asking, dialog, |_| act(|_| {}), |_| {});
+        });
+        let (from, to) = (at(200.0, 200.0), at(260.0, 200.0));
+        if finger {
+            touch(&mut driven.context, 1, TouchPhase::Started, from);
+        } else {
+            driven.context.event(Event::pointer_moved(from));
+            driven.context.event(Event::pointer_down());
+        }
+        driven.frame();
+        assert!(driven.state().gesture.active);
+        driven.state_mut().asking = true;
+        driven.frame();
+        if finger {
+            touch(&mut driven.context, 1, TouchPhase::Moved, to);
+        } else {
+            driven.context.event(Event::pointer_moved(to));
+        }
+        driven.frame();
+        let gesture = driven.state().gesture;
+        assert!(!gesture.active, "finger {finger}");
+        assert_eq!(gesture.pan_x, 0.0, "finger {finger}");
+    }
 }

@@ -149,7 +149,16 @@ fn a_delay_holds_the_old_value_for_any_duration() {
     assert!(context.animating());
     frame_at(&mut context, 1049, view(BLUE, instant));
     assert_eq!(quad_color(&context), Some(RED));
+    assert!(context.animating());
     frame_at(&mut context, 1050, view(BLUE, instant));
+    assert_eq!(quad_color(&context), Some(BLUE));
+    assert!(!context.animating());
+
+    // Without a delay it switches at once.
+    let at_once = Transition::new(0);
+    let mut context = Context::new();
+    frame_at(&mut context, 0, view(RED, at_once));
+    frame_at(&mut context, 1000, view(BLUE, at_once));
     assert_eq!(quad_color(&context), Some(BLUE));
     assert!(!context.animating());
 }

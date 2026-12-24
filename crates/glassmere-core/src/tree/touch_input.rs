@@ -177,9 +177,11 @@ impl GestureResponse {
 
 pub(super) struct Touch {
     // The pointer state widgets read, swapped in while this contact's events run.
-    pointer: super::pointer::PointerState,
+    pub(super) pointer: super::pointer::PointerState,
 
     mode: Mode,
+    /// What it went down on.
+    on: Option<NodeId>,
     start: Point,
     last: Point,
     since: Duration,
@@ -197,6 +199,8 @@ pub(super) struct Touch {
     waits: bool,
     /// Where the press would put the keyboard, once it is not a pan.
     focus: Option<Option<NodeId>>,
+    /// What a pan moves, innermost first: what scrolls where it started.
+    pans: Vec<NodeId>,
 }
 
 /// A drag of the primary mouse button in a gesture area that lets the mouse pan.
@@ -206,8 +210,8 @@ pub(super) struct MousePan {
 }
 
 pub(super) struct Fling {
-    /// Where the finger lifted; the scroll view under it keeps moving.
-    at: Point,
+    /// What the finger moved, which keeps moving.
+    pans: Vec<NodeId>,
     velocity: Point,
     last: Duration,
 }
@@ -215,25 +219,21 @@ pub(super) struct Fling {
 impl Context {
     /// Exchanges the context's pointer state with a contact's. Called in
     /// pairs around whatever should see the contact as the pointer.
-    fn swap_touch(&mut self, touch: &mut Touch) {
+    pub(super) fn swap_touch(&mut self, touch: &mut Touch) {
         core::mem::swap(&mut self.pointer, &mut touch.pointer);
     }
 
     /// Runs `events` with the contact as the pointer.
-    fn as_touch(&mut self, touch: &mut Touch, events: impl FnOnce(&mut Self) -> bool) -> bool {
-        // A declaration may have removed what the contact held since its last event.
-        let nodes = &self.nodes;
-        let alive = |id: &NodeId| nodes.get(id).is_some_and(Node::takes_pointer);
-        touch.pointer.hovered = touch.pointer.hovered.filter(alive);
-        touch.pointer.captured = touch.pointer.captured.filter(alive);
-        if touch
+    pub(super) fn as_touch(
+        &mut self,
+        touch: &mut Touch,
+        events: impl FnOnce(&mut Self) -> bool,
+    ) -> bool {
+        // The hover may be of a node a declaration has taken away since.
+        touch.pointer.hovered = touch
             .pointer
-            .drag
-            .as_ref()
-            .is_some_and(|drag| !nodes.contains_key(&drag.source))
-        {
-            touch.pointer.drag = None;
-        }
+            .hovered
+            .filter(|id| self.attached(*id) && self.nodes[id].takes_pointer());
         self.swap_touch(touch);
         self.touch.touching = true;
         let handled = events(self);
@@ -249,9 +249,21 @@ impl Context {
             self.invalidate_paint(id);
         }
         self.pointer.dock_drag = None;
-        self.pointer.scrollbar_grab = None;
+        self.release_thumb();
         self.pointer.track_hold = None;
         self.cancel_drag() | held.iter().any(Option::is_some)
+    }
+
+    /// An area keeps `event` from the widgets. A release may be of a press
+    /// from before it kept any: what holds that one hears of no other.
+    pub(super) fn kept_by_area(&mut self, event: &Event) {
+        if matches!(event, Event::PointerUp { .. }) {
+            self.end_mouse_pan();
+            self.release_press();
+            self.update_hover();
+            self.pending |= Dirty::PAINT;
+        }
+        self.note_focus();
     }
 
     /// Whether some contact presses `id`, for its pressed appearance.
@@ -277,14 +289,48 @@ impl Context {
 
     pub(super) fn stop_touches(&mut self) {
         self.touch.fling = None;
-        self.touch.mouse_pan = None;
+        self.end_mouse_pan();
         for (_, mut touch) in core::mem::take(&mut self.touch.touches) {
             self.take_away(&mut touch);
         }
     }
 
+    /// The area hears that the button is up.
+    fn end_mouse_pan(&mut self) -> bool {
+        let Some(pan) = self.touch.mouse_pan.take() else {
+            return false;
+        };
+        self.gesture(pan.area, pan.last, |_, _| {})
+    }
+
+    /// Ends every press that a modal dialog has opened over, as the window does
+    /// when it loses the focus: what is beneath hears no more of it, and the
+    /// dialog nothing.
+    pub(super) fn end_presses_under_dialog(&mut self) {
+        // What is gone is not known to have been beneath it.
+        let under = |context: &Self, id: Option<NodeId>| {
+            id.is_some_and(|id| context.nodes.contains_key(&id) && context.under_dialog(id))
+        };
+        if under(self, self.pointer.pressed_on) {
+            self.end_press_for_areas();
+        }
+        if under(self, self.touch.mouse_pan.as_ref().map(|pan| pan.area)) {
+            self.end_mouse_pan();
+        }
+        for (id, mut touch) in core::mem::take(&mut self.touch.touches) {
+            if under(self, touch.on) {
+                self.take_away(&mut touch);
+            } else {
+                self.touch.touches.insert(id, touch);
+            }
+        }
+    }
+
     /// Lets go of a contact that will not be lifted.
     fn take_away(&mut self, touch: &mut Touch) {
+        if let Mode::Gesture(area) = touch.mode {
+            self.gesture(area, touch.last_seen(), |_, _| {});
+        }
         let drives = touch.drives.is_some();
         self.as_touch(touch, |context| {
             // An area that heard the press must hear that it ended.
@@ -301,14 +347,26 @@ impl Context {
         heard && self.travelled(&event) || self.handle_event(event)
     }
 
-    /// What a press held back until it was known not to be a pan.
+    /// What a press held back until it was known not to be a pan. What it was
+    /// on may be gone, disabled or hidden since.
     fn land(&mut self, waits: bool, focus: Option<Option<NodeId>>) {
         if waits {
             self.handle_event(Event::pointer_down());
         }
         if let Some(focus) = focus {
-            self.give_keyboard(focus.filter(|id| self.nodes.contains_key(id)));
+            let takes = |id: &NodeId| self.attached(*id) && self.nodes[id].focusable();
+            self.give_keyboard(focus.filter(takes));
         }
+    }
+
+    /// Moves what a pan started on, wherever it has got to, and nothing that
+    /// has come to be there since. A dialog over it, or its tab giving way to
+    /// another, ends that.
+    fn pan(&mut self, nodes: &mut Vec<NodeId>, x: f32, y: f32) -> bool {
+        nodes.retain(|id| self.attached(*id) && !self.under_dialog(*id));
+        let vertical = y != 0.0 && self.scroll_first(nodes, y);
+        let horizontal = x != 0.0 && self.scroll_x_first(nodes, x);
+        vertical || horizontal
     }
 
     fn give_keyboard(&mut self, to: Option<NodeId>) {
@@ -359,6 +417,7 @@ impl Context {
         let mut touch = Touch {
             pointer: super::pointer::PointerState::default(),
             mode: Mode::Pressing,
+            on: self.deepest_at(position),
             start: position,
             last: position,
             since: self.now,
@@ -370,6 +429,7 @@ impl Context {
             drives: None,
             waits: false,
             focus: None,
+            pans: Vec::new(),
         };
         let target = self.hit_test(position);
         if let Some(area) = self.gesture_area_at(position, target) {
@@ -483,6 +543,7 @@ impl Context {
             self.as_touch(&mut touch, Self::release_press);
             touch.mode = Mode::Panning;
             touch.last = touch.start;
+            touch.pans = self.scrolling_at(touch.start);
         }
         let handled = match touch.mode {
             Mode::Pressing | Mode::Held => false,
@@ -506,14 +567,7 @@ impl Context {
             Mode::Panning => {
                 let (x, y) = (touch.last.x - position.x, touch.last.y - position.y);
                 touch.last = position;
-                // What the finger started on moves, wherever it has got to.
-                let start = touch.start;
-                self.as_touch(&mut touch, |context| {
-                    context.pointer.position = Some(start);
-                    let vertical = y != 0.0 && context.scroll_at_pointer(y);
-                    let horizontal = x != 0.0 && context.scroll_x_at_pointer(x);
-                    vertical || horizontal
-                })
+                self.pan(&mut touch.pans, x, y)
             }
         };
         self.touch.touches.insert(id, touch);
@@ -535,14 +589,16 @@ impl Context {
             }
         };
         match touch.mode {
-            Mode::Pressing if self.tapped_again(position) => {
+            // What it landed on is what it taps.
+            Mode::Pressing if self.tapped_again(touch.start, self.hit_test(touch.start)) => {
                 // A second tap selects the word under it, as a double click
                 // does, and otherwise behaves like the first.
+                let start = touch.start;
                 self.as_touch(&mut touch, |context| {
                     context.land(waits, focus);
                     hear_tap(context);
                     context.finger_event(true, Event::pointer_up());
-                    context.select_word_at(position)
+                    context.select_word_at(start)
                 });
             }
             Mode::Pressing | Mode::Dragging => {
@@ -566,9 +622,13 @@ impl Context {
                         x: (start.x - end.x) / seconds.max(0.001),
                         y: (start.y - end.y) / seconds.max(0.001),
                     };
-                    if seconds > 0.0 && velocity.x.hypot(velocity.y) >= FLING_MINIMUM {
+                    // A finger that rested before it lifted throws nothing.
+                    if seconds > 0.0
+                        && self.now.saturating_sub(*to) <= VELOCITY_WINDOW
+                        && velocity.x.hypot(velocity.y) >= FLING_MINIMUM
+                    {
                         self.touch.fling = Some(Fling {
-                            at: touch.start,
+                            pans: core::mem::take(&mut touch.pans),
                             velocity,
                             last: self.now,
                         });
@@ -580,7 +640,7 @@ impl Context {
                 // And that they are up, with `active` read at delivery.
                 self.gesture(area, position, |_, _| {});
                 if !touch.travelled && alone {
-                    let again = self.tapped_again(position);
+                    let again = self.tapped_again(position, Some(area));
                     self.gesture(area, position, |gesture, local| {
                         gesture.tapped = Some(local);
                         if again {
@@ -599,7 +659,7 @@ impl Context {
     }
 
     /// The part of touch that happens by the clock: long presses and flings.
-    pub(super) fn update_touches(&mut self) {
+    pub(crate) fn update_touches(&mut self) {
         self.update_long_presses();
         self.update_flings();
     }
@@ -671,6 +731,8 @@ impl Context {
             self.touch.touches.insert(id, touch);
             self.pending |= Dirty::PAINT;
         }
+        // The keyboard may have moved, with no event to follow.
+        self.note_focus();
     }
 
     fn update_flings(&mut self) {
@@ -689,23 +751,15 @@ impl Context {
         let (x, y) = (fling.velocity.x * travel, fling.velocity.y * travel);
         fling.velocity.x *= decay;
         fling.velocity.y *= decay;
-        // Scrolling goes by the pointer, so the mouse's place is borrowed.
-        let mouse = self.pointer.position.replace(fling.at);
         self.take_plain_scroll();
-        let vertical = y != 0.0 && self.scroll_at_pointer(y);
-        let horizontal = x != 0.0 && self.scroll_x_at_pointer(x);
-        self.pointer.position = mouse;
-        // The rows went by under the mouse: the one it was over and the one
-        // it is over now are painted again, which a row that only moved is
-        // not.
-        self.update_hover();
+        let moved = self.pan(&mut fling.pans, x, y);
         // A list declares its rows by its offset: without a declaration a
         // fling would run past the rows there are.
-        if !self.take_plain_scroll() && (vertical || horizontal) {
+        if !self.take_plain_scroll() && moved {
             self.redeclare.view_stale = true;
         }
         // Against the end of the content there is nothing left to do.
-        if (vertical || horizontal) && fling.velocity.x.hypot(fling.velocity.y) >= FLING_MINIMUM {
+        if moved && fling.velocity.x.hypot(fling.velocity.y) >= FLING_MINIMUM {
             self.touch.fling = Some(fling);
         }
     }
@@ -738,16 +792,17 @@ impl Context {
 }
 
 impl Context {
-    /// Whether this tap follows another soon enough and near enough. A tap that
-    /// does not is recorded, so that the next one can follow it; one that does
-    /// is not, so that a third tap starts again.
-    fn tapped_again(&mut self, position: Point) -> bool {
-        let again = self.touch.last_tap.is_some_and(|(when, at)| {
-            self.now.saturating_sub(when) <= DOUBLE_TAP
+    /// Whether this tap follows another on `node` soon enough and near enough.
+    /// A tap that does not is recorded, so that the next one can follow it; one
+    /// that does is not, so that a third tap starts again.
+    fn tapped_again(&mut self, position: Point, node: Option<NodeId>) -> bool {
+        let again = self.touch.last_tap.is_some_and(|(when, at, on)| {
+            on == node
+                && self.now.saturating_sub(when) <= DOUBLE_TAP
                 && (at.x - position.x).hypot(at.y - position.y) <= DOUBLE_TAP_NEAR
         });
         // A third tap starts again rather than counting as another double.
-        self.touch.last_tap = (!again).then_some((self.now, position));
+        self.touch.last_tap = (!again).then_some((self.now, position, node));
         again
     }
 
@@ -766,18 +821,9 @@ impl Context {
             return false;
         }
         self.focus_in_place(id);
-        self.editor_pointer(id, position, false);
-        let back = crate::TextEdit::Move {
-            direction: crate::TextMove::Left,
-            select: false,
-            word: true,
-        };
-        let forward = crate::TextEdit::Move {
-            direction: crate::TextMove::Right,
-            select: true,
-            word: true,
-        };
-        self.edit(id, back) | self.edit(id, forward)
+        // The word a double click takes.
+        self.select_around(id, position, false);
+        true
     }
 
     /// The gesture area a new contact at `position` belongs to. A control
@@ -928,12 +974,7 @@ impl Context {
             Event::PointerUp {
                 button: PointerButton::Primary,
                 ..
-            } => {
-                let Some(pan) = self.touch.mouse_pan.take() else {
-                    return false;
-                };
-                self.gesture(pan.area, pan.last, |_, _| {})
-            }
+            } => self.end_mouse_pan(),
             Event::Scroll {
                 delta_x, delta_y, ..
             } if delta_x.is_finite() && delta_y.is_finite() && (delta_x, delta_y) != (0.0, 0.0) => {

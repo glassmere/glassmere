@@ -450,3 +450,202 @@ fn a_snapshot_counts_the_link_targets_of_its_runs() {
     document.set_link(Some(&target));
     assert!(document.snapshot().bytes >= target.len());
 }
+
+#[test]
+fn markdown_keeps_underline_and_links_on_leading_spaces() {
+    let marks = Marks {
+        bold: true,
+        underline: true,
+        ..Marks::default()
+    };
+    let runs = vec![InlineRun {
+        text: " x".into(),
+        marks,
+    }];
+    let kind = BlockKind::Bullet;
+    let document = RichDocument::from_blocks(vec![Block { kind, runs }]);
+    let back = RichDocument::from_markdown(&document.to_markdown());
+    let underlined: String = back.blocks()[0]
+        .runs
+        .iter()
+        .filter(|run| run.marks.underline)
+        .map(|run| run.text.as_str())
+        .collect();
+    assert_eq!(underlined, " x", "{}", document.to_markdown());
+}
+
+#[test]
+fn markdown_round_trips_a_backtick_in_a_link_target() {
+    let mut document = RichDocument::from_blocks(vec![Block::new(BlockKind::Paragraph, "a b")]);
+    document.set_cursor(at(0, 0), false);
+    document.set_cursor(at(0, 1), true);
+    document.set_link(Some("x`y"));
+    document.set_cursor(at(0, 2), false);
+    document.set_cursor(at(0, 3), true);
+    document.toggle_mark(Mark::Code);
+    let back = RichDocument::from_markdown(&document.to_markdown());
+    assert_eq!(
+        back.blocks(),
+        document.blocks(),
+        "{}",
+        document.to_markdown()
+    );
+}
+
+#[test]
+fn a_code_block_that_stops_being_code_becomes_one_block_per_line() {
+    let code = || RichDocument::from_blocks(vec![Block::new(BlockKind::Code, "a\n# b")]);
+    let lines = |kind| vec![(kind, "a".to_owned()), (kind, "# b".to_owned())];
+
+    let mut document = code();
+    document.set_cursor(at(0, 4), false);
+    document.set_block_kind(BlockKind::Quote);
+    assert_eq!(shape(&document), lines(BlockKind::Quote));
+    assert_eq!(document.cursor(), at(1, 2));
+    assert!(document.undo());
+    assert_eq!(shape(&document), [(BlockKind::Code, "a\n# b".to_owned())]);
+
+    let mut document = code();
+    document.backspace(false);
+    assert_eq!(shape(&document), lines(BlockKind::Paragraph));
+
+    // Joined onto a paragraph by deleting the boundary.
+    let mut document = RichDocument::from_blocks(vec![
+        Block::new(BlockKind::Paragraph, "x"),
+        Block::new(BlockKind::Code, "a\nb"),
+    ]);
+    document.set_cursor(at(0, 1), false);
+    document.delete(false);
+    assert_eq!(
+        shape(&document),
+        [
+            (BlockKind::Paragraph, "xa".to_owned()),
+            (BlockKind::Paragraph, "b".to_owned())
+        ]
+    );
+    assert_eq!(document.cursor(), at(0, 1));
+}
+
+#[test]
+fn selecting_a_word_or_a_block_drops_toggled_marks_and_ends_the_typing_step() {
+    let two = || {
+        RichDocument::from_blocks(vec![
+            Block::new(BlockKind::Paragraph, "one"),
+            Block::new(BlockKind::Paragraph, ""),
+        ])
+    };
+    let mut document = two();
+    document.toggle_mark(Mark::Bold);
+    document.select_word(at(0, 1));
+    assert!(!document.marks().bold);
+    document.set_cursor(at(0, 0), false);
+    document.toggle_mark(Mark::Bold);
+    document.select_block(0);
+    assert!(!document.marks().bold);
+
+    let mut document = two();
+    document.set_cursor(at(0, 3), false);
+    document.insert_text("a");
+    document.select_block(1);
+    document.insert_text("b");
+    assert!(document.undo());
+    assert_eq!(document.plain_text(), "onea\n");
+
+    let mut document = RichDocument::new();
+    document.insert_text("a");
+    document.select_all();
+    document.move_cursor(RichMotion::Right, false);
+    document.insert_text("b");
+    assert!(document.undo());
+    assert_eq!(document.plain_text(), "a");
+}
+
+#[test]
+fn pasted_lines_all_take_the_marks_at_the_caret() {
+    let mut document = RichDocument::from_markdown("x**bold**");
+    document.set_cursor(at(0, 1), false);
+    document.insert_text("1\n2\n3\n4");
+    assert_eq!(document.to_markdown(), "x1\n\n2\n\n3\n\n4**bold**\n");
+    assert_eq!(document.cursor(), at(3, 1));
+}
+
+#[test]
+fn word_motion_keeps_combining_marks_with_their_letter() {
+    let mut document =
+        RichDocument::from_blocks(vec![Block::new(BlockKind::Paragraph, "a cafe\u{301} b")]);
+    document.set_cursor(at(0, 8), false);
+    document.move_cursor(RichMotion::WordLeft, false);
+    assert_eq!(document.cursor(), at(0, 2));
+    document.move_cursor(RichMotion::WordRight, false);
+    assert_eq!(document.cursor(), at(0, 9));
+}
+
+#[test]
+fn the_caret_stays_behind_what_an_edit_joins_to_the_text_after_it() {
+    let mut document = RichDocument::from_blocks(vec![Block::new(BlockKind::Paragraph, "\u{301}")]);
+    document.insert_text("a");
+    assert_eq!(document.cursor(), at(0, 3));
+    let flags = "\u{1f1f8}a\u{1f1ff}";
+    let mut document = RichDocument::from_blocks(vec![Block::new(BlockKind::Paragraph, flags)]);
+    document.set_cursor(at(0, 5), false);
+    document.backspace(false);
+    assert_eq!(document.cursor(), at(0, 8));
+}
+
+#[test]
+fn undoing_a_delete_brings_back_the_caret_and_not_a_selection() {
+    let mut document = RichDocument::from_blocks(vec![Block::new(BlockKind::Paragraph, "ab")]);
+    for (from, word) in [(2, false), (2, true)] {
+        document.set_cursor(at(0, from), false);
+        document.backspace(word);
+        document.undo();
+        assert_eq!((document.anchor(), document.cursor()), (at(0, 2), at(0, 2)));
+    }
+    document.set_cursor(at(0, 0), false);
+    document.delete(false);
+    document.undo();
+    assert_eq!((document.anchor(), document.cursor()), (at(0, 0), at(0, 0)));
+}
+
+#[test]
+fn text_typed_over_a_selection_goes_where_the_selection_was() {
+    // Without the "a", the joiner that follows it belongs to the emoji.
+    let text = "\u{1f468}a\u{200d}";
+    let mut document = RichDocument::from_blocks(vec![Block::new(BlockKind::Paragraph, text)]);
+    document.set_cursor(at(0, 4), false);
+    document.set_cursor(at(0, 5), true);
+    document.insert_text("x");
+    assert_eq!(document.plain_text(), "\u{1f468}x\u{200d}");
+}
+
+#[cfg(feature = "std")]
+#[test]
+fn turning_many_code_blocks_into_another_kind_takes_linear_time() {
+    let fastest = |count: usize| {
+        let blocks = vec![Block::new(BlockKind::Code, "a\nb"); count];
+        let mut time = std::time::Duration::MAX;
+        for _ in 0..3 {
+            let mut document = RichDocument::from_blocks(blocks.clone());
+            document.select_all();
+            let started = std::time::Instant::now();
+            document.set_block_kind(BlockKind::Quote);
+            time = time.min(started.elapsed());
+            assert_eq!(document.blocks().len(), 2 * count);
+            assert_eq!(document.cursor(), at(2 * count - 1, 1));
+        }
+        time
+    };
+    // Sixteen times the blocks: about 16 times as long if linear, 256 if not.
+    let (small, large) = (fastest(2_000), fastest(32_000));
+    assert!(large < 64 * small, "{small:?} then {large:?}");
+}
+
+#[test]
+fn a_selected_word_keeps_a_grapheme_whole_where_word_rules_split_it() {
+    let text = "\u{e01}\u{e33}";
+    let mut document = RichDocument::from_blocks(vec![Block::new(BlockKind::Paragraph, text)]);
+    for offset in [0, text.len()] {
+        document.select_word(at(0, offset));
+        assert_eq!(document.selection(), (at(0, 0), at(0, text.len())));
+    }
+}

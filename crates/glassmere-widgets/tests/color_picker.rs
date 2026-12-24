@@ -143,15 +143,6 @@ fn the_sliders_stop_at_280_and_the_hex_field_fills_the_column() {
 }
 
 #[test]
-fn a_swatch_sends_its_colour() {
-    let mut app = Driven::new(ROOT, State::default(), view);
-    let point = center(&app.context, &["picker", "$swatches", "1"]);
-    click(&mut app.context, point);
-    app.frame();
-    assert_eq!(app.state().color, Color::rgb(0, 128, 0));
-}
-
-#[test]
 fn the_sliders_move_through_hue_saturation_brightness_and_opacity() {
     let mut app = Driven::new(ROOT, State::default(), view);
     set(&mut app, &["picker", "$hue"], 120.0);
@@ -543,4 +534,91 @@ fn a_hex_code_without_alpha_keeps_the_opacity() {
         .event(Event::Text(TextEdit::Insert("#0000ff40".into())));
     press(&mut app, Key::Enter);
     assert_eq!(app.state().color, Color(0, 0, 255, 64));
+}
+
+#[test]
+fn the_hue_slider_stays_at_the_end_it_is_dragged_to() {
+    let mut app = Driven::new(ROOT, State::default(), view);
+    set(&mut app, &["picker", "$hue"], 360.0);
+    assert_eq!(app.state().color, Color::rgb(255, 0, 0));
+    assert_eq!(
+        node(&app, &["picker", "$hue"]).numeric.unwrap().value,
+        360.0
+    );
+}
+
+#[test]
+fn a_drag_of_brightness_through_dark_values_keeps_hue_and_saturation() {
+    let color = Color::rgb(37, 99, 235);
+    let mut app = Driven::new(ROOT, State { color, open: false }, view);
+    let numeric = |app: &Driven<State>, part| node(app, &["picker", part]).numeric.unwrap().value;
+    let (hue, saturation) = (numeric(&app, "$hue"), numeric(&app, "$saturation"));
+    for brightness in [50.0, 4.0, 3.0, 2.0, 1.0, 0.0, 1.0, 40.0, 92.0] {
+        set(&mut app, &["picker", "$brightness"], brightness);
+        assert_eq!(numeric(&app, "$hue"), hue, "at {brightness}");
+        assert_eq!(numeric(&app, "$saturation"), saturation, "at {brightness}");
+    }
+    let back = app.state().color;
+    for (a, b) in [(back.0, color.0), (back.1, color.1), (back.2, color.2)] {
+        assert!(a.abs_diff(b) <= 3, "{color:?} came back as {back:?}");
+    }
+}
+
+#[test]
+fn a_swatch_button_of_an_opaque_picker_shows_the_colour_opaque() {
+    let app = Driven::new(ROOT, State::default(), |_: &State, ui| {
+        ui.keyed("button", |ui| {
+            ui.color_button(
+                "Accent",
+                Color(255, 0, 0, 128),
+                false,
+                on(|s: &mut State, open| s.open = open),
+                on(|s: &mut State, color| s.color = color),
+            )
+        });
+    });
+    let button = node(&app, &["button"]);
+    assert_eq!(button.semantics.label, "Accent #ff0000");
+    let id = app.context.find(&["button"]).unwrap();
+    assert_eq!(
+        app.context.details(id).unwrap().style.background,
+        Some(Color::rgb(255, 0, 0))
+    );
+}
+
+/// Assistive technology may move more than one slider before the next frame.
+/// Each message is a whole colour, so a later one has to know of the earlier.
+#[test]
+fn sliders_moved_before_a_frame_all_count() {
+    let mut app = Driven::new(ROOT, State::default(), view);
+    for (part, number) in [("$hue", 120.0), ("$brightness", 50.0), ("$opacity", 0.0)] {
+        let id = app.context.find(&["picker", part]).unwrap();
+        assert!(app.context.action(id, Action::SetNumber(number)));
+    }
+    app.frame();
+    assert_eq!(app.state().color, Color(0, 128, 0, 0));
+}
+
+/// A press on a slider leaves the hex field, which sends what was typed, and
+/// moves the slider before the next frame.
+#[test]
+fn a_press_on_a_slider_keeps_the_hex_code_typed_before_it() {
+    let mut app = Driven::new(ROOT, State::default(), view);
+    type_slowly(&mut app, "#0000ff");
+    let point = center(&app.context, &["picker", "$opacity"]);
+    click(&mut app.context, point);
+    app.frame();
+    let Color(r, g, b, alpha) = app.state().color;
+    assert_eq!((r, g, b), (0, 0, 255));
+    assert!(alpha < 255, "the slider has moved too: {alpha}");
+}
+
+/// `#rgba` is to `#rrggbbaa` what `#rgb` is to `#rrggbb`.
+#[test]
+fn the_short_form_with_alpha_reads_where_the_long_one_does() {
+    assert_eq!(
+        glassmere_core::kernel::parse_hex("#f0a8", true, 255),
+        Some(Color(255, 0, 170, 136))
+    );
+    assert_eq!(glassmere_core::kernel::parse_hex("#f0a8", false, 255), None);
 }

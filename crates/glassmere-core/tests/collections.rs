@@ -2,8 +2,8 @@ mod support;
 
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
-    Action, Event, GridColumn, GridModel, GridMsg, GridState, ItemId, ItemOrder, Key, Length,
-    ListModel, ListState, MenuItem, ModelError, Modifiers, SortDirection, Style, TreeItem,
+    Action, Button, Event, GridColumn, GridModel, GridMsg, GridState, ItemId, ItemOrder, Key,
+    Length, ListModel, ListState, MenuItem, ModelError, Modifiers, SortDirection, Style, TreeItem,
     TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Size};
@@ -202,18 +202,6 @@ fn enter_activates_only_a_selected_row() {
 }
 
 #[test]
-fn a_selection_the_model_lost_is_cleared_by_a_message() {
-    let mut driven = Driven::new(ROOT, lists(10), list_view);
-    driven.state_mut().list.select(Some(ItemId(8)));
-    driven.frame();
-    assert_eq!(driven.state().list.selected(), Some(ItemId(8)));
-    driven.state_mut().model.count = 5;
-    driven.frame();
-    driven.frame();
-    assert_eq!(driven.state().list.selected(), None);
-}
-
-#[test]
 fn an_application_that_keeps_a_lost_selection_is_told_once() {
     let mut driven = Driven::new(ROOT, lists(10), |state, ui| {
         ui.keyed("list", |ui| {
@@ -236,6 +224,16 @@ fn an_application_that_keeps_a_lost_selection_is_told_once() {
         declared <= 2,
         "the view declared {declared} times in 6 batches"
     );
+}
+
+#[test]
+fn a_list_that_appears_with_a_lost_selection_has_it_cleared_without_input() {
+    let mut first = lists(5);
+    first.list.select(Some(ItemId(8)));
+    let mut driven = Driven::new(ROOT, first, list_view);
+    driven.frame();
+    driven.frame();
+    assert_eq!(driven.state().list.selected(), None);
 }
 
 #[test]
@@ -295,6 +293,38 @@ fn empty_lists_and_disabled_collections_reject_selection() {
     driven.context.event(Event::pointer_up());
     driven.frame();
     assert_eq!(driven.state().list.selected(), None);
+    // It can still be read: the list scrolls, and a row comes into view.
+    assert!(driven.context.action(owner, Action::ScrollBy(20.0)));
+    let first = driven.context.find(&["list", "item-0"]).unwrap();
+    assert!(driven.context.action(first, Action::ScrollIntoView));
+}
+
+// Assistive technology goes from one row's button to the next. The list
+// scrolls after it, and declares the rows that come next.
+#[test]
+fn the_focus_of_assistive_technology_walks_through_a_whole_list() {
+    let mut driven = Driven::new(ROOT, lists(40), |state, ui| {
+        ui.keyed("list", |ui| {
+            ui.virtual_list_with(
+                &state.model,
+                &state.list,
+                options(),
+                list_msg,
+                |ui, model, index, _| {
+                    ui.button(Button::new("Open").on_click(act(|_: &mut Lists| {})));
+                    ui.label(model.label(index));
+                },
+            );
+        });
+    });
+    for index in 0..40 {
+        let row = format!("item-{index}");
+        let row = driven.context.find(&["list", &row]);
+        let row = row.unwrap_or_else(|| panic!("row {index} is not there"));
+        let button = driven.context.node(row).unwrap().children[0];
+        assert!(driven.context.action(button, Action::Focus));
+        driven.frame();
+    }
 }
 
 /// A tree's state as the application keeps it: the model and the selection.
@@ -704,6 +734,38 @@ fn a_right_click_on_a_row_selects_it_before_the_menu_opens() {
     assert!(driven.context.find(&["page", "area", "$popup"]).is_some());
 }
 
+/// The row's menu takes the place of one that was open for the button.
+#[test]
+fn escape_leaves_the_focus_with_the_list_whose_row_was_right_clicked() {
+    let mut driven = Driven::new(ROOT, lists(10), |state, ui| {
+        ui.keyed("area", |ui| {
+            ui.context_menu(
+                &[MenuItem::new("Delete")],
+                Style::default(),
+                |_| act(|_: &mut Lists| {}),
+                |ui| {
+                    ui.keyed("name", |ui| ui.button("Name"));
+                    list_view(state, ui);
+                },
+            );
+        });
+    });
+    let name = driven.context.find(&["area", "name"]).unwrap();
+    let list = driven.context.find(&["area", "list"]).unwrap();
+    driven.context.action(name, Action::Focus);
+    key(&mut driven, Key::ContextMenu);
+    driven.frame();
+    assert!(driven.context.find(&["area", "$popup"]).is_some());
+    let row = center(&driven.context, &["area", "list", "item-3"]);
+    driven.context.event(Event::ContextMenu(row));
+    driven.frame();
+    assert!(driven.context.find(&["area", "$popup"]).is_some());
+    key(&mut driven, Key::Escape);
+    driven.frame();
+    assert_eq!(driven.context.find(&["area", "$popup"]), None);
+    assert_eq!(driven.context.focused(), Some(list));
+}
+
 #[test]
 fn a_press_in_a_partly_visible_list_selects_the_row_and_leaves_the_page_where_it_is() {
     let mut driven = Driven::new(ROOT, lists(10), cut_off_list);
@@ -718,4 +780,177 @@ fn a_press_in_a_partly_visible_list_selects_the_row_and_leaves_the_page_where_it
     driven.frame();
     assert_eq!(offset(&driven), 0.0, "the release moved the page");
     assert_eq!(driven.state().list.selected(), Some(ItemId(3)));
+}
+
+#[test]
+fn text_matches_ignores_case_in_greek_too() {
+    // A capital sigma lowercases by where it stands in the word, and what is
+    // typed ends where the cell's word goes on.
+    assert!(glassmere_core::text_matches("ΟΔΟΣΤΡΩΜΑ", "ΟΔΟΣ"));
+    assert!(glassmere_core::text_matches("ΟΔΟΣ", "οδοσ"));
+    assert!(glassmere_core::text_matches("οδος", "ΟΔΟΣ"));
+}
+
+#[test]
+fn a_stored_width_that_is_not_a_number_falls_back_to_the_default() {
+    let mut columns = glassmere_core::GridColumns::default();
+    columns.widths.insert(0, f32::NAN);
+    assert_eq!(columns.width(0, 100.0), 100.0);
+}
+
+#[test]
+fn a_row_taller_than_the_view_is_revealed_from_its_top() {
+    let items = (1..=20).map(|id| TreeItem::new(ItemId(id), "row"));
+    let mut tree = TreeModel::new(items.collect()).unwrap();
+    tree.set_row_height(ItemId(10), Some(500.0));
+    let view = |state: &(TreeModel, ListState),
+                ui: &mut Ui<'_, Message<(TreeModel, ListState)>>| {
+        ui.keyed("tree", |ui| {
+            ui.tree_view(&state.0, &state.1, options(), |_| act(|_| {}));
+        });
+    };
+    let mut driven = Driven::new(ROOT, (tree, ListState::default()), view);
+    driven.state_mut().1.select(Some(ItemId(10)));
+    driven.frame();
+    let list = driven.context.find(&["tree"]).unwrap();
+    let offset = driven.context.node(list).unwrap().scroll.unwrap().offset;
+    assert_eq!(offset, 9.0 * 30.0);
+}
+
+/// Forty top-level rows that each have a child.
+fn forest() -> Trees {
+    let items = (1..=40).flat_map(|id| {
+        [
+            TreeItem::new(ItemId(id), "folder"),
+            TreeItem::new(ItemId(100 + id), "file").parent(ItemId(id)),
+        ]
+    });
+    Trees {
+        tree: TreeModel::new(items.collect()).unwrap(),
+        list: ListState::default(),
+    }
+}
+
+#[test]
+fn expanding_a_row_far_from_the_selection_opens_that_row() {
+    let mut driven = Driven::new(ROOT, forest(), tree_view);
+    let list = driven.context.find(&["tree"]).unwrap();
+    driven.context.action(list, Action::ScrollTo(600.0));
+    driven.frame();
+    let row = driven.context.find(&["tree", "item-25"]).unwrap();
+    assert!(driven.context.action(row, Action::Expand));
+    driven.frame();
+    assert_eq!(driven.state().list.selected(), Some(ItemId(25)));
+    assert_eq!(driven.state().tree.expanded(24), Some(true));
+}
+
+#[test]
+fn keys_after_a_jump_to_a_far_parent_do_not_go_to_the_top() {
+    let mut items = vec![
+        TreeItem::new(ItemId(1), "first"),
+        TreeItem::new(ItemId(2), "folder"),
+    ];
+    items.extend((3..=60).map(|id| TreeItem::new(ItemId(id), "file").parent(ItemId(2))));
+    let mut tree = TreeModel::new(items).unwrap();
+    tree.set_expanded(ItemId(2), true);
+    let state = Trees {
+        tree,
+        list: ListState::default(),
+    };
+    let mut driven = Driven::new(ROOT, state, tree_view);
+    driven.state_mut().list.select(Some(ItemId(50)));
+    driven.frame();
+    let list = driven.context.find(&["tree"]).unwrap();
+    driven.context.action(list, Action::Focus);
+    // Both arrive before the tree is declared again.
+    key(&mut driven, Key::ArrowLeft);
+    key(&mut driven, Key::ArrowDown);
+    driven.frame();
+    assert_eq!(driven.state().list.selected(), Some(ItemId(2)));
+    driven.frame();
+    assert_eq!(driven.state().list.selected(), Some(ItemId(3)));
+}
+
+#[test]
+fn a_key_after_a_far_row_was_chosen_does_not_move_from_the_old_one() {
+    let mut driven = Driven::new(ROOT, forest(), tree_view);
+    driven.state_mut().list.select(Some(ItemId(1)));
+    driven.frame();
+    let list = driven.context.find(&["tree"]).unwrap();
+    driven.context.action(list, Action::ScrollTo(600.0));
+    driven.frame();
+    let row = driven.context.find(&["tree", "item-25"]).unwrap();
+    driven.context.action(row, Action::Activate);
+    key(&mut driven, Key::ArrowDown);
+    driven.frame();
+    assert_eq!(driven.state().list.selected(), Some(ItemId(25)));
+    driven.frame();
+    assert_eq!(driven.state().list.selected(), Some(ItemId(26)));
+}
+
+/// `keys` with a frame after each, then without one between them.
+fn paced<S: 'static>(mut start: impl FnMut() -> Driven<S>, keys: &[Key]) -> [Driven<S>; 2] {
+    [true, false].map(|frames| {
+        let mut driven = start();
+        for &each in keys {
+            key(&mut driven, each);
+            if frames {
+                driven.frame();
+            }
+        }
+        for _ in keys {
+            driven.frame();
+        }
+        driven
+    })
+}
+
+/// A list knows the rows around the selected one, and no others until it is
+/// declared again.
+#[test]
+fn a_key_after_a_jump_goes_on_from_the_row_the_jump_led_to() {
+    let start = |selected: Option<u64>| {
+        let mut driven = Driven::new(ROOT, lists(1000), list_view);
+        driven.state_mut().list.select(selected.map(ItemId));
+        driven.frame();
+        let list = driven.context.find(&["list"]).unwrap();
+        driven.context.action(list, Action::Focus);
+        driven
+    };
+    let (up, down) = (Key::ArrowUp, Key::ArrowDown);
+    for (selected, keys, row) in [
+        (Some(500), &[Key::End, up, Key::Enter][..], 998),
+        (Some(500), &[Key::Home, down, Key::Enter], 1),
+        (Some(500), &[Key::PageDown, Key::PageDown, Key::Enter], 520),
+        (Some(500), &[down, down, Key::PageDown, Key::Enter], 512),
+        // With nothing selected, the first step up leads to the last row.
+        (None, &[up, Key::Enter], 999),
+    ] {
+        for driven in paced(|| start(selected), keys) {
+            assert_eq!(driven.state().list.selected(), Some(ItemId(row)));
+            assert_eq!(driven.state().activated, [ItemId(row)]);
+        }
+    }
+}
+
+#[test]
+fn a_key_after_one_that_opens_or_closes_a_row_goes_by_the_rows_there_are_then() {
+    let start = || {
+        let mut driven = Driven::new(ROOT, forest(), tree_view);
+        driven.state_mut().list.select(Some(ItemId(1)));
+        driven.frame();
+        let tree = driven.context.find(&["tree"]).unwrap();
+        driven.context.action(tree, Action::Focus);
+        driven
+    };
+    for driven in paced(start, &[Key::ArrowRight, Key::ArrowDown]) {
+        assert_eq!(driven.state().list.selected(), Some(ItemId(101)));
+    }
+    for driven in paced(start, &[Key::Space, Key::ArrowLeft, Key::ArrowDown]) {
+        assert_eq!(driven.state().list.selected(), Some(ItemId(2)));
+    }
+    // Space opens the row that the key before it led to.
+    for driven in paced(start, &[Key::ArrowDown, Key::Space, Key::ArrowDown]) {
+        assert_eq!(driven.state().list.selected(), Some(ItemId(102)));
+    }
 }

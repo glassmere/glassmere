@@ -86,8 +86,8 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Options> {
             _ => return None,
         }
     }
-    (!options.scenario.is_empty() && options.seconds > 0.0 && options.samples != Some(0))
-        .then_some(options)
+    let timed = Duration::try_from_secs_f64(options.seconds).is_ok_and(|limit| !limit.is_zero());
+    (!options.scenario.is_empty() && timed && options.samples != Some(0)).then_some(options)
 }
 
 /// Runs `step` for about `seconds`, or exactly `steps` times, and returns
@@ -297,11 +297,16 @@ fn main() -> ExitCode {
         for scenario in &chosen {
             let (hash, last) = fingerprint(scenario, steps);
             println!("{:<24} {steps} steps {hash:016x}", scenario.name);
-            if let Some(path) = &options.dump
-                && let Err(error) = std::fs::write(path, last)
-            {
-                eprintln!("{path}: {error}");
-                return ExitCode::FAILURE;
+            if let Some(path) = &options.dump {
+                // With `all`, a file each and not the last over the others.
+                let path = match chosen.len() {
+                    1 => path.clone(),
+                    _ => format!("{path}.{}", scenario.name.replace('/', "-")),
+                };
+                if let Err(error) = std::fs::write(&path, last) {
+                    eprintln!("{path}: {error}");
+                    return ExitCode::FAILURE;
+                }
             }
         }
         return ExitCode::SUCCESS;
@@ -356,4 +361,19 @@ fn main() -> ExitCode {
         elapsed.as_secs_f64()
     );
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse;
+
+    #[test]
+    fn a_time_that_is_no_duration_is_refused() {
+        let run =
+            |seconds: &str| parse(["all", "--seconds", seconds].map(String::from).into_iter());
+        assert!(run("2.5").is_some());
+        for seconds in ["0", "-1", "nan", "inf", "1e300"] {
+            assert!(run(seconds).is_none(), "{seconds}");
+        }
+    }
 }

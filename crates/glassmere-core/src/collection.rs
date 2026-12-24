@@ -438,6 +438,9 @@ pub(crate) struct ListAnchor {
     pub item: ItemId,
     pub within: f32,
     pub offset: f32,
+    /// Whether another row was the top one before and is still in the model.
+    /// Asked for the diagnostics only, and false without them.
+    pub pushed: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -462,7 +465,8 @@ pub(crate) enum CollectionInput {
     /// The selection is not in the model any more.
     Deselect,
     Expand(bool),
-    Toggle(ItemId),
+    /// Trees: open the selected row, or close it.
+    Toggle,
     /// Grids: a press landed on this cell of this row.
     Cell {
         item: ItemId,
@@ -1072,7 +1076,10 @@ pub trait GridModel: ListModel {
 /// `GridModel::filter`.
 #[must_use]
 pub fn text_matches(cell: &str, filter: &str) -> bool {
-    cell.to_lowercase().contains(&filter.to_lowercase())
+    // `to_lowercase` makes a capital sigma that ends a word another letter,
+    // and what is typed often ends inside a word of the cell.
+    let fold = |text: &str| text.to_lowercase().replace('ς', "σ");
+    fold(cell).contains(&fold(filter))
 }
 
 /// How long the filter fields wait after the last keystroke before the model
@@ -1135,10 +1142,18 @@ pub(crate) struct GridNode {
     /// What only a grid understands, waiting for the next declaration.
     pub inbox: Vec<CollectionInput>,
     pub edit: Option<NodeEdit>,
+    /// The editor's row was not declared when the editor was to take the
+    /// keyboard: the next declaration gives it.
+    pub focus_editor: bool,
     /// The next declaration gives the keyboard back to the rows.
     pub refocus: bool,
+    /// The edit ended after its editor was declared, which the next
+    /// declaration takes away.
+    pub closing: bool,
     /// The selected row as the last declaration showed it.
     pub shown: Option<ItemId>,
+    /// Whether the editor of the current cell takes text.
+    pub takes_text: bool,
     /// How many refused edits of the state this grid has answered.
     pub refusals_seen: u64,
 }
@@ -1271,13 +1286,13 @@ impl GridColumns {
     /// All `count` model columns in display order, hidden ones included.
     #[must_use]
     pub fn arranged(&self, count: usize) -> Vec<usize> {
-        let mut arranged: Vec<usize> = Vec::with_capacity(count);
-        for column in self.order.iter().copied().chain(0..count) {
-            if column < count && !arranged.contains(&column) {
-                arranged.push(column);
-            }
-        }
-        arranged
+        let mut taken = vec![false; count];
+        self.order
+            .iter()
+            .copied()
+            .chain(0..count)
+            .filter(|&column| column < count && !core::mem::replace(&mut taken[column], true))
+            .collect()
     }
 
     /// The columns on screen, in display order. Never empty for a model with
@@ -1304,6 +1319,8 @@ impl GridColumns {
         self.widths
             .get(&column)
             .copied()
+            // A layout read back from storage can hold what `set_width` refuses.
+            .filter(|width| !width.is_nan())
             .unwrap_or(default)
             .clamp(Self::MIN_WIDTH, Self::MAX_WIDTH)
     }

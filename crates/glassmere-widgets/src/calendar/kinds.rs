@@ -2,9 +2,8 @@
 //! `Ui::date_picker` declare: the grid of days with its rows, weekday names
 //! and days, the buttons that step the months, and a date picker's field and
 //! popup. What the keys, the buttons and the days do is here too; the months
-//! on show are kept on the grid's node between declarations, because a
-//! declaration is made again from the application's state and the calendar's
-//! own is not in it.
+//! on show are the grid's own, which input moves and the next declaration
+//! goes on from, because the application's state does not hold them.
 
 use super::model::{Month, View, WEEKS};
 use super::{GRID, POPUP};
@@ -16,9 +15,10 @@ use glassmere_core::kernel::{
 use glassmere_core::{CollectionInfo, Date, DateRange, Key, NodeId, Role, Shortcut, ShortcutKey};
 use glassmere_scene::{Color, Path, Primitive, Rect, Scene, Stroke};
 
-/// The months a calendar grid shows now, from what it kept on `grid`.
+/// The months a calendar grid shows now, as it was declared or as input has
+/// left it since.
 pub(crate) fn view(grid: NodeRef<'_>) -> Option<View> {
-    grid.state::<View>().copied()
+    grid.widget::<CalendarGrid>().map(|grid| grid.month.view())
 }
 
 /// The control of the grid of days: rows of a week, the weekday names first.
@@ -50,10 +50,18 @@ pub(crate) fn weekday(name: String, column: usize) -> Control {
 }
 
 /// The control of a day; `name` is the date written in full.
-pub(crate) fn day(date: Date, name: String, row: usize, column: usize, selected: bool) -> Control {
+pub(crate) fn day(
+    date: Date,
+    name: String,
+    today: Option<String>,
+    row: usize,
+    column: usize,
+    selected: bool,
+) -> Control {
     Control::Widget(Box::new(CalendarDay {
         date,
         name,
+        today,
         row,
         column,
         selected,
@@ -163,14 +171,21 @@ impl CalendarGrid {
         self.popup.then(|| grid.parent()?.parent()).flatten()
     }
 
+    /// Makes `month` the grid's, until and past its next declaration.
+    fn keep(cx: &mut InputCx<'_>, grid: NodeId, mut month: Month) {
+        month.settled = true;
+        if let Some(widget) = cx.widget_mut::<Self>(grid) {
+            widget.month = month;
+        }
+    }
+
     /// Keeps `month` on the grid. A calendar whose page the application
     /// chose asks it for the page the cursor has gone to.
     fn show(&self, cx: &mut InputCx<'_>, grid: NodeId, month: &Month) {
-        cx.set_state(grid, month.view());
+        Self::keep(cx, grid, month.clone());
         if let Some(page) = month.asked(month.cursor) {
             cx.update(grid, ControlUpdate::Month(page));
         }
-        cx.repaint(grid);
     }
 
     /// The months with the cursor on `to`. `keyed` when a key took it there:
@@ -245,8 +260,7 @@ impl CalendarGrid {
     /// Drops the first day of a range whose last day was not picked.
     fn cancel(&self, cx: &mut InputCx<'_>, grid: NodeId, mut month: Month) -> bool {
         month.anchor = None;
-        cx.set_state(grid, month.view());
-        cx.repaint(grid);
+        Self::keep(cx, grid, month);
         true
     }
 
@@ -533,6 +547,8 @@ struct CalendarDay {
     date: Date,
     /// The date as the locale writes it in full, which names the day.
     name: String,
+    /// The word for today, on the day that is today.
+    today: Option<String>,
     row: usize,
     column: usize,
     selected: bool,
@@ -541,6 +557,10 @@ struct CalendarDay {
 impl WidgetKind for CalendarDay {
     fn label(&self) -> Option<&str> {
         Some(&self.name)
+    }
+
+    fn value(&self) -> Option<String> {
+        self.today.clone()
     }
 
     fn selected(&self) -> Option<bool> {

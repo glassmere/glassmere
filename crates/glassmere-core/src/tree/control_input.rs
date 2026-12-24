@@ -6,6 +6,7 @@
 //! buttons, and the press, drag, key and number that a `Kind::Widget` node
 //! hands to its `WidgetKind`.
 
+use super::slider_input::slider_step;
 use super::*;
 use alloc::string::ToString;
 use alloc::vec::Vec;
@@ -16,6 +17,10 @@ impl Context {
     /// revealed after that layout: its bounds are stale until then.
     pub(super) fn focus_control(&mut self, id: NodeId) {
         self.focus_in_place(id);
+        self.reveal_focus(id);
+    }
+
+    pub(super) fn reveal_focus(&mut self, id: NodeId) {
         if self.pending.contains(Dirty::LAYOUT) || self.paint.geometry_dirty {
             self.focus.reveal = Some(id);
         } else {
@@ -31,7 +36,8 @@ impl Context {
             self.invalidate_paint(old);
         }
         self.focus.current = Some(id);
-        self.input.keyboard_pressed = None;
+        // A key held down on `id` itself still clicks it when it comes up.
+        self.input.keyboard_pressed = self.input.keyboard_pressed.filter(|held| held.0 == id);
         self.cancel_compositions_except(Some(id));
         self.pending |= Dirty::ACCESSIBILITY;
         self.invalidate_paint(id);
@@ -150,8 +156,11 @@ impl Context {
                 return Some(self.slider_pointer(id, position));
             }
             if self.nodes[&id].kind == Kind::Divider || self.nodes[&id].handle() {
-                self.pointer.position = Some(position);
-                if self.widget_drag(id, position).is_none() {
+                // A finger repeats its place as it lifts, and a mouse may:
+                // nothing was dragged, so nothing is sent.
+                if self.pointer.position.replace(position) != Some(position)
+                    && self.widget_drag(id, position).is_none()
+                {
                     self.sizer_pointer(id, position);
                 }
                 return Some(true);
@@ -182,25 +191,14 @@ impl Context {
         None
     }
 
-    /// A press: closes a popup pressed outside, and focuses and captures a
-    /// divider, slider or text field under the pointer. `shift` extends a
-    /// text selection.
+    /// A press: focuses and captures a divider, slider or text field under the
+    /// pointer. `shift` extends a text selection.
     fn control_pointer_down(&mut self, shift: bool) -> Option<bool> {
         self.input.taken_range = None;
         let position = self.pointer.position?;
         let target = self
             .hit_test(position)
             .map(|id| self.range_thumb_at(id, position));
-        let outermost = self.popup_levels().next();
-        if let Some(popup) = outermost {
-            let inside = self
-                .popup_panels()
-                .iter()
-                .any(|panel| self.nodes[panel].clip.contains(position));
-            if target != Some(popup.owner) && !inside {
-                self.close_popup();
-            }
-        }
         if let Some(id) = target.filter(|id| self.nodes[id].enabled) {
             if let Some(handled) = self.widget_press(id, position) {
                 self.focus_in_place(id);
@@ -260,28 +258,18 @@ impl Context {
         if node.editor.is_some() {
             return self.editor_key(id, key, shift);
         }
-        if let Some((
-            NumericValue {
-                value,
-                min,
-                max,
-                step,
-            },
-            _,
-        )) = node.slider()
-        {
+        if let Some((numeric, _)) = node.slider() {
             // Left and Right follow the slider's direction on screen.
-            let step = match key {
-                Key::ArrowLeft | Key::ArrowRight if node.resolved.rtl() => -step,
-                _ => step,
-            };
+            let forward = if node.resolved.rtl() { -1.0 } else { 1.0 };
             let next = match key {
-                Key::ArrowLeft | Key::ArrowDown => value - step,
-                Key::ArrowRight | Key::ArrowUp => value + step,
-                Key::PageDown => value - step * 10.0,
-                Key::PageUp => value + step * 10.0,
-                Key::Home => min,
-                Key::End => max,
+                Key::ArrowLeft => slider_step(numeric, -forward),
+                Key::ArrowRight => slider_step(numeric, forward),
+                Key::ArrowDown => slider_step(numeric, -1.0),
+                Key::ArrowUp => slider_step(numeric, 1.0),
+                Key::PageDown => slider_step(numeric, -10.0),
+                Key::PageUp => slider_step(numeric, 10.0),
+                Key::Home => numeric.min,
+                Key::End => numeric.max,
                 _ => return None,
             };
             return Some(self.set_number(id, next));
@@ -330,7 +318,16 @@ impl Context {
     pub(super) fn control_action(&mut self, target: NodeId, action: &Action) -> Option<bool> {
         let node = self.nodes.get(&target)?;
         if !node.enabled {
-            return Some(false);
+            // What is disabled still scrolls, as it does with the wheel.
+            let scrolls = matches!(
+                action,
+                Action::ScrollBy(_)
+                    | Action::ScrollTo(_)
+                    | Action::ScrollByX(_)
+                    | Action::ScrollToX(_)
+                    | Action::ScrollIntoView
+            );
+            return (!scrolls).then_some(false);
         }
         match action {
             // Selectable text has an editor to select with, and no text of
@@ -376,14 +373,15 @@ impl Context {
             Action::SetNumber(value) => Some(self.set_number(target, *value)),
             Action::Increment | Action::Decrement => {
                 let up = matches!(action, Action::Increment);
-                if self.step_number(target, if up { 1.0 } else { -1.0 }) {
+                let steps = if up { 1.0 } else { -1.0 };
+                if self.step_number(target, steps) {
                     return Some(true);
                 }
                 let node = self.nodes.get(&target)?;
-                let Some((NumericValue { value, step, .. }, _)) = node.slider() else {
+                let Some((numeric, _)) = node.slider() else {
                     return Some(false);
                 };
-                Some(self.set_number(target, value + if up { step } else { -step }))
+                Some(self.set_number(target, slider_step(numeric, steps)))
             }
             Action::SetSelection { anchor, focus } => {
                 Some(self.set_selection(target, *anchor, *focus))
@@ -395,13 +393,14 @@ impl Context {
             }
             Action::Expand => Some(self.open_popup(target)),
             Action::Collapse => Some(self.popup_of(target).is_some() && self.close_popup()),
+            Action::Focus if !node.focusable() => Some(false),
             Action::Focus => {
-                if node.focusable() {
-                    self.focus_control(target);
-                    Some(true)
-                } else {
-                    Some(false)
+                // The focus stays with the owner of an open menu or list.
+                if let Some((owner, index)) = self.row_place(target) {
+                    return Some(self.highlight_row(owner, index, true));
                 }
+                self.focus_control(target);
+                Some(true)
             }
             _ => None,
         }

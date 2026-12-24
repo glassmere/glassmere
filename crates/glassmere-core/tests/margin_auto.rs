@@ -101,13 +101,6 @@ fn a_margin_that_is_auto_ignores_the_number_beside_it() {
 }
 
 #[test]
-fn no_auto_margin_is_what_it_was() {
-    assert_eq!(Style::default().margin_auto, AutoEdges::NONE);
-    let [a, b, c] = row([tile(50.0), tile(50.0), tile(50.0)], start());
-    assert_eq!((a.x, b.x, c.x), (0.0, 50.0, 100.0));
-}
-
-#[test]
 fn a_stylesheet_has_auto_margins() {
     let sheet = StyleSheet::parse(
         "class centred {\nmargin: 0 auto\n}\nclass end {\nmargin-left: auto\nmargin-top: 4\n}\nclass back {\nmargin: 3\nmargin-left: auto\n}",

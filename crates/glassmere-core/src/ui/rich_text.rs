@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::RichText;
+use crate::rich_text::link_numbers;
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -18,11 +19,12 @@ impl<'a, M: 'static> Ui<'a, M> {
         style: Style,
         on_link: impl Fn(String) -> M + 'static,
     ) -> Response<'a> {
-        let links: Vec<String> = text
-            .runs
-            .iter()
-            .filter_map(|run| run.link.clone())
-            .collect();
+        let mut links: Vec<String> = Vec::new();
+        for (run, link) in text.runs.iter().zip(link_numbers(&text.runs)) {
+            if link == Some(links.len()) {
+                links.extend(run.link.clone());
+            }
+        }
         let key = self.next_key();
         let response = self.push(Element {
             text: text.plain(),
@@ -30,7 +32,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             enabled: self.enabled,
             control: Control::RichText {
                 runs: text.runs.clone(),
-                links: text.runs.iter().filter(|run| run.link.is_some()).count(),
+                links: links.len(),
             },
             ..Element::new(key, Kind::RichText)
         });

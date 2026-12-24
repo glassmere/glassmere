@@ -27,32 +27,24 @@ struct Pages {
 
 fn view(state: &Pages, ui: &mut Ui<'_, Msg<Pages>>) {
     let calendar = |ui: &mut Ui<'_, Msg<Pages>>, key: &str| {
-        ui.keyed(key, |ui| match state.month {
-            Some(month) => {
-                ui.calendar_month(
-                    Calendar::new("Departure"),
-                    state.selected,
-                    month,
-                    on(|s: &mut Pages, day: Date| {
-                        s.selected = Some(day);
-                        s.picks.push(day);
-                    }),
-                    on(|s: &mut Pages, month: Date| {
-                        s.asked.push(month);
-                        // Follows, as an application that keeps the month does.
-                        if s.twin {
-                            s.month = Some(month);
-                        }
-                    }),
-                );
-            }
-            None => {
-                ui.calendar(
-                    Calendar::new("Departure"),
-                    state.selected,
-                    on(|s: &mut Pages, day: Date| s.selected = Some(day)),
-                );
-            }
+        let month = state.month.expect("the month the application shows");
+        ui.keyed(key, |ui| {
+            ui.calendar_month(
+                Calendar::new("Departure"),
+                state.selected,
+                month,
+                on(|s: &mut Pages, day: Date| {
+                    s.selected = Some(day);
+                    s.picks.push(day);
+                }),
+                on(|s: &mut Pages, month: Date| {
+                    s.asked.push(month);
+                    // Follows, as an application that keeps the month does.
+                    if s.twin {
+                        s.month = Some(month);
+                    }
+                }),
+            );
         });
     };
     calendar(ui, "calendar");
@@ -197,16 +189,4 @@ fn calendars_of_one_month_stay_in_step() {
     step(&mut app, "calendar", "$previous");
     assert_eq!(title(&app, "calendar"), "February 2027");
     assert_eq!(title(&app, "other"), "February 2027");
-}
-
-#[test]
-fn a_calendar_that_is_not_given_a_month_keeps_its_own() {
-    let mut app = app(Pages {
-        selected: Some(date(2026, 9, 21)),
-        ..Pages::default()
-    });
-    assert_eq!(title(&app, "calendar"), "September 2026");
-    step(&mut app, "calendar", "$next");
-    assert_eq!(title(&app, "calendar"), "October 2026");
-    assert!(app.state().asked.is_empty());
 }

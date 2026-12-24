@@ -76,8 +76,6 @@ impl Context {
             return false;
         };
         self.open_popup(heading);
-        // A pointer move alone asks for no declaration, and this one needs it.
-        self.redeclare.view_stale = true;
         self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
         true
     }
@@ -96,6 +94,62 @@ impl Context {
             .collect()
     }
 
+    /// Whether `key` is for what the innermost open popup holds once it is
+    /// declared, and it was opened since the last declaration: a row of a
+    /// menu, which may open one of its own, or a date picker's calendar. The
+    /// items of a list are known without its rows. A calendar that was closed
+    /// is there until the next declaration, and one that a key opened before
+    /// then would go on from the day that one was on.
+    pub(super) fn ahead_of_popup(&self, key: Key) -> bool {
+        let calendar = |id| {
+            let mut children = self.nodes[&id].children.iter();
+            self.nodes[&id].free_popup()
+                && children.any(|child| self.nodes[child].kind == Kind::Popup)
+        };
+        if self.overlays.popup.is_none() && self.focus.current.is_some_and(calendar) {
+            return true;
+        }
+        self.overlays.popup.is_some_and(|popup| {
+            !self.declaration.popup_owners.contains(&popup.owner)
+                && self.nodes.get(&popup.owner).is_some_and(|owner| {
+                    if owner.free_popup() {
+                        return !matches!(key, Key::Escape | Key::Tab);
+                    }
+                    matches!(
+                        owner.control,
+                        Control::Menu { .. }
+                            | Control::Submenu { .. }
+                            | Control::ContextMenu { .. }
+                    ) && matches!(
+                        key,
+                        Key::Enter | Key::Space | Key::ArrowLeft | Key::ArrowRight
+                    )
+                })
+        })
+    }
+
+    /// Whether `key` goes to the suggestions of the field `id` or to the
+    /// matches of the palette whose query it is. Enter in a field with
+    /// suggestions submits what was just typed.
+    pub(super) fn matches_key(&self, id: NodeId, key: Key) -> bool {
+        match key {
+            Key::ArrowUp | Key::ArrowDown => {
+                self.popup_items(id).is_some() || self.palette_query(id)
+            }
+            Key::Escape => self.popup_items(id).is_some(),
+            Key::Enter => self.palette_query(id),
+            _ => false,
+        }
+    }
+
+    /// Whether the field `id` has only just been given the focus and has its
+    /// suggestions once it is declared with it, as a time field does.
+    pub(super) fn ahead_of_suggestions(&self, id: NodeId) -> bool {
+        self.commits_text(id)
+            && self.popup_items(id).is_some_and(<[_]>::is_empty)
+            && self.declaration.interaction.focused != Some(id)
+    }
+
     /// The owner of the popup `row` is a row of, and its place among the rows.
     pub(super) fn row_place(&self, row: NodeId) -> Option<(NodeId, usize)> {
         let node = self.nodes.get(&row)?;
@@ -108,6 +162,16 @@ impl Context {
         }
         let index = panel.children.iter().position(|child| *child == row)?;
         Some((panel.parent?, index))
+    }
+
+    /// Whether `id` is part of an open menu or list, rather than of a panel
+    /// that has widgets of its own to focus.
+    pub(super) fn in_menu(&self, id: NodeId) -> bool {
+        self.path_to(id).iter().any(|id| {
+            let node = &self.nodes[id];
+            let free = |owner: NodeId| self.nodes[&owner].free_popup();
+            node.kind == Kind::Popup && !node.parent.is_some_and(free)
+        })
     }
 
     pub(super) fn is_submenu(&self, id: NodeId) -> bool {
@@ -125,6 +189,23 @@ impl Context {
             .iter()
             .find(|child| self.nodes[*child].kind == Kind::Popup)?;
         self.nodes[panel].children.get(popup.highlighted).copied()
+    }
+
+    /// Has the keyboard go on from row `index` of the open menu `owner` owns.
+    /// False when that menu is not open.
+    pub(super) fn highlight_row(&mut self, owner: NodeId, index: usize, reveal: bool) -> bool {
+        if self.popup_of(owner).is_none() {
+            return false;
+        }
+        self.overlays.menu_dwell = None;
+        self.close_levels_below(owner);
+        let popup = self.overlays.popup.as_mut().unwrap();
+        popup.highlighted = index;
+        popup.reveal_highlight = reveal;
+        self.invalidate_paint(owner);
+        self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
+        self.redeclare.view_stale = true;
+        true
     }
 
     /// Closes the submenus opened from `owner`'s menu, so that it is the
@@ -163,6 +244,24 @@ impl Context {
         true
     }
 
+    /// Closes the open menus on a press outside their panels and the owner of
+    /// the outermost, which toggles by itself.
+    pub(super) fn dismiss_outside_popup(&mut self) {
+        let Some(position) = self.pointer.position else {
+            return;
+        };
+        let Some(outermost) = self.popup_levels().next() else {
+            return;
+        };
+        let inside = self
+            .popup_panels()
+            .iter()
+            .any(|panel| self.nodes[panel].clip.contains(position));
+        if !inside && self.hit_test(position) != Some(outermost.owner) {
+            self.close_popup();
+        }
+    }
+
     pub(super) fn close_popup(&mut self) -> bool {
         self.overlays.menu_dwell = None;
         let innermost = self.overlays.popup.take();
@@ -170,6 +269,9 @@ impl Context {
         let Some(popup) = self.overlays.popup_parents.drain(..).next().or(innermost) else {
             return false;
         };
+        // The view declares the list, so it has to run to take it away, even
+        // when the pick sends no message.
+        self.redeclare.view_stale = true;
         let focusable = |id: &NodeId| self.nodes.get(id).is_some_and(Node::focusable);
         let previous = popup.return_focus.filter(focusable);
         // The panel menu of a tab strip is the strip's button, but it is the
@@ -179,6 +281,33 @@ impl Context {
             self.focus_control(target);
         }
         true
+    }
+
+    /// The keyboard is an open menu's while the focus is where opening it put
+    /// it. One that the focus leaves for `to` without a press outside or a
+    /// key, as the application and assistive technology can move it, closes.
+    pub(super) fn leave_popup(&mut self, to: Option<NodeId>) {
+        let Some(popup) = self.popup_levels().next() else {
+            return;
+        };
+        let focusable = self.nodes.get(&popup.owner).is_some_and(Node::focusable);
+        let stayed = to.is_some_and(|to| self.within(to, popup.owner))
+            || !focusable && (to.is_none() || to == popup.return_focus);
+        if !stayed {
+            self.forget_popups(popup.owner);
+        }
+    }
+
+    /// Closes the open menus, the outermost of them `owner`'s, and leaves the
+    /// focus where it is.
+    pub(super) fn forget_popups(&mut self, owner: NodeId) {
+        self.overlays.popup = None;
+        self.overlays.popup_parents.clear();
+        self.overlays.menu_dwell = None;
+        self.invalidate_paint(owner);
+        self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
+        // The view declares the rows, so it has to run to take them away.
+        self.redeclare.view_stale = true;
     }
 
     pub(super) fn open_popup(&mut self, owner: NodeId) -> bool {
@@ -235,19 +364,37 @@ impl Context {
             self.redeclare.view_stale = true;
             return true;
         }
-        let return_focus = self.focus.current;
-        self.close_popup();
+        // What asks for this menu may have the focus by now, as a tab does,
+        // and then the menu that was open has none to give back.
+        let elsewhere = |open: &NodeId| {
+            let panels = self.popup_panels();
+            let inside = |id| id == *open || panels.iter().any(|panel| self.within(id, *panel));
+            self.focus.current.is_some_and(|id| !inside(id))
+        };
+        let open = self.popup_levels().next().map(|popup| popup.owner);
+        if let Some(open) = open.filter(elsewhere) {
+            self.forget_popups(open);
+        } else {
+            self.close_popup();
+        }
         self.overlays.popup = Some(PopupState {
             owner,
             highlighted,
             reveal_highlight: !calendar,
             anchor,
-            return_focus,
+            return_focus: self.focus.current,
         });
+        // The view declares the rows, so it has to run, also when the same
+        // input left a field that sends nothing. A menu that was open here
+        // moves to the new `anchor`.
+        self.redeclare.view_stale = true;
+        self.paint.geometry_dirty = true;
         // The menu is what is looked at now: no help comes up over it, and
         // none already up takes the Escape that is meant for the menu.
         self.blur_tooltip();
         if self.nodes[&owner].focusable() {
+            // A key that is held on the owner would close the menu.
+            self.input.keyboard_pressed = None;
             self.focus_control(owner);
         } else {
             self.invalidate_paint(owner);
@@ -362,11 +509,13 @@ impl Context {
                     self.close_popup();
                     return None;
                 }
-                _ if items == 0 => return None,
+                // The field sends what was typed. An empty list is forgotten
+                // too: what is suggested after that was not asked for.
                 Key::Enter if popup.highlighted >= items => {
                     self.close_popup();
                     return None;
                 }
+                _ if items == 0 => return None,
                 Key::Enter | Key::Escape | Key::Tab | Key::ArrowUp | Key::ArrowDown => {}
                 _ => return None,
             }

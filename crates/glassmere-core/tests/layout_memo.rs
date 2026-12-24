@@ -241,33 +241,6 @@ fn a_changed_link_target_is_not_a_changed_measurement() {
 }
 
 #[test]
-fn a_leaf_measured_at_several_widths_in_a_pass_gets_each_answer() {
-    // Items that shrink are asked at their widest, at their narrowest and at
-    // the width the row gives them.
-    let style = wrapped(Length::Auto).shrink(1.0);
-    let view = |ui: &mut Ui<'_>| {
-        ui.keyed("view", |ui| {
-            ui.row(
-                Style::default().width(Length::Percent(1.0)).gap(8.0),
-                |ui| paragraphs(ui, 3, &style),
-            );
-        });
-    };
-    let mut context = Context::new();
-    let mut measurer = Probe::new();
-    // What is measured at one width is wrong at any other, so a leaf given the
-    // answer for another width is as tall as that one.
-    measurer.uneven = true;
-    run(&mut context, Size::new(700.0, 400.0), &mut measurer, view);
-    run(&mut context, Size::new(450.0, 400.0), &mut measurer, view);
-    let mut widths: Vec<_> = measurer.plain.iter().map(|(_, width)| *width).collect();
-    widths.sort();
-    widths.dedup();
-    assert!(widths.len() > 1, "{widths:?}");
-    assert_as_measured(&context, &measurer, 3, "450");
-}
-
-#[test]
 fn a_leaf_is_as_tall_as_its_width_makes_it() {
     // Items that shrink are measured at their widest, at their narrowest and
     // at the width they end up with. In a narrow window that is hardly wider
@@ -288,6 +261,11 @@ fn a_leaf_is_as_tall_as_its_width_makes_it() {
         run(&mut context, Size::new(width, 300.0), &mut measurer, view);
         assert_as_measured(&context, &measurer, 3, &width.to_string());
     }
+    // The pass did ask at more than one width.
+    let mut widths: Vec<_> = measurer.plain.iter().map(|(_, width)| *width).collect();
+    widths.sort();
+    widths.dedup();
+    assert!(widths.len() > 1, "{widths:?}");
 }
 
 #[test]

@@ -3,12 +3,14 @@ mod support;
 use glassmere_core::MonospaceMeasurer;
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Action, App, AppDriver, Autocomplete, Context, Effects, Event, Key, Length, Modifiers, NodeId,
-    NumberOptions, Role, Style, TextEdit, TextInput, TextMove, Ui, suggest,
+    Action, App, AppDriver, AreaBuilder, Autocomplete, Context, DialogOptions, Effects, Event,
+    EventArea, GridMsg, ItemId, Key, Length, ListModel, ListState, Modifiers, NodeId,
+    NumberOptions, Role, Style, TextEdit, TextInput, TextMove, TouchPhase, Ui, UiEvent,
+    VirtualListOptions, suggest,
 };
 use glassmere_scene::{Point, Primitive, Size, TextMeasurer};
 use std::time::Duration;
-use support::{Driven, act, on};
+use support::{Driven, Host, act, on};
 
 const ROOT: Size = Size::new(600.0, 400.0);
 
@@ -116,6 +118,139 @@ fn typing_commits_on_enter_and_on_blur_and_text_that_is_no_number_reverts() {
     assert_eq!((app.state().value, text(&app).as_str()), (30.0, "30"));
 }
 
+/// The view opened it by itself, so no more input need come.
+#[test]
+fn a_draft_that_a_dialog_takes_the_focus_from_asks_for_the_turn_that_sends_it() {
+    let mut app = Driven::new(ROOT, (10.0, false), |state: &(f64, bool), ui| {
+        ui.keyed("amount", |ui| {
+            let store = on(|s: &mut (f64, bool), value: f64| s.0 = value);
+            ui.number_input("Amount", state.0, NumberOptions::default(), store);
+        });
+        let dialog = DialogOptions::default();
+        ui.dialog("ask", state.1, dialog, |_| act(|_| {}), |_| {});
+    });
+    let field = app.context.find(&["amount", "$field"]).unwrap();
+    app.context.action(field, Action::Focus);
+    retype(&mut app.context, "42");
+    app.frame();
+    assert!(!app.context.animating());
+    app.state_mut().1 = true;
+    app.frame();
+    assert_eq!(app.state().0, 10.0);
+    assert!(app.context.animating());
+    app.frame();
+    assert_eq!(app.state().0, 42.0);
+    assert!(!app.context.animating());
+}
+
+struct TwoRows;
+
+impl ListModel for TwoRows {
+    fn len(&self) -> usize {
+        2
+    }
+    fn item_id(&self, index: usize) -> ItemId {
+        ItemId(index as u64)
+    }
+    fn index_of(&self, id: ItemId) -> Option<usize> {
+        Some(id.0 as usize)
+    }
+    fn label(&self, index: usize) -> String {
+        format!("Row {index}")
+    }
+}
+
+/// A list and the amount of the row selected in it.
+#[derive(Default)]
+struct Rows {
+    list: ListState,
+    amounts: [f64; 2],
+}
+
+impl Rows {
+    fn row(&self) -> usize {
+        self.list.selected().map_or(0, |id| id.0 as usize)
+    }
+}
+
+/// One press can select a row and leave the field of the last one, which
+/// sends what was typed in it. That is meant for the row it was typed for.
+#[test]
+fn a_number_typed_for_one_row_is_not_sent_for_the_row_a_press_selects() {
+    type Way<'a> = (&'a str, &'a [&'a str], &'a dyn Fn(&mut Context, NodeId));
+    let select = |id: ItemId| act(move |s: &mut Rows| s.list.select(Some(id)));
+    let view = move |state: &Rows, ui: &mut Ui<'_, Msg<Rows>>| {
+        ui.keyed("list", |ui| {
+            let options = VirtualListOptions {
+                height: 100.0,
+                ..Default::default()
+            };
+            ui.virtual_list(
+                &TwoRows,
+                &state.list,
+                options,
+                move |message| match message {
+                    GridMsg::Select(id) => select(id),
+                    _ => act(|_| {}),
+                },
+            );
+        });
+        ui.keyed("area", |ui| {
+            let area = AreaBuilder::new(EventArea::pointer()).on_event(move |event| {
+                matches!(event, UiEvent::PointerDown { .. }).then(|| select(ItemId(1)))
+            });
+            ui.event_area(Style::default(), area, |ui| {
+                ui.keyed("second", |ui| ui.button("Second"));
+            });
+        });
+        ui.keyed("amount", |ui| {
+            ui.number_input(
+                "Amount",
+                state.amounts[state.row()],
+                NumberOptions::default(),
+                on(|s: &mut Rows, value: f64| s.amounts[s.row()] = value),
+            );
+        });
+    };
+    let tap = |context: &mut Context, id: NodeId| {
+        let bounds = context.node(id).unwrap().bounds;
+        let position = Point {
+            x: bounds.x + bounds.width / 2.0,
+            y: bounds.y + bounds.height / 2.0,
+        };
+        for phase in [TouchPhase::Started, TouchPhase::Ended] {
+            context.event(Event::Touch {
+                id: 1,
+                phase,
+                position,
+                force: None,
+                pen: None,
+            });
+        }
+    };
+    let ask = |context: &mut Context, id: NodeId| {
+        context.action(id, Action::Activate);
+    };
+    let ways: [Way<'_>; 4] = [
+        ("a click on the row", &["list", "item-1"], &click),
+        ("a tap on the row", &["list", "item-1"], &tap),
+        ("assistive technology", &["list", "item-1"], &ask),
+        ("an area around a button", &["area", "second"], &click),
+    ];
+    for (way, target, press) in ways {
+        let mut app = Driven::new(ROOT, Rows::default(), view);
+        let field = app.context.find(&["amount", "$field"]).unwrap();
+        app.context.action(field, Action::Focus);
+        retype(&mut app.context, "5");
+        app.frame();
+        let target = app.context.find(target).unwrap();
+        press(&mut app.context, target);
+        app.frame();
+        assert_eq!(app.state().row(), 1, "{way}");
+        assert_eq!(app.state().amounts, [5.0, 0.0], "{way}");
+    }
+}
+
 /// A number field in an app whose view reads nothing that a message changes,
 /// so input that sends nothing declares nothing.
 struct Steady;
@@ -128,6 +263,9 @@ impl App for Steady {
     fn view(&self, ui: &mut Ui<'_, f64>) {
         ui.keyed("amount", |ui| {
             ui.number_input("Amount", 10.0, NumberOptions::default(), |value| value);
+        });
+        ui.keyed("unit", |ui| {
+            ui.combo_box("Unit", 0, &["Metres", "Feet"], |_| 0.0)
         });
     }
 
@@ -162,6 +300,22 @@ fn a_draft_that_reverts_without_a_declaration_is_shaped_as_the_number_again() {
     assert!(!stats.declared && stats.messages == 0);
     assert_eq!(context.node(field).unwrap().value.unwrap(), "10");
     assert_eq!(context.ime_cursor_rect().unwrap(), caret);
+}
+
+/// One tap or action both leaves the field, whose number is as it was, and
+/// opens the list.
+#[test]
+fn a_list_opened_from_a_number_field_is_shown_though_the_field_sends_nothing() {
+    let (mut driver, mut context) = (AppDriver::new(|| true), Context::new());
+    let mut frame =
+        |context: &mut Context| driver.frame(&mut Steady, context, ROOT, &mut MonospaceMeasurer);
+    frame(&mut context);
+    let field = context.find(&["amount", "$field"]).unwrap();
+    context.action(field, Action::Focus);
+    frame(&mut context);
+    context.action(context.find(&["unit"]).unwrap(), Action::Activate);
+    frame(&mut context);
+    assert!(support::shows(&context, "Feet"));
 }
 
 #[test]
@@ -332,6 +486,26 @@ fn rows(search: &Driven<Search>) -> Vec<String> {
         .iter()
         .map(|row| search.context.node(*row).unwrap().semantics.label.clone())
         .collect()
+}
+
+#[test]
+fn a_suggestion_that_assistive_technology_focuses_is_lit_and_the_field_keeps_the_keyboard() {
+    let mut search = search();
+    let field = search.context.find(&["city"]).unwrap();
+    search.context.action(field, Action::Focus);
+    retype(&mut search.context, "ber");
+    search.frame();
+    search.frame();
+    let bern = search.context.find(&["city", "$popup", "1"]).unwrap();
+    assert!(search.context.action(bern, Action::Focus));
+    search.frame();
+    assert_eq!(rows(&search), ["Berlin", "Bern", "Bergen"]);
+    assert_eq!(search.context.focused(), Some(field));
+    let node = search.context.node(field).unwrap();
+    assert_eq!(node.active_descendant, Some(bern));
+    key(&mut search.context, Key::Enter);
+    search.frame();
+    assert_eq!(search.state().text, "Bern");
 }
 
 #[test]
@@ -1017,14 +1191,51 @@ fn a_composition_ends_when_the_focus_moves_in_a_frame_that_declares_nothing() {
     assert!(drawn_text(&app.context).is_empty());
 }
 
+/// The view does not run when `view_state` says that nothing has changed.
+#[test]
+fn a_composition_ends_when_tab_leaves_its_field_and_the_view_does_not_run() {
+    struct Still;
+    impl App for Still {
+        type Message = ();
+        fn update(&mut self, (): (), _: &mut Effects<'_, ()>) {}
+        fn view(&self, ui: &mut Ui<'_, ()>) {
+            let options = NumberOptions::default();
+            ui.keyed("first", |ui| ui.number_input("First", 1.0, options, |_| ()));
+            ui.keyed("second", |ui| ui.text_input("Second", "", |_| ()));
+        }
+        fn view_state(&self) -> Option<u64> {
+            Some(0)
+        }
+    }
+    let mut host = Host::new(Still, ROOT);
+    host.frame();
+    let first = host.context.find(&["first", "$field"]).unwrap();
+    host.context.action(first, Action::Focus);
+    host.context.event(Event::Text(TextEdit::Preedit {
+        text: "にほん".into(),
+        selection: None,
+    }));
+    host.frame();
+    assert_eq!(drawn_text(&host.context)[0], "1にほん");
+
+    key(&mut host.context, Key::Tab);
+    host.frame();
+    assert_eq!(drawn_text(&host.context)[0], "1");
+}
+
 struct Switched {
     first_on: bool,
+    /// A dialog without anything that takes the focus.
+    busy: bool,
 }
 
 fn switched() -> Driven<Switched> {
     Driven::new(
         ROOT,
-        Switched { first_on: true },
+        Switched {
+            first_on: true,
+            busy: false,
+        },
         |state: &Switched, ui: &mut Ui<'_, Msg<Switched>>| {
             ui.enabled(state.first_on, |ui| {
                 ui.keyed("first", |ui| {
@@ -1034,8 +1245,26 @@ fn switched() -> Driven<Switched> {
             ui.keyed("second", |ui| {
                 ui.text_input("Second", "", on(|_: &mut Switched, _: String| ()));
             });
+            let options = DialogOptions::new("Busy");
+            ui.dialog("busy", state.busy, options, on(|_, _| ()), |_| {});
         },
     )
+}
+
+#[test]
+fn a_composition_ends_when_a_dialog_with_nothing_to_focus_opens() {
+    let mut app = switched();
+    let first = app.context.find(&["first"]).unwrap();
+    app.context.action(first, Action::Focus);
+    app.context.event(Event::Text(TextEdit::Preedit {
+        text: "にほん".into(),
+        selection: None,
+    }));
+    app.frame();
+    app.state_mut().busy = true;
+    app.frame();
+    assert_eq!(app.context.focused(), None);
+    assert_eq!(drawn_text(&app.context), ["Busy"]);
 }
 
 #[test]
@@ -1299,4 +1528,76 @@ fn a_double_press_takes_the_word_of_a_field_and_a_triple_press_all_of_it() {
     app.context.event(Event::Text(TextEdit::Insert("x".into())));
     app.frame();
     assert_eq!(app.state().text, "x");
+}
+
+#[test]
+fn a_press_while_composing_lands_on_the_character_under_the_pointer() {
+    let mut app = pair();
+    app.state_mut().first = "abcdefgh".into();
+    app.frame();
+    let first = app.context.find(&["first"]).unwrap();
+    app.context.action(first, Action::Focus);
+    let caret_at = |app: &mut Driven<Pair>, byte: usize| {
+        app.context.event(Event::Text(TextEdit::Select {
+            anchor: byte,
+            cursor: byte,
+        }));
+        app.frame();
+        app.context.ime_cursor_rect().unwrap()
+    };
+    let target = caret_at(&mut app, 6);
+    let start = caret_at(&mut app, 1);
+    let advance = (target.x - start.x) / 5.0;
+    app.context.event(Event::Text(TextEdit::Preedit {
+        text: "XY".into(),
+        selection: None,
+    }));
+    app.frame();
+    // What was at offset six is two composed characters further right.
+    app.context.event(Event::pointer_moved(Point {
+        x: target.x + 2.0 * advance,
+        y: target.y + target.height / 2.0,
+    }));
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_up());
+    app.frame();
+    app.context.event(Event::Text(TextEdit::Insert("|".into())));
+    app.frame();
+    assert_eq!(app.state().first, "abcdef|gh");
+}
+
+#[test]
+fn a_character_the_application_refuses_leaves_the_caret_where_it_was() {
+    let mut app = Driven::new(
+        ROOT,
+        String::from("1234"),
+        |value: &String, ui: &mut Ui<'_, Msg<String>>| {
+            ui.keyed("digits", |ui| {
+                ui.text_input(
+                    "Digits",
+                    value,
+                    on(|s: &mut String, text: String| {
+                        if text.chars().all(|c| c.is_ascii_digit()) {
+                            *s = text;
+                        }
+                    }),
+                );
+            });
+        },
+    );
+    app.frame();
+    let field = app.context.find(&["digits"]).unwrap();
+    app.context.action(field, Action::Focus);
+    app.context.event(Event::Text(TextEdit::Select {
+        anchor: 2,
+        cursor: 2,
+    }));
+    for typed in ["x", "y"] {
+        app.context
+            .event(Event::Text(TextEdit::Insert(typed.into())));
+    }
+    app.frame();
+    app.context.event(Event::Text(TextEdit::Insert("5".into())));
+    app.frame();
+    assert_eq!(app.state(), "12534");
 }

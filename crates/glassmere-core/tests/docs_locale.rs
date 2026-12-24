@@ -128,3 +128,17 @@ fn an_installed_format_replaces_the_plain_one_and_none_brings_it_back() {
     context.set_format(None);
     assert_eq!(context.format_number(1.5, 3), "1.500");
 }
+
+#[test]
+fn a_number_that_rounds_to_zero_has_no_minus_sign() {
+    let context = Context::new();
+    assert_eq!(context.format_number(-0.001, 2), "0.00");
+    assert_eq!(context.format_number(-0.4, 0), "0");
+    assert_eq!(context.format_number(-0.006, 2), "-0.01");
+}
+
+#[test]
+fn any_number_of_decimals_is_written() {
+    let written = Context::new().format_number(1.0, 100_000);
+    assert!(written.starts_with("1.000"), "{}", &written[..8]);
+}

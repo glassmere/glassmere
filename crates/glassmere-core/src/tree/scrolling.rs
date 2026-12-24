@@ -4,6 +4,17 @@ use super::*;
 use alloc::format;
 use alloc::vec::Vec;
 
+/// Whether `node` is the rows of a data grid.
+pub(super) fn is_grid(node: &Node) -> bool {
+    matches!(
+        node.control,
+        Control::Collection {
+            kind: crate::collection::CollectionKind::Grid,
+            ..
+        }
+    )
+}
+
 impl Context {
     /// A call that returns false changes nothing: wheel routing tries one
     /// node after another and relies on it.
@@ -29,10 +40,56 @@ impl Context {
         true
     }
 
+    /// The offsets of `node` as others are told them. A grid's rows stay put
+    /// and the grid scrolls its own columns, so how far across it is comes
+    /// from where the thumb of its sideways bar is.
+    pub(super) fn scroll_of(&self, node: &Node) -> ScrollState {
+        let mut scroll = node.scroll;
+        if let Some((offset, maximum)) = self.grid_across(node) {
+            (scroll.offset_x, scroll.maximum_x) = (offset, maximum);
+        }
+        scroll
+    }
+
+    /// The sideways offset and range of a grid's rows; `None` for any other
+    /// node, and for a grid whose columns all fit.
+    fn grid_across(&self, node: &Node) -> Option<(f32, f32)> {
+        if !is_grid(node) {
+            return None;
+        }
+        let grid = &self.nodes[&node.parent?];
+        let (track, ratio) = grid
+            .children
+            .iter()
+            .flat_map(|line| &self.nodes[line].children)
+            .find_map(|id| match self.nodes[id].control {
+                Control::GridScrollbar { ratio } => Some((&self.nodes[id], ratio)),
+                _ => None,
+            })?;
+        let thumb = self.nodes[track.children.first()?].bounds;
+        let travelled = if node.scrolls_x_from_end() {
+            track.bounds.x + track.bounds.width - thumb.x - thumb.width
+        } else {
+            thumb.x - track.bounds.x
+        };
+        Some((
+            travelled * ratio,
+            (track.bounds.width - thumb.width) * ratio,
+        ))
+    }
+
     /// Horizontal offset from the start side.
     pub(super) fn set_scroll_x(&mut self, id: NodeId, offset: f32) -> bool {
         if !offset.is_finite() {
             return false;
+        }
+        if let Some(node) = self.nodes.get(&id)
+            && let Some((at, maximum)) = self.grid_across(node)
+        {
+            let delta = offset.clamp(0.0, maximum) - at;
+            let sign = if node.scrolls_x_from_end() { -1.0 } else { 1.0 };
+            // Less than the bar can tell apart.
+            return delta.abs() >= 0.5 && self.grid_scroll_x(id, sign * delta);
         }
         let Some(node) = self.nodes.get_mut(&id) else {
             return false;
@@ -63,13 +120,7 @@ impl Context {
         }
         // A grid scrolls its own columns, so that frozen ones stay put and
         // only the ones in view exist; it is told instead of being moved.
-        if matches!(
-            node.control,
-            Control::Collection {
-                kind: crate::collection::CollectionKind::Grid,
-                ..
-            }
-        ) {
+        if is_grid(node) {
             return self.grid_scroll_x(id, delta);
         }
         let delta = if node.scrolls_x_from_end() {
@@ -147,47 +198,53 @@ impl Context {
         })
     }
 
-    /// The innermost container under the pointer that can still move sideways.
-    pub(super) fn scroll_x_at_pointer(&mut self, delta: f32) -> bool {
-        let Some(pointer) = self.pointer.position else {
-            return false;
-        };
-        let mut order = Vec::new();
-        self.order(self.layer_at(pointer), &mut order);
-        order.into_iter().rev().any(|id| {
-            let node = &self.nodes[&id];
-            matches!(
+    /// Everything at `point` that may scroll either way, innermost first.
+    pub(super) fn scrolling_at(&self, point: Point) -> Vec<NodeId> {
+        let mut found = Vec::new();
+        let layer = self.layer_at(point);
+        self.last_at(layer, point, self.can_prune_at(), &mut |id, node| {
+            if matches!(
                 node.kind,
-                Kind::Scroll | Kind::Collection | Kind::TextArea | Kind::TabList
-            ) && node.clip.contains(pointer)
-                && self.scroll_x_by(id, delta)
+                Kind::Scroll
+                    | Kind::Popup
+                    | Kind::Collection
+                    | Kind::TextArea
+                    | Kind::RichEditor
+                    | Kind::TabList
+            ) {
+                found.push(id);
+            }
+            false
+        });
+        found
+    }
+
+    /// Moves the first of `nodes` that can still move sideways. Trying one
+    /// changes nothing unless it moves.
+    pub(super) fn scroll_x_first(&mut self, nodes: &[NodeId], delta: f32) -> bool {
+        nodes.iter().any(|id| self.scroll_x_by(*id, delta))
+    }
+
+    /// Moves the first of `nodes` that can still move up or down.
+    pub(super) fn scroll_first(&mut self, nodes: &[NodeId], delta: f32) -> bool {
+        nodes.iter().any(|id| {
+            let offset = self.nodes[id].scroll.offset;
+            self.set_scroll(*id, offset + delta)
+        })
+    }
+
+    pub(super) fn scroll_x_at_pointer(&mut self, delta: f32) -> bool {
+        self.pointer.position.is_some_and(|pointer| {
+            let nodes = self.scrolling_at(pointer);
+            self.scroll_x_first(&nodes, delta)
         })
     }
 
     pub(super) fn scroll_at_pointer(&mut self, delta: f32) -> bool {
-        let Some(pointer) = self.pointer.position else {
-            return false;
-        };
-        // Innermost first. Trying one changes nothing unless it moves, so
-        // the candidates can be found before any is tried.
-        let mut candidates = Vec::new();
-        let layer = self.layer_at(pointer);
-        self.last_at(layer, pointer, self.can_prune_at(), &mut |id, node| {
-            if matches!(
-                node.kind,
-                Kind::Scroll | Kind::Popup | Kind::Collection | Kind::TextArea | Kind::RichEditor
-            ) {
-                candidates.push(id);
-            }
-            false
-        });
-        for id in candidates {
-            let offset = self.nodes[&id].scroll.offset;
-            if self.set_scroll(id, offset + delta) {
-                return true;
-            }
-        }
-        false
+        self.pointer.position.is_some_and(|pointer| {
+            let nodes = self.scrolling_at(pointer);
+            self.scroll_first(&nodes, delta)
+        })
     }
 
     pub(super) fn scroll_into_view(&mut self, target: NodeId) -> bool {
@@ -202,10 +259,11 @@ impl Context {
                 let bounds = self.nodes[&target].bounds;
                 let top = node.bounds.y + node.style.inset();
                 let bottom = node.bounds.y + node.bounds.height - node.style.inset();
+                // The start edge wins when the target is taller than the view.
                 let delta = if bounds.y < top {
                     bounds.y - top
                 } else if bounds.y + bounds.height > bottom {
-                    bounds.y + bounds.height - bottom
+                    (bounds.y + bounds.height - bottom).min(bounds.y - top)
                 } else {
                     0.0
                 };

@@ -412,13 +412,13 @@ fn text_being_composed_is_read_with_its_block_every_frame() {
 }
 
 #[test]
-fn geometry_that_does_not_cover_the_text_is_not_read_and_not_read_again() {
+fn geometry_that_is_not_of_the_text_is_not_read_and_not_read_again() {
     let mut window = Window::new(document(10));
     let id = window.editor();
     // Nothing has been read yet, so the reading of the block is made from
     // what is changed here.
     let layouts = &mut window.state_mut().layouts;
-    layouts[3].geometry.lines.last_mut().unwrap().bytes.end -= 1;
+    layouts[3].geometry.lines.last_mut().unwrap().bytes.end += 1;
     assert_eq!(window.context.editor_text(id), None);
     assert_eq!(window.fills(), 4);
     assert_eq!(window.read(), None);

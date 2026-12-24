@@ -6,9 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `Context::event_waits` tells a host that a key comes ahead of what the input before it leads to. The host runs the view first, and what has the keyboard then decides whether the key is text, a shortcut or a copy.
+
 ### Changed
 
 - An SVG image reads no file or address it names. An `image` element with a path was opened from disk, so a picture from someone else could show a local file, or make Windows reach for a network share. Pictures in `data:` URLs show as before, unless they are over the limits for raster images: such a picture was decoded whatever its size, and now draws nothing.
+- A `Ui::memo` declares its content again for more of what it reads: the hover, focus or press of something in it, a menu or list that is open, whether it is enabled, the theme, language and shortcuts, and what the host says about the window. Content that follows scrolling or layout (a virtual list, tree or grid, a property grid, a text area or code editor, `Ui::responsive`) and content that calls `Ui::request_redraw` is declared every frame. Inside a memo a drop-down never opened, `ui.enabled(false)` disabled nothing, a list showed no rows after a scroll and a new theme left old colours. The window's size is still for the state to name.
+- A signal or memo leaves its `Store` once its last handle is dropped. A store kept one entry for each value ever made, so an application that makes a signal for each row grew for as long as it ran. `Store::graph` lists the values that still have a handle, and the `inputs` of a `GraphNode` in the order the signals were made.
+- A `Store` with many values takes time in proportion to them, not to their square: setting one signal that 100,000 memos read takes 61 ms and took 10 s.
+- Jobs that are still running are cancelled when their `Tasks` is dropped. Their threads went on until the process ended.
+- An event area or custom widget that is dragging when the window loses the focus, or when a modal dialog opens over it, hears a `UiEvent::PointerUp`. It went on dragging. Code that takes a `PointerUp` for a click should use `on_click`.
+- Copy and cut with several carets and nothing selected take the line of each caret. Cut removed them all and put only one on the clipboard.
+- Replace all takes linear time on a long line: 10,000 matches in one line took 12 s in a development build and take 70 ms.
+- Changing the kind of many selected blocks in a rich editor takes linear time: 100,000 code blocks took 11 s in a development build and take 0.3 s.
+- The header of a data grid with many columns is arranged in one pass: 6 µs a call for 1,000 columns, where it took 1.3 ms.
+- Editors in dock tabs that are not shown take no time in a frame. With 50 tabs of 500 paragraphs each a frame of the kernel took 11 ms and takes 2 ms.
+- The view is declared once, no longer twice, when only the height of a side-by-side split changes, or only the width of a stacked one or of a virtual list that fills its parent.
 
 ### Fixed
 
@@ -31,6 +46,141 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - No two damaged regions of a frame overlap. With more than eight, a part could be painted twice.
 - A comment in the style sheet of an SVG no longer hides a chain of references from the depth limit, which could overflow the stack.
 - Animated PNG and WebP images are turned by their EXIF orientation and converted by their colour profile, as still ones are.
+- `Ui::responsive` is told a new width without further input. It stayed at width 0, and after a resize at the width before, until the next event.
+- A list, grid, split, text area or `Ui::responsive` part whose size changes and changes back within two frames, as one inside another responsive part does, is built for the size it has. It kept the one in between until the next input.
+- A custom widget is built for the size layout gives it from the frame after it appears. It kept the size it was first built for until some input.
+- A view that reads `Response::focused` is declared again when `Ui::request_focus` or `Effects::request_focus` moves the keyboard, and `Effects::request_focus` with a key that is in several places picks the first of them, not any. The focus it moves shows at once, not after the next input.
+- A view that reads `Response::pressed` is declared again when a finger holds a button that sends a message, and when a press ends because its widget is disabled or a dialog covers it. The button did not look held, or went on looking held until the next input.
+- A view that reads `Response::hovered` is declared again when layout moves a widget under a resting pointer or away from it, and when a context menu is asked for away from the pointer. It kept the old answer until the pointer moved.
+- In an application whose `App::view_state` has not changed, picking the item a combo box already shows closes its list, a list opened by the tap that leaves a number field shows at once, and the arrows of a calendar turn its month.
+- A slider or a field shows the application's value again when the application refused the new one, also under `Ui::memo` and with `App::view_state`.
+- `Context::run` without an `App` keeps no events of event areas. The queue grew with every pointer move.
+- The diagnostics no longer report changing keys for a virtual list that is being scrolled, for one whose new rows push the others out of view, or for a log that drops its oldest row for each new one, as the lists of the inspector do.
+- The `Relayout` diagnostic says what ends it: a short text that changes every frame must not wrap. It advised a fixed size, which changes nothing.
+- A press anywhere outside an open menu closes it, also on a text area, a rich editor, a scrollbar, a drag source or a dock tab.
+- A list or menu closes when the widget it belongs to is hidden with `Style::hidden`. It was not drawn any more, and the arrow keys and Enter still picked from it.
+- An open menu or list closes when the application or assistive technology moves the focus out of it, and when a modal dialog opens over it. It stayed open and kept taking the keys.
+- A context menu asked for at another point while it is open moves there. It stayed where it was.
+- A press on a row of an open list leaves the keyboard with the field. A click on a suggestion of an autocomplete field that lasted longer than a frame closed the list and picked nothing.
+- A row of an open menu or list that assistive technology focuses is highlighted, and the arrows and Enter go on from it. The row took the focus away, and the list of an autocomplete field closed.
+- Setting the text of an autocomplete field that does not have the focus, as assistive technology does, opens no list. One that was never shown took the keys of the widget that had the focus.
+- The menu row that Enter picks is lit as soon as the pointer is on it, and stays lit when the pointer leaves the menu. It was not lit until something else ran the view.
+- A finger that rests before it lifts does not fling, and taps on two widgets are not a double tap, also when the finger is lifted over the one tapped before.
+- A pan, and the flick after it, moves what was under the finger when it went down. It moved whatever came to lie there: a list within the page that was panned, or the list of another dock tab.
+- A finger lets go of a button or a drag source that the view disables. The button was clicked once it was enabled again.
+- A finger that lifts or rests does not give the keyboard to a widget that was disabled or hidden under it. `Context::focused` named that widget, and a view that reads `Response::focused` went on showing it with the focus.
+- A modal dialog that opens during a press or a drag ends it. A slider, a scrollbar, a dragged dock tab and a gesture area went on beneath the dialog, and a finger that was down tapped what the dialog showed under it.
+- A finger that rests on a row selects it for the context menu that opens, and one that rests in a code or rich editor places the caret. The menu acted on the row that was selected before.
+- Input that comes faster than the frames, as from a barcode scanner or while a frame takes long, goes to what the input before it leads to, as it does with a frame between them. What came after the Enter, a step or a step button of a field, a key that opens or leaves the editor of a grid cell, opens a submenu, opens or closes a calendar, picks a day, closes a dialog or the find bar, or a toolbar button of a rich editor went to what was there before or was lost, and so did an arrow after text with suggestions or commands for it and Down after Tab into a time field. A press into a field put the caret by the text from before what was just typed.
+- Every command picked from a menu runs, also when several are picked within one frame, and before what is typed, clicked or tapped after it. Only the last one ran, and after them.
+- Tab right after an arrow key in a tab strip goes into the panel. It went to the first widget of the window.
+- What was typed in a field is sent at once when a dialog that the view opens takes the keyboard. It waited for the next input.
+- A finger held outside a text field or an editor keeps scrolling it while it selects, as the mouse does.
+- A double tap or a long press on the first half of a word selects that word, not the one before it.
+- A gesture area hears that a contact or a pan taken away from it is over. Its response stayed active.
+- A submenu no longer opens or closes after the pointer has left the window, and a menu whose owner is outside the window opens inside it.
+- Tab goes on from a radio button that is not the chosen one. It went back to the start of the window.
+- The buttons of a toast take it off the screen at once. It stayed there until the next input.
+- Escape closes a popover that holds nothing to focus. Inside a dialog it closed the dialog.
+- A popover that a modal dialog opens over is painted beneath the dialog and takes no clicks until it closes. It lay over the dialog and its scrim.
+- A modal dialog declared in the content of a popover takes clicks. The press closed the popover, and the dialog went with it.
+- A modal dialog has the keyboard from its first frame. A popover that opened with it, `Effects::request_focus` and the grid whose edit opened it took the keys beneath it; what asked for the focus has it once the dialog closes.
+- A popover that opens beneath an open modal dialog, and a request for the focus there, leave alone what is typed in the dialog, its open list and a button held down with a key. The number was sent, the list closed and the click was lost.
+- A modal dialog keeps the keyboard when the widget in it that has the focus is hidden, or is a list with nothing left to scroll. Nothing had it until the view ran again.
+- What had the focus before a modal dialog has it again also when the dialog had nothing to focus, when the lower of two dialogs closes first, and when what took the focus meanwhile is gone. Nothing had the keyboard then.
+- Assistive technology no longer reaches what a modal dialog covers: `Context::action` returns `false` for it. A window that gets the keyboard back while such a dialog is open no longer gives it to a field beneath the dialog.
+- A dialog that floats above a modal one keeps the focus a press gives it, and the one it has when a modal one with nothing to focus opens beneath it. Its fields could not be typed in. Tab goes round all the dialogs above a modal one with nothing to focus, and what had the focus before has it again once they are closed.
+- Tab and the other keys no longer reach what a disabled modal dialog covers.
+- When several dialogs or windows close at once, the focus goes back to where the one that had it took it from, and what asked for the focus beneath two dialogs has it. It went where another one said, or nowhere.
+- A popover that opens as a dialog closes gives the focus, when it closes in turn, to what had it before the dialog. Its anchor got it, or nothing did.
+- When the tab that has the focus is closed, or the application does not show the tab an arrow key asks for, the tab that is shown has the focus. Nothing had the keyboard then.
+- What an input method is composing leaves the screen when Tab leaves its field in an application whose `App::view_state` has not changed, and when a dialog with nothing to focus opens. It stayed in the field.
+- A press whose release went to another window ends at the next press. A click after a held scrollbar only let go of the scrollbar, and a slider went on following the pointer after a click on a scrollbar.
+- A finger that rests in a field sends the number typed in the field it left at once. It was sent when the finger lifted.
+- A press ends with its release also when an event area begins to keep the pointer meanwhile. A slider, a scrollbar, a canvas that the mouse pans and a drag went on with the button up.
+- A scrollbar that the pointer was on is thin again when a dialog opens over it or the content moves it away. It stayed wide until the pointer moved.
+- A button held down with Space or Enter is clicked when the application asks for its focus again meanwhile. The click was lost.
+- A step down from a slider's maximum that no step lands on goes to the last step: from 10 to 9 in steps of 3, not to 6. The two thumbs of a range slider at one end of its track can be dragged apart, and a wheel distance that is not a number moves nothing.
+- The caption of a slider writes the value the slider shows: with the decimals of a step below 0.000001 or of a minimum finer than the step, without the rounding errors of its steps or a minus sign before zero, and without a colon when the slider has no label.
+- The sliders of the colour picker stay where they are dragged. The hue jumped from 360 to 0, and dark colours lost their hue. A colour button without `alpha` shows and names its colour opaque, and the hex field reads `#rgba`.
+- What was typed in a number, date, time or colour code field is sent before the press that leaves the field. A press that selected another row of a grid, or a tap in a list, wrote the number to that row. It is also sent when assistive technology presses a button in the toolbar of a rich editor; it was lost.
+- A press on a slider of the colour picker keeps the hex code typed just before it. The two undid each other.
+- Both ends of a range slider, and several sliders of a colour picker, can be set before the next frame, as assistive technology does. Only the last one counted.
+- A calendar keeps the month on show when its selection is cleared, and a range calendar drops a range that was begun before the application gave another or its limits disabled the first day. Assistive technology hears which day is today, in the word a message file gives as `glassmere-calendar-today`.
+- A date typed with digits of another script is refused. They cut the number short, so another day could be sent.
+- A time picked from the list of a time field is sent whatever words the locale has for am and pm.
+- A time field inside `Ui::memo` opens its list of times, and a time or date field there shows its value again when it is left. The list never opened, and text that is no time or date stayed.
+- Enter in a time or autocomplete field whose list has nothing for what was typed leaves the list closed. The whole list opened right after.
+- The style of a date field applies once and to the whole field. Its margin and border were drawn twice, and its direction and text colour did not reach the button.
+- A combo box whose selection is out of range sends the last item when it is picked.
+- A tooltip on a number field, or on a password field with a reveal button, shows over the field.
+- A tooltip whose delay is `Duration::MAX` never shows. It panicked.
+- A tooltip goes, or does not come, once its widget is moved, hidden or covered under a pointer that rests. It stayed until the pointer moved.
+- Two command palettes in one view keep a query and a highlight each.
+- A split view that is smaller than the minimums of its panes lowers them from its first frame, leaves room for its own padding and border, and grows with the window again. Its divider no longer jumps to the middle.
+- A split inside `Ui::memo` lowers its panes' minimums when it gets less room, and raises them again. Its divider and second pane went out of view.
+- A data grid scrolls to the cell that is edited, sends what was typed when the keyboard leaves the cell, sends a refused value once, and ends an edit that is scrolled out of view or whose row or column is gone. While a refused value waited in a row that a filter had taken away, no other cell could be edited.
+- The editor of a grid cell that is left without a change closes at once, a refused value shows its reason at once, and the current cell is highlighted as soon as its editor closes and no longer once a dialog has the keyboard. All of it waited for the next input. Assistive technology reads the number that was typed last in such an editor, not the one before.
+- A property grid that is scrolled keeps the rows of a group inside another.
+- A number of a property grid whose objects have different values stays empty when its field is left unchanged, also in a `Ui::memo` and in an application with `App::view_state`. It showed the first object's number, as if all had it.
+- A list, tree or grid that appears with a selection its model does not have reports that at once.
+- A key pressed right after End, Home, Page Up or Page Down in a list, tree or grid, or after one that opens or closes a row, goes by the rows there are then. It went by those around the row that was selected before, or was lost. Expanding a tree row through assistive technology opens that row.
+- Focusing or selecting something taller than its view shows its start.
+- `text_matches` finds a Greek word whichever form of sigma is typed.
+- A stored column width that is not a number is ignored. The grid panicked.
+- Assistive technology can scroll a data grid sideways, and scroll what is disabled, as the wheel does. The rows of a grid report how far they are scrolled in their snapshots.
+- Assistive technology that moves the focus from one row's button or field to the next gets through a whole list or tree. The list scrolled along without declaring further rows, so it ended a few rows below what was on screen.
+- Assistive technology reads the lines of a rich text editor with the spaces and line breaks between them. The last word of a line and the first of the next were read as one.
+- The code and rich editors scroll back to the caret after an edit that does not move it, such as Delete.
+- A selection dragged past the edge of a code or rich editor scrolls it at the same speed at every frame rate. At 60 frames a second it went seven times too fast.
+- In a code editor with lines wider than its box, a drag selects up to the pointer and stays there, and a press near the right edge selects nothing. Every move of the pointer selected a character or two more.
+- A double click in a code or rich editor takes the word of the letter under the pointer. On the outer half of a word's first or last letter it could take the space or the word beside it.
+- A code editor shapes its lines again at a new font size, declares all the lines a new height holds, keeps the caret in view when it is very narrow, and does not panic without a limit to its height. After Escape only the next Tab leaves it.
+- Selections, matches and diagnostics stay on their text while an input method composes on the same line, and a press in a field that composes lands under the pointer.
+- A pointer that moves after a double or triple click keeps the word or line that was selected, and a second quick click with Shift extends the selection. Both started a selection from another place.
+- The caret follows a press to the other side of a direction boundary or past the end of a wrapped line, and the arrows collapse a selection to their side in right-to-left text.
+- A text field keeps its caret when the application refuses an edit or takes it some frames later.
+- Word movement, Home, double click and whole-word search keep a combining mark with its letter, and no edit leaves the caret inside a character it has formed, such as a flag.
+- A paste of one character into a text field, text area or code editor is an undo step of its own, and so is typing after an undo. Undoing a delete in a rich editor brings back the caret, not a selection. Undo, redo, indenting and carets that merge keep the primary caret, which the view follows.
+- Tab brings every caret on a line to a tab stop.
+- A link follows only a press that began on it, once for a held Enter, and a link with a bold word in it is one link for the keyboard.
+- Selecting a word or a block ends what was begun at the old caret. Bold could stay on, and typing joined the undo step of text elsewhere.
+- Lines pasted into a rich editor all take the formatting at the caret, text typed over a selection goes where the selection was, and a selection from the end of a block is marked after its text, not over its first letter.
+- A code block turned into another kind of block becomes a block for each line. It kept line breaks that Markdown could not save.
+- Markdown keeps the underline of spaces at the ends of bold or italic text, and a link whose target has a backtick.
+- Searching without case finds a final sigma, and Ctrl+D no longer joins matches that overlap.
+- The find bar searches again when its editor shows another document. Replace all could replace whatever stood at the old places.
+- A find bar that opens again has its last query selected, so typing replaces it. What was typed was added to the old query.
+- A number that rounds to zero is written without a minus sign.
+- A shadow that a style change removes or shrinks, the focus ring of a scroll area that moves or that no longer scrolls, and what an exit effect showed when reduced motion is turned on no longer stay on the screen of a host that repaints only what is damaged. Turning reduced motion off, and switching high contrast, repaints what it changes there.
+- A widget that is transparent, moved, scaled or leaving keeps its shadow and its focus ring, and an exit effect that slides or zooms is no longer cut off at the place the widget had.
+- A change inside a transparent widget more than twice as wide or high as the window, or past 8,192 pixels, leaves no edges of the last frame behind on such a host.
+- A view that no longer scrolls lets go of the focus in the same frame. Its focus ring stayed for one more.
+- A label bound to a text that changes from several lines to one that is too long ends in an ellipsis at its edge. It ran past its box, and a debug build panicked.
+- The memory report counts every frame of an animated image.
+- Taking a panel away before the selected tab of a dock no longer selects another tab.
+- A dock move that would nest splits deeper than a saved layout may be is refused. The layout could not be loaded again.
+- A dragged dock tab goes where the indicator says: an indicator wins over the edges and tab strips under it, a floating group hides what is behind it, and a tab let go on a divider floats. The drag ends when its panel or dock goes away, and on Escape before it has begun.
+- The only panel of a detached dock window can no longer be moved into another new window.
+- A saved dock layout shows no empty floating group for panels the application does not declare. A comment may follow a word in it without a space, and window ids above 4,294,967,295 are read on 32-bit targets.
+- A tap on a divider or on the grip of a floating dock group, which moves nothing, sends no size or place.
+- Every arrow key moves a floating dock group by its step, also when several arrive in one frame.
+- A floating group that lies outside its dock, because the dock became smaller or the layout was saved in a larger window, is brought back into reach at once. In a dock with one tab group that waited for the next input.
+- What is in a dock tab that is not shown takes no input. A finger that was down when the tab changed pressed a button there or gave it the keyboard, a held scrollbar went on scrolling it, and Ctrl+F could leave the keyboard in a search field out of sight.
+- An event area around a dock hears the release of a press on a custom widget whose tab was hidden meanwhile. The widget no longer goes on hearing every move of the pointer once its tab is shown again.
+- An animated image in a dock tab that is not shown no longer keeps the application drawing without a pause.
+- A drop goes to the target under the pointer when it is let go, and to none outside the window. The last target that heard a move got it.
+- Sliders, text fields and widgets that hold the pointer work inside a drag source. The drag took the pointer from them.
+- A job that was cancelled or replaced after it had returned delivers nothing more.
+- `Effects::set_binding` changes the shortcut in every window, also in ones that open later.
+- `Effects::open_window` and `close_window` in one update open nothing. Toasts, dialogs and focus requests for a window that has closed are dropped; they had the host asked for frames for ever.
+- `App::init` runs before `App::launched_again` when the application is started twice before its first frame.
+- A channel is let go of when all its senders are dropped, and a job that has ended while others keep sending. Both were kept for as long as the application ran.
+- In a style sheet `//` inside quotes or `url(...)` belongs to the value, `class card{` needs no space, and properties may follow the brace on its line.
+- A class that extends another can put back `align-self`, `justify-self` and `aspect-ratio` with `auto`, and `transition` with `none`.
+- A style number that is not finite counts as not set. The widget had no place and was not drawn.
+- Lengths, shares and text sizes near the limit of `f32` are held to a bound that layout can add up. Such a box became infinite and was neither drawn nor hit.
+- A step that is not finite and above zero snaps nothing, and a maximum that is not a number leaves a number field's range open.
 
 ## [0.2.1] - 2026-12-20
 

@@ -176,8 +176,10 @@ fn only_the_columns_in_view_exist_and_header_filters_and_rows_scroll_together() 
         .unwrap();
     assert_eq!(app.driven.context.node(cells).unwrap().children.len(), 5);
     // The engine does not scroll the rows itself; the grid is told instead.
-    let native = app.driven.context.node(app.rows()).unwrap().scroll.unwrap();
-    assert_eq!(native.maximum_x, 0.0);
+    // What the rows report is how far across the grid's columns are.
+    let across = app.driven.context.node(app.rows()).unwrap().scroll.unwrap();
+    assert_eq!(across.offset_x, 0.0);
+    assert!((across.maximum_x - 2550.0).abs() < 0.5);
 
     let rows = app.driven.context.node(app.rows()).unwrap().bounds;
     app.driven.context.event(Event::pointer_moved(Point {
@@ -574,4 +576,31 @@ fn a_tap_on_a_half_visible_cell_brings_it_into_view() {
     });
     app.frame();
     assert_eq!(app.xs(5, false), [rows.x + 350.0; 3]);
+}
+
+/// Its filters wait for its rows, which it never has in a part that swings
+/// between two sizes with its own: there it is new each time.
+#[test]
+fn a_grid_with_filters_to_apply_in_a_part_that_swings_comes_to_rest() {
+    let mut state = Grid {
+        model: Wide(vec![GridColumn::new("Name", 100.0).filterable(true)]),
+        grid: GridState::default(),
+    };
+    state.grid.apply(&GridMsg::Filter {
+        column: 0,
+        text: "r1".into(),
+    });
+    let mut driven = Driven::new(ROOT, state, |state: &Grid, ui| {
+        ui.row(Style::default(), |ui| {
+            ui.responsive(Style::default(), |ui, room| {
+                if room >= 500.0 {
+                    grid_view(state, ui);
+                } else {
+                    ui.spacer(Style::default().width(Length::Px(600.0)));
+                }
+            });
+        });
+    });
+    let declared = (0..100).filter(|_| driven.frame().declared).count();
+    assert!(declared < 5, "{declared} declarations");
 }

@@ -96,6 +96,7 @@ glassmere-date-out-of-range = Geben Sie ein Datum im zulässigen Bereich ein.
 glassmere-time-invalid = Geben Sie eine gültige Uhrzeit ein.
 glassmere-calendar-title = { $month } { $year }
 glassmere-calendar-previous = Vorheriger Monat
+glassmere-calendar-today = Heute
 glassmere-calendar-next = Nächster Monat
 glassmere-calendar-range-start = { $date }, Beginn des Zeitraums
 glassmere-calendar-range-end = { $date }, Ende des Zeitraums

@@ -282,6 +282,19 @@ impl DockTabs {
             active: 0,
         }
     }
+
+    /// Removes the panels `keep` rejects, leaving the selected one selected; a
+    /// removed selection passes to the tab that followed it.
+    fn retain(&mut self, mut keep: impl FnMut(&String) -> bool) {
+        let (mut index, mut before) = (0, 0);
+        self.panels.retain(|id| {
+            let kept = keep(id);
+            before += usize::from(!kept && index < self.active);
+            index += 1;
+            kept
+        });
+        self.active -= before;
+    }
 }
 
 impl DockNode {
@@ -381,6 +394,14 @@ impl DockNode {
                 }),
                 (one, other) => one.or(other),
             },
+        }
+    }
+
+    /// How many splits are nested in this node, itself included.
+    fn depth(&self) -> usize {
+        match self {
+            Self::Tabs(_) => 0,
+            Self::Split { first, second, .. } => 1 + first.depth().max(second.depth()),
         }
     }
 
@@ -685,7 +706,7 @@ impl DockLayout {
     /// version of the app no longer has.
     pub fn retain_panels(&mut self, mut keep: impl FnMut(&str) -> bool) {
         for tabs in self.all_groups_mut() {
-            tabs.panels.retain(|id| keep(id));
+            tabs.retain(|id| keep(id));
         }
         self.normalize();
     }
@@ -722,9 +743,11 @@ impl DockLayout {
 
     /// Moves a panel. False (and no change) when the panel is not in the
     /// layout, the target names an anchor panel or a detached window the layout
-    /// does not have, a new window would need an id past `u64::MAX`, or the
-    /// move would change nothing. The zones of the
-    /// target are sides of the layout, not of the screen: see [`DockZone`].
+    /// does not have, a new window would need an id past `u64::MAX`, the move
+    /// would nest splits deeper than [`DockLayout::parse`] reads (64 levels),
+    /// or it would change nothing. The only panel of a detached window is not
+    /// moved to a new one. The zones of the target are sides of the layout,
+    /// not of the screen: see [`DockZone`].
     pub fn move_panel(&mut self, panel: &str, target: DockTarget) -> bool {
         if !self.contains(panel) {
             return false;
@@ -760,6 +783,7 @@ impl DockLayout {
                 area: DockArea::Window(id),
                 ..
             } if self.window(*id).is_none() => return false,
+            DockTarget::Window { .. } if self.alone_in_window(panel) => return false,
             _ => {}
         }
         let target = match target {
@@ -784,7 +808,28 @@ impl DockLayout {
             return false;
         }
         self.normalize();
+        // A deeper tree could be saved but not loaded again.
+        if self.depth() > MAX_DEPTH.max(before.depth()) {
+            *self = before;
+            return false;
+        }
         *self != before
+    }
+
+    fn alone_in_window(&self, panel: &str) -> bool {
+        self.windows
+            .iter()
+            .any(|window| matches!(&window.root, DockNode::Tabs(tabs) if tabs.panels == [panel]))
+    }
+
+    /// The deepest nesting of splits in any tree of the layout.
+    fn depth(&self) -> usize {
+        self.root
+            .iter()
+            .chain(self.windows.iter().map(|window| &window.root))
+            .map(DockNode::depth)
+            .max()
+            .unwrap_or(0)
     }
 
     /// Removes the id without normalizing, so containers survive until
@@ -919,7 +964,7 @@ impl DockLayout {
     pub fn normalize(&mut self) {
         let mut seen = crate::collections::HashSet::new();
         for tabs in self.all_groups_mut() {
-            tabs.panels.retain(|id| seen.insert(id.clone()));
+            tabs.retain(|id| seen.insert(id.clone()));
         }
         self.root = self.root.take().and_then(DockNode::normalized);
         self.floating.retain_mut(|float| {
@@ -1052,7 +1097,7 @@ impl DockLayout {
                     let root = parser.node()?;
                     parser.close()?;
                     layout.windows.push(DockWindow {
-                        id: DockWindowId(id as u64),
+                        id: DockWindowId(id),
                         width,
                         height,
                         root,
@@ -1150,7 +1195,12 @@ fn tokenize(text: &str) -> Result<Vec<(usize, Token)>, DockLayoutError> {
                 _ => {
                     let mut word = String::new();
                     while let Some(&c) = chars.peek() {
-                        if c.is_whitespace() || matches!(c, '{' | '}' | '"') {
+                        let comment = c == '/' && {
+                            let mut ahead = chars.clone();
+                            ahead.next();
+                            ahead.peek() == Some(&'/')
+                        };
+                        if comment || c.is_whitespace() || matches!(c, '{' | '}' | '"') {
                             break;
                         }
                         word.push(c);
@@ -1218,10 +1268,10 @@ impl Parser {
             (line, other) => fail(line, format!("expected a number, found {other}")),
         }
     }
-    fn integer(&mut self) -> Result<usize, DockLayoutError> {
+    fn integer<T: core::str::FromStr>(&mut self) -> Result<T, DockLayoutError> {
         match self.expect("an integer")? {
             (line, Token::Word(word)) => word
-                .parse::<usize>()
+                .parse::<T>()
                 .or_else(|_| fail(line, format!("invalid integer `{word}`"))),
             (line, other) => fail(line, format!("expected an integer, found {other}")),
         }

@@ -1,9 +1,10 @@
 use glassmere_core::Label;
 use glassmere_core::{
-    Context, DiagnosticKind, FontFamily, HUGE_CHILDREN, ImageOptions, Length, MonospaceMeasurer,
-    RELAYOUT_FRAMES, REPAINT_FRAMES, Style, Tab, TextWrap, UNSTABLE_ID_FRAMES, Ui,
+    Context, DiagnosticKind, Event, FontFamily, HUGE_CHILDREN, ImageOptions, ItemId, Length,
+    ListModel, ListState, MonospaceMeasurer, RELAYOUT_FRAMES, REPAINT_FRAMES, Style, Tab, TextWrap,
+    UNSTABLE_ID_FRAMES, Ui, VirtualListOptions,
 };
-use glassmere_scene::{Color, Size};
+use glassmere_scene::{Color, Point, Size};
 
 const ROOT: Size = Size::new(800.0, 600.0);
 
@@ -99,6 +100,33 @@ fn ticking_frame(context: &mut Context, round: u32) {
             );
         });
     });
+}
+
+/// What the report advises has to end it.
+#[test]
+fn a_ticking_text_needs_no_layout_once_it_does_not_wrap() {
+    let report = |wrap: TextWrap| {
+        let mut context = Context::new();
+        context.set_diagnostics(true);
+        for round in 0..=RELAYOUT_FRAMES {
+            frame(&mut context, |ui| {
+                let text = if round.is_multiple_of(2) {
+                    "tick"
+                } else {
+                    "tock"
+                };
+                let fixed = Style::default()
+                    .width(Length::Px(200.0))
+                    .height(Length::Px(40.0));
+                ui.label(Label::new(text).style(fixed.wrap(wrap)));
+            });
+        }
+        let entry = context.diagnostics().first()?;
+        Some(entry.message.clone())
+    };
+    assert_eq!(report(TextWrap::None), None);
+    let wrapped = report(TextWrap::Word).expect("the lines of a wrapped text are laid out");
+    assert!(wrapped.contains("wrap"), "{wrapped}");
 }
 
 /// Thirty cells whose color changes every frame, so each one paints again.
@@ -325,4 +353,141 @@ fn resources_that_fail_and_fonts_that_are_missing_are_reported() {
             .iter()
             .any(|entry| entry.kind == DiagnosticKind::Font && entry.message.contains("Nonesuch"))
     );
+}
+
+struct Endless;
+
+impl ListModel for Endless {
+    fn len(&self) -> usize {
+        1000
+    }
+    fn item_id(&self, index: usize) -> ItemId {
+        ItemId(index as u64)
+    }
+    fn index_of(&self, id: ItemId) -> Option<usize> {
+        Some(id.0 as usize)
+    }
+    fn label(&self, index: usize) -> String {
+        format!("Row {index}")
+    }
+}
+
+#[test]
+fn a_virtual_list_that_scrolls_a_row_a_frame_has_stable_keys() {
+    let mut context = Context::new();
+    context.set_diagnostics(true);
+    let view = |ui: &mut Ui<'_>| {
+        ui.keyed("list", |ui| {
+            let options = VirtualListOptions {
+                height: 300.0,
+                row_height: 30.0,
+                ..VirtualListOptions::default()
+            };
+            ui.virtual_list(&Endless, &ListState::default(), options, |_| ());
+        });
+    };
+    frame(&mut context, view);
+    context.event(Event::pointer_moved(Point { x: 50.0, y: 50.0 }));
+    // Past the rows kept above the view, so that each step drops one row and
+    // adds one.
+    context.event(Event::scroll(0.0, 600.0));
+    frame(&mut context, view);
+    for _ in 0..2 * UNSTABLE_ID_FRAMES {
+        context.event(Event::scroll(0.0, 30.0));
+        frame(&mut context, view);
+        assert!(context.stats().created > 0 && context.stats().removed > 0);
+    }
+    assert!(
+        context.diagnostics().is_empty(),
+        "{:?}",
+        context.diagnostics()
+    );
+}
+
+#[test]
+fn a_log_that_drops_its_oldest_row_for_a_new_one_has_stable_keys() {
+    for newest_first in [false, true] {
+        let mut context = Context::new();
+        context.set_diagnostics(true);
+        for round in 0..2 * u32::from(UNSTABLE_ID_FRAMES) {
+            frame(&mut context, |ui| {
+                ui.column(Style::default(), |ui| {
+                    for place in 0..5 {
+                        let line = round + if newest_first { 5 - place } else { place };
+                        ui.keyed(line.to_string(), |ui| ui.label(format!("Line {line}")));
+                    }
+                });
+            });
+        }
+        assert_eq!((context.stats().created, context.stats().removed), (1, 1));
+        assert!(kinds(&context).is_empty(), "newest first: {newest_first}");
+    }
+}
+
+/// So many lines, newest first, numbered by age.
+struct Log(u64);
+
+impl ListModel for Log {
+    fn len(&self) -> usize {
+        self.0 as usize
+    }
+    fn item_id(&self, index: usize) -> ItemId {
+        ItemId(self.0 - 1 - index as u64)
+    }
+    fn index_of(&self, id: ItemId) -> Option<usize> {
+        self.0.checked_sub(id.0 + 1).map(|index| index as usize)
+    }
+    fn label(&self, index: usize) -> String {
+        format!("Line {}", self.item_id(index).0)
+    }
+}
+
+#[test]
+fn a_list_that_gets_more_new_rows_than_it_shows_has_stable_keys() {
+    let mut context = Context::new();
+    context.set_diagnostics(true);
+    for round in 1..=2 * u64::from(UNSTABLE_ID_FRAMES) {
+        frame(&mut context, |ui| {
+            ui.keyed("list", |ui| {
+                let options = VirtualListOptions::default();
+                ui.virtual_list(&Log(round * 100), &ListState::default(), options, |_| ());
+            });
+        });
+    }
+    assert!(context.stats().created > 1);
+    assert_eq!(context.stats().created, context.stats().removed);
+    assert_eq!(kinds(&context), []);
+}
+
+/// A list whose ids change with every declaration.
+struct Restless(u64);
+
+impl ListModel for Restless {
+    fn len(&self) -> usize {
+        4
+    }
+    fn item_id(&self, index: usize) -> ItemId {
+        ItemId(self.0 * 10 + index as u64)
+    }
+    fn index_of(&self, id: ItemId) -> Option<usize> {
+        usize::try_from(id.0.checked_sub(self.0 * 10)?).ok()
+    }
+    fn label(&self, index: usize) -> String {
+        format!("Row {index}")
+    }
+}
+
+#[test]
+fn ids_that_change_every_frame_are_reported_in_a_virtual_list_too() {
+    let mut context = Context::new();
+    context.set_diagnostics(true);
+    for round in 0..2 * u64::from(UNSTABLE_ID_FRAMES) {
+        frame(&mut context, |ui| {
+            ui.keyed("list", |ui| {
+                let options = VirtualListOptions::default();
+                ui.virtual_list(&Restless(round), &ListState::default(), options, |_| ());
+            });
+        });
+    }
+    assert_eq!(kinds(&context), [DiagnosticKind::UnstableIds]);
 }

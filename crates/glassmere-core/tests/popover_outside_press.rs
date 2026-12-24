@@ -270,13 +270,12 @@ fn same(point: Point) -> Point {
 }
 
 #[test]
-fn a_press_on_a_button_outside_dismisses_the_popover() {
-    assert_dismissed(Outside::Button, &["bar", "x"], same);
-}
-
-#[test]
 fn a_press_on_a_text_input_outside_dismisses_the_popover() {
-    assert_dismissed(Outside::TextInput, &["bar", "x"], same);
+    let (closes, open, focused) =
+        press_outside(Outside::TextInput, &["bar", "x"], same, Pointer::Mouse);
+    assert_eq!((closes, open), (1, false));
+    // The press that dismisses still focuses the field under it.
+    assert_eq!(focused.as_deref(), Some("x"));
 }
 
 #[test]
@@ -320,12 +319,6 @@ fn a_press_on_a_text_area_outside_dismisses_the_popover() {
 #[test]
 fn a_press_on_a_rich_editor_outside_dismisses_the_popover() {
     assert_dismissed(Outside::RichEditor, &["bar", "x"], same);
-}
-
-#[test]
-fn the_press_that_dismisses_the_popover_still_focuses_the_text_input_under_it() {
-    let (_, _, focused) = press_outside(Outside::TextInput, &["bar", "x"], same, Pointer::Mouse);
-    assert_eq!(focused.as_deref(), Some("x"));
 }
 
 #[test]

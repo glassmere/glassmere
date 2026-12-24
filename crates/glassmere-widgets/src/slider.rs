@@ -44,6 +44,38 @@ impl Slider {
 
 from_text!(Slider);
 
+/// How many decimals write `values` of a slider from `min` to `max`: those of
+/// its steps and of `min`, which they count from, and at `max`, which may lie
+/// between two steps, those of `max`. Not those of the value, in which the
+/// rounding errors of its steps add up.
+fn decimals(values: &[f64], min: f64, max: f64, step: f64) -> usize {
+    let decimals = step_decimals(step).max(step_decimals(min));
+    if values.contains(&max) {
+        decimals.max(step_decimals(max))
+    } else {
+        decimals
+    }
+}
+
+/// `value` with `decimals`, without the sign of a zero that rounding left.
+fn written(value: f64, decimals: usize) -> String {
+    let text = format!("{value:.decimals$}");
+    match text.strip_prefix('-') {
+        Some(zero) if zero.bytes().all(|byte| matches!(byte, b'0' | b'.')) => zero.into(),
+        _ => text,
+    }
+}
+
+/// What a slider writes over its track: `label` and the value, or the value
+/// alone without a label.
+fn caption(label: &str, value: String) -> String {
+    if label.is_empty() {
+        value
+    } else {
+        format!("{label}: {value}")
+    }
+}
+
 /// The style of a slider that has none of its own.
 fn track_style() -> Style {
     Style {
@@ -137,7 +169,7 @@ pub(crate) fn slider_with<'a, M: 'static>(
     let response = ui.control(
         key,
         Kind::Slider,
-        format!("{label}: {value:.0$}", step_decimals(step)),
+        caption(&label, written(value, decimals(&[value], min, max, step))),
         slider.style.unwrap_or_else(track_style),
         Control::Widget(Box::new(SliderWidget {
             label,
@@ -180,13 +212,14 @@ pub(crate) fn range_slider<'a, M: 'static>(
         core::mem::swap(&mut low, &mut high);
     }
     let on_change = alloc::rc::Rc::new(on_change);
+    // Where the ends are: a message holds both, and either can have moved
+    // since they were declared.
+    let ends = alloc::rc::Rc::new(core::cell::Cell::new((low, high)));
     let element = Element {
         text: {
-            let decimals = step_decimals(step);
-            format!(
-                "{}: {low:.decimals$} \u{2013} {high:.decimals$}",
-                slider.label
-            )
+            let decimals = decimals(&[low, high], min, max, step);
+            let (low, high) = (written(low, decimals), written(high, decimals));
+            caption(&slider.label, format!("{low} \u{2013} {high}"))
         },
         style: slider.style.unwrap_or_else(track_style),
         enabled: ui.enabled,
@@ -237,14 +270,17 @@ pub(crate) fn range_slider<'a, M: 'static>(
                     ..Element::new(key, Kind::Slider)
                 });
                 let on_change = alloc::rc::Rc::clone(&on_change);
+                let ends = alloc::rc::Rc::clone(&ends);
                 ui.set_handler(Handler::Map(Box::new(move |update| match update {
                     ControlUpdate::Number(number) => {
-                        let number = slider_value(number, reach.0, reach.1, step);
-                        Some(on_change(if is_low {
-                            number..=reach.1
+                        let (mut low, mut high) = ends.get();
+                        if is_low {
+                            low = slider_value(number, min, high, step);
                         } else {
-                            reach.0..=number
-                        }))
+                            high = slider_value(number, low, max, step);
+                        }
+                        ends.set((low, high));
+                        Some(on_change(low..=high))
                     }
                     _ => None,
                 })));

@@ -56,7 +56,7 @@ impl Context {
             focused: self.focus.current == Some(id),
             clip: node.clip,
             scroll: matches!(node.kind, Kind::Scroll | Kind::Popup | Kind::Collection)
-                .then_some(node.scroll),
+                .then(|| self.scroll_of(node)),
             value: value_of(node),
             checked: match node.control {
                 Control::Widget(ref widget) => widget.checked(),

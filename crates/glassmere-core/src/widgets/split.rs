@@ -3,12 +3,13 @@
 //! share of the first pane; the divider asks for a new one, held to the
 //! panes' minimums.
 
+use crate::Edges;
 use crate::controls::{Control, ControlUpdate};
 use crate::ui::{Element, Kind, Ui, WidgetKey};
 use crate::widget_kind::{InputCx, WidgetFlags, WidgetKind};
 use crate::{Axis, Cursor, Key, Length, NumericValue, Role, Style, Theme};
 use alloc::boxed::Box;
-use glassmere_scene::{Color, Point};
+use glassmere_scene::{Color, Point, Size};
 
 /// Sizes and style of a `Ui::split`. [`Default`] gives 80 px minimum panes, a
 /// 6 px divider and a container that fills its parent.
@@ -156,20 +157,40 @@ impl<M: 'static> Ui<'_, M> {
         let laid_out = self
             .context
             .child(self.parent, key, kind)
-            .and_then(|split| self.context.read_viewport(split));
-        let room = laid_out.map_or(self.context.size(), |bounds| {
-            glassmere_scene::Size::new(bounds.width, bounds.height)
-        });
-        let extent = match axis {
-            Axis::Horizontal => room.width,
-            Axis::Vertical => room.height,
-        } - options.divider.max(0.0);
+            .and_then(|split| self.context.read_viewport(split, axis));
+        let along = |size: Size| match axis {
+            Axis::Horizontal => size.width,
+            Axis::Vertical => size.height,
+        };
+        let window = along(self.context.size()).max(0.0);
+        let before = along(self.context.scene().size);
+        // One as large as the window was follows it: where nothing but the
+        // minimums gives a split its size, lowered ones would keep it small.
+        // One that did not fit the window does so once the window is larger.
+        let room = match laid_out {
+            Some(own) if own < before - 0.5 => own,
+            Some(own) if own > before + 0.5 => own.max(window),
+            _ => window,
+        };
+        // The panes share what the split's padding and border leave.
+        // ponytail: padding a stylesheet gives the split is not seen here.
+        let style = &options.style;
+        let padding = style.padding_sides.unwrap_or(Edges::all(style.padding));
+        let border = style.border_sides.unwrap_or(Edges::all(style.border));
+        let inset = |sides: Edges| match axis {
+            Axis::Horizontal => sides.left.max(0.0) + sides.right.max(0.0),
+            Axis::Vertical => sides.top.max(0.0) + sides.bottom.max(0.0),
+        };
+        let extent = room - inset(padding) - inset(border) - options.divider.max(0.0);
         let total = first + second;
+        // A split that has just appeared may be smaller than the window, and so
+        // may one that was as large as the window had been: only the next
+        // declaration knows its size.
+        if laid_out.is_none_or(|own| window != before && own != room) && total > 0.0 {
+            self.await_layout();
+        }
         if extent >= total || total <= 0.0 {
             return (first, second);
-        }
-        if laid_out.is_none() {
-            self.request_redraw();
         }
         let fit = extent.max(0.0) / total;
         (first * fit, second * fit)
@@ -230,10 +251,12 @@ impl Divider {
         } else {
             self.fraction
         };
+        // Minimums lowered to just fit leave one share, which rounding can put a
+        // hair past itself: the middle of the two is that share.
         let next = if low <= high {
             fraction.clamp(low, high)
         } else {
-            0.5
+            f32::midpoint(low, high)
         };
         if (next - self.fraction).abs() < f32::EPSILON {
             return false;

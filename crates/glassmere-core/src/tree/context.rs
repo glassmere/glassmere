@@ -151,6 +151,8 @@ impl Context {
     pub fn set_high_contrast(&mut self, on: bool) {
         if self.config.high_contrast != on {
             self.config.high_contrast = on;
+            // Borders come and go on nodes that nothing else changes.
+            self.damage_scene();
             self.repaint_all();
         }
     }
@@ -252,6 +254,9 @@ impl Context {
     pub fn set_stylesheet(&mut self, sheet: StyleSheet) {
         self.config.stylesheet = sheet;
         self.set_theme(self.config.base_theme.clone());
+        // The classes may differ under the same theme, and what was kept was
+        // declared from the old ones.
+        self.repaint_all();
         self.config.style_warnings.clear();
         self.pending |= Dirty::PAINT;
         self.redeclare.view_stale = true;
@@ -282,9 +287,7 @@ impl Context {
         #[cfg(feature = "std")]
         for loaded in self.files.images.values() {
             report.images += 1;
-            report.image_bytes += loaded
-                .pixels()
-                .map_or(0, |(_, _, pixels): (u32, u32, &[u8])| pixels.len());
+            report.image_bytes += loaded.bytes();
         }
         report
     }
@@ -367,16 +370,21 @@ impl Context {
 
     /// Bindings the user changed, by command id. `None` unbinds a command.
     pub fn set_binding(&mut self, id: impl Into<String>, shortcut: Option<Shortcut>) {
-        self.config.bindings.insert(id.into(), shortcut);
-        self.pending |= Dirty::PAINT;
-        self.redeclare.view_stale = true;
+        let id = id.into();
+        if self.config.bindings.get(&id) != Some(&shortcut) {
+            self.config.bindings.insert(id, shortcut);
+            // A kept row or memo shows the shortcut it was declared with.
+            self.repaint_all();
+        }
     }
 
     /// Forgets every binding set with [`Context::set_binding`], so each command
     /// uses the shortcut it was declared with again.
     pub fn clear_bindings(&mut self) {
-        self.config.bindings.clear();
-        self.redeclare.view_stale = true;
+        if !self.config.bindings.is_empty() {
+            self.config.bindings.clear();
+            self.repaint_all();
+        }
     }
 
     /// What the user bound a command to, when anything.

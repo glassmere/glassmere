@@ -8,9 +8,16 @@ impl Style {
     #[must_use]
     #[inline]
     pub fn resolve_text(&self, inherited: &ResolvedText) -> ResolvedText {
+        // A size that is not finite, as a division by zero gives, is not one,
+        // and a huge one is held where text still has finite bounds.
+        let usable = |value: Option<f32>| {
+            value
+                .filter(|value| value.is_finite())
+                .map(|value| value.clamp(-1e6, 1e6))
+        };
         ResolvedText {
             foreground: self.foreground.unwrap_or(inherited.foreground),
-            font_size: self.font_size.unwrap_or(inherited.font_size),
+            font_size: usable(self.font_size).unwrap_or(inherited.font_size),
             font_family: self
                 .font_family
                 .clone()
@@ -18,8 +25,8 @@ impl Style {
             font_weight: self.font_weight.unwrap_or(inherited.font_weight),
             italic: self.italic.unwrap_or(inherited.italic),
             align: self.text_align.unwrap_or(inherited.align),
-            line_height: self.line_height.unwrap_or(inherited.line_height),
-            letter_spacing: self.letter_spacing.unwrap_or(inherited.letter_spacing),
+            line_height: usable(self.line_height).unwrap_or(inherited.line_height),
+            letter_spacing: usable(self.letter_spacing).unwrap_or(inherited.letter_spacing),
             direction: self.direction.unwrap_or(inherited.direction),
             base_direction: self.base_direction.or(inherited.base_direction),
         }
@@ -97,7 +104,10 @@ impl ResolvedText {
     pub fn from_theme(theme: &Theme) -> Self {
         Self {
             foreground: theme.text,
-            font_size: theme.font_size,
+            font_size: match theme.font_size {
+                size if size.is_finite() => size.clamp(-1e6, 1e6),
+                _ => Theme::light().font_size,
+            },
             font_family: theme.font_family.clone(),
             font_weight: 400,
             italic: false,

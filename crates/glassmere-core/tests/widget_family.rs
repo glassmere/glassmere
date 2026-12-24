@@ -742,6 +742,9 @@ fn enter_space_and_the_expand_and_collapse_actions_toggle_a_section_once() {
     assert!(app.context.action(header, Action::Collapse));
     assert_eq!(app.frame().messages, 1);
     assert_eq!(app.state().sent, [true, false, true, false]);
+    assert!(app.context.action(header, Action::Activate));
+    assert_eq!(app.frame().messages, 1);
+    assert_eq!(app.state().sent, [true, false, true, false, true]);
 }
 
 #[test]

@@ -498,10 +498,12 @@ fn custom_widgets_cannot_pop_the_host_clip() {
     frame(&mut context, |ui| {
         ui.keyed("invalid", |ui| ui.custom(Style::default(), widget, ()));
     });
-    assert!(misuse_reported(
-        &context,
-        "custom widget pops a clip it never pushed"
-    ));
+    // With a message of its own, or the failed assertion would print the
+    // expected text and satisfy `should_panic`.
+    assert!(
+        misuse_reported(&context, "custom widget pops a clip it never pushed"),
+        "not reported"
+    );
 }
 
 #[test]

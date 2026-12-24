@@ -339,6 +339,35 @@ fn assistive_technology_expands_collapses_and_activates_through_the_nested_menu(
 }
 
 #[test]
+fn a_row_that_assistive_technology_focuses_is_lit_and_the_keys_go_on_from_it() {
+    let mut driven = Driven::new(WIDE, Page::default(), button_page);
+    open_button(&mut driven);
+    let find = |driven: &Driven<Page>, tail: &[&str]| driven.context.find(&at(&BUTTON, tail));
+    let lit = |driven: &Driven<Page>| node(&driven.context, &BUTTON).active_descendant;
+    let button = driven.context.find(&BUTTON);
+    let save = find(&driven, &["$popup", "3"]);
+    assert!(driven.context.action(save.unwrap(), Action::Focus));
+    driven.frame();
+    assert_eq!((driven.context.focused(), lit(&driven)), (button, save));
+    press(&mut driven.context, Key::ArrowUp);
+    driven.frame();
+    assert_eq!(lit(&driven), find(&driven, &["$popup", "2"]));
+
+    // A row of the menu that a submenu is open from takes the keyboard back.
+    press(&mut driven.context, Key::ArrowRight);
+    driven.frame();
+    assert_eq!(lit(&driven), find(&driven, &["$popup", "2", "$popup", "0"]));
+    assert!(driven.context.action(save.unwrap(), Action::Focus));
+    driven.frame();
+    assert!(found(&driven.context, &recent(&BUTTON)).is_none());
+    assert_eq!((driven.context.focused(), lit(&driven)), (button, save));
+    press(&mut driven.context, Key::Enter);
+    driven.frame();
+    driven.frame();
+    assert_eq!(driven.state().picked, ["save"]);
+}
+
+#[test]
 fn a_command_menu_sends_only_what_can_be_chosen() {
     let mut driven = Driven::new(WIDE, Page::default(), button_page);
     open_button(&mut driven);
@@ -1026,4 +1055,18 @@ fn a_styled_command_menu_fits_its_label_and_its_popup_takes_the_width_given() {
     driven.frame();
     driven.frame();
     assert_eq!(driven.state().picked, ["a"]);
+}
+
+/// The pointer leaving the window is on no row, so nothing waits for it.
+#[test]
+fn a_pointer_that_leaves_the_window_opens_no_submenu() {
+    let mut driven = Driven::new(WIDE, Page::default(), button_page);
+    open_button(&mut driven);
+    driven.context.set_now(Duration::from_secs(1));
+    let row = node(&driven.context, &at(&BUTTON, &["$popup", "2"])).bounds;
+    hover(&mut driven, row);
+    driven.context.event(Event::PointerLeft);
+    assert_eq!(driven.context.next_wake(), None);
+    rest(&mut driven, 500);
+    assert!(found(&driven.context, &recent(&BUTTON)).is_none());
 }

@@ -291,8 +291,14 @@ pub trait LocaleFormat {
 /// What is used without an installed format: no grouping, a decimal point,
 /// and a decimal comma accepted when typing because keypads produce it.
 pub(crate) fn plain_number(value: f64, decimals: usize) -> String {
-    // Adding zero turns a negative zero into a plain one.
-    format!("{:.*}", decimals, value + 0.0)
+    // Formatting panics past a `u16` of digits.
+    let written = format!("{:.*}", decimals.min(usize::from(u16::MAX)), value);
+    // No minus sign in front of what reads as zero, negative zero and a
+    // value that rounds to it included.
+    match written.strip_prefix('-') {
+        Some(rest) if rest.bytes().all(|byte| matches!(byte, b'0' | b'.')) => rest.into(),
+        _ => written,
+    }
 }
 
 pub(crate) fn plain_parse(text: &str) -> Option<f64> {
