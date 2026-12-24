@@ -344,12 +344,13 @@ pub(super) fn scene_tab(
     list_height: f32,
 ) {
     // A body of a height of its own, so that the layers fill what the memory
-    // lines, wrapped as many lines as the width makes them, leave.
+    // lines, wrapped as many lines as the width makes them, leave. Where that is
+    // next to nothing, both scroll.
     ui.keyed("scene", |ui| {
         let body = Style::default()
             .width(Length::Percent(1.0))
             .height(Length::Px(list_height));
-        ui.column(body, |ui| scene_body(ui, model, mono));
+        ui.scroll(body, |ui| scene_body(ui, model, mono));
     });
 }
 
@@ -419,7 +420,8 @@ fn scene_body(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Styl
                 gap: 2.0,
                 ..Style::default()
             }
-            .flex(1.0),
+            .flex(1.0)
+            .min_height(Length::Px(80.0)),
             |ui| {
                 for (index, layer) in model.layers.iter().enumerate() {
                     let moved = layer.transform != Affine::IDENTITY;

@@ -206,6 +206,7 @@ fn the_tab_panel_ends_inside_the_window_for_every_tab() {
         (400.0, 820.0, true, 0),
         (760.0, 820.0, false, 1),
         (400.0, 820.0, true, 40),
+        (400.0, 440.0, false, 40),
     ] {
         for tab in ALL_TABS {
             let mut model = full_model();
