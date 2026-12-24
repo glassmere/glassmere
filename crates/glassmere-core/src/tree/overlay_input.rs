@@ -444,9 +444,23 @@ impl Context {
         let shadow = custom
             .and_then(|style| style.shadow.as_deref().copied())
             .unwrap_or_else(|| self.config.theme.tooltip_shadow());
+        // An edge, so that a tooltip reads apart from a surface of its
+        // colour: a rim just outside the bubble, which stays the quad drawn
+        // right under the text.
+        let border = custom.map_or(0.0, |style| style.border);
+        let (width, edge) = if border > 0.0 {
+            (
+                border,
+                custom
+                    .and_then(|style| style.border_color)
+                    .unwrap_or(self.config.theme.track),
+            )
+        } else {
+            (1.0, self.config.theme.popup_border)
+        };
         self.painted_overlay(super::paint::grown(
             rect,
-            super::paint::shadow_reach(&shadow),
+            super::paint::shadow_reach(&shadow).max(width),
         ));
         if !shadow.inset && shadow.color.3 > 0 {
             scene.primitives.push(Primitive::Shadow {
@@ -462,20 +476,6 @@ impl Context {
                 inset: false,
             });
         }
-        // An edge, so that a tooltip reads apart from a surface of its
-        // colour: a rim just outside the bubble, which stays the quad drawn
-        // right under the text.
-        let border = custom.map_or(0.0, |style| style.border);
-        let (width, edge) = if border > 0.0 {
-            (
-                border,
-                custom
-                    .and_then(|style| style.border_color)
-                    .unwrap_or(self.config.theme.track),
-            )
-        } else {
-            (1.0, self.config.theme.popup_border)
-        };
         scene.primitives.push(Primitive::Quad {
             rect: super::paint::grown(rect, width),
             color: edge,

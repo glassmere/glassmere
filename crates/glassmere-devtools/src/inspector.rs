@@ -4,7 +4,10 @@
 
 use crate::model::{InspectorModel, Tab};
 use glassmere_core::Label;
-use glassmere_core::{FontFamily, GridMsg, ItemId, Length, ListState, NodeId, Style, TextWrap, Ui};
+use glassmere_core::kernel::lerp_color;
+use glassmere_core::{
+    FontFamily, GridMsg, ItemId, Length, ListState, NodeId, Style, TextWrap, Theme, Ui,
+};
 use glassmere_scene::{Color, Primitive, Rect};
 use glassmere_widgets::UiWidgets;
 use std::collections::HashSet;
@@ -115,6 +118,9 @@ const PANEL_WIDTH_INSET: f32 = 32.0;
 /// lists' own 132 px of chrome fell short by.
 const PANEL_HEIGHT_INSET: f32 = 50.0;
 
+/// The most the style warnings take from it: two lines. More of them scroll.
+const WARNINGS_HEIGHT: f32 = 37.0;
+
 /// The text of the strip's tab for `tab`.
 fn tab_label(tab: Tab, model: &InspectorModel) -> String {
     match tab {
@@ -129,8 +135,14 @@ fn tab_label(tab: Tab, model: &InspectorModel) -> String {
     }
 }
 
-const MUTED: Color = Color::rgb(162, 180, 198);
+/// The outline of the selected node on the inspected window.
 const ACCENT: Color = Color::rgb(103, 232, 206);
+
+/// The theme's warning colour, as far toward its text colour as it takes to be
+/// read as text: on the light theme the colour itself is 3:1.
+fn orange(theme: &Theme) -> Color {
+    lerp_color(theme.warning, theme.text, 1.0 / 3.0)
+}
 
 impl Inspector {
     /// An inspector that opens on `tab`.
@@ -217,7 +229,13 @@ impl Inspector {
     /// Declares the inspector in a window whose message is [`InspectorMsg`].
     #[track_caller]
     pub fn view(&self, ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel) {
-        let list_height = (model.viewport.height - 132.0 - PANEL_HEIGHT_INSET).max(120.0);
+        let warnings = if model.warnings.is_empty() {
+            0.0
+        } else {
+            WARNINGS_HEIGHT + 8.0
+        };
+        let list_height =
+            (model.viewport.height - 132.0 - PANEL_HEIGHT_INSET - warnings).max(120.0);
         let width = (model.viewport.width - 36.0 - PANEL_WIDTH_INSET).max(300.0);
         let mono = Style {
             font_size: Some(12.0),
@@ -252,14 +270,19 @@ impl Inspector {
                 });
                 if !model.warnings.is_empty() {
                     let warnings = format!("Style warnings: {}", model.warnings.join("; "));
+                    let lines = Style::default()
+                        .width(Length::Percent(1.0))
+                        .max_height(Length::Px(WARNINGS_HEIGHT));
                     ui.keyed("warnings", |ui| {
-                        ui.label(Label::new(warnings).style(Style {
-                            font_size: Some(13.0),
-                            foreground: Some(Color::rgb(255, 196, 96)),
-                            width: Length::Percent(1.0),
-                            wrap: TextWrap::Word,
-                            ..Style::default()
-                        }));
+                        ui.scroll(lines, |ui| {
+                            ui.label(Label::new(warnings).style(Style {
+                                font_size: Some(13.0),
+                                foreground: Some(orange(ui.theme())),
+                                width: Length::Percent(1.0),
+                                wrap: TextWrap::Word,
+                                ..Style::default()
+                            }));
+                        });
                     });
                 }
                 // The strip scrolls when the tabs do not fit the window.
@@ -295,9 +318,9 @@ impl Inspector {
                                 }
                                 Tab::Events => self.events_tab(ui, model, &mono, list_height),
                                 Tab::Diagnostics => diagnostics_tab(ui, model, &mono, list_height),
-                                Tab::Gpu => gpu_tab(ui, model, &mono),
+                                Tab::Gpu => gpu_tab(ui, model, &mono, list_height),
                                 Tab::Scene => scene_tab(ui, model, &mono, list_height),
-                                Tab::State => state_tab(ui, model, &mono),
+                                Tab::State => state_tab(ui, model, &mono, list_height),
                                 Tab::Frames => self.frames_tab(ui, model, &mono, list_height),
                             }
                         },
