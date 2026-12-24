@@ -177,7 +177,7 @@ fn full_model() -> InspectorModel {
             GpuSnapshot {
                 adapter: "Test adapter (Dx12)".into(),
                 timestamps: true,
-                passes: vec![("main".into(), Duration::from_micros(1500))],
+                passes: vec![("main".into(), Duration::from_micros(1500)); 40],
                 draw_calls: 12,
                 quads: 340,
                 text_batches: 3,
@@ -197,15 +197,19 @@ fn full_model() -> InspectorModel {
 fn the_tab_panel_ends_inside_the_window_for_every_tab() {
     // 400 px wraps the Frames summary onto more lines than 760 does, and a
     // written export adds a line of its own to that tab.
-    for (width, height, exported) in [
-        (760.0, 820.0, false),
-        (760.0, 600.0, false),
-        (760.0, 820.0, true),
-        (400.0, 820.0, false),
-        (400.0, 820.0, true),
+    // Style warnings stand above the tabs.
+    for (width, height, exported, warnings) in [
+        (760.0, 820.0, false, 0),
+        (760.0, 600.0, false, 0),
+        (760.0, 820.0, true, 0),
+        (400.0, 820.0, false, 0),
+        (400.0, 820.0, true, 0),
+        (760.0, 820.0, false, 1),
+        (400.0, 820.0, true, 40),
     ] {
         for tab in ALL_TABS {
             let mut model = full_model();
+            model.warnings = vec!["unknown class: titel".into(); warnings];
             assert!(!model.state.is_empty() && !model.layers.is_empty());
             assert!(!model.diagnostics.is_empty() && model.gpu.is_some());
             if exported {
@@ -221,7 +225,7 @@ fn the_tab_panel_ends_inside_the_window_for_every_tab() {
             // The page leaves 12 px under it.
             assert!(
                 bounds.y + bounds.height <= height - 12.0 + 0.5,
-                "{tab:?} at {width}x{height}, exported {exported}: {bounds:?}"
+                "{tab:?} at {width}x{height}, exported {exported}, {warnings} warnings: {bounds:?}"
             );
             if tab == Tab::Scene {
                 // The layers take what the memory lines leave, not nothing.
@@ -310,13 +314,14 @@ fn every_text_is_readable_in_every_theme() {
     }
 }
 
-/// A text is listed whole, so the details may be longer than the window.
+/// A text is listed whole in a node's details, and a frame has a pass for each
+/// layer, so both may be longer than the window.
 #[test]
-fn the_end_of_long_details_can_be_reached() {
+fn the_end_of_long_details_and_of_many_gpu_passes_can_be_reached() {
     let labelled = |context: &Context, label: &str| {
         let mut nodes = context.snapshots().into_iter();
         nodes
-            .find(|node| node.semantics.label == label)
+            .find(|node| node.semantics.label.starts_with(label))
             .unwrap_or_else(|| panic!("no {label}"))
     };
     let mut context = Context::new();
@@ -327,20 +332,25 @@ fn the_end_of_long_details_can_be_reached() {
     let model = InspectorModel::capture(&context, "Target", TARGET, &Recorder::new(1));
     let button = labelled(&context, &text).id;
     for size in [Size::new(760.0, 820.0), Size::new(400.0, 500.0)] {
-        let mut shown = Shown::sized(Inspector::showing(Tab::Tree), model.clone(), size);
-        let show = InspectorMsg::ShowNode(button);
-        shown.host.inspector.update(show, &model);
-        shown.frame();
-        let last = "Focus in inspected window";
-        let id = labelled(&shown.context, last).id;
-        shown.context.action(id, Action::Focus);
-        shown.frame();
-        let last = labelled(&shown.context, last);
-        assert!(
-            last.clip.height > last.bounds.height - 0.1,
-            "{size:?}: {:?} of {:?} shows",
-            last.clip,
-            last.bounds
-        );
+        let mut details = Inspector::default();
+        details.update(InspectorMsg::ShowNode(button), &model);
+        let passes = Inspector::showing(Tab::Gpu);
+        for (inspector, model, last) in [
+            (details, model.clone(), "Focus in inspected window"),
+            (passes, full_model(), "The driver's allocator reports"),
+        ] {
+            let mut shown = Shown::sized(inspector, model, size);
+            shown.frame();
+            let id = labelled(&shown.context, last).id;
+            shown.context.action(id, Action::ScrollIntoView);
+            shown.frame();
+            let line = labelled(&shown.context, last);
+            assert!(
+                line.clip.height > line.bounds.height - 0.1,
+                "{last} in {size:?}: {:?} of {:?} shows",
+                line.clip,
+                line.bounds
+            );
+        }
     }
 }

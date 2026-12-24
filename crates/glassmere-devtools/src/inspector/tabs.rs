@@ -4,7 +4,7 @@
 
 use super::details::details;
 use super::rows::{EventRows, FrameRows, Rows};
-use super::{Inspector, InspectorMsg, PANEL_HEIGHT_INSET, orange};
+use super::{Inspector, InspectorMsg, orange};
 use crate::model::{ExportStatus, InspectorModel, Tab};
 use crate::record::{FrameRecord, GpuSnapshot, millis};
 use glassmere_core::{Button, Label};
@@ -444,7 +444,12 @@ fn scene_body(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Styl
 
 /// The reactive store: what it holds, what each derived value read, and what
 /// moved last. Empty until the window calls `Ui::observe`.
-pub(super) fn state_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Style) {
+pub(super) fn state_tab(
+    ui: &mut Ui<'_, InspectorMsg>,
+    model: &InspectorModel,
+    mono: &Style,
+    list_height: f32,
+) {
     if model.state.is_empty() {
         ui.keyed("none", |ui| {
             ui.label(
@@ -475,7 +480,7 @@ pub(super) fn state_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, m
         ui.scroll(
             Style {
                 width: Length::Percent(1.0),
-                height: Length::Px((model.viewport.height - 132.0 - PANEL_HEIGHT_INSET).max(120.0)),
+                height: Length::Px(list_height),
                 gap: 2.0,
                 ..Style::default()
             },
@@ -576,7 +581,24 @@ fn bar_row(
     });
 }
 
-pub(super) fn gpu_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Style) {
+pub(super) fn gpu_tab(
+    ui: &mut Ui<'_, InspectorMsg>,
+    model: &InspectorModel,
+    mono: &Style,
+    list_height: f32,
+) {
+    // The padding keeps the bars and their numbers clear of the scrollbar.
+    let body = Style::default()
+        .gap(12.0)
+        .padding(6.0)
+        .width(Length::Percent(1.0))
+        .height(Length::Px(list_height));
+    ui.keyed("gpu", |ui| {
+        ui.scroll(body, |ui| gpu_body(ui, model, mono));
+    });
+}
+
+fn gpu_body(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Style) {
     let muted = Style {
         font_size: Some(13.0),
         foreground: Some(ui.theme().text_muted),
