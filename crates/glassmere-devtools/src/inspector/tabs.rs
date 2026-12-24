@@ -104,8 +104,10 @@ impl Inspector {
                         },
                     );
                 });
+                // The padding keeps the text clear of the scrollbar.
                 let side = Style::default()
                     .gap(4.0)
+                    .padding(6.0)
                     .width(Length::Px(width - tree_width - 12.0))
                     .height(Length::Px(list_height));
                 ui.keyed("details", |ui| {
