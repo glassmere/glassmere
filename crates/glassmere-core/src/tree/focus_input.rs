@@ -250,6 +250,9 @@ impl Context {
         let mut targets = vec![from];
         for around in left.chain([scope]) {
             for id in &self.nodes[&around].scope.as_ref().unwrap().restore_to {
+                if targets.len() == crate::focus::RESTORE_TARGETS {
+                    break;
+                }
                 let there = self.nodes.contains_key(id) && !self.within(*id, scope);
                 if there && !targets.contains(id) {
                     targets.push(*id);

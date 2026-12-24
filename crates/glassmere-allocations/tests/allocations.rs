@@ -2,9 +2,9 @@
 //! crate, so the tests of this binary do not count each other.
 use glassmere_core::app::{Action as Change, bind};
 use glassmere_core::{
-    Action, App, AppDriver, Block, BlockKind, Button, Context, Effects, Event, FontFamily,
-    FrameStats, Label, Length, MonospaceMeasurer, NodeId, RichDocument, RichEditorOptions, RichOp,
-    RichPosition, Role, Shadow, Style, TextEdit, Theme, Transition, Ui,
+    Action, App, AppDriver, Block, BlockKind, Button, Context, Effects, Event, FocusScope,
+    FontFamily, FrameStats, Key, Label, Length, Modifiers, MonospaceMeasurer, NodeId, RichDocument,
+    RichEditorOptions, RichOp, RichPosition, Role, Shadow, Style, TextEdit, Theme, Transition, Ui,
 };
 use glassmere_scene::{Color, Point, Size};
 use glassmere_widgets::UiWidgets;
@@ -1283,5 +1283,38 @@ fn a_row_replacing_another_paints_into_the_chunks_it_left() {
     assert!(
         many - few <= (MANY - FEW) * PER_ROW,
         "{FEW} rows replaced made {few} allocations and {MANY} rows {many}"
+    );
+}
+
+// A scope keeps what had the focus before it, for when it goes away. Each of
+// many that Tab goes through keeps a few places and not one for every scope
+// before it, which took 900 KB for these and 27 ms for a Tab past 4,000.
+#[test]
+fn each_scope_that_tab_goes_through_keeps_as_little_as_the_first() {
+    const SCOPES: usize = 400;
+    const PER_SCOPE: usize = 256;
+    let mut context = Context::new();
+    let size = Size::new(400.0, 300.0);
+    context.run(size, &mut MonospaceMeasurer, |ui: &mut Ui<'_>| {
+        for n in 0..SCOPES {
+            ui.keyed(format!("scope {n}"), |ui| {
+                ui.focus_scope(FocusScope::default(), Style::default(), |ui| {
+                    ui.button("Press");
+                });
+            });
+        }
+    });
+    let live = live_bytes();
+    for _ in 0..SCOPES {
+        context.event(Event::KeyDown {
+            key: Key::Tab,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+    }
+    let kept = live_bytes() - live;
+    assert!(
+        kept <= (SCOPES * PER_SCOPE) as isize,
+        "{SCOPES} scopes keep {kept} bytes"
     );
 }
