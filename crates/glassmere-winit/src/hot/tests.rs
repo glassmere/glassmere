@@ -194,31 +194,6 @@ fn a_changed_file_is_read_only_after_it_has_stopped_changing() {
 }
 
 #[test]
-fn a_file_truncated_and_rewritten_within_one_timestamp_is_never_read_empty() {
-    let directory = scratch("truncated");
-    let path = directory.join("sheet.style");
-    let t0 = Instant::now();
-    let at = |milliseconds| t0 + ms(milliseconds);
-    let mut poller = Poller::default();
-    let mut returned = Vec::new();
-    // Every write leaves the same modification time; only the size moves.
-    put(&path, "long text", 5);
-    returned.push(poller.settled(&path, at(0)));
-    assert_eq!(returned[0], content("long text"));
-    put(&path, "", 5);
-    returned.push(poller.settled(&path, at(100)));
-    put(&path, "final", 5);
-    returned.push(poller.settled(&path, at(120)));
-    returned.push(poller.settled(&path, at(120) + SETTLE - ms(1)));
-    assert_eq!(&returned[1..], [None, None, None]);
-    let last = poller.settled(&path, at(120) + SETTLE);
-    assert_eq!(last, content("final"));
-    returned.push(last);
-    assert!(!returned.contains(&content("")));
-    std::fs::remove_dir_all(&directory).unwrap();
-}
-
-#[test]
 fn a_file_replaced_through_a_gap_is_not_reported_missing() {
     let directory = scratch("gap");
     let path = directory.join("sheet.style");
@@ -279,7 +254,8 @@ fn look_every_10_ms(
 
 #[test]
 fn a_file_left_empty_while_it_is_written_is_never_handed_out_empty() {
-    for gap in [60, 150, 300] {
+    // A gap shorter than `SETTLE` as well as longer ones.
+    for gap in [20, 60, 150, 300] {
         let directory = scratch(&format!("slow-truncate-{gap}"));
         let path = directory.join("sheet.style");
         let t0 = Instant::now();
@@ -1262,4 +1238,33 @@ fn a_look_at_the_deadline_moves_the_deadline_into_the_future() {
             }
         }
     }
+}
+
+#[test]
+fn a_stylesheet_the_view_also_watches_reaches_both() {
+    let directory = scratch("both");
+    let path = directory.join("app.style");
+    let t0 = Instant::now();
+    let mut poller = Poller::default();
+    let mut schedule = Schedule::new(t0);
+    put(&path, "class a { background: #112233 }", 1);
+    let mut context = asking_for(std::slice::from_ref(&path));
+    assert_eq!(
+        install_stylesheet(Some(&path), &mut poller, &mut context, t0),
+        Ok(true)
+    );
+    assert!(load_fresh(&mut poller, &mut schedule, &mut context, t0));
+    assert!(context.watched_known(&path));
+
+    put(&path, "class b { background: #445566 }", 2);
+    let seen = t0 + Duration::from_secs(1);
+    let mut look =
+        |context: &mut Context, now| follow(Some(&path), &mut poller, &mut schedule, context, now);
+    assert!(!look(&mut context, seen));
+    assert!(look(&mut context, seen + SETTLE));
+    assert!(context.stylesheet().class("b").is_some());
+    // The view has the new text too: delivering it again changes nothing.
+    let text = b"class b { background: #445566 }".to_vec();
+    assert!(!context.set_watched_file(&path, Ok(text)));
+    std::fs::remove_dir_all(&directory).unwrap();
 }

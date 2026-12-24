@@ -2,10 +2,10 @@
 
 use super::*;
 use glassmere_core::{
-    Block, BlockKind, Button, CodeEditorOptions, Date, EditorPoint, ItemId, Label, Length, Link,
-    ListModel, ListState, Mark, MonospaceMeasurer, RichDocument, RichEditorOptions, RichOp,
-    RichPosition, Style, TextDocument, TextEdit, TextInput, TreeItem, TreeModel,
-    VirtualListOptions,
+    Block, BlockKind, Button, CodeEditorOptions, Date, EditorPoint, Event, ItemId, Key, Label,
+    Length, Link, ListModel, ListState, Mark, MenuItem, Modifiers, MonospaceMeasurer, RichDocument,
+    RichEditorOptions, RichOp, RichPosition, Style, TextDocument, TextEdit, TextInput, TreeItem,
+    TreeModel, VirtualListOptions,
 };
 use glassmere_scene::Size;
 use glassmere_widgets::UiWidgets;
@@ -526,30 +526,49 @@ fn the_place_after_a_paragraph_break_is_the_start_of_the_next_paragraph() {
 }
 
 #[test]
-fn a_position_past_a_single_line_field_stays_inside_it() {
+fn a_caret_beside_a_line_break_in_a_block_is_on_the_line_it_is_drawn_on() {
+    let document = Rc::new(RefCell::new(RichDocument::from_blocks(vec![
+        Block::new(BlockKind::Code, "ab\ncd"),
+        Block::new(BlockKind::Paragraph, "ef"),
+    ])));
     let mut context = Context::new();
-    run_fields(&mut context, "héllo");
-    let field = context.find(&["field"]).unwrap();
-    let text = context.editor_text(field).unwrap();
-    let runs = runs(field, &text);
-    let past = TextPosition {
-        node: runs[0].id,
-        character_index: 40,
+    run_notes(&mut context, &document, Size::new(600.0, 400.0));
+    let editor = context
+        .snapshots()
+        .iter()
+        .find(|node| node.semantics.role == CoreRole::MultilineTextInput)
+        .map(|node| node.id)
+        .unwrap();
+    let text = context.editor_text(editor).unwrap();
+    let runs = runs(editor, &text);
+    for (point, run, character_index) in [
+        ((0, 2), 0, 2),
+        ((0, 3), 1, 0),
+        ((0, 5), 1, 2),
+        ((1, 0), 2, 0),
+    ] {
+        let (paragraph, byte) = point;
+        let point = EditorPoint { paragraph, byte };
+        let position = TextPosition {
+            node: runs[run].id,
+            character_index,
+        };
+        assert_eq!(text_position(&text, &runs, point), Some(position));
+        assert_eq!(editor_point(&text, &runs, position), Some(point));
+    }
+    // The place after a break is the start of the line below.
+    let after = |run: usize, character_index| {
+        let node = runs[run].id;
+        let position = TextPosition {
+            node,
+            character_index,
+        };
+        editor_point(&text, &runs, position).map(|point| (point.paragraph, point.byte))
     };
-    let request = ActionRequest {
-        action: Action::SetTextSelection,
-        target_tree: TreeId::ROOT,
-        target_node: NodeId(field.0),
-        data: Some(ActionData::SetTextSelection(TextSelection {
-            anchor: past,
-            focus: past,
-        })),
-    };
-    assert!(action(&mut context, request, 1.0));
-    run_fields(&mut context, "héllo");
-    let selection = context.node(field).unwrap().text_selection.unwrap();
-    assert_eq!((selection.anchor, selection.cursor), (6, 6));
+    assert_eq!(after(0, 3), Some((0, 3)));
+    assert_eq!(after(1, 3), Some((1, 0)));
 }
+
 #[test]
 fn expanded_state_reaches_combo_boxes_and_tree_rows_with_children() {
     let item = |id, parent: Option<u64>| TreeItem {
@@ -783,6 +802,46 @@ fn controls_expose_values_actions_and_unclipped_popup_focus() {
 }
 
 #[test]
+fn the_focus_is_on_the_lit_row_of_an_open_context_menu() {
+    let mut context = Context::new();
+    let run = |context: &mut Context| {
+        context.run(Size::new(400.0, 300.0), &mut MonospaceMeasurer, |ui| {
+            ui.keyed("area", |ui| {
+                let items = [MenuItem::new("Copy"), MenuItem::new("Paste")];
+                ui.context_menu(
+                    &items,
+                    Style::default(),
+                    |_| (),
+                    |ui| {
+                        ui.keyed("inner", |ui| ui.button("Inner"));
+                    },
+                );
+            });
+        });
+        tree(context, "Menu", 1.0).focus
+    };
+    let press = |context: &mut Context, key| {
+        context.event(Event::KeyDown {
+            key,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+    };
+    run(&mut context);
+    let inner = context.find(&["area", "inner"]).unwrap();
+    context.action(inner, CoreAction::Focus);
+    press(&mut context, Key::ContextMenu);
+    for row in ["0", "1"] {
+        let focus = run(&mut context);
+        let row = context.find(&["area", "$popup", row]).unwrap();
+        assert_eq!(focus, NodeId(row.0));
+        press(&mut context, Key::ArrowDown);
+    }
+    press(&mut context, Key::Escape);
+    assert_eq!(run(&mut context), NodeId(inner.0));
+}
+
+#[test]
 fn progress_bars_and_spinners_are_progress_indicators_with_a_value_only_when_it_is_known() {
     let mut context = Context::new();
     context.run(Size::new(400.0, 300.0), &mut MonospaceMeasurer, |ui| {
@@ -894,6 +953,25 @@ fn a_button_with_content_is_one_node_with_the_shortcut_and_no_children() {
             .filter(move |(_, node)| node.label() == Some(label))
     };
     assert_eq!((named("Save").count(), named("Ctrl+S").count()), (1, 0));
+}
+
+/// The platform library panics at a focus it has no node for.
+#[test]
+fn a_focus_that_is_not_reported_is_given_to_the_window() {
+    let mut context = Context::new();
+    context.set_misuse_panics(false);
+    context.run(Size::new(600.0, 200.0), &mut MonospaceMeasurer, |ui| {
+        ui.keyed("outer", |ui| {
+            ui.button_with(Button::new("Outer"), |ui| {
+                ui.keyed("inner", |ui| ui.button("Inner"));
+            });
+        });
+    });
+    let inner = context.find(&["outer", "inner"]).unwrap();
+    context.action(inner, glassmere_core::Action::Focus);
+    assert_eq!(context.focused(), Some(inner));
+    let update = tree(&context, "Window", 1.0);
+    assert_eq!(update.focus, NodeId(context.root().0));
 }
 
 #[test]
@@ -1117,11 +1195,12 @@ fn a_view_that_overflows_sideways_reports_and_takes_horizontal_scrolling() {
     assert_eq!(context.node(strip).unwrap().scroll.unwrap().offset_x, 40.0);
     assert!(action(&mut context, request(Action::ScrollLeft, item), 2.0));
     let point = ActionData::SetScrollOffset(accesskit::Point::new(100.0, 0.0));
-    action(
+    // A move that is only sideways counts as one.
+    assert!(action(
         &mut context,
         request(Action::SetScrollOffset, Some(point)),
-        2.0,
-    );
+        2.0
+    ));
     assert_eq!(context.node(strip).unwrap().scroll.unwrap().offset_x, 50.0);
 }
 
@@ -1681,4 +1760,130 @@ fn the_platform_can_pick_a_card_up_and_drop_it_where_it_is_accepted() {
     assert!(action(&mut context, custom(card, 1), 1.0));
     assert!(action(&mut context, custom(bin, 2), 1.0));
     assert!(!action(&mut context, custom(bin, 2), 1.0));
+}
+
+fn request(action: Action, target: CoreNodeId, data: Option<ActionData>) -> ActionRequest {
+    ActionRequest {
+        action,
+        target_tree: TreeId::ROOT,
+        target_node: NodeId(target.0),
+        data,
+    }
+}
+
+#[test]
+fn a_character_index_past_any_text_selects_to_its_end() {
+    let mut context = Context::new();
+    // Long enough to be cut into two runs, so the second starts past zero.
+    let text = "a".repeat(300);
+    run_fields(&mut context, &text);
+    let field = context.find(&["field"]).unwrap();
+    let update = tree(&context, "Fields", 1.0);
+    let run = runs_in(&update, node_in(&update, NodeId(field.0)))[1].0;
+    let at = |character_index| TextPosition {
+        node: run,
+        character_index,
+    };
+    let selection = TextSelection {
+        anchor: at(5),
+        focus: at(usize::MAX),
+    };
+    let data = Some(ActionData::SetTextSelection(selection));
+    assert!(action(
+        &mut context,
+        request(Action::SetTextSelection, field, data),
+        1.0
+    ));
+    assert_eq!(context.selected_text(), Some("a".repeat(40).as_str()));
+}
+
+#[test]
+fn a_data_grid_with_columns_out_of_view_scrolls_sideways_in_both_directions() {
+    use glassmere_core::{Direction, GridColumn, GridModel, GridMsg, GridState, SortDirection};
+
+    struct Wide(Vec<GridColumn>);
+    impl ListModel for Wide {
+        fn len(&self) -> usize {
+            5
+        }
+        fn item_id(&self, index: usize) -> ItemId {
+            ItemId(index as u64)
+        }
+        fn index_of(&self, id: ItemId) -> Option<usize> {
+            Some(id.0 as usize).filter(|index| *index < 5)
+        }
+        fn label(&self, index: usize) -> String {
+            format!("row {index}")
+        }
+    }
+    impl GridModel for Wide {
+        fn columns(&self) -> &[GridColumn] {
+            &self.0
+        }
+        fn cell(&self, row: usize, column: usize) -> String {
+            format!("r{row}c{column}")
+        }
+        fn sort(&mut self, _: usize, _: SortDirection) -> bool {
+            false
+        }
+    }
+
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        let model = Wide(
+            (0..10)
+                .map(|column| GridColumn::new(format!("C{column}"), 100.0))
+                .collect(),
+        );
+        let state = Rc::new(RefCell::new(GridState::default()));
+        let mut context = Context::new();
+        context.set_direction(direction);
+        let declare = |context: &mut Context| {
+            // Twice: the first learns the width, the second uses it.
+            for _ in 0..2 {
+                context.run(Size::new(900.0, 400.0), &mut MonospaceMeasurer, |ui| {
+                    let sink = Rc::clone(&state);
+                    let options = VirtualListOptions {
+                        style: Style::default().width(Length::Px(450.0)),
+                        ..VirtualListOptions::default()
+                    };
+                    ui.keyed("grid", |ui| {
+                        ui.data_grid(&model, &state.borrow(), options, move |message: GridMsg| {
+                            sink.borrow_mut().apply(&message);
+                        });
+                    });
+                });
+            }
+        };
+        declare(&mut context);
+        let rows = NodeId(context.find(&["grid", "$rows"]).unwrap().0);
+        let across = |context: &Context| {
+            let update = tree(context, "Grid", 1.0);
+            let node = node_in(&update, rows);
+            let actions = [Action::ScrollLeft, Action::ScrollRight];
+            assert!(
+                actions.iter().all(|a| node.supports_action(*a)),
+                "{direction:?}"
+            );
+            (node.scroll_x().unwrap(), node.scroll_x_max().unwrap())
+        };
+        let near = |a: f64, b: f64| (a - b).abs() < 0.5;
+        // Ten columns of 100 in a view of 450.
+        let (at, maximum) = across(&context);
+        assert!(near(at, 0.0) && near(maximum, 550.0), "{at} of {maximum}");
+
+        let to = ActionRequest {
+            action: Action::SetScrollOffset,
+            target_tree: TreeId::ROOT,
+            target_node: rows,
+            data: Some(ActionData::SetScrollOffset(accesskit::Point::new(
+                200.0, 0.0,
+            ))),
+        };
+        assert!(action(&mut context, to.clone(), 1.0), "{direction:?}");
+        declare(&mut context);
+        let (at, _) = across(&context);
+        assert!(near(at, 200.0), "{direction:?}: {at}");
+        // Where it already is: nothing to do.
+        assert!(!action(&mut context, to, 1.0), "{direction:?}");
+    }
 }

@@ -56,6 +56,15 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Options, String>
     Ok(options)
 }
 
+/// What is said of each watched path that is not there, since no change to it
+/// will be seen.
+fn missing(watch: &[PathBuf]) -> impl Iterator<Item = String> {
+    watch
+        .iter()
+        .filter(|path| !path.exists())
+        .map(|path| format!("--watch {}: no such path", path.display()))
+}
+
 /// The last executable named in cargo's JSON build messages.
 // String search instead of a JSON parser; cargo writes one message
 // per line with the field spelled exactly like this.
@@ -137,19 +146,49 @@ fn build(cargo: &[String]) -> Option<PathBuf> {
     executable
 }
 
-fn start(executable: &Path, options: &Options, state: &Path, stop: &Path) -> Option<Child> {
-    Command::new(executable)
+/// The file to run for a built `executable`. Windows lets no one replace a
+/// program that runs, so there it is a copy beside the one cargo writes, where
+/// the app still finds what is next to it.
+fn runnable(executable: &Path) -> std::io::Result<PathBuf> {
+    if !cfg!(windows) {
+        return Ok(executable.to_owned());
+    }
+    let stem = executable.file_stem().unwrap_or_default().to_string_lossy();
+    let copy = executable.with_file_name(format!("{stem}-hot.exe"));
+    if std::fs::copy(executable, &copy).is_ok() {
+        return Ok(copy);
+    }
+    // Another session runs that one.
+    let copy = executable.with_file_name(format!("{stem}-hot-{}.exe", std::process::id()));
+    std::fs::copy(executable, &copy)?;
+    Ok(copy)
+}
+
+/// Runs what was built, and returns the process and the file it runs.
+fn start(
+    executable: &Path,
+    options: &Options,
+    state: &Path,
+    stop: &Path,
+) -> Option<(Child, PathBuf)> {
+    let running = runnable(executable)
+        .map_err(|error| {
+            eprintln!(
+                "glassmere-dev: cannot copy {}: {error}",
+                executable.display()
+            );
+        })
+        .ok()?;
+    let child = Command::new(&running)
         .args(&options.app)
         .env(STATE_ENV, state)
         .env(STOP_ENV, stop)
         .spawn()
         .map_err(|error| {
-            eprintln!(
-                "glassmere-dev: cannot start {}: {error}",
-                executable.display()
-            );
+            eprintln!("glassmere-dev: cannot start {}: {error}", running.display());
         })
-        .ok()
+        .ok()?;
+    Some((child, running))
 }
 
 /// Asks the app to save and exit, and kills it if it does not.
@@ -234,6 +273,9 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    for warning in missing(&options.watch) {
+        eprintln!("glassmere-dev: {warning}");
+    }
     let temporary = std::env::temp_dir();
     let directory = match state_directory(&temporary, std::process::id()) {
         Ok(directory) => directory,
@@ -244,14 +286,14 @@ fn main() -> ExitCode {
     };
     let (state_file, stop_file) = (directory.join("state"), directory.join("stop"));
     let mut seen = snapshot(&options.watch);
-    let mut child: Option<Child> = build(&options.cargo)
+    let mut child: Option<(Child, PathBuf)> = build(&options.cargo)
         .and_then(|executable| start(&executable, &options, &state_file, &stop_file));
     if child.is_none() {
         eprintln!("glassmere-dev: waiting for a change");
     }
     let code = loop {
         std::thread::sleep(options.poll);
-        if let Some(running) = &mut child
+        if let Some((running, _)) = &mut child
             && let Ok(Some(status)) = running.try_wait()
         {
             // Closing the app ends the session.
@@ -267,11 +309,20 @@ fn main() -> ExitCode {
             eprintln!("glassmere-dev: build failed; the running app is unchanged");
             continue;
         };
-        if let Some(running) = &mut child {
+        if let Some((running, _)) = &mut child {
             stop(running, &stop_file);
         }
         child = start(&executable, &options, &state_file, &stop_file);
     };
+    if cfg!(windows)
+        && let Some((_, copy)) = child
+    {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a copy left beside the build is harmless"
+        )]
+        let _ = std::fs::remove_file(copy);
+    }
     #[expect(
         clippy::let_underscore_must_use,
         reason = "a state directory left behind is harmless"
@@ -323,6 +374,39 @@ mod tests {
         );
         assert!(parse_args(strings(&["--poll", "soon"])).is_err());
         assert!(parse_args(strings(&["--watch"])).is_err());
+        let watch = [PathBuf::from("."), PathBuf::from("no-such-directory")];
+        assert_eq!(
+            missing(&watch).collect::<Vec<_>>(),
+            ["--watch no-such-directory: no such path"]
+        );
+    }
+
+    /// The process that the test below starts and stops.
+    #[test]
+    #[ignore = "run by another test, as a program that stays up"]
+    fn stays_up() {
+        std::thread::sleep(Duration::from_secs(30));
+    }
+
+    /// Cargo replaces the executable when it builds again, and Windows lets
+    /// no one replace a program that runs.
+    #[test]
+    fn the_executable_can_be_rebuilt_while_the_app_runs() {
+        let directory =
+            std::env::temp_dir().join(format!("glassmere-dev-run-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let executable = directory.join(format!("app{}", std::env::consts::EXE_SUFFIX));
+        std::fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
+        let options =
+            parse_args(strings(&["--", "--exact", "tests::stays_up", "--ignored"])).unwrap();
+        let state = directory.join("state");
+        let (mut child, _) = start(&executable, &options, &state, &directory.join("stop")).unwrap();
+        let replaced = std::fs::remove_file(&executable);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        replaced.unwrap();
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]

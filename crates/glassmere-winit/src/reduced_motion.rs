@@ -118,24 +118,14 @@ pub(crate) fn follow_system_motion(context: &mut Context, seen: &mut usize, app:
 mod reduced_motion_tests {
     use super::{
         FOLLOW_SYSTEM_MOTION, apply_answer, follow_system_motion, resolve_reduced_motion,
-        should_probe, system_answer, system_motion, system_motion_followed,
-        system_motion_switched_off, take_system_motion,
+        should_probe, system_motion, system_motion_followed, system_motion_switched_off,
+        take_system_motion,
     };
     use crate::follow_system_reduced_motion;
     use glassmere_core::{Context, MonospaceMeasurer};
     use glassmere_scene::Size;
     use glassmere_widgets::{Spinner, UiWidgets};
     use std::{ffi::OsStr, sync::atomic::Ordering};
-
-    #[test]
-    fn the_application_forces_it_and_the_system_adds_to_it() {
-        assert!(!resolve_reduced_motion(false, None));
-        assert!(!resolve_reduced_motion(false, Some(false)));
-        assert!(resolve_reduced_motion(false, Some(true)));
-        assert!(resolve_reduced_motion(true, None));
-        assert!(resolve_reduced_motion(true, Some(false)));
-        assert!(resolve_reduced_motion(true, Some(true)));
-    }
 
     #[test]
     fn the_system_is_not_asked_when_the_variable_switches_it_off() {
@@ -169,28 +159,6 @@ mod reduced_motion_tests {
             for variable in [None, Some("off"), Some("on")] {
                 let followed = system_motion_followed(following, variable.map(OsStr::new));
                 assert_eq!(followed, following && variable != Some("off"));
-            }
-        }
-    }
-
-    #[test]
-    fn without_following_a_system_answer_changes_nothing() {
-        for app in [false, true] {
-            for following in [false, true] {
-                for answer in [None, Some(false), Some(true)] {
-                    let mut asked = false;
-                    let (generation, system) = system_answer(following, || {
-                        asked = true;
-                        (4, answer)
-                    });
-                    assert_eq!(asked, following);
-                    assert_eq!(generation, if following { 4 } else { 0 });
-                    assert_eq!(
-                        resolve_reduced_motion(app, system),
-                        app || (following && answer == Some(true)),
-                        "{app} {following} {answer:?}"
-                    );
-                }
             }
         }
     }
@@ -244,7 +212,12 @@ mod reduced_motion_tests {
                 for system in [None, Some(false), Some(true)] {
                     let mut context = Context::new();
                     let mut seen = 99;
-                    apply_answer(&mut context, &mut seen, app, followed, || (3, system));
+                    let mut asked = false;
+                    apply_answer(&mut context, &mut seen, app, followed, || {
+                        asked = true;
+                        (3, system)
+                    });
+                    assert_eq!(asked, followed);
                     assert_eq!(seen, if followed { 3 } else { 0 });
                     let expected = app || (followed && system == Some(true));
                     assert_eq!(

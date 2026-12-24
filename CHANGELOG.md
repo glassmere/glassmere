@@ -26,6 +26,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The view is declared once, no longer twice, when only the height of a side-by-side split changes, or only the width of a stacked one or of a virtual list that fills its parent.
 - Input given to `EmbeddedUi::event` is handled by the next `update`, at the time of that update. It was timed by the one before, so two taps either side of a long sleep were a double click.
 - The CPU renderer keeps at most about 16,000 glyph images. It kept one for each size and position a glyph was ever drawn at, so animated text made it grow without end.
+- A window that is minimized (Windows) or not shown (Wayland) goes on running `App::update`, so jobs, timers, tray and menu commands and requests of assistive technology work. They waited until it was shown again, and a timer that was due kept a core busy.
+- Shortcuts work on Cyrillic, Greek and other layouts whose keys type no Latin letters: there a key means the letter it has on a US keyboard.
+- Ctrl+Shift+F10, Alt+Shift+F10 and F12 with a modifier reach the application's commands. Only Shift+F10 and F12 alone belong to the host.
+- `glassmere-dev` rebuilds on Windows while the application runs: it starts a copy, `<name>-hot.exe`. Every rebuild failed with "Access is denied".
 
 ### Fixed
 
@@ -201,6 +205,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Embedded: spaces past the width of a wrapped line do not count towards its measured width, and characters that show nothing (a byte order mark, direction marks, a soft hyphen, a zero width space) are not drawn as boxes.
 - Embedded: a `Framebuffer` larger than a 32-bit address space is refused, not taken for a small one.
 - `bdf_convert` reports a bitmap row or a glyph box it cannot use instead of panicking, and a very wide box takes it no longer than its rows.
+- Holding the keys of a command no longer repeats them to the widget with the focus. Ctrl+D bound to a command also selected more in a code editor.
+- Assistive technology can no longer end the application with a character index out of range, no longer waits on a very long line of an editor (100,000 characters took 2.6 s for each update in a development build), and redraws the window when it scrolls it sideways.
+- What was typed in a number, date or time field of one window is sent before a press in another window. The press could select another row first, and the number was written to that row.
+- A screen reader is told which row of a context menu the arrow keys are on. For it the focus stayed on the widget that had it before the menu opened.
+- A focus that assistive technology is not told of, such as that of a widget inside a button, no longer ends the application while a screen reader is in use.
+- Assistive technology that first asks for a window while it is minimized gets its content. It found the window empty until it was shown again.
+- A window opened and closed in one update stays closed, and closing a window closes the dialogs of its dialogs too.
+- A window behind a modal dialog takes no actions from assistive technology, no drops from other windows and no presses on its caption buttons.
+- A window maximized from its title bar goes back to the size and place it had. The maximized ones were saved in their stead.
+- Pasting an empty text leaves the selection alone, and a copy with private bytes but no text pastes back until something else is copied.
+- A view can watch the file its window's style sheet comes from. It never got the content.
+- Dragging a file out of a window no longer panics for a file on a network share, a path over 260 characters or an empty list. The drag stays in the window.
+- A graphics card with small texture limits is used. The window fell back to the CPU renderer.
+- A file dialog on Windows opens in a folder given as a relative path or with forward slashes.
+- An & in a command or submenu shows in the native menus and the tray menu.
+- An application with a tray icon no longer grows with every movement of the mouse over it. One that uses the `tray-icon` crate itself gets no events for Glassmere's icon.
+- An empty `app_id` registers no name for notifications, and a window state that could not be saved leaves no temporary file.
+- `glassmere-dev` says when a path given with `--watch` does not exist.
 
 ## [0.2.1] - 2026-12-20
 

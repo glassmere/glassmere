@@ -8,8 +8,8 @@ use accesskit::{
     TextPosition, TextSelection, TreeId, TreeInfo, TreeUpdate,
 };
 use glassmere_core::{
-    Action as CoreAction, Context, EditorPoint, EditorText, NodeId as CoreNodeId, NodeSnapshot,
-    Role as CoreRole,
+    Action as CoreAction, Context, EditorCharacter, EditorLine, EditorPoint, EditorText,
+    NodeId as CoreNodeId, NodeSnapshot, Role as CoreRole,
 };
 use std::ops::Range;
 
@@ -116,7 +116,11 @@ fn editor_point(text: &EditorText, runs: &[Run], position: TextPosition) -> Opti
     let run = runs.iter().find(|run| run.id == position.node)?;
     let line = run.line;
     let entry = &text.lines[line];
-    let index = (run.characters.start + position.character_index).min(entry.characters.len());
+    let index = run
+        .characters
+        .start
+        .saturating_add(position.character_index)
+        .min(entry.characters.len());
     let byte: usize = entry.characters[..index]
         .iter()
         .map(|character| character.len)
@@ -142,6 +146,51 @@ fn editor_point(text: &EditorText, runs: &[Run], position: TextPosition) -> Opti
     )
 }
 
+/// Where a run and each of its characters are, and which way they read.
+fn place_run(node: &mut Node, entry: &EditorLine, characters: &[EditorCharacter], scale: f64) {
+    let bounds = entry.bounds;
+    let (first, last) = characters.iter().fold((f32::MAX, f32::MIN), |(a, b), c| {
+        (a.min(c.position), b.max(c.position + c.width))
+    });
+    let (first, last) = if characters.is_empty() {
+        (0.0, 0.0)
+    } else {
+        (first, last)
+    };
+    // Positions are measured from the edge a line starts at.
+    let (left, right) = if entry.rtl {
+        (
+            bounds.x + bounds.width - last,
+            bounds.x + bounds.width - first,
+        )
+    } else {
+        (bounds.x + first, bounds.x + last)
+    };
+    node.set_bounds(Rect {
+        x0: f64::from(left) * scale,
+        y0: f64::from(bounds.y) * scale,
+        x1: f64::from(right) * scale,
+        y1: f64::from(bounds.y + bounds.height) * scale,
+    });
+    node.set_character_positions(
+        characters
+            .iter()
+            .map(|c| (f64::from(c.position - first) * scale) as f32)
+            .collect::<Vec<_>>(),
+    );
+    node.set_character_widths(
+        characters
+            .iter()
+            .map(|c| (f64::from(c.width) * scale) as f32)
+            .collect::<Vec<_>>(),
+    );
+    node.set_text_direction(if entry.rtl {
+        TextDirection::RightToLeft
+    } else {
+        TextDirection::LeftToRight
+    });
+}
+
 /// The text run nodes of an editor and the selection in them.
 fn text_runs(
     owner: CoreNodeId,
@@ -149,20 +198,31 @@ fn text_runs(
     scale: f64,
 ) -> (Vec<(NodeId, Node)>, Option<TextSelection>) {
     let runs = runs(owner, text);
+    // Of the line the runs are in: the byte each of its characters starts at,
+    // and the end, and the characters that start a word. Worked out once a
+    // line, as a long line has many runs.
+    let (mut line, mut starts, mut words) = (usize::MAX, Vec::new(), Vec::new());
     let nodes = runs
         .iter()
         .enumerate()
         .map(|(index, run)| {
             let entry = &text.lines[run.line];
             let characters = &entry.characters[run.characters.clone()];
-            // Byte offset of each character of the line, and the end.
-            let mut starts = Vec::with_capacity(entry.characters.len() + 1);
-            let mut at = 0;
-            for character in &entry.characters {
+            if line != run.line {
+                line = run.line;
+                starts.clear();
+                let mut at = 0;
+                for character in &entry.characters {
+                    starts.push(at);
+                    at += character.len;
+                }
                 starts.push(at);
-                at += character.len;
+                words = entry
+                    .word_starts
+                    .iter()
+                    .filter_map(|start| starts.binary_search(start).ok())
+                    .collect();
             }
-            starts.push(at);
             let bytes = starts[run.characters.start]..starts[run.characters.end];
             let mut node = Node::new(Role::TextRun);
             node.set_value(&entry.text[bytes.clone()]);
@@ -172,56 +232,15 @@ fn text_runs(
                     .map(|character| character.len as u8)
                     .collect::<Vec<_>>(),
             );
-            let bounds = entry.bounds;
-            let (first, last) = characters.iter().fold((f32::MAX, f32::MIN), |(a, b), c| {
-                (a.min(c.position), b.max(c.position + c.width))
-            });
-            let (first, last) = if characters.is_empty() {
-                (0.0, 0.0)
-            } else {
-                (first, last)
-            };
-            // Positions are measured from the edge a line starts at.
-            let (left, right) = if entry.rtl {
-                (
-                    bounds.x + bounds.width - last,
-                    bounds.x + bounds.width - first,
-                )
-            } else {
-                (bounds.x + first, bounds.x + last)
-            };
-            node.set_bounds(Rect {
-                x0: f64::from(left) * scale,
-                y0: f64::from(bounds.y) * scale,
-                x1: f64::from(right) * scale,
-                y1: f64::from(bounds.y + bounds.height) * scale,
-            });
-            node.set_character_positions(
-                characters
-                    .iter()
-                    .map(|c| (f64::from(c.position - first) * scale) as f32)
-                    .collect::<Vec<_>>(),
-            );
-            node.set_character_widths(
-                characters
-                    .iter()
-                    .map(|c| (f64::from(c.width) * scale) as f32)
-                    .collect::<Vec<_>>(),
-            );
+            place_run(&mut node, entry, characters, scale);
+            let first_word = words.partition_point(|word| *word < run.characters.start);
             node.set_word_starts(
-                entry
-                    .word_starts
+                words[first_word..]
                     .iter()
-                    .filter_map(|start| starts.binary_search(start).ok())
-                    .filter(|character| run.characters.contains(character))
-                    .map(|character| (character - run.characters.start) as u8)
+                    .take_while(|word| run.characters.contains(word))
+                    .map(|word| (word - run.characters.start) as u8)
                     .collect::<Vec<_>>(),
             );
-            node.set_text_direction(if entry.rtl {
-                TextDirection::RightToLeft
-            } else {
-                TextDirection::LeftToRight
-            });
             if index > 0 && runs[index - 1].line == run.line {
                 node.set_previous_on_line(runs[index - 1].id);
             }
@@ -249,7 +268,8 @@ fn text_runs(
 
 /// The whole accessibility tree of a window as it is now, with bounds in
 /// physical pixels (`scale` times the logical ones) and the focus on the
-/// focused node or its active descendant.
+/// highlighted row of an open menu, else on the focused node or its active
+/// descendant.
 pub(crate) fn tree(context: &Context, title: &str, scale: f64) -> TreeUpdate {
     let root = context.root();
     let snapshots = context.snapshots();
@@ -258,14 +278,23 @@ pub(crate) fn tree(context: &Context, title: &str, scale: f64) -> TreeUpdate {
         .filter(|node| node.is_popup)
         .map(|node| node.id)
         .collect();
-    let focus = context
-        .focused()
-        .and_then(|id| {
-            context
-                .node(id)
-                .and_then(|node| node.active_descendant)
-                .or(Some(id))
+    // The owner of a context menu has the row, but takes no focus itself.
+    let menu_row = snapshots
+        .iter()
+        .filter_map(|node| node.active_descendant)
+        .find(|row| {
+            let panel = context.node(*row).and_then(|row| row.parent);
+            panel.is_some_and(|panel| popups.contains(&panel))
+        });
+    let focus = menu_row
+        .or_else(|| {
+            let id = context.focused()?;
+            context.node(id)?.active_descendant.or(Some(id))
         })
+        // The platform library panics at a focus it has no node for. A widget
+        // put inside a button is not reported, and in a release build it can
+        // have the focus all the same.
+        .filter(|focus| snapshots.iter().any(|node| node.id == *focus))
         .unwrap_or(root);
     let nodes = snapshots
         .into_iter()
@@ -621,6 +650,7 @@ fn set_scroll(node: &mut Node, snapshot: &NodeSnapshot, scale: f64) {
             node.set_scroll_x_min(0.0);
             node.set_scroll_x_max(f64::from(scroll.maximum_x) * scale);
         }
+        // A disabled node still scrolls, so these are published for it too.
         node.add_action(Action::ScrollUp);
         node.add_action(Action::ScrollDown);
         if scroll.maximum_x > 0.0 {
@@ -702,9 +732,12 @@ pub(crate) fn action(context: &mut Context, request: ActionRequest, scale: f64) 
         }
         Action::SetScrollOffset => match request.data {
             Some(ActionData::SetScrollOffset(point)) => {
-                // One request carries both axes; apply the horizontal one first.
-                context.action(target, CoreAction::ScrollToX((point.x / scale) as f32));
-                CoreAction::ScrollTo((point.y / scale) as f32)
+                // One request carries both axes, and either may be the only
+                // one that moves.
+                let x = CoreAction::ScrollToX((point.x / scale) as f32);
+                let sideways = context.action(target, x);
+                let y = CoreAction::ScrollTo((point.y / scale) as f32);
+                return context.action(target, y) || sideways;
             }
             _ => return false,
         },
