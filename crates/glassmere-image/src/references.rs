@@ -143,6 +143,19 @@ fn selector_key(selector: &str) -> (usize, &str) {
     }
 }
 
+/// A style sheet with a space for each comment, which may hold braces and may
+/// stand between a selector and its rule.
+fn without_comments(mut text: &str) -> String {
+    let mut kept = String::with_capacity(text.len());
+    while let Some((before, comment)) = text.split_once("/*") {
+        kept.push_str(before);
+        kept.push(' ');
+        // An unclosed comment runs to the end.
+        text = comment.split_once("*/").map_or("", |(_, after)| after);
+    }
+    kept + text
+}
+
 /// The rules of the `<style>` elements that use a resource, by `selector_key`,
 /// as two nodes each: what they make the element use, and what they make it
 /// inherit. A rule is read without its specificity or its order, so an element
@@ -153,6 +166,7 @@ fn style_sheet(xml: &Document, ids: &Ids, graph: &mut Graph) -> Sheet {
     let mut sheet = Sheet::default();
     for style in xml.descendants().filter(|node| node.has_tag_name("style")) {
         let text: String = style.children().filter_map(|child| child.text()).collect();
+        let text = without_comments(&text);
         // A nested at-rule leaves its own header in front of the selector.
         for rule in text.split('}') {
             let Some((selectors, body)) = rule.rsplit_once('{') else {

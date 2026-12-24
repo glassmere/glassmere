@@ -685,3 +685,86 @@ fn the_loader_goes_on_after_the_hosts_wake_up_panics() {
     assert_eq!(loader.finished().count(), 2);
     std::fs::remove_dir_all(&directory).unwrap();
 }
+
+// A comment may stand wherever white space may, and the converter skips it.
+#[test]
+fn a_comment_in_a_style_sheet_does_not_hide_a_chain() {
+    for (name, comment) in [
+        ("before the brace", " /* x */"),
+        ("with a brace", "/* } */"),
+    ] {
+        let svg = String::from_utf8(pattern_style_sheet(16)).unwrap();
+        let svg = if comment == "/* } */" {
+            svg.replace("{ fill", "{ /* } */ fill")
+        } else {
+            svg.replace(" { fill", &format!("{comment} {{ fill"))
+        };
+        let error = decode(svg.as_bytes()).map(|_| ()).unwrap_err().to_string();
+        assert!(error.contains("32 levels"), "{name}: {error}");
+    }
+}
+
+/// `inner` as base64, for a data URL.
+fn base64(bytes: &[u8]) -> String {
+    const DIGITS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = String::new();
+    for chunk in bytes.chunks(3) {
+        let bits = chunk.iter().enumerate().fold(0_u32, |bits, (at, &byte)| {
+            bits | u32::from(byte) << (16 - 8 * at)
+        });
+        for at in 0..4 {
+            text.push(if at <= chunk.len() {
+                char::from(DIGITS[(bits >> (18 - 6 * at)) as usize & 63])
+            } else {
+                '='
+            });
+        }
+    }
+    text
+}
+
+#[test]
+fn a_raster_image_inside_an_svg_has_the_same_side_limit() {
+    // Red, so that what is drawn can be told from nothing.
+    let holding = |width, mime: &str| {
+        let mut png = Vec::new();
+        DynamicImage::ImageRgb8(RgbImage::from_pixel(width, 1, image::Rgb([255, 0, 0])))
+            .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+            .unwrap();
+        let data = base64(&png);
+        let svg = format!(
+            r#"{SVG_OPEN}<image width="4" height="4" preserveAspectRatio="none" href="data:{mime};base64,{data}"/></svg>"#
+        );
+        let image = decode(svg.as_bytes()).unwrap();
+        image.vector().unwrap().rasterize(4, 4)
+    };
+    for mime in ["image/png", "text/plain"] {
+        assert!(
+            holding(16_384, mime).iter().any(|&byte| byte != 0),
+            "{mime}"
+        );
+        assert!(
+            holding(16_385, mime).iter().all(|&byte| byte == 0),
+            "{mime}"
+        );
+    }
+}
+
+#[test]
+fn an_svg_never_reads_the_files_it_names() {
+    let directory = scratch_directory("external");
+    let picture = directory.join("secret.png");
+    let mut bytes = Vec::new();
+    DynamicImage::ImageRgb8(RgbImage::from_pixel(4, 4, image::Rgb([255, 0, 0])))
+        .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png)
+        .unwrap();
+    std::fs::write(&picture, bytes).unwrap();
+    let svg = format!(
+        r#"{SVG_OPEN}<image width="4" height="4" href="{}"/></svg>"#,
+        picture.display()
+    );
+    let image = decode(svg.as_bytes()).unwrap();
+    let pixels = image.vector().unwrap().rasterize(4, 4);
+    assert!(pixels.iter().all(|&byte| byte == 0), "{pixels:?}");
+    std::fs::remove_dir_all(&directory).unwrap();
+}
