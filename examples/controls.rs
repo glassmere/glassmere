@@ -15,6 +15,8 @@ use glassmere::{
 };
 use std::time::Duration;
 
+const FIRST_NAME: &str = "Hello, 世界 👩‍💻";
+
 const CITIES: [&str; 10] = [
     "Berlin",
     "Bern",
@@ -237,7 +239,7 @@ impl App for Controls {
                     );
                 } else {
                     self.action = "reset".into();
-                    self.name = "Hello".into();
+                    self.name = FIRST_NAME.into();
                     effects.toast(Toast::new("Name reset"));
                 }
             }
@@ -284,6 +286,8 @@ impl App for Controls {
         };
         let columns = Style {
             gap: 32.0,
+            // One column under the other in a window too narrow for both.
+            wrap_items: true,
             width: Length::Percent(1.0),
             ..Style::default()
         };
@@ -425,7 +429,9 @@ impl Controls {
             ..Style::default()
         };
         ui.row(centered, |ui| {
-            ui.button(Button::new("Export in the background").on_click(Msg::Export));
+            ui.enabled(!self.exporting, |ui| {
+                ui.button(Button::new("Export in the background").on_click(Msg::Export));
+            });
             if self.exporting {
                 ui.spinner("Exporting");
             }
@@ -507,6 +513,28 @@ impl Controls {
     }
 }
 
+impl Controls {
+    fn new() -> Self {
+        Controls {
+            name: String::from(FIRST_NAME),
+            password: String::new(),
+            notifications: false,
+            airplane: false,
+            advanced: false,
+            budget: 20.0..=80.0,
+            opened: 0,
+            mode: 0,
+            volume: 50.0,
+            theme: 0,
+            quantity: 2.5,
+            city: String::new(),
+            action: String::from("none"),
+            submissions: 0,
+            exporting: false,
+        }
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|arg| arg == "--smoke");
     // `--rtl` mirrors the window as a right-to-left locale would.
@@ -525,23 +553,48 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             theme: ThemeChoice::Fixed(Theme::dark()),
             ..AppOptions::default()
         },
-        Controls {
-            name: String::from("Hello, 世界 👩‍💻"),
-            password: String::new(),
-            notifications: false,
-            airplane: false,
-            advanced: false,
-            budget: 20.0..=80.0,
-            opened: 0,
-            mode: 0,
-            volume: 50.0,
-            theme: 0,
-            quantity: 2.5,
-            city: String::new(),
-            action: String::from("none"),
-            submissions: 0,
-            exporting: false,
-        },
+        Controls::new(),
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+#[path = "tests/reachable/mod.rs"]
+mod reachable;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere_testing::Harness;
+
+    fn controls(width: f32, height: f32) -> Harness<Controls> {
+        Harness::app(Size::new(width, height), Controls::new())
+    }
+
+    #[test]
+    fn a_narrow_window_reaches_both_columns() {
+        let mut harness = controls(480.0, 360.0);
+        assert_eq!(
+            reachable::out_of_reach(harness.context()),
+            Vec::<String>::new()
+        );
+        reachable::scroll_to_end(&mut harness);
+    }
+
+    #[test]
+    fn an_export_that_runs_cannot_be_started_again() {
+        let mut harness = controls(880.0, 960.0);
+        harness.send(Msg::Export);
+        let button = harness.by_label("Export in the background");
+        assert!(harness.context().node(button).unwrap().semantics.disabled);
+    }
+
+    #[test]
+    fn resetting_the_name_brings_back_the_first_one() {
+        let mut harness = controls(880.0, 960.0);
+        let first = harness.state().name.clone();
+        harness.send(Msg::Name("Ada".into()));
+        harness.send(Msg::Action(1));
+        assert_eq!(harness.state().name, first);
+    }
 }

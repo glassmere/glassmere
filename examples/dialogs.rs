@@ -27,6 +27,7 @@ enum Msg {
     ClosePreferences,
     Name(String),
     Autosave(bool),
+    Backup(bool),
     OpenNative,
     CloseNative {
         ok: bool,
@@ -56,6 +57,7 @@ struct Dialogs {
     dismissed: u32,
     name: String,
     autosave: bool,
+    backup: bool,
     native: Option<WindowId>,
     native_results: u32,
     palette: bool,
@@ -103,6 +105,7 @@ impl App for Dialogs {
             Msg::ClosePreferences => self.preferences = false,
             Msg::Name(name) => self.name = name,
             Msg::Autosave(on) => self.autosave = on,
+            Msg::Backup(on) => self.backup = on,
             Msg::Palette(open) => {
                 self.palette = open;
                 self.query.clear();
@@ -268,7 +271,7 @@ impl Dialogs {
                     DialogOptions::new("More options").width(Length::Px(320.0)),
                     Msg::Nested,
                     |ui| {
-                        ui.checkbox("Keep a backup copy", self.autosave, Msg::Autosave);
+                        ui.checkbox("Keep a backup copy", self.backup, Msg::Backup);
                         ui.button(Button::new("Done").on_click(Msg::Nested(false)));
                     },
                 );
@@ -381,6 +384,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             dismissed: 0,
             name: "Untitled".into(),
             autosave: true,
+            backup: false,
             native: None,
             native_results: 0,
             palette: false,
@@ -416,6 +420,7 @@ mod tests {
                 dismissed: 0,
                 name: "Untitled".into(),
                 autosave: true,
+                backup: false,
                 native: None,
                 native_results: 0,
                 palette: false,
@@ -446,5 +451,16 @@ mod tests {
     #[test]
     fn a_small_window_scrolls_to_the_focus_scopes() {
         assert_page_reachable(&mut dialogs(SMALL), SMALL);
+    }
+
+    #[test]
+    fn keeping_a_backup_copy_is_not_the_autosave_setting() {
+        let mut harness = dialogs(SIZE);
+        harness.send(Msg::Confirm(true));
+        harness.send(Msg::MoreOptions);
+        let backup = harness.by_label("Keep a backup copy");
+        harness.click(backup);
+        assert!(harness.state().backup, "the box is checked");
+        assert!(harness.state().autosave, "autosave is left as it was");
     }
 }

@@ -392,15 +392,16 @@ impl App for ShaderDemo {
                         ui.row(Style::default().gap(10.0), |ui| {
                             ui.button(Button::new("Restart").on_click(Msg::Restart));
                         });
-                        ui.label(Label::new(format!("t = {time:.2} s")));
+                        // Both numbers are new in every frame. Here, where no line
+                        // wraps, that needs no layout; in the status below it would.
+                        ui.label(Label::new(format!(
+                            "t = {time:.2} s, frames drawn: {draws}"
+                        )));
                         let status = if draws > 0 {
-                            let times = if draws == 1 { "time" } else { "times" };
-                            format!("GPU renderer: the shader has drawn {draws} {times}.")
+                            "The GPU renderer draws the shader."
                         } else {
-                            String::from(
-                                "The shader has not drawn. Either the GPU renderer is not in \
-                             use, or the window has only just opened.",
-                            )
+                            "The shader has not drawn. Either the GPU renderer is not in \
+                             use, or the window has only just opened."
                         };
                         ui.label(Label::new(status).style(muted.clone()));
                     },

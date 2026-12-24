@@ -93,7 +93,7 @@ for row in &self.rows {
 }
 ```
 
-A key that changes every frame throws all of it away. After eight declarations in a row in which a parent created as many children as it removed, the framework says so as an `UnstableIds` diagnostic, and in debug builds the host prints it once on stderr as well, unless a `tracing` subscriber collects it.
+A key that changes every frame throws all of it away. After eight declarations in a row in which a parent created as many children as it removed, in their places, the framework says so as an `UnstableIds` diagnostic, and in debug builds the host prints it once on stderr as well, unless a `tracing` subscriber collects it.
 
 State an application does want to hold and pass in has an explicit type: `ListState`, `GridState`, `PropertyGridState`, `FindState`, `TextDocument`, `RichDocument`, `DockLayout`. All but `ListState` have an `apply` for the messages their widget sends; for a list or a tree, `update` reads the `GridMsg` and calls `ListState::select` or `ListState::reveal` itself.
 
@@ -123,7 +123,7 @@ fn update(&mut self, message: Msg, effects: &mut Effects<'_, Msg>) {
 }
 ```
 
-A job can be cancelled (`Effects::cancel(key)`, or the `Cancel` that `spawn` returns), a newer job supersedes the one before it under the same key, and a superseded job's results are dropped before `update` sees them, which is what makes search-as-you-type correct. No executor is started: `spawn` runs the job on a thread of its own, named `glassmere-task:` and the key, and a future runs inside one (see below). `Effects::channel` is the plainer version when messages from elsewhere are all that is needed; it can be opened in `App::init`, which runs once before the first view.
+A job can be cancelled (`Effects::cancel(key)`, or the `Cancel` that `spawn` returns), a newer job supersedes the one before it under the same key, and a superseded job's results are dropped before `update` sees them, which is what makes search-as-you-type correct. A job still running when the application's driver is dropped is cancelled too. No executor is started: `spawn` runs the job on a thread of its own, named `glassmere-task:` and the key, and a future runs inside one (see below). `Effects::channel` is the plainer version when messages from elsewhere are all that is needed; it can be opened in `App::init`, which runs once before the first view.
 
 A key belongs to the `Effects` it is used on. A `Component` gets its own from `Effects::map`, so two components, or a component and the application that holds it, can each have a job under "load" without superseding, cancelling or seeing each other's. A component is told apart by the function or closure given to `map`, so the rows of a list that share one closure share their keys, and the row goes in the key.
 
@@ -155,7 +155,7 @@ Both forms were compiled against this release. Cancelling and superseding behave
 
 ## When ordinary state is not enough
 
-`Store` is optional and small: signals hold values, memos derive them and record what they read, a change marks what depends on it, and a memo recomputes when it is next read.
+`Store` is optional and small: signals hold values, memos derive them and record what they read, a change marks what depends on it, and a memo recomputes when it is next read. A memo follows only the values of its own store: what it reads from another one is not recorded, and it stays as it was when that changes. A signal or memo leaves its store when the last handle on it is dropped.
 
 ```rust
 let store = Store::new();
@@ -177,7 +177,7 @@ It is single threaded, like everything else a view touches. Work on another thre
 ui.memo(&(&self.rows, self.selected), style, |ui| { .. });
 ```
 
-The retained subtree stays exactly as it was, so it still paints and scrolls, and the handlers it left keep sending. The state must cover everything the content reads. `Store::version` and `Signal::version` are hashable, so a store plugs straight in. Content that declares something outside its subtree is not skipped: a dialog, a title bar, a menu bar, a file (as an image, a background or a text), or `ui.observe`. Keep those out of a memo that should be.
+The retained subtree stays exactly as it was, so it still paints and scrolls, and the handlers it left keep sending. The state must cover everything the content reads, `ui.window_size()` among it: a memo is not run for a resize. `Store::version` and `Signal::version` are hashable, so a store plugs straight in. Content that declares something outside its subtree is not skipped: a dialog, a title bar, a menu bar, a file (as an image, a background or a text), or `ui.observe`. Nor is content whose declaration follows scrolling or layout: a virtual list, tree or grid, a property grid, a text area or code editor, or `Ui::responsive`; nor content that calls `ui.request_redraw`, nor a memo inside a form field. Keep those out of a memo that should be. A memo also runs while a menu or list inside it is open, when the hover, focus or press of something it read moves, when input moved a control in it, such as a slider, when a split, a custom widget or a dock with floating groups in it gets another size (for a split, when the window does), and after the theme, the style sheet, the language, a key binding, whether it is enabled, or what the host says about the window changed.
 
 `examples/memo.rs` keys a 500-row list on the two values it reads, so a click on a counter beside it declares the counter and skips the list; a switch turns the memo off for comparison. `FrameStats::skipped` counts the memos a frame skipped, and the inspector's Frames tab shows the declare time it saves.
 
@@ -196,7 +196,7 @@ fn view_state(&self) -> Option<u64> {
 }
 ```
 
-`App::view_state` is a promise: the view reads nothing from `self` but what the returned value hashes and the sources of its `bound_label`s. A message after which it is equal to what it was when the view last ran does not run the view. The label is then brought up to date in the retained tree: its text is replaced, measured again if that changes its size, and repainted, and the accessibility tree gets the new text. A message after which it differs runs the view as before, and so does everything else that always did: a resized window, a hover, focus or press the view asked about through a `Response`, a theme, locale or `Ui::request_redraw`, and input that no handler answered. The default, `None`, runs the view after every message.
+`App::view_state` is a promise: the view reads nothing from `self` but what the returned value hashes and the sources of its `bound_label`s. A message after which it is equal to what it was when the view last ran does not run the view. The label is then brought up to date in the retained tree: its text is replaced, measured again if that changes its size, and repainted, and the accessibility tree gets the new text. A message after which it differs runs the view as before, and so does everything else that always did: a resized window, a hover, focus or press the view asked about through a `Response`, a theme, locale or `Ui::request_redraw`, input that no handler answered, and input that moved a control, such as a slider: a value that `update` refused goes back. The default, `None`, runs the view after every message.
 
 So the view of the `bound` example still runs on a resize and when Tab moves keyboard focus: Tab is input no handler answered, and fields, grids and custom widgets read focus while they declare, without a `Response`. That is by design: it runs once per such change, not per frame, and a message or timer that changes only bound values still does not run it.
 

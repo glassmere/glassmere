@@ -144,7 +144,7 @@ target/profiling/profile all --fingerprint > after.txt
 diff before.txt after.txt
 ```
 
-No difference means that over those steps of those scenarios the change altered nothing that is described. A difference names the scenario; `--dump FILE`, with one scenario named, writes what its last step left in full, to compare, and a smaller `--steps` finds the first step that differs. Identities are written as places in the tree, so a change in how many nodes were made before one does not count.
+No difference means that over those steps of those scenarios the change altered nothing that is described. A difference names the scenario; `--dump FILE` writes what the last step left in full, to compare (with `all`, to `FILE.<scenario>` each, a `/` in the name written as `-`), and a smaller `--steps` finds the first step that differs. Identities are written as places in the tree, so a change in how many nodes were made before one does not count.
 
 It is a second check beside the tests, not in place of them: it covers what the scenarios do, and only that.
 

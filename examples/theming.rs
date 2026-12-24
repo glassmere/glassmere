@@ -61,7 +61,8 @@ impl App for Theming {
         // Read tokens before borrowing `ui` mutably for declarations.
         let theme = ui.theme().clone();
         let title = ui.class("title");
-        let muted = ui.class("muted");
+        // A sheet's variables hold one colour; no one grey reads on both themes.
+        let muted = ui.class("muted").foreground(theme.text_muted);
         let code = ui.class("code");
         let primary = ui.class("primary");
         let danger = ui.class("danger");
@@ -171,11 +172,13 @@ impl Theming {
             .gap(8.0)
             .align_items(Align::Center)
             .wrap_items(true);
+        let (smaller, larger) = (zoom_step(zoom, false), zoom_step(zoom, true));
         ui.row(zoom_row, |ui| {
             ui.button(
                 Button::new("Zoom out")
                     .style(plain.clone())
-                    .on_click(Msg::Zoom(zoom_step(zoom, false))),
+                    .enabled(smaller < zoom)
+                    .on_click(Msg::Zoom(smaller)),
             );
             ui.button(
                 Button::new("100%")
@@ -185,7 +188,8 @@ impl Theming {
             ui.button(
                 Button::new("Zoom in")
                     .style(plain)
-                    .on_click(Msg::Zoom(zoom_step(zoom, true))),
+                    .enabled(larger > zoom)
+                    .on_click(Msg::Zoom(larger)),
             );
             ui.label(Label::new(format!("{:.0}%", zoom * 100.0)).style(muted.clone()));
         });
@@ -491,20 +495,21 @@ mod tests {
     use glassmere::Role;
     use glassmere_testing::Harness;
 
+    fn theming_app() -> Theming {
+        Theming {
+            stylesheet: stylesheet_path(),
+            name: String::from("Ada"),
+            volume: 40.0,
+            notify: true,
+            saves: 0,
+            deleted: 0,
+            ink: None,
+            picking: false,
+        }
+    }
+
     fn theming() -> Harness<Theming> {
-        Harness::app(
-            Size::new(860.0, 720.0),
-            Theming {
-                stylesheet: stylesheet_path(),
-                name: String::from("Ada"),
-                volume: 40.0,
-                notify: true,
-                saves: 0,
-                deleted: 0,
-                ink: None,
-                picking: false,
-            },
-        )
+        Harness::app(Size::new(860.0, 720.0), theming_app())
     }
 
     /// The text of the node labelled `label`, with the colour it is drawn in.
@@ -613,18 +618,89 @@ mod tests {
             "Fira Mono, from",
             "class danger extends",
         ];
+        let mut found = 0;
         for node in harness.context().snapshots() {
             let right = node.bounds.x + node.bounds.width;
             let (role, label) = (node.semantics.role, &node.semantics.label);
             let limit = match role {
                 Role::Button | Role::TextInput => page,
-                Role::Label if text.iter().any(|start| label.starts_with(start)) => panel,
+                Role::Label if text.iter().any(|start| label.starts_with(start)) => {
+                    found += 1;
+                    panel
+                }
                 _ => continue,
             };
             assert!(
                 right <= limit + 0.5,
                 "{role:?} {label:?} ends at {right}, past {limit}"
             );
+        }
+        assert_eq!(found, text.len(), "every text above is on the page");
+    }
+
+    #[test]
+    fn the_muted_text_of_the_stylesheet_is_readable_in_both_themes() {
+        use glassmere::{AppDriver, Context, MonospaceMeasurer, Primitive, StyleSheet};
+        let sheet = StyleSheet::parse(include_str!("theming.style")).unwrap();
+        for theme in [Theme::dark(), Theme::light()] {
+            let mut context = Context::new();
+            context.set_theme(theme.clone());
+            context.set_stylesheet(sheet.clone());
+            let mut driver = AppDriver::<Msg>::new(|| true);
+            let size = Size::new(860.0, 720.0);
+            let mut app = theming_app();
+            driver.frame(&mut app, &mut context, size, &mut MonospaceMeasurer);
+            let color = context
+                .scene()
+                .primitives
+                .iter()
+                .find_map(|primitive| match primitive {
+                    Primitive::Text { text, color, .. }
+                    | Primitive::StyledText { text, color, .. }
+                        if text.starts_with("Edit ") =>
+                    {
+                        Some(*color)
+                    }
+                    _ => None,
+                })
+                .expect("the hint is painted");
+            let ratio = color.contrast_ratio(theme.window);
+            assert!(ratio >= 4.5, "{}: {color:?} is {ratio:.2} : 1", theme.name);
+        }
+    }
+
+    #[test]
+    fn the_danger_button_is_readable_in_every_state() {
+        let sheet = glassmere::StyleSheet::parse(include_str!("theming.style")).unwrap();
+        let danger = sheet.class("danger").unwrap();
+        let states = danger.states.as_deref().unwrap();
+        let ink = danger.foreground.unwrap();
+        for background in [
+            danger.background,
+            states.hover.background,
+            states.pressed.background,
+        ] {
+            let ratio = ink.contrast_ratio(background.unwrap());
+            assert!(ratio >= 4.5, "{background:?} is {ratio:.2} : 1");
+        }
+    }
+
+    #[test]
+    fn zoom_buttons_stop_at_the_ends_of_the_range() {
+        let mut harness = theming();
+        let disabled = |harness: &Harness<Theming>, label: &str| {
+            let node = harness.context().node(harness.by_label(label)).unwrap();
+            node.semantics.disabled
+        };
+        for (label, other) in [("Zoom in", "Zoom out"), ("Zoom out", "Zoom in")] {
+            for _ in 0..30 {
+                if !disabled(&harness, label) {
+                    let button = harness.by_label(label);
+                    harness.click(button);
+                }
+            }
+            assert!(disabled(&harness, label), "{label} at its end");
+            assert!(!disabled(&harness, other), "{other}");
         }
     }
 

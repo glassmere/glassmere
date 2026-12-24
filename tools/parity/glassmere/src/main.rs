@@ -1295,7 +1295,7 @@ fn main() {
     let only: Vec<&String> = args
         .iter()
         .enumerate()
-        .filter(|(i, a)| !a.starts_with("--") && Some(i - 1) != at)
+        .filter(|(i, a)| !a.starts_with("--") && at.is_none_or(|at| *i != at + 1))
         .map(|(_, a)| a)
         .collect();
     fs::create_dir_all(&out).unwrap();

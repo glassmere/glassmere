@@ -1,12 +1,12 @@
-//! The architecture workbench: `Component`s with state of their own, an event
-//! area, a widget the application paints, and a worker thread that sends
-//! messages through a `MessageSender`.
+//! The architecture workbench: `Component`s with state of their own, a widget
+//! the application paints, and a worker thread that sends messages through a
+//! `MessageSender`.
 //! Run it with `cargo run -p glassmere-examples --example workbench`.
 #![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
-    App, AppOptions, Button, Color, Component, CustomWidget, Effects, EventArea, FocusScope, Label,
-    Length, MessageSender, PointerButton, Primitive, Rect, Role, Semantics, Size, Style, TextWrap,
-    Ui, UiEvent, WidgetBuilder, WidgetInput, WindowCommand, run,
+    App, AppOptions, Button, Color, Component, CustomWidget, Effects, FocusScope, Label, Length,
+    MessageSender, Primitive, Rect, Role, Semantics, Size, Style, TextWrap, Ui, WidgetBuilder,
+    WidgetInput, WindowCommand, run,
 };
 use std::{sync::mpsc::Sender, time::Duration};
 
@@ -141,22 +141,8 @@ impl App for Workbench {
             let custom_count = self.custom_count;
             ui.widget(
                 Style::default(),
-                WidgetBuilder::new(move |_: &WidgetInput| custom_action(custom_count)).on_event(
-                    |event| match event {
-                        UiEvent::Activate => Some(Message::Custom),
-                        // A pointer click arrives as its release over the widget.
-                        UiEvent::PointerUp {
-                            position: at,
-                            button: PointerButton::Primary,
-                            ..
-                        }
-                            if (0.0..230.0).contains(&at.x) && (0.0..44.0).contains(&at.y) =>
-                        {
-                            Some(Message::Custom)
-                        }
-                        _ => None,
-                    },
-                ),
+                WidgetBuilder::new(move |_: &WidgetInput| custom_action(custom_count))
+                    .on_click(Message::Custom),
             );
             ui.button(Button::new("Unavailable action").enabled(false));
             ui.label(format!("Selected row: {}", self.selection));
@@ -228,7 +214,6 @@ fn custom_action(count: u32) -> CustomWidget {
                 color: Color::WHITE,
             },
         ],
-        input: EventArea::pointer(),
         ..CustomWidget::default()
     }
 }
@@ -273,7 +258,7 @@ mod reachable;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glassmere::Key;
+    use glassmere::{Event, Key, Point};
     use glassmere_testing::Harness;
     use std::sync::mpsc::Receiver;
 
@@ -339,6 +324,23 @@ mod tests {
             "Native accessibility shares the same IDs and actions as pointer and keyboard input.",
         );
         assert!(harness.bounds(footer).y + harness.bounds(footer).height <= 240.0);
+    }
+
+    #[test]
+    fn only_a_press_released_on_the_custom_action_where_it_began_counts() {
+        let (mut harness, _probe) = workbench(Size::new(920.0, 820.0));
+        let action = harness.center(harness.by_label("Custom action: 0"));
+        // A press that began beside it.
+        harness.event(Event::pointer_moved(Point { x: 1.0, y: 1.0 }));
+        harness.event(Event::pointer_down());
+        harness.event(Event::pointer_moved(action));
+        harness.event(Event::pointer_up());
+        // A press the window's lost focus ended.
+        harness.event(Event::pointer_down());
+        harness.event(Event::FocusLost);
+        harness.run();
+        harness.click(harness.by_label("Custom action: 0"));
+        harness.by_label("Custom action: 1");
     }
 
     #[test]

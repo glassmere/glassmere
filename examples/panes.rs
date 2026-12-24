@@ -2,9 +2,9 @@
 //! dividers drag, a popover, tooltips and menus. `--rtl` mirrors the window.
 //! Run it with `cargo run -p glassmere-examples --example panes`.
 use glassmere::{
-    Align, App, AppOptions, Axis, Button, Color, DirectionChoice, Effects, Icon, Label, Length,
-    MenuItem, PopoverOptions, Size, SplitOptions, Style, Tab, TextWrap, Theme, Tooltip,
-    TooltipPlacement, Ui, run,
+    Align, App, AppOptions, Axis, Button, Color, Command, DirectionChoice, Effects, Icon, Label,
+    Length, MenuItem, PopoverOptions, Shortcut, Size, SplitOptions, Style, Tab, TextWrap, Theme,
+    Tooltip, TooltipPlacement, Ui, run,
 };
 use std::time::Duration;
 
@@ -18,6 +18,8 @@ enum Msg {
     Share(bool),
     Link(String),
     Menu(usize),
+    New,
+    Open(String),
 }
 
 /// One of the example's SVG icons, drawn in the text colour.
@@ -51,6 +53,7 @@ struct Panes {
     last_menu: String,
     closed: u32,
     wrap: bool,
+    untitled: u32,
     find_icon: Icon,
 }
 
@@ -61,12 +64,21 @@ impl App for Panes {
         match message {
             Msg::Select(index) => self.selected = index,
             Msg::Close(index) => {
-                if self.tabs.len() > 1 {
+                // Two closes before a frame name the same place.
+                if self.tabs.len() > 1 && index < self.tabs.len() {
                     self.tabs.remove(index);
                     self.closed += 1;
+                    if index < self.selected {
+                        self.selected -= 1;
+                    }
                     self.selected = self.selected.min(self.tabs.len() - 1);
                 }
             }
+            Msg::New => {
+                self.untitled += 1;
+                self.open(format!("untitled {}", self.untitled));
+            }
+            Msg::Open(name) => self.open(name),
             Msg::Sidebar(fraction) => self.sidebar = fraction,
             Msg::EditorSplit(fraction) => self.editor_split = fraction,
             Msg::ToggleShare => self.share = !self.share,
@@ -107,7 +119,7 @@ impl App for Panes {
             min_second: 80.0,
             ..SplitOptions::default()
         };
-        ui.column(page, |ui| {
+        ui.scroll(page, |ui| {
             self.toolbar(ui, &muted);
             ui.label(
                 Label::new(
@@ -154,15 +166,34 @@ impl App for Panes {
 }
 
 impl Panes {
+    /// Shows the tab of this name, making one first if there is none.
+    fn open(&mut self, name: String) {
+        let found = self.tabs.iter().position(|tab| tab.label == name);
+        self.selected = found.unwrap_or_else(|| {
+            self.tabs.push(Tab::closable(name));
+            self.tabs.len() - 1
+        });
+    }
+
     fn toolbar(&self, ui: &mut Ui<'_, Msg>, muted: &Style) {
         let share_popover = PopoverOptions {
             width: Length::Px(340.0),
             ..PopoverOptions::default()
         };
-        ui.row(Style::default().gap(8.0).align_items(Align::Center), |ui| {
+        let toolbar = Style::default()
+            .gap(8.0)
+            .align_items(Align::Center)
+            .wrap_items(true);
+        ui.row(toolbar, |ui| {
             // Ctrl+N is its keyboard path, so Tab skips the button; a click
             // still works and leaves focus where it was.
-            ui.button(Button::new("New").style(Style::button().focusable(false)));
+            let new = Command::with_id("new", "New", Some(Shortcut::primary('n')));
+            ui.button(
+                Button::new("New")
+                    .command(&new)
+                    .on_click(Msg::New)
+                    .style(Style::button().focusable(false)),
+            );
             ui.tooltip("Create a new document (Ctrl+N)");
             ui.button("Open…");
             // Shows after 150 ms instead of the usual half second.
@@ -191,7 +222,11 @@ impl Panes {
 
     fn editor(&self, ui: &mut Ui<'_, Msg>, index: usize, theme: &Theme) {
         let wrapped = Style::default()
-            .wrap(TextWrap::Word)
+            .wrap(if self.wrap {
+                TextWrap::Word
+            } else {
+                TextWrap::None
+            })
             .width(Length::Percent(1.0));
         let editor_area = Style::default()
             .width(Length::Percent(1.0))
@@ -240,7 +275,11 @@ fn files(ui: &mut Ui<'_, Msg>) {
         ui.label(Label::new("Files").style(Style::default().font_weight(700)));
         for name in ["README.md", "notes.md", "main.rs", "Cargo.toml"] {
             ui.keyed(name, |ui| {
-                ui.button(Button::new(name).style(file_button.clone()))
+                ui.button(
+                    Button::new(name)
+                        .style(file_button.clone())
+                        .on_click(Msg::Open(name.into())),
+                )
             });
             // Beside the list, where it covers nothing in it.
             ui.tooltip_with(
@@ -269,6 +308,30 @@ fn output(ui: &mut Ui<'_, Msg>, theme: &Theme) {
     });
 }
 
+/// The window the example opens in.
+const SIZE: Size = Size::new(960.0, 720.0);
+
+/// The example as it starts, with the share popover showing when `open`.
+fn app(open: bool) -> Panes {
+    Panes {
+        tabs: vec![
+            Tab::new("Overview").icon(icon(include_bytes!("assets/sliders.svg"))),
+            Tab::closable("notes.md"),
+            Tab::closable("main.rs"),
+        ],
+        selected: 0,
+        sidebar: 0.28,
+        editor_split: 0.65,
+        share: open,
+        link: String::from("https://example.test/doc/42"),
+        last_menu: String::from("none"),
+        closed: 0,
+        wrap: true,
+        untitled: 0,
+        find_icon: icon(include_bytes!("assets/search.svg")),
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|arg| arg == "--smoke");
     // `--rtl` mirrors the window as a right-to-left locale would.
@@ -281,27 +344,95 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     run(
         AppOptions {
             title: "Glassmere / Tabs, panes and overlays".into(),
-            size: Size::new(960.0, 720.0),
+            size: SIZE,
             frame_limit: smoke.then_some(3),
             direction,
             ..AppOptions::default()
         },
-        Panes {
-            tabs: vec![
-                Tab::new("Overview").icon(icon(include_bytes!("assets/sliders.svg"))),
-                Tab::closable("notes.md"),
-                Tab::closable("main.rs"),
-            ],
-            selected: 0,
-            sidebar: 0.28,
-            editor_split: 0.65,
-            share: open,
-            link: String::from("https://example.test/doc/42"),
-            last_menu: String::from("none"),
-            closed: 0,
-            wrap: true,
-            find_icon: icon(include_bytes!("assets/search.svg")),
-        },
+        app(open),
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+#[path = "tests/reachable/mod.rs"]
+#[allow(dead_code, reason = "not every helper is used here")]
+mod reachable;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere::Action;
+    use glassmere_testing::Harness;
+
+    fn panes(size: Size) -> Harness<Panes> {
+        let mut harness = Harness::app(size, app(false));
+        harness.run();
+        harness
+    }
+
+    #[test]
+    fn closing_a_tab_before_the_selected_one_keeps_it_selected() {
+        let mut harness = panes(SIZE);
+        harness.app_mut().tabs.push(Tab::closable("lib.rs"));
+        harness.send(Msg::Select(2));
+        harness.send(Msg::Close(1));
+        let app = harness.state();
+        assert_eq!(app.tabs[app.selected].label, "main.rs");
+    }
+
+    /// Both presses name the tab by the place it had when the view last ran.
+    #[test]
+    fn the_last_tab_closed_twice_before_a_frame_closes_once() {
+        let mut harness = panes(SIZE);
+        let last = harness.by_label("Close main.rs");
+        harness.action(last, Action::Activate);
+        harness.action(last, Action::Activate);
+        harness.run();
+        assert_eq!(harness.state().tabs.len(), 2);
+    }
+
+    #[test]
+    fn new_and_the_files_open_tabs() {
+        let mut harness = panes(SIZE);
+        harness.press_shortcut(&Shortcut::primary('n'));
+        harness.click(harness.by_label("New"));
+        assert_eq!(harness.state().tabs.len(), 5);
+        assert_eq!(harness.state().selected, 4);
+        harness.click(harness.by_label("README.md"));
+        let app = harness.state();
+        assert_eq!(app.tabs[app.selected].label, "README.md");
+        assert_eq!(app.tabs.len(), 6);
+        // A file that is open already is shown, not opened again.
+        harness.send(Msg::Open("main.rs".into()));
+        assert_eq!(harness.state().tabs.len(), 6);
+        assert_eq!(harness.state().selected, 2);
+    }
+
+    #[test]
+    fn a_small_window_scrolls_to_the_whole_page() {
+        let harness = panes(Size::new(480.0, 360.0));
+        assert_eq!(
+            reachable::out_of_reach(harness.context()),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn word_wrap_in_the_menu_wraps_the_editors_text() {
+        let mut harness = panes(Size::new(480.0, 640.0));
+        let height = |harness: &Harness<Panes>| {
+            harness
+                .bounds(harness.by_label("Editor for tab 0: right-click anywhere in this area."))
+                .height
+        };
+        let wrapped = height(&harness);
+        harness.app_mut().wrap = false;
+        harness.run();
+        assert!(
+            height(&harness) < wrapped,
+            "{} of {wrapped}",
+            height(&harness)
+        );
+    }
 }
