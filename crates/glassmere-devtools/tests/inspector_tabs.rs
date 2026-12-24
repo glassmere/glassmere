@@ -4,8 +4,8 @@
 mod support;
 
 use glassmere_core::{
-    Context, GridMsg, ItemId, Length, MIN_TEXT_CONTRAST, MonospaceMeasurer, NodeSnapshot, Role,
-    Store, Style, Theme,
+    Action, Context, GridMsg, ItemId, Length, MIN_TEXT_CONTRAST, MonospaceMeasurer, NodeSnapshot,
+    Role, Store, Style, Theme,
 };
 use glassmere_devtools::{
     ExportStatus, GpuSnapshot, Inspector, InspectorModel, InspectorMsg, Recorder, Tab,
@@ -307,5 +307,40 @@ fn every_text_is_readable_in_every_theme() {
                 theme.name
             );
         }
+    }
+}
+
+/// A text is listed whole, so the details may be longer than the window.
+#[test]
+fn the_end_of_long_details_can_be_reached() {
+    let labelled = |context: &Context, label: &str| {
+        let mut nodes = context.snapshots().into_iter();
+        nodes
+            .find(|node| node.semantics.label == label)
+            .unwrap_or_else(|| panic!("no {label}"))
+    };
+    let mut context = Context::new();
+    let text = "A paragraph that says a little more than a caption would. ".repeat(20);
+    context.run(TARGET, &mut MonospaceMeasurer, |ui| {
+        ui.button(text.as_str());
+    });
+    let model = InspectorModel::capture(&context, "Target", TARGET, &Recorder::new(1));
+    let button = labelled(&context, &text).id;
+    for size in [Size::new(760.0, 820.0), Size::new(400.0, 500.0)] {
+        let mut shown = Shown::sized(Inspector::showing(Tab::Tree), model.clone(), size);
+        let show = InspectorMsg::ShowNode(button);
+        shown.host.inspector.update(show, &model);
+        shown.frame();
+        let last = "Focus in inspected window";
+        let id = labelled(&shown.context, last).id;
+        shown.context.action(id, Action::Focus);
+        shown.frame();
+        let last = labelled(&shown.context, last);
+        assert!(
+            last.clip.height > last.bounds.height - 0.1,
+            "{size:?}: {:?} of {:?} shows",
+            last.clip,
+            last.bounds
+        );
     }
 }

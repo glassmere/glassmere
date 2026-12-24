@@ -106,9 +106,10 @@ impl Inspector {
                 });
                 let side = Style::default()
                     .gap(4.0)
-                    .width(Length::Px(width - tree_width - 12.0));
+                    .width(Length::Px(width - tree_width - 12.0))
+                    .height(Length::Px(list_height));
                 ui.keyed("details", |ui| {
-                    ui.column(side, |ui| match selected.and_then(|id| model.node(id)) {
+                    ui.scroll(side, |ui| match selected.and_then(|id| model.node(id)) {
                         Some(node) => details(ui, model, node),
                         None => ui.keyed("hint", |ui| ui.label(hint)),
                     });
