@@ -122,5 +122,6 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let span = max(offsets[i] - offsets[i - 1], 1e-6);
         color = mix(color, colors[i], clamp((at - offsets[i - 1]) / span, 0.0, 1.0));
     }
-    return vec4<f32>(color.rgb, color.a * coverage);
+    let alpha = color.a * coverage;
+    return vec4<f32>(dither(input.position.xy, color.rgb, alpha), alpha);
 }

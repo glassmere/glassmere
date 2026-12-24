@@ -48,14 +48,20 @@ impl Pipelines {
             // Gradients and shadows leave straight alpha, as quads do.
             gradient: pipeline(
                 "glassmere gradients",
-                include_str!("../gradient.wgsl"),
+                concat!(
+                    include_str!("../dither.wgsl"),
+                    include_str!("../gradient.wgsl")
+                ),
                 wgpu::BlendState::ALPHA_BLENDING,
                 std::mem::size_of::<GradientVertex>(),
                 &GradientVertex::ATTRIBUTES,
             ),
             shadow: pipeline(
                 "glassmere shadows",
-                include_str!("../shadow.wgsl"),
+                concat!(
+                    include_str!("../dither.wgsl"),
+                    include_str!("../shadow.wgsl")
+                ),
                 wgpu::BlendState::ALPHA_BLENDING,
                 std::mem::size_of::<ShadowVertex>(),
                 &ShadowVertex::ATTRIBUTES,

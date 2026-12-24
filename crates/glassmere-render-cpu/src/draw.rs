@@ -245,7 +245,8 @@ impl CpuRenderer {
                 let pixel = &mut data[start + column * 4..][..4];
                 let premultiplied = light
                     .map(|channel| (channel * alpha / 255.0).round().clamp(0.0, 4095.0) as u32);
-                self.gamma.over(pixel, premultiplied, scaled);
+                let at = [visible[0] + column as u32, visible[1] + row];
+                self.gamma.over_dithered(pixel, premultiplied, scaled, at);
             }
         }
     }

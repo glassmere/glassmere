@@ -143,7 +143,9 @@ impl CpuRenderer {
                     continue;
                 }
                 let pixel = &mut data[start + column as usize * 4..][..4];
-                self.gamma.over(pixel, self.gamma.light(rgb, alpha), alpha);
+                let light = self.gamma.light(rgb, alpha);
+                let at = [visible[0] + column, visible[1] + row];
+                self.gamma.over_dithered(pixel, light, alpha, at);
             }
         }
     }
