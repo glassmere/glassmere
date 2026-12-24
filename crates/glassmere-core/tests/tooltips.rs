@@ -4,7 +4,7 @@ use glassmere_core::app::Action as Msg;
 use glassmere_core::{
     Action, Button, Context, DialogOptions, Direction, DockLayout, DockNode, DockOptions,
     DockPanel, Event, Key, Length, Modifiers, MonospaceMeasurer, NumberOptions, Role, Style,
-    TOOLTIP_DELAY, TextInput, Tooltip, TooltipPlacement, Ui,
+    TOOLTIP_DELAY, TextInput, Theme, Tooltip, TooltipPlacement, Ui,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use std::borrow::Cow;
@@ -345,6 +345,47 @@ fn a_tooltip_style_changes_the_bubble() {
         (14.0, 14.0),
         "padding"
     );
+}
+
+/// The edge is drawn around the bubble. The high-contrast themes have no shadow
+/// that reaches past it.
+#[test]
+fn a_tooltip_is_damaged_up_to_its_edge_when_it_comes_and_when_it_goes() {
+    for (theme, border) in [(Theme::high_contrast(), 0.0), (Theme::dark(), 40.0)] {
+        let tooltip = Tooltip::new(SHORT).style(Style::default().border(border));
+        let view = |ui: &mut Ui<'_>| spot(ui, "target", 150.0, 130.0, Some(tooltip.clone()));
+        let mut context = Context::new();
+        context.set_theme(theme);
+        context.set_now(Duration::ZERO);
+        frame(&mut context, view);
+        hover(&mut context, "target");
+        frame(&mut context, view);
+        context.set_now(TOOLTIP_DELAY);
+        frame(&mut context, view);
+        let bubble = bubble(&context, SHORT).unwrap();
+        let covers = |outer: Rect, inner: Rect| {
+            outer.x <= inner.x + 0.01
+                && outer.y <= inner.y + 0.01
+                && right(outer) >= right(inner) - 0.01
+                && bottom(outer) >= bottom(inner) - 0.01
+        };
+        // The bubble is the last quad, and the edge the one under it.
+        let mut quads = context.scene().primitives.iter().rev();
+        let edge = quads.find_map(|primitive| match primitive {
+            Primitive::Quad { rect, .. } if *rect != bubble => Some(*rect),
+            _ => None,
+        });
+        let edge = edge.filter(|edge| covers(*edge, bubble)).unwrap();
+        let damaged = |context: &Context| {
+            let mut regions = context.damage_regions().iter();
+            regions.any(|region| covers(*region, edge))
+        };
+        assert!(damaged(&context), "shown with a border of {border}");
+        context.event(Event::pointer_moved(Point { x: 1.0, y: 1.0 }));
+        frame(&mut context, view);
+        assert!(!shown(&context, SHORT));
+        assert!(damaged(&context), "gone with a border of {border}");
+    }
 }
 
 #[test]
