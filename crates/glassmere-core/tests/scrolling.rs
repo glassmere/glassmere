@@ -2,7 +2,7 @@ use glassmere_core::{
     Action, Context, Direction, Event, Key, Length, Modifiers, MonospaceMeasurer, NodeId, Style,
     TextWrap, Ui,
 };
-use glassmere_core::{Button, Label};
+use glassmere_core::{Button, DialogOptions, Label};
 use glassmere_scene::{Point, Primitive, Rect, Size};
 
 const ROOT: Size = Size::new(600.0, 400.0);
@@ -156,6 +156,35 @@ fn both_scrollbars_show_only_where_there_is_somewhere_to_go() {
         .unwrap();
     assert_eq!(scroll.maximum_x, 0.0);
     assert!(thumbs(&context).iter().all(|bar| bar.width == 4.0));
+}
+
+#[test]
+fn a_bar_is_wide_only_while_the_pointer_is_on_it() {
+    let page = |asking: bool| {
+        move |ui: &mut Ui<'_>| {
+            wide(ui);
+            let options = DialogOptions::new("Sure?");
+            ui.dialog("sure", asking, options, |_| (), |_| {});
+        }
+    };
+    let widest = |context: &Context| {
+        let widths = thumbs(context)
+            .into_iter()
+            .map(|bar| bar.width.min(bar.height));
+        widths.fold(0.0, f32::max)
+    };
+    let mut context = Context::new();
+    frame(&mut context, page(false));
+    let view = bounds(&context, &["view"]);
+    context.event(Event::pointer_moved(Point {
+        x: view.x + view.width - 3.0,
+        y: view.y + 20.0,
+    }));
+    frame(&mut context, page(false));
+    assert_eq!(widest(&context), 8.0);
+    // A dialog opens over the pointer, which does not move.
+    frame(&mut context, page(true));
+    assert_eq!(widest(&context), 4.0);
 }
 
 #[test]
@@ -448,4 +477,110 @@ fn a_bordered_view_cuts_its_content_inside_the_border() {
         (down.x + down.width, down.y),
         (300.0 - 3.0 - 2.0, 3.0 + 2.0)
     );
+}
+
+#[test]
+fn a_target_taller_than_the_view_is_revealed_from_its_top() {
+    let view = |ui: &mut Ui<'_>| {
+        ui.keyed("view", |ui| {
+            ui.scroll(sized(300.0, 200.0), |ui| {
+                ui.keyed("short", |ui| {
+                    ui.button(Button::new("short").style(sized(100.0, 100.0)))
+                });
+                ui.keyed("tall", |ui| {
+                    ui.button(Button::new("tall").style(sized(100.0, 500.0)))
+                });
+            });
+        });
+    };
+    let mut context = Context::new();
+    frame(&mut context, view);
+    let tall = find(&context, &["view", "tall"]);
+    context.action(tall, Action::ScrollIntoView);
+    frame(&mut context, view);
+    let top = bounds(&context, &["view"]).y;
+    assert_eq!(bounds(&context, &["view", "tall"]).y, top);
+}
+
+#[test]
+fn a_focus_ring_around_a_view_that_moves_is_damaged_where_it_was() {
+    let view = |above: f32| {
+        move |ui: &mut Ui<'_>| {
+            ui.keyed("page", |ui| {
+                ui.column(sized(500.0, 300.0).padding(20.0), |ui| {
+                    ui.keyed("above", |ui| {
+                        ui.label(Label::new("").style(sized(10.0, above)));
+                    });
+                    ui.keyed("view", |ui| {
+                        ui.scroll(sized(300.0, 100.0), |ui| {
+                            for row in 0..20 {
+                                ui.keyed(format!("{row}"), |ui| ui.label("row"));
+                            }
+                        });
+                    });
+                });
+            });
+        }
+    };
+    let mut context = Context::new();
+    frame(&mut context, view(10.0));
+    let id = find(&context, &["page", "view"]);
+    key(&mut context, Key::Tab);
+    assert!(context.action(id, Action::Focus));
+    frame(&mut context, view(10.0));
+    let old = bounds(&context, &["page", "view"]);
+    // The ring is 2 px wide, around the view.
+    let ring = Point {
+        x: old.x + old.width + 1.0,
+        y: old.y + old.height / 2.0,
+    };
+    frame(&mut context, view(60.0));
+    assert!(
+        context
+            .damage_regions()
+            .iter()
+            .any(|region| region.contains(ring)),
+        "{:?}",
+        context.damage_regions()
+    );
+}
+
+#[test]
+fn a_focus_ring_goes_from_the_screen_with_the_focus_of_a_view_that_no_longer_scrolls() {
+    let view = |tall: bool| {
+        move |ui: &mut Ui<'_>| {
+            ui.keyed("view", |ui| {
+                ui.scroll(sized(300.0, 200.0), |ui| {
+                    let height = if tall { 500.0 } else { 50.0 };
+                    ui.keyed("content", |ui| {
+                        ui.label(Label::new("").style(sized(10.0, height)));
+                    });
+                });
+            });
+        }
+    };
+    let mut context = Context::new();
+    frame(&mut context, view(true));
+    let id = find(&context, &["view"]);
+    assert!(context.action(id, Action::Focus));
+    frame(&mut context, view(true));
+    frame(&mut context, view(false));
+    assert_eq!(context.focused(), None);
+    let ring = Point { x: 1.0, y: 100.0 };
+    let mut damage = context.damage_regions().iter();
+    assert!(damage.any(|region| region.contains(ring)));
+}
+
+#[test]
+fn assistive_technology_scrolls_a_disabled_view_as_the_wheel_does() {
+    let mut context = Context::new();
+    frame(&mut context, |ui| ui.enabled(false, wide));
+    let view = find(&context, &["view"]);
+    let third = find(&context, &["view", "strip", "third"]);
+    assert!(context.action(view, Action::ScrollBy(30.0)));
+    assert_eq!(offsets(&context), (0.0, 30.0));
+    assert!(context.action(third, Action::ScrollIntoView));
+    assert_eq!(offsets(&context), (600.0, 0.0));
+    assert!(!context.action(third, Action::Activate));
+    assert!(!context.action(third, Action::Focus));
 }

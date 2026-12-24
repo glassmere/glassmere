@@ -1,9 +1,10 @@
 mod support;
 
-use glassmere_core::{Event, Label, Length, Style, Ui};
+use glassmere_core::{Button, DialogOptions, Event, Label, Length, Style, Ui};
 use glassmere_scene::{Point, Size};
+use glassmere_widgets::UiWidgets;
 use std::time::Duration;
-use support::Driven;
+use support::{Driven, act, center, on};
 
 const ROOT: Size = Size::new(600.0, 400.0);
 
@@ -39,7 +40,7 @@ fn at(driven: &mut Driven<()>, milliseconds: u64) {
     driven.frame();
 }
 
-fn press(driven: &mut Driven<()>, point: Point) {
+fn press<S>(driven: &mut Driven<S>, point: Point) {
     driven.context.event(Event::pointer_moved(point));
     driven.context.event(Event::pointer_down());
     driven.frame();
@@ -165,6 +166,45 @@ fn dragging_the_thumb_does_not_repeat() {
     assert_eq!(offsets(&driven), dragged);
 }
 
+/// The thumb went on following the pointer, and the track went on paging.
+#[test]
+fn a_modal_dialog_that_opens_lets_go_of_a_scrollbar_beneath_it() {
+    for (on, point) in [
+        ("thumb", Point { x: 297.0, y: 10.0 }),
+        ("track", Point { x: 297.0, y: 190.0 }),
+    ] {
+        let mut driven = Driven::new(ROOT, false, |open: &bool, ui| {
+            ui.keyed("view", |ui| {
+                ui.scroll(sized(300.0, 200.0), |ui| {
+                    ui.label(Label::new("").style(sized(280.0, 1000.0)));
+                });
+            });
+            ui.dialog(
+                "ask",
+                *open,
+                DialogOptions::default(),
+                |_| act(|_| {}),
+                |ui| ui.label("Really?"),
+            );
+        });
+        driven.context.event(Event::pointer_moved(point));
+        driven.context.event(Event::pointer_down());
+        driven.frame();
+        *driven.state_mut() = true;
+        driven.frame();
+        let id = driven.context.find(&["view"]).unwrap();
+        let offset =
+            |driven: &Driven<bool>| driven.context.node(id).unwrap().scroll.unwrap().offset;
+        let before = offset(&driven);
+        driven.context.set_now(Duration::from_millis(400));
+        driven.frame();
+        let down = Point { y: 195.0, ..point };
+        driven.context.event(Event::pointer_moved(down));
+        driven.frame();
+        assert_eq!(offset(&driven), before, "the {on}");
+    }
+}
+
 #[test]
 fn a_thumb_over_long_content_stays_long_enough_to_take_and_drags_end_to_end() {
     // 200 px of 100 000: in proportion the thumb would be under a pixel.
@@ -199,4 +239,55 @@ fn a_thumb_over_long_content_stays_long_enough_to_take_and_drags_end_to_end() {
         maximum,
         "the end of the track is the end"
     );
+}
+
+/// The release may go to another window, as to one that takes the pointer.
+#[test]
+fn a_click_is_a_click_after_a_thumb_whose_release_never_came() {
+    let mut driven = Driven::new(ROOT, 0, |_: &u32, ui| {
+        ui.keyed("view", |ui| {
+            ui.scroll(sized(300.0, 200.0), |ui| {
+                ui.label(Label::new("").style(sized(900.0, 1000.0)));
+            });
+        });
+        ui.keyed("save", |ui| {
+            ui.button(Button::new("Save").on_click(act(|clicks: &mut u32| *clicks += 1)));
+        });
+    });
+    // On the thumb, which is at the top.
+    press(&mut driven, Point { x: 297.0, y: 5.0 });
+    let save = center(&driven.context, &["save"]);
+    press(&mut driven, save);
+    driven.context.event(Event::pointer_up());
+    driven.frame();
+    assert_eq!(*driven.state(), 1);
+    assert_eq!(driven.context.captured(), None);
+}
+
+#[test]
+fn a_slider_whose_release_never_came_is_let_go_of_by_a_click_on_a_scrollbar() {
+    let mut driven = Driven::new(ROOT, 50.0, |volume: &f64, ui| {
+        ui.keyed("view", |ui| {
+            ui.scroll(sized(300.0, 200.0), |ui| {
+                ui.label(Label::new("").style(sized(200.0, 1000.0)));
+            });
+        });
+        ui.keyed("volume", |ui| {
+            let set = on(|volume: &mut f64, value| *volume = value);
+            ui.slider("Volume", *volume, 0.0..=100.0, 1.0, set);
+        });
+    });
+    let middle = center(&driven.context, &["volume"]);
+    press(&mut driven, middle);
+    // The thumb is at the top. Until this press the slider followed.
+    press(&mut driven, Point { x: 297.0, y: 5.0 });
+    let left = *driven.state();
+    driven.context.event(Event::pointer_up());
+    driven.context.event(Event::pointer_moved(Point {
+        x: middle.x + 20.0,
+        ..middle
+    }));
+    driven.frame();
+    assert_eq!(*driven.state(), left);
+    assert_eq!(driven.context.captured(), None);
 }

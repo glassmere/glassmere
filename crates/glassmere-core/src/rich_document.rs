@@ -1,5 +1,6 @@
 //! The app-owned model of the WYSIWYG editor: blocks of marked runs, one
 //! selection, snapshot undo and a Markdown subset for loading and saving.
+use crate::editor::boundary_after;
 use alloc::borrow::ToOwned;
 use alloc::collections::BTreeMap;
 use alloc::format;
@@ -351,7 +352,39 @@ impl Default for RichDocument {
     }
 }
 
-pub(crate) fn word_class(ch: char) -> u8 {
+/// Whether `ch` joins the grapheme of the char before it, as a combining
+/// mark does.
+fn extends(ch: char) -> bool {
+    if ch.is_ascii() {
+        return false;
+    }
+    let mut pair = [b'a'; 5];
+    let len = 1 + ch.encode_utf8(&mut pair[1..]).len();
+    core::str::from_utf8(&pair[..len]).is_ok_and(|pair| pair.graphemes(true).count() == 1)
+}
+
+/// The word class of the char at `at`: that of the letter or sign it belongs
+/// to, so that a combining mark never ends a word.
+#[cfg(feature = "std")]
+pub(crate) fn class_at(mut at: usize, char_at: impl Fn(usize) -> char) -> u8 {
+    while at > 0 && extends(char_at(at)) {
+        at -= 1;
+    }
+    word_class(char_at(at))
+}
+
+/// The byte index and `class_at` of every char of `text`, in one pass.
+fn classes(text: &str) -> impl Iterator<Item = (usize, u8)> + '_ {
+    let mut class = 0;
+    text.char_indices().map(move |(index, ch)| {
+        if index == 0 || !extends(ch) {
+            class = word_class(ch);
+        }
+        (index, class)
+    })
+}
+
+fn word_class(ch: char) -> u8 {
     if ch.is_alphanumeric() || ch == '_' {
         2
     } else if ch.is_whitespace() {
@@ -457,6 +490,7 @@ impl RichDocument {
         self.anchor = RichPosition::default();
         self.cursor = self.end();
         self.typing = None;
+        self.coalesce = false;
     }
 
     fn end(&self) -> RichPosition {
@@ -479,14 +513,19 @@ impl RichDocument {
         }) else {
             return self.set_cursor(position, false);
         };
+        // Word rules split some graphemes, such as Thai sara am.
+        let graphemes = text.grapheme_indices(true).map(|(at, _)| at);
+        let from = graphemes.take_while(|at| *at <= start).last().unwrap_or(0);
         self.anchor = RichPosition {
             block: position.block,
-            offset: start,
+            offset: from,
         };
         self.cursor = RichPosition {
             block: position.block,
-            offset: start + word.len(),
+            offset: boundary_after(&text, start + word.len()),
         };
+        self.typing = None;
+        self.coalesce = false;
     }
 
     /// Selects all the text of block `block`; an index past the end means the
@@ -498,6 +537,8 @@ impl RichDocument {
             block,
             offset: self.blocks[block].len(),
         };
+        self.typing = None;
+        self.coalesce = false;
     }
 
     fn moved(&self, from: RichPosition, motion: RichMotion) -> RichPosition {
@@ -541,34 +582,31 @@ impl RichDocument {
             },
             RichMotion::WordLeft if from.offset == 0 => self.moved(from, RichMotion::Left),
             RichMotion::WordLeft => {
-                let mut chars = text[..from.offset].char_indices().rev().peekable();
-                while chars.peek().is_some_and(|(_, ch)| word_class(*ch) == 0) {
-                    chars.next();
+                let classes: Vec<(usize, u8)> = classes(&text[..from.offset]).collect();
+                let mut end = classes.len();
+                while end > 0 && classes[end - 1].1 == 0 {
+                    end -= 1;
                 }
-                let class = chars.peek().map(|(_, ch)| word_class(*ch));
-                let mut offset = chars.peek().map_or(0, |(index, ch)| index + ch.len_utf8());
-                while let Some((index, ch)) = chars.peek().copied() {
-                    if Some(word_class(ch)) != class {
-                        break;
-                    }
-                    offset = index;
-                    chars.next();
+                let class = end.checked_sub(1).map(|last| classes[last].1);
+                while end > 0 && Some(classes[end - 1].1) == class {
+                    end -= 1;
                 }
+                let offset = classes.get(end).map_or(0, |(index, _)| *index);
                 RichPosition { offset, ..from }
             }
             RichMotion::WordRight if from.offset >= text.len() => {
                 self.moved(from, RichMotion::Right)
             }
             RichMotion::WordRight => {
-                let mut chars = text[from.offset..].char_indices().peekable();
-                let class = chars.peek().map(|(_, ch)| word_class(*ch));
+                let mut chars = classes(&text[from.offset..]).peekable();
+                let class = chars.peek().map(|(_, class)| *class);
                 while chars
                     .peek()
-                    .is_some_and(|(_, ch)| Some(word_class(*ch)) == class && class != Some(0))
+                    .is_some_and(|(_, next)| Some(*next) == class && class != Some(0))
                 {
                     chars.next();
                 }
-                while chars.peek().is_some_and(|(_, ch)| word_class(*ch) == 0) {
+                while chars.peek().is_some_and(|(_, class)| *class == 0) {
                     chars.next();
                 }
                 let offset = chars
@@ -694,6 +732,54 @@ impl RichDocument {
         }
         self.anchor = start;
         self.cursor = start;
+        self.split_lines(start.block);
+    }
+
+    /// Takes the caret to the end of the grapheme it is inside, if it is in
+    /// one: an edit can join what it leaves on the two sides of it.
+    fn past_grapheme(&mut self) {
+        let text = self.blocks[self.cursor.block].text();
+        self.cursor.offset = boundary_after(&text, self.cursor.offset);
+        self.anchor = self.cursor;
+    }
+
+    /// Only a code block keeps line breaks: a block of another kind that holds
+    /// some, after code was turned or joined into it, becomes one block for
+    /// each line, and the selection stays on the same text.
+    fn split_lines(&mut self, index: usize) {
+        let block = &self.blocks[index];
+        if block.kind == BlockKind::Code || !block.runs.iter().any(|run| run.text.contains('\n')) {
+            return;
+        }
+        let kind = block.kind;
+        let empty = || Block {
+            kind,
+            runs: Vec::new(),
+        };
+        let mut lines = vec![empty()];
+        for run in &block.runs {
+            for (number, piece) in run.text.split('\n').enumerate() {
+                if number > 0 {
+                    lines.push(empty());
+                }
+                lines.last_mut().unwrap().runs.push(InlineRun {
+                    text: piece.to_owned(),
+                    marks: run.marks.clone(),
+                });
+            }
+        }
+        lines.iter_mut().for_each(Block::normalize);
+        let text = block.text();
+        for position in [&mut self.anchor, &mut self.cursor] {
+            if position.block > index {
+                position.block += lines.len() - 1;
+            } else if position.block == index {
+                let head = &text[..position.offset];
+                position.block += head.matches('\n').count();
+                position.offset -= head.rfind('\n').map_or(0, |at| at + 1);
+            }
+        }
+        self.blocks.splice(index..=index, lines);
     }
 
     /// Replaces the selection with plain text; line breaks start new blocks
@@ -706,32 +792,51 @@ impl RichDocument {
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         let typing = text.chars().count() == 1 && text != "\n" && !self.has_selection();
         self.record(typing);
-        let marks = self.typing.clone();
+        let typing = self.typing.clone();
         self.remove_selection();
-        let code = self.blocks[self.cursor.block].kind == BlockKind::Code;
-        let mut lines = text.split('\n');
-        let insert = |document: &mut Self, piece: &str| {
-            let position = document.cursor;
-            let block = &mut document.blocks[position.block];
-            let marks = marks
-                .clone()
-                .unwrap_or_else(|| block.marks_before(position.offset));
-            block.insert(position.offset, piece, marks);
-            document.cursor.offset += piece.len();
+        let position = self.cursor;
+        let block = &mut self.blocks[position.block];
+        // Every line takes the marks at the caret.
+        let marks = typing
+            .clone()
+            .unwrap_or_else(|| block.marks_before(position.offset));
+        let code = block.kind == BlockKind::Code;
+        let (first, rest) = match text.split_once('\n') {
+            Some((first, rest)) if !code => (first, Some(rest)),
+            _ => (text.as_str(), None),
         };
-        if code {
-            insert(self, &text);
-        } else {
-            if let Some(first) = lines.next() {
-                insert(self, first);
-            }
-            for line in lines {
-                self.split_block();
-                insert(self, line);
-            }
+        block.insert(position.offset, first, marks.clone());
+        self.cursor.offset += first.len();
+        if let Some(rest) = rest {
+            self.split_block();
+            self.insert_lines(rest, &marks);
         }
-        self.anchor = self.cursor;
-        self.typing = marks;
+        self.past_grapheme();
+        self.typing = typing;
+    }
+
+    /// Puts the lines of `text` at the cursor, which is at the start of a
+    /// block: each but the last as a block of that kind before it, all at once
+    /// so that the blocks after them move once, and the last one into it.
+    fn insert_lines(&mut self, text: &str, marks: &Marks) {
+        let at = self.cursor.block;
+        let kind = self.blocks[at].kind;
+        let mut lines: Vec<&str> = text.split('\n').collect();
+        let last = lines.pop().unwrap_or_default();
+        self.cursor = RichPosition {
+            block: at + lines.len(),
+            offset: last.len(),
+        };
+        self.blocks[at].insert(0, last, marks.clone());
+        let blocks = lines.into_iter().map(|line| {
+            let mut block = Block {
+                kind,
+                runs: Vec::new(),
+            };
+            block.insert(0, line, marks.clone());
+            block
+        });
+        self.blocks.splice(at..at, blocks);
     }
 
     fn split_block(&mut self) {
@@ -792,15 +897,22 @@ impl RichDocument {
     }
 
     fn delete_towards(&mut self, motion: RichMotion) {
+        let mut target = None;
         if !self.has_selection() {
-            let target = self.moved(self.cursor, motion);
-            if target == self.cursor {
+            let moved = self.moved(self.cursor, motion);
+            if moved == self.cursor {
                 return;
             }
+            target = Some(moved);
+        }
+        // Recorded first: undo brings the caret back, not what was deleted
+        // selected.
+        self.record(false);
+        if let Some(target) = target {
             self.anchor = target;
         }
-        self.record(false);
         self.remove_selection();
+        self.past_grapheme();
     }
 
     /// At the start of a styled block, Backspace first turns it into a
@@ -811,6 +923,7 @@ impl RichDocument {
         if at_start && block.kind != BlockKind::Paragraph {
             self.record(false);
             self.blocks[self.cursor.block].kind = BlockKind::Paragraph;
+            self.split_lines(self.cursor.block);
             return;
         }
         self.delete_towards(if word {
@@ -897,7 +1010,8 @@ impl RichDocument {
     }
 
     /// Sets the kind of every selected block; the kind they all already have
-    /// toggles back to paragraphs.
+    /// toggles back to paragraphs. A code block with several lines that
+    /// becomes another kind becomes one block for each line.
     pub fn set_block_kind(&mut self, kind: BlockKind) {
         let (start, end) = self.selection();
         let blocks = start.block..=end.block;
@@ -905,9 +1019,16 @@ impl RichDocument {
             .iter()
             .all(|block| block.kind == kind);
         self.record(false);
-        for block in &mut self.blocks[blocks] {
-            block.kind = if all { BlockKind::Paragraph } else { kind };
+        let kind = if all { BlockKind::Paragraph } else { kind };
+        // The selected blocks go back one at a time at the end of the list, so
+        // that one which becomes several moves no other block.
+        let after = self.blocks.split_off(end.block + 1);
+        for mut block in self.blocks.split_off(*blocks.start()) {
+            block.kind = kind;
+            self.blocks.push(block);
+            self.split_lines(self.blocks.len() - 1);
         }
+        self.blocks.extend(after);
     }
 
     /// Selected text; blocks join with line breaks.
@@ -931,6 +1052,7 @@ impl RichDocument {
         if self.has_selection() {
             self.record(false);
             self.remove_selection();
+            self.past_grapheme();
         }
         text
     }
@@ -1142,9 +1264,11 @@ impl Level {
             levels.push(Self::Link(target.clone()));
         }
         for (on, level) in [
+            // Outside the emphasis, so that it covers the whitespace at
+            // the ends of a run, which emphasis cannot.
+            (marks.underline, Self::Underline),
             (marks.bold, Self::Bold),
             (marks.italic, Self::Italic),
-            (marks.underline, Self::Underline),
             (marks.strikethrough, Self::Strikethrough),
         ] {
             if on {
@@ -1171,7 +1295,9 @@ impl Level {
                 let escaped = target
                     .replace('\\', "\\\\")
                     .replace('(', "\\(")
-                    .replace(')', "\\)");
+                    .replace(')', "\\)")
+                    // A backtick would start a code span that runs past `)`.
+                    .replace('`', "\\`");
                 format!("]({escaped})")
             }
             Self::Underline => "</u>".into(),
@@ -1337,13 +1463,13 @@ fn italic_is_open(text: &str) -> bool {
     open
 }
 
-/// A link's target as it was before its parentheses were escaped.
+/// A link's target as it was before it was escaped.
 fn unescape_target(target: &str) -> String {
     let mut out = String::new();
     let mut chars = target.chars().peekable();
     while let Some(ch) = chars.next() {
         match (ch, chars.peek()) {
-            ('\\', Some(&next @ ('\\' | '(' | ')'))) => {
+            ('\\', Some(&next @ ('\\' | '(' | ')' | '`'))) => {
                 out.push(next);
                 chars.next();
             }

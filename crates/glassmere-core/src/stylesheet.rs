@@ -70,10 +70,10 @@ use glassmere_scene::{Color, Corners, FontFamily, TextAlign, TextWrap};
 ///
 /// | Group | Properties |
 /// | --- | --- |
-/// | Size | `width`, `height`, `min-width`, `max-width`, `min-height`, `max-height` (`auto`, `50%`, `120`), `aspect-ratio`, `grow`, `shrink`, `basis`, `flex` |
+/// | Size | `width`, `height`, `min-width`, `max-width`, `min-height`, `max-height` (`auto`, `50%`, `120`), `aspect-ratio` (`auto` for none), `grow`, `shrink`, `basis`, `flex` |
 /// | Spacing | `padding`, `padding-top`, `padding-right`, `padding-bottom`, `padding-left`, `margin`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`, `gap`, `row-gap`, `column-gap` (`gap` sets both) |
 /// | Border and shape | `border`, `border-width`, `border-color`, `border-top-width`, `border-right-width`, `border-bottom-width`, `border-left-width`, `radius` (one to four numbers, as CSS's `border-radius` reads them), `radius-top-left`, `radius-top-right`, `radius-bottom-right`, `radius-bottom-left`, `shadow`, `gradient` |
-/// | Alignment | `align-items`, `align-self`, `justify-self` (`start`, `center`, `end`, `stretch`, `baseline`), `align-content`, `justify-content` (`start`, `center`, `end`, `stretch`, `space-between`, `space-around`, `space-evenly`) |
+/// | Alignment | `align-items`, `align-self`, `justify-self` (`start`, `center`, `end`, `stretch`, `baseline`; the two `-self` ones also `auto`), `align-content`, `justify-content` (`start`, `center`, `end`, `stretch`, `space-between`, `space-around`, `space-evenly`) |
 /// | Flow | `wrap-items`, `reverse`, `blocks-pointer`, `overflow` (`visible`, `hidden`), `visibility` (`visible`, `hidden`), `z-index`, `direction` (`ltr`, `rtl`) |
 /// | Grid | `columns`, `rows`, `auto-columns`, `auto-rows` (`120 50% 1fr auto minmax(100, 1fr) repeat(3, 1fr) repeat(auto-fill, minmax(120, 1fr))`), `auto-flow` (`row`, `column`, `row dense`, `column dense`), `areas` (`"header header" "nav main"`, `.` for an empty cell), `area` (`column row [colspan rowspan]`, `auto` for a line left to auto-flow, or the name of an area) |
 /// | Colour | `background`, `foreground` (`#rrggbb` or `#rrggbbaa`), `accent-color` (a colour as those, or `auto` for the theme's `accent`) |
@@ -189,7 +189,7 @@ impl StyleSheet {
         let fail = |line: usize, message: String| Err(StyleSheetError { line, message });
         for (index, raw) in text.lines().enumerate() {
             let line = index + 1;
-            let content = raw.split("//").next().unwrap_or("").trim();
+            let content = without_comment(raw).trim();
             if content.is_empty() {
                 continue;
             }
@@ -241,7 +241,8 @@ impl StyleSheet {
                     sheet.tokens.push((name.to_owned(), color));
                 }
                 Some("class") => {
-                    open_class(words, line, &mut sheet.classes, &variables, &mut current)?;
+                    let header = &content["class".len()..];
+                    open_class(header, line, &mut sheet.classes, &variables, &mut current)?;
                 }
                 Some(other) => {
                     return fail(line, format!("unknown directive `{other}`"));
@@ -259,42 +260,96 @@ impl StyleSheet {
     }
 }
 
-/// Opens the class a line of the sheet names: `words` are what follows
-/// `class` on it. A class that is complete on the line is added to `classes`,
-/// one that is not becomes the `current` one.
+/// `line` up to its `//` comment. A `//` between quotes or parentheses, as in
+/// `url(art//panel.png)`, is part of the value. One that is never closed
+/// protects nothing: such a line loaded with its comment cut off.
+fn without_comment(line: &str) -> &str {
+    let (mut quoted, mut depth) = (false, 0usize);
+    let mut before = ' ';
+    // Found once: looking ahead from every `//` takes quadratic time.
+    let (last_quote, last_paren) = (line.rfind('"'), line.rfind(')'));
+    for (at, ch) in line.char_indices() {
+        match ch {
+            '"' => quoted = !quoted,
+            '(' if !quoted => depth += 1,
+            ')' if !quoted => depth = depth.saturating_sub(1),
+            '/' if before == '/' => {
+                let inside = quoted && last_quote > Some(at) || depth > 0 && last_paren > Some(at);
+                if !inside {
+                    return &line[..at - 1];
+                }
+            }
+            _ => {}
+        }
+        before = ch;
+    }
+    line
+}
+
+/// Opens the class a line of the sheet names: `text` is what follows `class`
+/// on it. A class that is complete on the line is added to `classes`, one that
+/// is not becomes the `current` one.
 fn open_class(
-    mut words: core::str::SplitWhitespace<'_>,
+    text: &str,
     line: usize,
     classes: &mut HashMap<String, Style>,
     variables: &Variables,
     current: &mut Option<Open>,
 ) -> Result<(), StyleSheetError> {
-    let Some(name) = words.next() else {
-        return Err(StyleSheetError {
-            line,
-            message: "expected a class name".into(),
-        });
+    read_header(text, true, line, classes, variables, current).or_else(|error| {
+        // A sheet may hold `a{x: y }` whose body does not read: it loads as a
+        // class with all of `a{x:` for its name, as it did in 0.2.1.
+        read_header(text, false, line, classes, variables, current).map_err(|_| error)
+    })
+}
+
+/// `open_class`, where a brace ends the header only if `brace_ends` says so.
+fn read_header(
+    text: &str,
+    brace_ends: bool,
+    line: usize,
+    classes: &mut HashMap<String, Style>,
+    variables: &Variables,
+    current: &mut Option<Open>,
+) -> Result<(), StyleSheetError> {
+    let fail = |message: String| StyleSheetError { line, message };
+    // A brace after `name` or `name extends base` ends the header, with a space
+    // before it or without. Any other header may do without one.
+    let (header, body) = match text.split_once('{') {
+        Some((header, body))
+            if brace_ends
+                && matches!(
+                    header.split_whitespace().collect::<Vec<_>>()[..],
+                    [_] | [_, "extends", _]
+                ) =>
+        {
+            (header, Some(body.trim().trim_start_matches('{').trim()))
+        }
+        _ => (text, None),
     };
+    let mut words = header.split_whitespace();
+    let name = words
+        .next()
+        .ok_or_else(|| fail("expected a class name".into()))?;
     let name = name.trim_end_matches('{').to_owned();
     let mut style = Style::default();
     let mut rest: Vec<&str> = words.collect();
     if rest.first() == Some(&"extends") {
         let Some(base) = rest.get(1) else {
-            return Err(StyleSheetError {
-                line,
-                message: "expected a base class after `extends`".into(),
-            });
+            return Err(fail("expected a base class after `extends`".into()));
         };
         let base = base.trim_end_matches('{');
-        style = classes.get(base).cloned().ok_or_else(|| StyleSheetError {
-            line,
-            message: format!("unknown base class `{base}`"),
-        })?;
+        style = classes
+            .get(base)
+            .cloned()
+            .ok_or_else(|| fail(format!("unknown base class `{base}`")))?;
         rest.drain(..2);
     }
-    let inline = rest.join(" ");
-    let inline = inline.trim();
-    let inline = inline.strip_prefix('{').unwrap_or(inline).trim();
+    let joined = rest.join(" ");
+    let inline = body.unwrap_or_else(|| {
+        let joined = joined.trim();
+        joined.strip_prefix('{').unwrap_or(joined).trim()
+    });
     let mut open = Open::new(name, style);
     if braces(inline).any(|(_, b)| b == '{') {
         if read_nested(&mut open, inline, line, variables)? {
@@ -305,13 +360,11 @@ fn open_class(
     } else if let Some(body) = inline.strip_suffix('}') {
         open.properties(body, line, variables)?;
         open.finish(classes)?;
-    } else if inline.is_empty() {
+    } else if body.is_some() || inline.is_empty() {
+        open.properties(inline, line, variables)?;
         *current = Some(open);
     } else {
-        return Err(StyleSheetError {
-            line,
-            message: "class bodies start with `{` on the same line".into(),
-        });
+        return Err(fail("class bodies start with `{` on the same line".into()));
     }
     Ok(())
 }
@@ -805,11 +858,17 @@ fn apply_size(style: &mut Style, key: &str, value: &str) -> Result<bool, String>
         "max-width" => style.max_width = length(value)?,
         "min-height" => style.min_height = length(value)?,
         "max-height" => style.max_height = length(value)?,
-        "aspect-ratio" => style.aspect_ratio = Some(number(value)?),
+        "aspect-ratio" => {
+            style.aspect_ratio = (value != "auto").then(|| number(value)).transpose()?;
+        }
         "shrink" => style.shrink = number(value)?,
         "align-items" => style.align_items = align(value)?,
-        "align-self" => style.align_self = Some(align(value)?),
-        "justify-self" => style.justify_self = Some(align(value)?),
+        "align-self" => {
+            style.align_self = (value != "auto").then(|| align(value)).transpose()?;
+        }
+        "justify-self" => {
+            style.justify_self = (value != "auto").then(|| align(value)).transpose()?;
+        }
         "justify-content" => {
             style.justify_content = match value {
                 "start" => Justify::Start,
@@ -916,7 +975,11 @@ fn apply_motion(style: &mut Style, key: &str, value: &str) -> Result<bool, Strin
     match key {
         "opacity" => style.opacity = number(value)?,
         "translate" | "scale" | "rotate" => transform(&mut style.transform, key, value)?,
-        "transition" => style.transition = Some(Box::new(transition(value)?)),
+        "transition" => {
+            style.transition = (value != "none")
+                .then(|| transition(value).map(Box::new))
+                .transpose()?;
+        }
         "layout-transition" => style.layout_transition = Some(Box::new(transition(value)?)),
         "enter-opacity" | "enter-translate" | "enter-scale" | "enter-rotate"
         | "enter-transition" => {

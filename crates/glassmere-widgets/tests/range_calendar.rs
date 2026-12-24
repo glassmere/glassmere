@@ -7,7 +7,7 @@ use glassmere_core::{
     Action, Context, Date, DateRange, DialogOptions, Direction, Event, Key, Modifiers, NodeId,
     Role, Theme, Ui, Weekday,
 };
-use glassmere_scene::{Color, Point, Primitive, Rect, Size};
+use glassmere_scene::{Color, Point, Primitive, Rect, Segment, Size};
 use glassmere_widgets::{RangeCalendar, UiWidgets};
 use support::{Driven, click, on};
 
@@ -648,16 +648,19 @@ fn the_cursor_ring_is_drawn_in_the_month_that_holds_it() {
     assert_eq!(id, cell(&app, date(2026, 2, 15)));
     let focus = app.context.theme().focus;
     let cell = app.context.node(id).unwrap().bounds;
-    let rings = app
-        .context
-        .scene()
-        .primitives
-        .iter()
-        .filter(|primitive| {
-            matches!(primitive, Primitive::Path { stroke: Some(stroke), .. } if stroke.color == focus)
-        })
-        .count();
-    assert!(rings >= 1);
+    let inside = |point: Point| cell.contains(point);
+    let ringed = app.context.scene().primitives.iter().any(|primitive| {
+        matches!(primitive, Primitive::Path { path, stroke: Some(stroke), .. }
+        if stroke.color == focus
+            && path.segments().iter().all(|segment| match *segment {
+                Segment::Move(to)
+                | Segment::Line(to)
+                | Segment::Quad(_, to)
+                | Segment::Cubic(_, _, to) => inside(to),
+                _ => true,
+            }))
+    });
+    assert!(ringed, "no ring around {cell:?}");
     assert!(cell.x > 300.0, "February is the second month: {cell:?}");
 }
 
@@ -840,23 +843,26 @@ fn it_keeps_what_calendar_does_for_one_month() {
 }
 
 #[test]
-fn a_calendar_that_is_not_a_range_calendar_is_unchanged() {
-    let state = Periods::default();
-    let app = Driven::new(ROOT, state, |_, ui: &mut Ui<'_, Msg<Periods>>| {
-        ui.keyed("calendar", |ui| {
-            ui.calendar("Day", Some(date(2026, 9, 21)), |_| {
-                support::act(|_: &mut Periods| {})
-            });
-        });
-    });
-    let id = find(&app, &["calendar", "$grid", "w3", "d0"]).unwrap();
-    assert_eq!(label(&app, id), "2026-09-21");
-    assert_eq!(app.context.node(id).unwrap().selected, Some(true));
+fn a_range_the_application_gives_replaces_an_unfinished_one() {
+    let mut app = app(two());
+    click_day(&mut app, date(2026, 1, 20));
+    app.state_mut().range = Some(range(date(2026, 1, 12), date(2026, 1, 23)));
+    app.frame();
+    let start = cell(&app, date(2026, 1, 12));
+    assert_eq!(app.context.node(start).unwrap().selected, Some(true));
+}
+
+#[test]
+fn a_first_end_the_limits_have_since_disabled_is_dropped() {
+    let mut app = app(two());
+    click_day(&mut app, date(2026, 1, 5));
+    app.state_mut().min = Some(date(2026, 1, 10));
+    app.frame();
+    click_day(&mut app, date(2026, 1, 20));
+    assert!(app.state().picks.is_empty(), "{:?}", app.state().picks);
+    click_day(&mut app, date(2026, 1, 22));
     assert_eq!(
-        app.context
-            .node(find(&app, &["calendar", "$grid"]).unwrap())
-            .unwrap()
-            .value,
-        None
+        app.state().picks,
+        [range(date(2026, 1, 20), date(2026, 1, 22))]
     );
 }

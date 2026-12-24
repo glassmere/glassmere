@@ -11,6 +11,7 @@
 //! reads are also the dependency graph the inspector shows.
 
 use alloc::boxed::Box;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -227,23 +228,27 @@ struct Slot {
     changed_at: u64,
     dirty: bool,
     computing: bool,
-    inputs: Vec<usize>,
-    dependents: Vec<usize>,
+    inputs: BTreeSet<usize>,
+    dependents: BTreeSet<usize>,
 }
 
 #[derive(Default)]
 struct Inner {
-    slots: RefCell<Vec<Slot>>,
+    /// The values a handle still exists for, under ids never used again, so
+    /// the order of the ids is the order of creation.
+    slots: RefCell<BTreeMap<usize, Slot>>,
+    next: Cell<usize>,
     /// The memos computing right now, innermost last, each collecting what
     /// it reads.
-    tracking: RefCell<Vec<(usize, Vec<usize>)>>,
+    tracking: RefCell<Vec<(usize, BTreeSet<usize>)>>,
     version: Cell<u64>,
 }
 
 impl Inner {
     fn add(&self, name: String, kind: StateKind) -> usize {
-        let mut slots = self.slots.borrow_mut();
-        slots.push(Slot {
+        let id = self.next.get();
+        self.next.set(id + 1);
+        let slot = Slot {
             name,
             kind,
             version: 0,
@@ -251,18 +256,41 @@ impl Inner {
             // A memo has not computed yet, so the first read must.
             dirty: kind == StateKind::Memo,
             computing: false,
-            inputs: Vec::new(),
-            dependents: Vec::new(),
-        });
-        slots.len() - 1
+            inputs: BTreeSet::new(),
+            dependents: BTreeSet::new(),
+        };
+        self.slots.borrow_mut().insert(id, slot);
+        id
+    }
+
+    /// Takes out a value nothing holds a handle on, and every edge to it.
+    fn remove(&self, id: usize) {
+        let mut slots = self.slots.borrow_mut();
+        let Some(removed) = slots.remove(&id) else {
+            return;
+        };
+        for input in removed.inputs {
+            if let Some(input) = slots.get_mut(&input) {
+                input.dependents.remove(&id);
+            }
+        }
+        for dependent in removed.dependents {
+            if let Some(dependent) = slots.get_mut(&dependent) {
+                dependent.inputs.remove(&id);
+            }
+        }
+    }
+
+    fn slot(slots: &mut BTreeMap<usize, Slot>, id: usize) -> &mut Slot {
+        slots
+            .get_mut(&id)
+            .expect("a value with a handle has a slot")
     }
 
     /// Notes that the memo now computing read this value.
     fn record_read(&self, id: usize) {
-        if let Some((_, reads)) = self.tracking.borrow_mut().last_mut()
-            && !reads.contains(&id)
-        {
-            reads.push(id);
+        if let Some((_, reads)) = self.tracking.borrow_mut().last_mut() {
+            reads.insert(id);
         }
     }
 
@@ -273,14 +301,14 @@ impl Inner {
         self.version.set(version);
         let mut stack = {
             let mut slots = self.slots.borrow_mut();
-            let slot = &mut slots[id];
+            let slot = Self::slot(&mut slots, id);
             slot.version += 1;
             slot.changed_at = version;
-            slot.dependents.clone()
+            slot.dependents.iter().copied().collect::<Vec<_>>()
         };
         while let Some(next) = stack.pop() {
             let mut slots = self.slots.borrow_mut();
-            let slot = &mut slots[next];
+            let slot = Self::slot(&mut slots, next);
             if slot.dirty {
                 continue;
             }
@@ -297,7 +325,7 @@ impl Inner {
     fn may_write(&self, id: usize) -> bool {
         let computing = self.tracking.borrow().last().map(|(id, _)| *id);
         if let Some(computing) = computing {
-            let name = self.slots.borrow()[computing].name.clone();
+            let name = self.slots.borrow()[&computing].name.clone();
             let message =
                 format!("`{name}` changed state while it was computing; a memo may only read");
             if cfg!(debug_assertions) {
@@ -314,7 +342,7 @@ impl Inner {
     /// reports it as a misuse.
     fn declaration_allows(&self, id: usize) -> bool {
         declaration::allows(|| {
-            let name = self.slots.borrow()[id].name.clone();
+            let name = self.slots.borrow()[&id].name.clone();
             format!(
                 "`{name}` was written while a view was declaring; a view reads state and `update` writes it"
             )
@@ -325,35 +353,38 @@ impl Inner {
     fn begin(&self, id: usize) {
         {
             let mut slots = self.slots.borrow_mut();
+            let slot = Self::slot(&mut slots, id);
             assert!(
-                !slots[id].computing,
+                !slot.computing,
                 "reactive cycle: `{}` is derived from itself",
-                slots[id].name
+                slot.name
             );
-            slots[id].computing = true;
+            slot.computing = true;
             // The reads are recorded again, so the old edges go.
-            for input in core::mem::take(&mut slots[id].inputs) {
-                slots[input].dependents.retain(|dependent| *dependent != id);
+            for input in core::mem::take(&mut slot.inputs) {
+                Self::slot(&mut slots, input).dependents.remove(&id);
             }
         }
-        self.tracking.borrow_mut().push((id, Vec::new()));
+        self.tracking.borrow_mut().push((id, BTreeSet::new()));
     }
 
     /// A computation that panicked: the memo stays out of date, so the next
     /// read computes it again, and it is no longer computing.
     fn abandon(&self, id: usize) {
         self.tracking.borrow_mut().pop();
-        self.slots.borrow_mut()[id].computing = false;
+        Self::slot(&mut self.slots.borrow_mut(), id).computing = false;
     }
 
     fn end(&self, id: usize) {
-        let (_, inputs) = self.tracking.borrow_mut().pop().expect("a tracking frame");
+        let (_, mut inputs) = self.tracking.borrow_mut().pop().expect("a tracking frame");
         let mut slots = self.slots.borrow_mut();
-        for input in &inputs {
-            slots[*input].dependents.push(id);
-        }
+        // What was read and then dropped during the computation is gone.
+        inputs.retain(|input| {
+            let input = slots.get_mut(input);
+            input.map(|input| input.dependents.insert(id)).is_some()
+        });
         let version = self.version.get();
-        let slot = &mut slots[id];
+        let slot = Self::slot(&mut slots, id);
         slot.inputs = inputs;
         slot.version += 1;
         slot.changed_at = version;
@@ -362,11 +393,11 @@ impl Inner {
     }
 
     fn dirty(&self, id: usize) -> bool {
-        self.slots.borrow()[id].dirty
+        self.slots.borrow()[&id].dirty
     }
 
     fn version_of(&self, id: usize) -> u64 {
-        self.slots.borrow()[id].version
+        self.slots.borrow()[&id].version
     }
 }
 
@@ -377,6 +408,45 @@ struct Abandon<'a>(&'a Inner, usize);
 impl Drop for Abandon<'_> {
     fn drop(&mut self) {
         self.0.abandon(self.1);
+    }
+}
+
+/// What the handles on one value share. The last of them to go takes the value
+/// out of its store.
+struct Held<T> {
+    cell: RefCell<T>,
+    _slot: Leaving,
+}
+
+/// Apart from [`Held`], so that handles need no `Drop` bound on their type.
+struct Leaving {
+    store: Rc<Inner>,
+    id: usize,
+}
+
+impl Drop for Leaving {
+    fn drop(&mut self) {
+        self.store.remove(self.id);
+    }
+}
+
+impl<T> core::ops::Deref for Held<T> {
+    type Target = RefCell<T>;
+
+    fn deref(&self) -> &RefCell<T> {
+        &self.cell
+    }
+}
+
+impl Inner {
+    fn hold<T>(self: &Rc<Self>, id: usize, value: T) -> Rc<Held<T>> {
+        Rc::new(Held {
+            cell: RefCell::new(value),
+            _slot: Leaving {
+                store: self.clone(),
+                id,
+            },
+        })
     }
 }
 
@@ -401,28 +471,34 @@ impl Store {
 
     /// A held value. The name is what the inspector shows.
     pub fn signal<T>(&self, name: impl Into<String>, value: T) -> Signal<T> {
+        let id = self.0.add(name.into(), StateKind::Signal);
         Signal {
-            id: self.0.add(name.into(), StateKind::Signal),
+            id,
             store: self.0.clone(),
-            value: Rc::new(RefCell::new(value)),
+            value: self.0.hold(id, value),
         }
     }
 
     /// A derived value. `compute` reads signals and other memos; what it
     /// reads is recorded as it runs, so a branch that reads nothing this
-    /// time depends on nothing this time.
+    /// time depends on nothing this time. Only reads from this store are
+    /// recorded: a change in another store does not mark the memo.
     pub fn memo<T>(
         &self,
         name: impl Into<String>,
         compute: impl FnMut() -> T + 'static,
     ) -> Memo<T> {
+        let id = self.0.add(name.into(), StateKind::Memo);
         Memo {
-            id: self.0.add(name.into(), StateKind::Memo),
+            id,
             store: self.0.clone(),
-            state: Rc::new(RefCell::new(MemoState {
-                value: None,
-                compute: Box::new(compute),
-            })),
+            state: self.0.hold(
+                id,
+                MemoState {
+                    value: None,
+                    compute: Box::new(compute),
+                },
+            ),
         }
     }
 
@@ -434,21 +510,25 @@ impl Store {
         self.0.version.get()
     }
 
-    /// Every value, in the order they were created, with what each one read
-    /// when it last computed.
+    /// Every value a handle still exists for, in the order they were created,
+    /// with what each one read when it last computed.
     #[must_use]
     pub fn graph(&self) -> Vec<GraphNode> {
-        self.0
-            .slots
-            .borrow()
-            .iter()
+        let slots = self.0.slots.borrow();
+        let ids: Vec<usize> = slots.keys().copied().collect();
+        slots
+            .values()
             .map(|slot| GraphNode {
                 name: slot.name.clone(),
                 kind: slot.kind,
                 version: slot.version,
                 changed_at: slot.changed_at,
                 dirty: slot.dirty,
-                inputs: slot.inputs.clone(),
+                inputs: slot
+                    .inputs
+                    .iter()
+                    .filter_map(|input| ids.binary_search(input).ok())
+                    .collect(),
             })
             .collect()
     }
@@ -458,7 +538,7 @@ impl Store {
 pub struct Signal<T> {
     id: usize,
     store: Rc<Inner>,
-    value: Rc<RefCell<T>>,
+    value: Rc<Held<T>>,
 }
 
 impl<T> core::fmt::Debug for Signal<T> {
@@ -496,7 +576,8 @@ impl<T> Signal<T> {
     }
 
     /// Writing the value it already holds changes nothing and marks nothing,
-    /// so a view that writes what it read every frame costs nothing.
+    /// so writing back what was read costs nothing. A view and a memo may not
+    /// write at all, the same value included.
     pub fn set(&self, value: T)
     where
         T: PartialEq,
@@ -535,7 +616,7 @@ struct MemoState<T> {
 pub struct Memo<T> {
     id: usize,
     store: Rc<Inner>,
-    state: Rc<RefCell<MemoState<T>>>,
+    state: Rc<Held<MemoState<T>>>,
 }
 
 impl<T> core::fmt::Debug for Memo<T> {
@@ -639,6 +720,31 @@ impl TextSource for Memo<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_value_whose_last_handle_is_gone_leaves_the_graph() {
+        let store = Store::new();
+        let list = Rc::new(RefCell::new(Vec::new()));
+        list.borrow_mut().push(store.signal("row", 1u32));
+        let kept = store.signal("kept", 2u32);
+        let (rows, other) = (list.clone(), kept.clone());
+        let sum = store.memo("sum", move || {
+            rows.borrow().iter().map(Signal::get).sum::<u32>() + other.get()
+        });
+        assert_eq!(sum.get(), 3);
+        let second = list.borrow()[0].clone();
+        list.borrow_mut().clear();
+        assert_eq!(store.graph().len(), 3, "a clone still holds the row");
+        drop(second);
+        let graph = store.graph();
+        assert_eq!(graph.len(), 2);
+        assert_eq!(graph[1].inputs, [0], "positions in this graph");
+        kept.set(5);
+        assert_eq!(sum.get(), 5);
+        drop(sum);
+        assert_eq!(store.graph().len(), 1);
+        kept.set(6);
+    }
 
     /// A store with a signal, a memo over it and a count of computations.
     fn counted() -> (Store, Signal<u32>, Memo<u32>, Rc<Cell<u32>>) {

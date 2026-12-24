@@ -5,8 +5,9 @@
 //! affinity, composition); the document stays with the application.
 
 use super::rich_text::{line_boxes, selection_boxes};
-use super::text_area_input::insert_span;
+use super::text_area_input::{drag_from, insert_span};
 use super::*;
+use crate::editor::word_around;
 use crate::rich_editor::{RichBlockView, RichGranularity, RichOp};
 use crate::{BlockKind, EditorCommand, Mark, RichMotion, RichPosition, TextEdit, TextMove};
 use alloc::boxed::Box;
@@ -82,6 +83,10 @@ pub(super) struct RichEditorState {
     caret: Option<Rect>,
     cursor: Option<RichPosition>,
     last_click: Option<press_count::Press>,
+    /// A double or triple press waits for the frame that shows what it took.
+    taking: bool,
+    /// The word or block that press took, which a drag extends from.
+    taken: Option<(RichPosition, RichPosition)>,
     /// Column that consecutive vertical moves return to, in content pixels.
     goal_x: Option<f32>,
     /// Which neighbour the caret belongs to, at direction boundaries and
@@ -92,6 +97,10 @@ pub(super) struct RichEditorState {
     /// Where the moves queued since the last frame lead, so that a visual
     /// move queued after them starts there and not at the last shaped cursor.
     pending: Option<RichPosition>,
+    /// Where a drag put the caret since the last frame. That is under the
+    /// pointer, or at the edge the pointer is past, which scrolls by the
+    /// clock, so nothing else scrolls to it.
+    dragged: Option<RichPosition>,
     /// How many readings were made, for the tests.
     #[cfg(test)]
     fills: core::cell::Cell<usize>,
@@ -103,6 +112,14 @@ impl RichEditorState {
         self.preedit.take().is_some()
     }
 
+    /// Records what a double or triple click took, once the document has it.
+    fn note_taken(&mut self, anchor: RichPosition, cursor: RichPosition, queued: bool) {
+        if self.taking && !queued {
+            self.taking = false;
+            self.taken = Some((anchor.min(cursor), anchor.max(cursor)));
+        }
+    }
+
     /// Finds the caret in the stacked blocks, scrolls it into view when the cursor
     /// moved or text is being composed, and publishes the scroll range for content
     /// `y` tall. Whether anything that shows has changed.
@@ -112,12 +129,14 @@ impl RichEditorState {
         cursor: RichPosition,
         area: Rect,
         y: f32,
+        queued: bool,
     ) -> bool {
         let mut changed = false;
         let maximum = (y - area.height).max(0.0);
         changed |= scroll.maximum != maximum;
         scroll.maximum = maximum;
-        if self.cursor != Some(cursor) {
+        // A press can ask for the other side of the offset the cursor is at.
+        if self.cursor != Some(cursor) || (!queued && self.pending_affinity.is_some()) {
             self.affinity = self.pending_affinity.take().unwrap_or_default();
         }
         let affinity = self.affinity;
@@ -128,8 +147,12 @@ impl RichEditorState {
             };
             (layout.y + caret.y, caret.height, layout.left + caret.x)
         });
+        let dragged = self.dragged == Some(cursor);
+        if !queued {
+            self.dragged = None;
+        }
         if let Some((top, height, _)) = caret
-            && (self.cursor != Some(cursor) || self.preedit.is_some())
+            && ((self.cursor != Some(cursor) && !dragged) || self.preedit.is_some())
         {
             let offset = scroll.offset.min(top).max(top + height - area.height);
             changed |= offset != scroll.offset;
@@ -265,12 +288,27 @@ impl Context {
     /// view state that depends on what was queued: the pending affinity
     /// and cursor, and the goal column.
     pub(super) fn rich_op(&mut self, id: NodeId, op: RichOp) {
-        let vertical = matches!(op, RichOp::SetCursor { .. });
-        if let Some(state) = self
-            .nodes
-            .get_mut(&id)
-            .and_then(|node| node.rich_editor.as_mut())
+        if let Some(node) = self.nodes.get_mut(&id)
+            && let Some(state) = node.rich_editor.as_mut()
         {
+            // An edit brings the caret into view, also one that leaves it
+            // where it was, as a forward delete does.
+            if op.is_edit()
+                && !matches!(
+                    node.control,
+                    Control::RichEditor {
+                        read_only: true,
+                        ..
+                    }
+                )
+            {
+                state.cursor = None;
+            }
+            // A move to a place shaped here keeps the column it was given.
+            if !matches!(op, RichOp::SetCursor { .. }) {
+                state.goal_x = None;
+            }
+            state.dragged = None;
             state.pending_affinity = match op {
                 // Typed text keeps the caret with the character just entered.
                 RichOp::Insert(_) => Some(Affinity::Upstream),
@@ -292,14 +330,6 @@ impl Context {
             _ => {
                 self.queue_update(id, ControlUpdate::RichOps(vec![op]));
             }
-        }
-        if !vertical
-            && let Some(state) = self
-                .nodes
-                .get_mut(&id)
-                .and_then(|node| node.rich_editor.as_mut())
-        {
-            state.goal_x = None;
         }
         self.invalidate_paint(id);
     }
@@ -339,15 +369,25 @@ impl Context {
     pub(super) fn rich_drag(&mut self, id: NodeId, point: Point) -> Option<bool> {
         let point = self.clamp_to_viewport(id, point)?;
         let (position, affinity) = self.rich_position(id, point)?;
+        let state = self.nodes.get(&id)?.rich_editor.as_ref()?;
+        if state.taking {
+            return Some(true);
+        }
+        let cursor = |position, select| RichOp::SetCursor {
+            position,
+            select,
+            granularity: RichGranularity::Char,
+        };
+        let head = if let Some(taken) = state.taken {
+            let (anchor, head) = drag_from(taken, position);
+            self.rich_op(id, cursor(anchor, false));
+            head
+        } else {
+            position
+        };
         self.set_rich_affinity(id, affinity);
-        self.rich_op(
-            id,
-            RichOp::SetCursor {
-                position,
-                select: true,
-                granularity: RichGranularity::Char,
-            },
-        );
+        self.rich_op(id, cursor(head, true));
+        self.nodes.get_mut(&id)?.rich_editor.as_mut()?.dragged = Some(head);
         Some(true)
     }
 
@@ -374,10 +414,12 @@ impl Context {
             return None;
         }
         let node = self.nodes.get(&id)?;
-        let Control::RichEditor { cursor, .. } = node.control else {
+        let Control::RichEditor { anchor, cursor, .. } = node.control else {
             return None;
         };
         let state = node.rich_editor.as_ref()?;
+        let selected = state.pending.is_none() && anchor != cursor;
+        let (start, end) = (anchor.min(cursor), anchor.max(cursor));
         let (cursor, from) = state.origin(cursor);
         let layout = state.layouts.get(cursor.block)?;
         if layout.preedit.is_some() || !layout.geometry.clusters.iter().any(|cluster| cluster.rtl) {
@@ -396,6 +438,16 @@ impl Context {
             },
             select,
         };
+        // A selection collapses to its edge on the side of the arrow.
+        if selected && !select && !word {
+            let x = |offset| layout.geometry.caret_at(offset, Affinity::Downstream).x;
+            let flipped = if start.block == end.block {
+                x(start.offset) > x(end.offset)
+            } else {
+                rtl_line
+            };
+            return Some(logical(right != flipped, false));
+        }
         let Some((offset, affinity)) = layout.geometry.visual_step(cursor.offset, from, right)
         else {
             // Leaving the visual line: its right end is the logical end only when LTR.
@@ -406,6 +458,14 @@ impl Context {
             return Some(logical(forward, true));
         }
         self.set_rich_affinity(id, affinity);
+        // As the logical motion does, this ends a run of vertical moves.
+        if let Some(state) = self
+            .nodes
+            .get_mut(&id)
+            .and_then(|node| node.rich_editor.as_mut())
+        {
+            state.goal_x = None;
+        }
         Some(RichOp::SetCursor {
             position: RichPosition {
                 block: cursor.block,
@@ -558,7 +618,7 @@ impl Context {
         if node.kind != Kind::RichEditor || !node.enabled {
             return None;
         }
-        let (position, affinity) = self.rich_position(id, point)?;
+        let (mut position, affinity) = self.rich_position(id, point)?;
         self.set_rich_affinity(id, affinity);
         let now = self.now;
         let state = self.nodes.get_mut(&id)?.rich_editor.as_mut()?;
@@ -569,6 +629,19 @@ impl Context {
             node: Some(id),
             count,
         });
+        // With Shift the press extends the selection whatever its count.
+        let count = if select { 1 } else { count };
+        state.taking = count > 1;
+        state.taken = None;
+        state.goal_x = None;
+        if count == 2
+            && let Some(layout) = state.layouts.get(position.block)
+        {
+            // The word of the letter that was hit, not the one that ends at
+            // the side of it the caret is on.
+            let before = affinity == Affinity::Upstream;
+            position.offset = word_around(&layout.view.text, position.offset, before).end;
+        }
         self.focus_in_place(id);
         self.pointer.captured = Some(id);
         self.rich_op(
@@ -722,6 +795,7 @@ impl Context {
             let node = live_mut(&mut self.nodes, id);
             let Control::RichEditor {
                 blocks,
+                anchor,
                 cursor,
                 font_size,
                 ..
@@ -809,7 +883,8 @@ impl Context {
             if state.style.as_ref() != Some(&base) {
                 state.style = Some(base);
             }
-            changed |= state.place_caret(&mut node.scroll, *cursor, area, y);
+            state.note_taken(*anchor, *cursor, queued);
+            changed |= state.place_caret(&mut node.scroll, *cursor, area, y, queued);
             node.rich_editor = Some(state);
             self.census.editable.insert(id);
             if changed {
@@ -995,12 +1070,21 @@ impl Context {
         };
         let mut rects = selection_boxes(&layout.geometry, layout.shifted(from)..layout.shifted(to));
         if rects.is_empty() && index < end.block {
-            // An empty block inside the selection still shows.
-            rects.push(Rect {
-                x: 0.0,
-                y: 0.0,
-                width: 6.0,
-                height: layout.height,
+            // A block inside the selection with nothing to highlight still
+            // shows: an empty one at its start, one selected from its end
+            // after its text.
+            rects.push(if layout.view.text.is_empty() {
+                Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 6.0,
+                    height: layout.height,
+                }
+            } else {
+                Rect {
+                    width: 6.0,
+                    ..layout.geometry.caret(layout.shifted(to))
+                }
             });
         }
         for rect in rects {
@@ -1325,6 +1409,13 @@ impl Context {
             select,
             granularity: RichGranularity::Char,
         };
+        if let Some(state) = self
+            .nodes
+            .get_mut(&id)
+            .and_then(|node| node.rich_editor.as_mut())
+        {
+            state.goal_x = None;
+        }
         self.rich_op(id, cursor(anchor, false));
         if focus != anchor {
             self.rich_op(id, cursor(focus, true));

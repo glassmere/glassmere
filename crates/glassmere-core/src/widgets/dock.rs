@@ -209,7 +209,8 @@ impl<M: 'static> Ui<'_, M> {
         mut content: impl FnMut(&mut Ui<'_, M>, &str),
     ) {
         let key = self.next_key();
-        let bounds = self.dock_size(&key);
+        let floats = area == DockArea::Main && !layout.floating.is_empty();
+        let bounds = floats.then(|| self.dock_size(&key)).flatten();
         let sink: Sink<M> = Rc::new(on);
         self.declare_dock(
             key,
@@ -223,14 +224,16 @@ impl<M: 'static> Ui<'_, M> {
         );
     }
 
-    /// The size of the dock declared last time, when it has one.
-    fn dock_size(&self, key: &WidgetKey) -> Option<(f32, f32)> {
-        self.context
-            .child(self.parent, key, Kind::Dock)
-            .and_then(|id| self.context.node(id))
-            .map(|node| node.bounds)
-            .filter(|bounds| bounds.width > 0.0)
-            .map(|bounds| (bounds.width, bounds.height))
+    /// The size of the dock declared last time, when it has one, which its
+    /// floating groups are kept inside of. Another declaration follows once
+    /// layout gives it another size.
+    fn dock_size(&mut self, key: &WidgetKey) -> Option<(f32, f32)> {
+        let Some(id) = self.context.child(self.parent, key, Kind::Dock) else {
+            self.await_layout();
+            return None;
+        };
+        let size = self.context.read_size(id)?;
+        (size.width > 0.0).then_some((size.width, size.height))
     }
 
     /// Declares the dock of `area` as `layout` shows it.
@@ -311,9 +314,12 @@ fn declare_float<M: 'static>(
     popup: Color,
     pass: &RefCell<Pass<'_, M>>,
 ) {
-    let Some(first) = float.tabs.panels.first().cloned() else {
+    // A group of panels the app does not declare has nothing to show.
+    let declared = |id: &String| pass.borrow().panels.iter().any(|panel| panel.id == *id);
+    if !float.tabs.panels.iter().any(declared) {
         return;
-    };
+    }
+    let first = float.tabs.panels[0].clone();
     let (x, y) = float_origin(float, bounds);
     let (width, height) = (float.width, float.height);
     let handle = |resize| {
@@ -784,18 +790,31 @@ impl Handle {
             return false;
         };
         let (id, bounds) = (dock.id(), dock.bounds());
+        let own = cx.this().id();
         let width = rect.width.clamp(MIN_FLOAT.0, bounds.width.max(MIN_FLOAT.0));
         let height = rect
             .height
             .clamp(MIN_FLOAT.1, bounds.height.max(MIN_FLOAT.1));
+        let rect = Rect {
+            x: rect.x.clamp(0.0, (bounds.width - 60.0).max(0.0)),
+            y: rect.y.clamp(0.0, (bounds.height - 24.0).max(0.0)),
+            width,
+            height,
+        };
+        let float = self.float.clone();
+        // Until the next declaration says otherwise, the group is where it was
+        // moved, so a key that follows starts from there.
+        if let Some(handle) = cx.widget_mut::<Handle>(own) {
+            handle.rect = rect;
+        }
         cx.update(
             id,
             ControlUpdate::Dock(DockAction::FloatRect {
-                float: self.float.clone(),
-                x: rect.x.clamp(0.0, (bounds.width - 60.0).max(0.0)),
-                y: rect.y.clamp(0.0, (bounds.height - 24.0).max(0.0)),
-                width,
-                height,
+                float,
+                x: rect.x,
+                y: rect.y,
+                width: rect.width,
+                height: rect.height,
             }),
         );
         true

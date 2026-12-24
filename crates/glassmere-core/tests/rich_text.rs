@@ -5,7 +5,7 @@ use glassmere_core::{
     Style, TextWrap,
 };
 use glassmere_scene::{Point, Primitive, Rect, Size};
-use support::{Driven, on};
+use support::{Driven, click, on};
 
 const ROOT: Size = Size::new(600.0, 400.0);
 const ADVANCE: f32 = 16.0 * 0.6;
@@ -231,4 +231,85 @@ fn links_follow_by_click_and_keyboard_and_plain_blocks_take_no_focus() {
     let mut app = driven(RichText::new().text("no links ").bold("here"));
     press(&mut app, Key::Tab);
     assert_ne!(app.context.focused(), app.context.find(&["text"]));
+}
+
+#[test]
+fn a_link_is_followed_only_by_a_press_that_began_on_it_and_by_one_key_press() {
+    let mut app = driven(sample());
+    app.frame();
+    let rules: Vec<Rect> = app
+        .context
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Quad { rect, .. } if rect.height == 1.0 => Some(*rect),
+            _ => None,
+        })
+        .collect();
+    let on = |rect: Rect| Point {
+        x: rect.x + rect.width / 2.0,
+        y: rect.y - 5.0,
+    };
+    let plain = Point {
+        x: rules[0].x - 10.0,
+        y: rules[0].y - 5.0,
+    };
+    for from in [plain, on(rules[1])] {
+        app.context.event(Event::pointer_moved(from));
+        app.context.event(Event::pointer_down());
+        app.context.event(Event::pointer_moved(on(rules[0])));
+        app.context.event(Event::pointer_up());
+        app.frame();
+        assert!(
+            app.state().followed.is_empty(),
+            "{:?}",
+            app.state().followed
+        );
+    }
+    click(&mut app.context, on(rules[0]));
+    app.frame();
+    assert_eq!(app.state().followed.len(), 1);
+    for repeat in [false, true, true] {
+        app.context.event(Event::KeyDown {
+            key: Key::Enter,
+            modifiers: Modifiers::default(),
+            repeat,
+        });
+    }
+    app.frame();
+    assert_eq!(app.state().followed.len(), 2);
+}
+
+#[test]
+fn a_link_of_several_runs_is_one_link() {
+    let text = RichText::new()
+        .text("See ")
+        .run(RichRun::new("the ").link("u"))
+        .run(RichRun::new("bold").link("u").bold())
+        .text(" and ")
+        .link("more", "v");
+    let mut app = driven(text);
+    let at = |column: f32| Point {
+        x: column * ADVANCE,
+        y: LINE / 2.0,
+    };
+    // A press on one run of the link and a release on the other follows it.
+    app.context.event(Event::pointer_moved(at(5.0)));
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_moved(at(9.0)));
+    app.context.event(Event::pointer_up());
+    app.frame();
+    assert_eq!(app.state().followed, ["u"]);
+    // One arrow step goes to the next link.
+    for key in [Key::ArrowRight, Key::Enter] {
+        app.context.event(Event::KeyDown {
+            key,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+        app.context.event(Event::KeyUp(key));
+    }
+    app.frame();
+    assert_eq!(app.state().followed, ["u", "v"]);
 }

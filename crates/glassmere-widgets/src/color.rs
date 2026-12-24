@@ -16,6 +16,7 @@ use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::Cell;
 use glassmere_core::kernel::{
     Control, ControlUpdate, FieldExtra, Handler, Kind, WidgetKey, parse_hex,
 };
@@ -97,7 +98,7 @@ impl ColorPicker {
     }
 
     /// Whether the colour can be see-through: adds an opacity slider, and
-    /// the hex field takes and writes `#rrggbbaa`. Without it, a pick is
+    /// the hex field takes `#rgba` and takes and writes `#rrggbbaa`. Without it, a pick is
     /// always opaque.
     pub fn alpha(mut self, alpha: bool) -> Self {
         self.alpha = alpha;
@@ -124,6 +125,18 @@ impl ColorPicker {
 }
 
 from_text!(ColorPicker);
+
+/// Where the hue, saturation and brightness sliders stand, and the colour.
+type Now = Rc<Cell<((f64, f64, f64), Color)>>;
+
+/// `color` as the picker takes it: opaque unless it has an alpha.
+fn taken(picker: &ColorPicker, color: Color) -> Color {
+    if picker.alpha {
+        color
+    } else {
+        Color(color.0, color.1, color.2, 255)
+    }
+}
 
 /// Hue in degrees, and saturation and brightness (HSV value) in percent.
 fn to_hsv(color: Color) -> (f64, f64, f64) {
@@ -167,6 +180,16 @@ fn from_hsv(hue: f64, saturation: f64, value: f64, alpha: u8) -> Color {
     Color(channel(r), channel(g), channel(b), alpha)
 }
 
+/// Whether sliders standing at `hsv` still stand for `color`, whose saturation
+/// is `saturation`: exactly, or as near as their whole steps come to it.
+fn stands_for((h, s, v): (f64, f64, f64), color: Color, saturation: f64) -> bool {
+    let made = from_hsv(h, s, v, color.3);
+    let near = [(made.0, color.0), (made.1, color.1), (made.2, color.2)]
+        .iter()
+        .all(|(a, b)| a.abs_diff(*b) <= 3);
+    made == color || (s == 0.0) == (saturation == 0.0) && near
+}
+
 #[track_caller]
 pub(crate) fn color_picker<M: 'static>(
     ui: &mut Ui<'_, M>,
@@ -175,29 +198,37 @@ pub(crate) fn color_picker<M: 'static>(
     on_change: impl Fn(Color) -> M + 'static,
 ) {
     let mut picker = picker.into();
-    let color = if picker.alpha {
-        color
-    } else {
-        Color(color.0, color.1, color.2, 255)
-    };
+    let color = taken(&picker, color);
     let key = ui.next_key();
-    // What the colour leaves undefined (the hue of a grey, the hue and
-    // saturation of black) is where the user left those sliders.
+    // The sliders stay where the user left them while that is still this
+    // colour: RGB is too coarse to give a dark or pale colour's hue back, and
+    // has no hue of 360. What the colour leaves undefined (the hue of a grey,
+    // the hue and saturation of black) is where those sliders are, too.
     let kept = |part: &str| {
         let slider = WidgetKey::named(part);
         let id = ui.node_under(&[(&key, Kind::Column), (&slider, Kind::Slider)])?;
         ui.slider_number(id)
     };
-    let (mut hue, mut saturation, value) = to_hsv(color);
-    if saturation == 0.0 || value == 0.0 {
-        hue = kept("$hue").unwrap_or(hue);
-    }
-    if value == 0.0 {
-        saturation = kept("$saturation").unwrap_or(saturation);
+    let (mut hue, mut saturation, mut value) = to_hsv(color);
+    match (kept("$hue"), kept("$saturation"), kept("$brightness")) {
+        (Some(h), Some(s), Some(v)) if stands_for((h, s, v), color, saturation) => {
+            (hue, saturation, value) = (h, s, v);
+        }
+        (h, s, _) => {
+            if saturation == 0.0 || value == 0.0 {
+                hue = h.unwrap_or(hue);
+            }
+            if value == 0.0 {
+                saturation = s.unwrap_or(saturation);
+            }
+        }
     }
     let on: Rc<dyn Fn(Color) -> M> = Rc::new(on_change);
+    // What the sliders and the hex field stand for: a message holds a whole
+    // colour, and any of them can have sent one since they were declared. A
+    // press on a slider leaves the field, which then sends what was typed.
+    let now: Now = Rc::new(Cell::new(((hue, saturation, value), color)));
     let ink = ui.theme().text;
-    let alpha = color.3;
     let mut column = picker.style.take().unwrap_or_else(|| Style {
         width: Length::Px(280.0),
         gap: 8.0,
@@ -210,8 +241,8 @@ pub(crate) fn color_picker<M: 'static>(
         if !picker.swatches.is_empty() {
             color_swatches(ui, &picker, color, ink, &on);
         }
-        color_sliders(ui, picker.alpha, (hue, saturation, value), alpha, &on);
-        color_code(ui, &picker, color, ink, alpha, &on);
+        color_sliders(ui, picker.alpha, &now, &on);
+        color_code(ui, &picker, &now, ink, &on);
     });
     ui.set_control(Control::ColorPicker { label });
 }
@@ -232,11 +263,7 @@ fn color_swatches<M: 'static>(
     ui.keyed("$swatches", |ui| {
         ui.row(row, |ui| {
             for (index, swatch) in picker.swatches.iter().enumerate() {
-                let swatch = if picker.alpha {
-                    *swatch
-                } else {
-                    Color(swatch.0, swatch.1, swatch.2, 255)
-                };
+                let swatch = taken(picker, *swatch);
                 let chosen = swatch == color;
                 let style = Style {
                     width: Length::Px(24.0),
@@ -262,14 +289,14 @@ fn color_swatches<M: 'static>(
 }
 
 /// The sliders of hue, saturation, brightness and, when the picker has an
-/// alpha, opacity; `hsv` is where they stand.
+/// alpha, opacity.
 fn color_sliders<M: 'static>(
     ui: &mut Ui<'_, M>,
     has_alpha: bool,
-    (hue, saturation, value): (f64, f64, f64),
-    alpha: u8,
+    now: &Now,
     on: &Rc<dyn Fn(Color) -> M>,
 ) {
+    let ((hue, saturation, value), Color(.., alpha)) = now.get();
     let sliders: [(&str, &str, f64, f64); 4] = [
         ("$hue", "glassmere-color-hue", hue.round(), 360.0),
         (
@@ -297,19 +324,21 @@ fn color_sliders<M: 'static>(
         }
         let name = ui.tr(message);
         let on = on.clone();
-        let (h, s, v) = (hue, saturation, value);
+        let now = now.clone();
         ui.keyed(part, |ui| {
             ui.slider(name, shown, 0.0..=max, 1.0, move |next| {
-                on(match slot {
-                    0 => from_hsv(next, s, v, alpha),
-                    1 => from_hsv(h, next, v, alpha),
-                    2 => from_hsv(h, s, next, alpha),
-                    _ => {
-                        let mut color = from_hsv(h, s, v, alpha);
-                        color.3 = (next * 255.0 / 100.0).round().clamp(0.0, 255.0) as u8;
-                        color
-                    }
-                })
+                let ((mut h, mut s, mut v), mut color) = now.get();
+                match slot {
+                    0 => h = next,
+                    1 => s = next,
+                    2 => v = next,
+                    _ => color.3 = (next * 255.0 / 100.0).round().clamp(0.0, 255.0) as u8,
+                }
+                if slot < 3 {
+                    color = from_hsv(h, s, v, color.3);
+                }
+                now.set(((h, s, v), color));
+                on(color)
             });
         });
     }
@@ -319,11 +348,11 @@ fn color_sliders<M: 'static>(
 fn color_code<M: 'static>(
     ui: &mut Ui<'_, M>,
     picker: &ColorPicker,
-    color: Color,
+    now: &Now,
     ink: Color,
-    alpha: u8,
     on: &Rc<dyn Fn(Color) -> M>,
 ) {
+    let (_, color) = now.get();
     let row = Style {
         width: Length::Percent(1.0),
         gap: 8.0,
@@ -356,7 +385,7 @@ fn color_code<M: 'static>(
                 Some(text) => (text, true),
                 None => (color.hex(), false),
             };
-            let on = on.clone();
+            let (on, now) = (on.clone(), now.clone());
             let alpha_allowed = picker.alpha;
             let name = ui.tr("glassmere-color-hex");
             let style = Style {
@@ -380,7 +409,11 @@ fn color_code<M: 'static>(
             ui.set_handler(Handler::Field {
                 change: Some(Box::new(move |update| match update {
                     ControlUpdate::Text(text) => {
-                        parse_hex(&text, alpha_allowed, alpha).map(|typed| on(typed))
+                        let (_, Color(.., alpha)) = now.get();
+                        parse_hex(&text, alpha_allowed, alpha).map(|typed| {
+                            now.set((to_hsv(typed), typed));
+                            on(typed)
+                        })
                     }
                     _ => None,
                 })),
@@ -400,6 +433,7 @@ pub(crate) fn color_button<'a, M: 'static>(
     on_change: impl Fn(Color) -> M + 'static,
 ) -> Response<'a> {
     let picker = picker.into();
+    let color = taken(&picker, color);
     let ink = ui.theme().text;
     let style = Style {
         width: Length::Px(44.0),

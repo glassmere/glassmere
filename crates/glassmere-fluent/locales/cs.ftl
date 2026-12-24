@@ -94,6 +94,7 @@ glassmere-time-invalid = Zadejte platný čas.
 glassmere-calendar-title = { $month } { $year }
 glassmere-calendar-previous = Předchozí měsíc
 glassmere-calendar-next = Další měsíc
+glassmere-calendar-today = Dnes
 glassmere-calendar-range-start = { $date }, začátek rozsahu
 glassmere-calendar-range-end = { $date }, konec rozsahu
 glassmere-calendar-range-day = { $date }, začátek a konec rozsahu

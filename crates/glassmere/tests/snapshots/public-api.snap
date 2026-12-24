@@ -835,6 +835,7 @@ glassmere-core   fn Context::dragging(&self) -> Option<&DragPayload>
 glassmere-core   fn Context::editor_focused(&self) -> bool
 glassmere-core   fn Context::editor_text(&self, id: NodeId) -> Option<EditorText>
 glassmere-core   fn Context::event(&mut self, event: Event) -> bool
+glassmere-core   fn Context::event_waits(&self, event: &Event) -> bool
 glassmere-core   fn Context::export_drag(&mut self) -> Option<DragPayload>
 glassmere-core   fn Context::find(&self, path: &[&str]) -> Option<NodeId>
 glassmere-core   fn Context::finish_exported_drag(&mut self, outcome: crate::DragOutcome)

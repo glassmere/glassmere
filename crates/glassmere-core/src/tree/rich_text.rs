@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::RichRun;
+use crate::rich_text::link_numbers;
 use alloc::vec::Vec;
 use core::ops::Range;
 use glassmere_scene::{FontFamily, TextGeometry, TextSpan};
@@ -19,6 +20,8 @@ pub(super) struct RichState {
     width: f32,
     geometry: TextGeometry,
     active: usize,
+    /// The link the pointer went down on.
+    pressed: Option<usize>,
 }
 
 /// Renderer spans for runs; links take `link` as their colour.
@@ -144,11 +147,9 @@ impl Context {
             style: node.text_style(),
             color: foreground,
         });
-        let mut link = 0;
-        for (run, range) in ranges(runs) {
+        for ((run, range), link) in ranges(runs).zip(link_numbers(runs)) {
             let is_link = run.link.is_some();
-            let active = is_link && self.focus.current == Some(id) && link == state.active;
-            link += usize::from(is_link);
+            let active = link == Some(state.active) && self.focus.current == Some(id);
             if !(run.underline || run.strikethrough || is_link) {
                 continue;
             }
@@ -186,9 +187,8 @@ impl Context {
             x: point.x - content.x,
             y: point.y - content.y,
         };
-        let mut link = 0;
-        for (run, range) in ranges(runs) {
-            if run.link.is_none() {
+        for ((_, range), link) in ranges(runs).zip(link_numbers(runs)) {
+            if link.is_none() {
                 continue;
             }
             if state
@@ -197,9 +197,8 @@ impl Context {
                 .iter()
                 .any(|rect| rect.contains(local))
             {
-                return Some(link);
+                return link;
             }
-            link += 1;
         }
         None
     }
@@ -214,15 +213,25 @@ impl Context {
 
     pub(super) fn rich_text_event(&mut self, event: &Event) -> Option<bool> {
         match event {
+            Event::PointerDown { .. } => {
+                let point = self.pointer.position?;
+                let id = self.hit_test(point)?;
+                let pressed = self.link_at(id, point);
+                self.nodes.get_mut(&id)?.rich.as_mut()?.pressed = pressed;
+                None
+            }
             Event::PointerUp { .. } => {
                 let id = self.pointer.captured?;
                 let point = self.pointer.position?;
                 let link = self.link_at(id, point)?;
+                if self.nodes.get(&id)?.rich.as_ref()?.pressed != Some(link) {
+                    return None;
+                }
                 self.follow_link(id, link);
                 // The generic release still runs and asks for the declaration.
                 None
             }
-            Event::KeyDown { key, .. } => {
+            Event::KeyDown { key, repeat, .. } => {
                 let id = self.focus.current?;
                 let node = self.nodes.get(&id)?;
                 let Control::RichText { links, .. } = node.control else {
@@ -233,6 +242,8 @@ impl Context {
                 }
                 let active = node.rich.as_ref().map_or(0, |state| state.active);
                 match key {
+                    // A held key follows the link once.
+                    Key::Enter | Key::Space if *repeat => {}
                     Key::Enter | Key::Space => self.follow_link(id, active),
                     Key::ArrowRight | Key::ArrowDown | Key::ArrowLeft | Key::ArrowUp => {
                         let forward = matches!(key, Key::ArrowRight | Key::ArrowDown);

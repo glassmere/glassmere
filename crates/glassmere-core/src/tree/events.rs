@@ -130,7 +130,7 @@ impl Context {
             .or_default()
             .push(event);
         if !self.dispatch.queued.contains(&(id, Queued::Area)) {
-            self.dispatch.queued.push((id, Queued::Area));
+            self.dispatch.queued.push_back((id, Queued::Area));
         }
         self.stale_unless_handled(id);
     }
@@ -159,11 +159,15 @@ impl Context {
 
     /// Where an event goes: what it is over, or what has the focus.
     pub(super) fn travelled(&mut self, event: &Event) -> bool {
+        let primary = !event.other_button();
         if self.dispatch.areas.is_empty() {
+            // The press ends here too: an area may be back later.
+            if primary && matches!(event, Event::PointerUp { .. }) {
+                self.pointer.pressed_on = None;
+            }
             return false;
         }
         let pointer = self.pointer.position;
-        let primary = !event.other_button();
         if primary && matches!(event, Event::PointerDown { .. }) {
             self.pointer.pressed_on = pointer.and_then(|at| self.deepest_at(at));
         }
@@ -171,18 +175,17 @@ impl Context {
         // holds the pointer, or nothing does and it was a finger's press or
         // one on a widget of the application's own. Plain content keeps none.
         let started = self.pointer.pressed_on.filter(|id| {
-            self.nodes
-                .get(id)
-                .is_some_and(|node| match self.pointer.captured {
+            self.attached(*id)
+                && match self.pointer.captured {
                     Some(held) => self.path_to(*id).contains(&held),
                     None => {
                         self.touch.touching
-                            || node
+                            || self.nodes[id]
                                 .custom
                                 .as_ref()
                                 .is_some_and(|widget| widget.input.pointer)
                     }
-                })
+                }
         });
         let (carried, target) = match event {
             // Only the primary button holds anything: another one goes to
@@ -301,12 +304,13 @@ impl Context {
         point: Point,
         wanted: impl Fn(&Node) -> bool,
     ) -> Option<NodeId> {
-        let popovers = self.popovers();
+        let popovers = self.top_popovers();
         let panels = self.popup_panels();
         // Without popups and popovers there are no panels to search, and the
         // clips of the tree rule out whole subtrees.
         let prune = self.can_prune_at();
-        // Popovers are over the root, and a submenu is over the menu it
+        // Popovers are over the root, but for those beneath a modal dialog,
+        // whose scrim is found first there; and a submenu is over the menu it
         // opened from: the last panel is searched first.
         panels
             .iter()
@@ -334,6 +338,28 @@ impl Context {
     /// Returns true if a declaration/redraw is needed. Pointer capture survives
     /// leaving the window, but activation requires release over the same button.
     pub fn event(&mut self, event: Event) -> bool {
+        if self.event_waits(&event) {
+            // A held key does not go on after its release, however slow the
+            // frames are.
+            let repeat = matches!(event, Event::KeyDown { repeat: true, .. });
+            if !repeat {
+                self.dispatch.early.push((self.now, event));
+                self.redeclare.view_stale = true;
+            }
+            return !repeat;
+        }
+        // A distance that is no number scrolls nowhere, and steps nothing.
+        let mut event = event;
+        if let Event::Scroll {
+            delta_x, delta_y, ..
+        } = &mut event
+        {
+            for delta in [delta_x, delta_y] {
+                if !delta.is_finite() {
+                    *delta = 0.0;
+                }
+            }
+        }
         if event.other_button() {
             return self.other_button_event(&event);
         }
@@ -375,6 +401,172 @@ impl Context {
         handled
     }
 
+    /// Whether [`Self::event`] would keep `event` for a later turn: it comes
+    /// ahead of what it is for, as the text typed after the Enter of a field
+    /// does, or after input that waits. `event` answers true then, and the
+    /// context delivers what waits by itself, in order. The repeats of a held
+    /// key are dropped instead, and `event` answers false.
+    ///
+    /// Whether a key is a shortcut, text or a command of an editor depends on
+    /// what has the keyboard, which the input before it may change. So a host
+    /// asks this before it reads a key, with an [`Event::KeyDown`], or an
+    /// [`Event::Text`] of any text for a key that types, and runs turns
+    /// without drawing while the answer is true.
+    pub fn event_waits(&self, event: &Event) -> bool {
+        (!self.dispatch.early.is_empty()
+            || self.ahead_of_grid(event)
+            || self.ahead_of_focus(event)
+            || self.ahead_of_text(event)
+            || self.ahead_of_command(event))
+            && match event {
+                // A host goes on with a key or a gesture that nothing takes.
+                Event::Shortcut(shortcut) => self.shortcut_target(shortcut).is_some(),
+                Event::Command(command) => self.command_target(command).is_some(),
+                Event::Zoom(_) | Event::Rotate(_) => false,
+                _ => true,
+            }
+    }
+
+    /// Whether `event` presses a field that was typed into since the last
+    /// frame, which has yet to find where the characters are.
+    fn ahead_of_text(&self, event: &Event) -> bool {
+        let position = match event {
+            Event::PointerDown { .. } => self.pointer.position,
+            Event::Touch {
+                phase: TouchPhase::Started,
+                position,
+                ..
+            } => Some(*position),
+            _ => None,
+        };
+        let pressed = position.and_then(|position| self.hit_test(position));
+        let typed = pressed.and_then(|id| self.dispatch.updates.get(&id));
+        matches!(typed, Some(ControlUpdate::Text(_)))
+    }
+
+    /// Whether `event` is a key or a press that comes before the declaration
+    /// which runs the command that was picked from a menu.
+    fn ahead_of_command(&self, event: &Event) -> bool {
+        matches!(
+            event,
+            Event::KeyDown { .. }
+                | Event::Text(_)
+                | Event::PointerDown { .. }
+                | Event::Touch {
+                    phase: TouchPhase::Started,
+                    ..
+                }
+        ) && self.dispatch.updates.iter().any(|(id, update)| {
+            // A menu that has a handler sends what was picked in its turn.
+            matches!(update, ControlUpdate::Choice(_) | ControlUpdate::Path(_))
+                && (self.nodes.get(id)).is_some_and(|node| node.handler.is_none())
+        })
+    }
+
+    /// Whether the key `event` is for what the next declaration makes of the
+    /// input before it. Until then the field that has the keyboard does not
+    /// show what Enter or a step made of it, nor the matches of what was
+    /// typed; a list knows only the rows around the one that was selected;
+    /// what a menu that was just opened holds is not there; a second pick from
+    /// a menu, a list or a calendar would take the place of the first; the tab
+    /// that an arrow key moved to is not in the Tab order yet; and a dialog or
+    /// a find bar that was closed, or the toolbar of an editor that is about
+    /// to have it, still has the keyboard.
+    fn ahead_of_focus(&self, event: &Event) -> bool {
+        let key = match event {
+            Event::KeyDown { key, .. } => Some(*key),
+            Event::Text(_) => None,
+            _ => return false,
+        };
+        if key.is_some_and(|key| self.ahead_of_popup(key)) {
+            return true;
+        }
+        let updates = &self.dispatch.updates;
+        let menu = self.popup_levels().next().map(|popup| popup.owner);
+        if (menu.or(self.focus.current).and_then(|id| updates.get(&id))).is_some_and(|update| {
+            matches!(update, ControlUpdate::Choice(_) | ControlUpdate::Path(_))
+        }) {
+            return true;
+        }
+        let Some(focused) = self.focus.current else {
+            return false;
+        };
+        // A step button and one of a toolbar act on what has the keyboard after
+        // the click.
+        let queued = |&(id, what): &(NodeId, Queued)| match what {
+            Queued::Submit => id == focused,
+            Queued::Click => match self.toolbar_editor(id) {
+                Some(editor) => id == focused || editor == focused,
+                None => self.reveal_field(id) == Some(focused),
+            },
+            _ => false,
+        };
+        if self.dispatch.queued.iter().any(queued)
+            || self.find_bar_changes()
+            || (self.path_to(focused).iter()).any(|id| match updates.get(id) {
+                Some(ControlUpdate::Dismiss) => true,
+                Some(ControlUpdate::Choice(_)) => key == Some(Key::Tab),
+                _ => false,
+            })
+        {
+            return true;
+        }
+        match (updates.get(&focused), key) {
+            // A slider goes on from its number at once. The steps of a field
+            // add up, but the end of its range may stop those before one back.
+            (Some(ControlUpdate::Number(steps)), key) => {
+                self.nodes[&focused].editor.is_some()
+                    && !match key {
+                        Some(Key::ArrowUp | Key::PageUp) => *steps > 0.0,
+                        Some(Key::ArrowDown | Key::PageDown) => *steps < 0.0,
+                        _ => false,
+                    }
+            }
+            (Some(ControlUpdate::Text(_)), Some(key)) => self.matches_key(focused, key),
+            (Some(ControlUpdate::Collection(inputs)), Some(key)) => {
+                self.ahead_of_rows(focused, inputs, key)
+            }
+            (
+                Some(ControlUpdate::Date(_) | ControlUpdate::Range(_) | ControlUpdate::Month(_)),
+                _,
+            ) => true,
+            (None, Some(Key::ArrowDown)) => self.ahead_of_suggestions(focused),
+            _ => false,
+        }
+    }
+
+    /// Delivers the events that waited for a declaration, as of when they
+    /// came. One that has to wait for another one keeps those after it.
+    pub(crate) fn deliver_early(&mut self) {
+        let now = self.now;
+        for (came, event) in core::mem::take(&mut self.dispatch.early) {
+            self.now = came;
+            // Space is text to an editor and a key to anything else. The host
+            // went by what had the keyboard when it came.
+            let event = match event {
+                Event::KeyDown {
+                    key: Key::Space,
+                    modifiers,
+                    ..
+                } if !modifiers.control && !modifiers.super_key && self.accepts_text() => {
+                    Event::Text(crate::TextEdit::Insert(" ".into()))
+                }
+                Event::Text(crate::TextEdit::Insert(text))
+                    if text == " " && !self.accepts_text() =>
+                {
+                    Event::KeyDown {
+                        key: Key::Space,
+                        modifiers: Modifiers::default(),
+                        repeat: false,
+                    }
+                }
+                event => event,
+            };
+            self.event(event);
+        }
+        self.now = now;
+    }
+
     /// A press or release of a button other than the primary one. Nothing
     /// acts on it but event areas and widgets of the application's own, which
     /// are handed it at the next declaration.
@@ -397,7 +589,16 @@ impl Context {
         }
     }
 
-    fn deliver_event(&mut self, event: Event) -> bool {
+    /// The mouse's release will not come: an area that heard the press must
+    /// hear that it ended.
+    pub(super) fn end_press_for_areas(&mut self) {
+        if self.pointer.pressed_on.is_some() {
+            self.travelled(&Event::pointer_up());
+            self.pointer.pressed_on = None;
+        }
+    }
+
+    pub(super) fn deliver_event(&mut self, event: Event) -> bool {
         if self.escape_tooltip(&event) {
             return true;
         }
@@ -409,12 +610,9 @@ impl Context {
         };
         let waited = waiting(self);
         if self.travelled(&event) {
-            self.note_focus();
+            self.kept_by_area(&event);
             return true;
         }
-        // What reached an area is handed over at the next declaration, so
-        // there has to be one even when no widget made anything of the event.
-        let arrived = waiting(self) > waited;
         match event {
             Event::Touch {
                 id,
@@ -460,7 +658,7 @@ impl Context {
             }
             Event::FocusLost => {
                 self.stop_touches();
-                self.pointer.pressed_on = None;
+                self.end_press_for_areas();
             }
             // Any other way of scrolling or pressing ends a fling.
             Event::PointerDown { .. } => {
@@ -483,6 +681,9 @@ impl Context {
             Event::Scroll { .. } => self.touch.fling = None,
             _ => {}
         }
+        // What reached an area is handed over at the next declaration, so
+        // there has to be one even when no widget made anything of the event.
+        let arrived = waiting(self) > waited;
         // A gesture area that the mouse pans takes the wheel from the page.
         let panned = self.mouse_pan(&event);
         if panned && matches!(event, Event::Scroll { .. }) {
@@ -567,6 +768,7 @@ impl Context {
         // Before the handlers below, which take a press for their own widget.
         if matches!(event, Event::PointerDown { .. }) {
             self.dismiss_outside_popovers(self.pointer.hovered);
+            self.dismiss_outside_popup();
         }
         if let Some(handled) = self.widget_event(&event) {
             return handled;
@@ -588,6 +790,8 @@ impl Context {
             Event::PointerLeft => {
                 self.pointer.position = None;
                 self.pointer.hovered = None;
+                // On no row of a menu, so none is waited for.
+                self.overlays.menu_dwell = None;
             }
             Event::PointerDown { .. } => self.press_at_pointer(),
             Event::PointerUp { .. } => activated = self.release_pointer(),
@@ -704,23 +908,26 @@ impl Context {
         None
     }
 
-    /// A press captures and focuses what is under the pointer.
+    /// A press captures and focuses what is under the pointer. One in an open
+    /// menu leaves the focus where it is: the menu has the keyboard.
     fn press_at_pointer(&mut self) {
         self.pointer.captured = self.pointer.hovered;
-        self.focus.current = self
-            .pointer
-            .hovered
-            // A press on a reveal button leaves the keyboard with
-            // its password field, so typing goes on, and one on a stepper
-            // with its number field; so does one on a rich
-            // editor's toolbar button with the editor's text.
-            .map(|id| {
-                self.reveal_field(id)
-                    .or_else(|| self.toolbar_editor(id))
-                    .or_else(|| self.widget_keyboard_owner(id))
-                    .unwrap_or(id)
-            })
-            .filter(|id| self.nodes[id].focusable());
+        if !self.pointer.hovered.is_some_and(|id| self.in_menu(id)) {
+            self.focus.current = self
+                .pointer
+                .hovered
+                // A press on a reveal button leaves the keyboard with
+                // its password field, so typing goes on, and one on a stepper
+                // with its number field; so does one on a rich
+                // editor's toolbar button with the editor's text.
+                .map(|id| {
+                    self.reveal_field(id)
+                        .or_else(|| self.toolbar_editor(id))
+                        .or_else(|| self.widget_keyboard_owner(id))
+                        .unwrap_or(id)
+                })
+                .filter(|id| self.nodes[id].focusable());
+        }
         self.focus.quiet = self.focus.current.filter(|&id| self.in_title_bar(id));
         self.input.keyboard_pressed = None;
         self.press_window_frame();
@@ -778,7 +985,7 @@ impl Context {
     /// menu belongs to the window, not to what has the keyboard. A command
     /// beneath the top modal dialog does not take part.
     fn command_target(&self, wanted: &str) -> Option<NodeId> {
-        let modal = self.top_modal_layer();
+        let modal = self.top_modal();
         let mut best: Option<(usize, NodeId)> = None;
         for (id, node) in &self.nodes {
             let Control::Command { id: declared, .. } = &node.control else {
@@ -803,7 +1010,7 @@ impl Context {
     /// focus wins, so a panel may take a shortcut the window also has. A command
     /// beneath the top modal dialog does not take part.
     fn shortcut_target(&self, shortcut: &Shortcut) -> Option<NodeId> {
-        let modal = self.top_modal_layer();
+        let modal = self.top_modal();
         let mut best: Option<(usize, NodeId)> = None;
         for (id, node) in &self.nodes {
             let Control::Command {
@@ -855,13 +1062,14 @@ impl Context {
         }) && delta_y != 0.0
         {
             let up = delta_y < 0.0;
-            if self.step_number(id, if up { 1.0 } else { -1.0 }) {
+            let steps = if up { 1.0 } else { -1.0 };
+            if self.step_number(id, steps) {
                 return true;
             }
-            if let Some((NumericValue { value, step, .. }, _)) = self.nodes[&id].slider() {
+            if let Some((numeric, _)) = self.nodes[&id].slider() {
                 // At its end a slider keeps the wheel all the same, rather
                 // than scroll the page from under the pointer.
-                return self.set_number(id, value + if up { step } else { -step });
+                return self.set_number(id, slider_input::slider_step(numeric, steps));
             }
         }
         // A wheel that only turns up and down moves a tab strip sideways.

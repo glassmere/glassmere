@@ -225,7 +225,12 @@ fn date_order(context: &Context) -> DateOrder {
 /// numbers, letters included, separates them. The year has four digits, or
 /// two where the locale writes two, which is then the year nearest `today`
 /// (2000 to 2099 without one); a year of other lengths is still being typed.
+/// Digits other than ASCII ones are not read.
 pub(crate) fn parse_date(text: &str, order: DateOrder, today: Option<Date>) -> Option<Date> {
+    // One would separate the numbers around it and cut a day or a year short.
+    if text.chars().any(|c| c.is_numeric() && !c.is_ascii_digit()) {
+        return None;
+    }
     let groups: Vec<&str> = text
         .split(|c: char| !c.is_ascii_digit())
         .filter(|group| !group.is_empty())
@@ -293,6 +298,7 @@ pub(crate) fn time_input<'a, M: 'static>(
     let error = refused.map(|_| ui.tr("glassmere-time-invalid"));
     // The times of the day, those that start with what was typed.
     let mut labels = Vec::new();
+    let mut times = Vec::new();
     if state.as_ref().is_some_and(|state| state.focused) && input.step > 0 {
         let typed = if drafting || refused.is_some() {
             loose(&text)
@@ -312,6 +318,7 @@ pub(crate) fn time_input<'a, M: 'static>(
                 || label_loose.trim_start_matches('0').starts_with(&typed);
             if starts {
                 labels.push(label);
+                times.push(time);
             }
             minutes += input.step;
         }
@@ -359,22 +366,22 @@ pub(crate) fn time_input<'a, M: 'static>(
     let seconds = input.seconds;
     ui.set_handler(Handler::Autocomplete {
         change: Box::new(move |update, out| {
-            let text = match update {
-                ControlUpdate::Text(text) => text,
-                ControlUpdate::Choice(index) => match labels.get(index) {
-                    Some(label) => label.clone(),
+            // A time of the list is taken as it is: what the locale writes
+            // need not read back.
+            let time = match update {
+                ControlUpdate::Text(text) if text.trim().is_empty() => None,
+                ControlUpdate::Text(text) => match parse_time(&text, seconds) {
+                    Some(time) => Some(time),
+                    None => return,
+                },
+                ControlUpdate::Choice(index) => match times.get(index) {
+                    Some(time) => Some(*time),
                     None => return,
                 },
                 _ => return,
             };
-            if text.trim().is_empty() {
-                if value.is_some() {
-                    out.push(on_change(None));
-                }
-            } else if let Some(time) = parse_time(&text, seconds)
-                && Some(time) != value
-            {
-                out.push(on_change(Some(time)));
+            if time != value {
+                out.push(on_change(time));
             }
         }),
         submit: None,
@@ -409,18 +416,7 @@ pub(crate) fn date_input<'a, M: 'static>(
     let order = date_order(ui.context());
     let value = value.map(Date::normalized);
     let on: alloc::rc::Rc<dyn Fn(Option<Date>) -> M> = alloc::rc::Rc::new(on_change);
-    let mut row = picker.style.clone().unwrap_or_else(Ui::<M>::field_style);
-    row.height = Length::Auto;
-    row.padding = 0.0;
-    row.gap = 4.0;
-    row.background = None;
-    row.radius = 0.0;
-    row.radius_corners = None;
-    let field_style = Style {
-        width: Length::Auto,
-        grow: 1.0,
-        ..picker.style.clone().unwrap_or_else(Ui::<M>::field_style)
-    };
+    let (row, field_style) = date_styles(picker.style.clone().unwrap_or_else(Ui::<M>::field_style));
     let mut response = Response::default();
     let context = ui.context();
     let (min, max, today) = (
@@ -500,6 +496,70 @@ pub(crate) fn date_input<'a, M: 'static>(
         });
     });
     response
+}
+
+/// A date field's style for the row of the field and its calendar button,
+/// which is placed and animated as one and draws nothing, and for the field,
+/// which takes the look. What the button inherits stays on both.
+fn date_styles(style: Style) -> (Style, Style) {
+    let plain = Style::default();
+    let mut row = Style {
+        height: plain.height,
+        aspect_ratio: None,
+        padding: 0.0,
+        padding_sides: None,
+        border: 0.0,
+        border_color: None,
+        border_sides: None,
+        radius: 0.0,
+        radius_corners: None,
+        background: None,
+        gradient: None,
+        shadow: None,
+        background_image: None,
+        states: None,
+        focusable: plain.focusable,
+        gap: 4.0,
+        row_gap: None,
+        column_gap: None,
+        ..style.clone()
+    };
+    let mut field = Style {
+        width: plain.width,
+        min_width: plain.min_width,
+        max_width: plain.max_width,
+        margin: plain.margin,
+        margin_auto: plain.margin_auto,
+        grow: 1.0,
+        shrink: plain.shrink,
+        basis: plain.basis,
+        align_self: None,
+        justify_self: None,
+        area: None,
+        area_name: None,
+        hidden: false,
+        opacity: plain.opacity,
+        transform: plain.transform,
+        offset: None,
+        offset_end: None,
+        z_index: 0,
+        enter: None,
+        exit: None,
+        layout_transition: None,
+        ..style
+    };
+    // An animation moves and fades the two together, and colours the field.
+    if let Some(animation) = &mut row.animation {
+        for stop in &mut animation.keyframes {
+            (stop.background, stop.foreground) = (None, None);
+        }
+    }
+    if let Some(animation) = &mut field.animation {
+        for stop in &mut animation.keyframes {
+            (stop.opacity, stop.transform) = (None, None);
+        }
+    }
+    (row, field)
 }
 
 /// A typed date that can be picked: one that reads as a date within `min`

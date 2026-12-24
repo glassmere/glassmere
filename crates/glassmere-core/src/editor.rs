@@ -8,7 +8,6 @@ use alloc::borrow::ToOwned;
 use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::String;
-use alloc::vec::Vec;
 use core::ops::Range;
 use glassmere_scene::{Affinity, Point, Rect, TextGeometry, TextMeasurer, TextStyle, TextWrap};
 use unicode_segmentation::UnicodeSegmentation;
@@ -154,6 +153,12 @@ pub(crate) struct Editor {
     /// Where the run of typed characters ends: one typed there belongs to the
     /// same undo step.
     typed_to: Option<usize>,
+    /// The text and selection before the edits the application has not
+    /// declared a text for yet.
+    unanswered: Option<(String, TextSelection)>,
+    /// What the application answered with the old text, and its selection:
+    /// one that takes an edit some frames later declares it then.
+    refused: Option<(String, TextSelection)>,
     pub geometry: TextGeometry,
     pub scroll_x: f32,
     geometry_key: Option<(String, TextStyle)>,
@@ -230,6 +235,14 @@ fn boundary(text: &str, byte: usize) -> usize {
         .unwrap_or(0)
 }
 
+/// The first grapheme boundary of `text` at or after `byte`.
+pub(crate) fn boundary_after(text: &str, byte: usize) -> usize {
+    text.grapheme_indices(true)
+        .map(|(index, _)| index)
+        .find(|index| *index >= byte)
+        .unwrap_or(text.len())
+}
+
 /// The word, run of spaces or symbol of `text` that a pointer which hit
 /// `byte` is on. `upstream` is the side `TextGeometry::hit_affinity` reported:
 /// the pointer is on the character before `byte`. A line break gives the empty
@@ -246,7 +259,9 @@ pub(crate) fn word_around(text: &str, byte: usize, upstream: bool) -> Range<usiz
         let end = start + segment.len();
         if probe < end {
             let breaks = segment.chars().all(|ch| ch == '\n' || ch == '\r');
-            return if breaks { byte..byte } else { start..end };
+            // Word rules split some graphemes, such as Thai sara am.
+            let whole = boundary(text, start)..boundary_after(text, end);
+            return if breaks { byte..byte } else { whole };
         }
     }
     byte..byte
@@ -279,6 +294,8 @@ impl Editor {
             undo: VecDeque::new(),
             redo: VecDeque::new(),
             typed_to: None,
+            unanswered: None,
+            refused: None,
             geometry: TextGeometry::default(),
             scroll_x: 0.0,
             geometry_key: None,
@@ -313,7 +330,25 @@ impl Editor {
             stripped = single_line(text);
             &stripped
         };
-        if text != self.text {
+        let unanswered = self.unanswered.take();
+        if text == self.text {
+            if unanswered.is_some() {
+                self.refused = None;
+            }
+        } else {
+            // An application that declares what was there before the edits
+            // has not taken them, and the caret stays where it was.
+            let selection = match (unanswered, self.refused.take()) {
+                (Some((before, selection)), _) if before == text => {
+                    self.refused = Some((self.text.clone(), self.selection));
+                    Some(selection)
+                }
+                (_, Some((refused, selection))) if refused == text => Some(selection),
+                _ => None,
+            };
+            if let Some(selection) = selection {
+                self.selection = selection;
+            }
             #[expect(
                 clippy::assigning_clones,
                 reason = "a new string gives back the room the old text had"
@@ -390,6 +425,19 @@ impl Editor {
             .unwrap_or(display.len())
     }
 
+    /// The offset into `text` of an offset into `display`.
+    pub(crate) fn text_offset(&self, byte: usize) -> usize {
+        let Some(composition) = &self.composition else {
+            return byte;
+        };
+        let range = self.selection.range();
+        if byte <= range.start {
+            byte
+        } else {
+            range.end + byte.saturating_sub(range.start + composition.text.len())
+        }
+    }
+
     pub fn composition_range(&self) -> Option<Range<usize>> {
         self.composition.as_ref().map(|composition| {
             let start = self.selection.range().start;
@@ -444,12 +492,12 @@ impl Editor {
         }
     }
 
-    fn replace(&mut self, replacement: &str) {
+    fn replace(&mut self, replacement: &str, pasted: bool) {
         let replacement = single_line(replacement);
         let range = self.selection.range();
         let mut text = self.text.clone();
         text.replace_range(range.clone(), &replacement);
-        let typed = replacement.chars().count() == 1;
+        let typed = !pasted && replacement.chars().count() == 1;
         let continues = typed && range.is_empty() && self.typed_to == Some(range.start);
         if text != self.text {
             if !continues {
@@ -459,7 +507,9 @@ impl Editor {
             self.redo.clear();
             self.text = text;
         }
-        let cursor = boundary(&self.text, range.start + replacement.len());
+        // Text that joins with what follows leaves the caret after the whole
+        // grapheme, not before what was typed.
+        let cursor = boundary_after(&self.text, range.start + replacement.len());
         self.selection = TextSelection {
             anchor: cursor,
             cursor,
@@ -474,24 +524,18 @@ impl Editor {
             return if right { self.text.len() } else { 0 };
         }
         if word {
-            let indices: Vec<_> = self
-                .text
-                .unicode_word_indices()
-                .map(|(index, word)| (index, index + word.len()))
-                .collect();
+            let words = self.text.unicode_word_indices();
             if right {
-                indices
-                    .iter()
-                    .map(|(_, end)| *end)
+                words
+                    .map(|(start, word)| start + word.len())
                     .find(|end| *end > cursor)
-                    .unwrap_or(self.text.len())
+                    .map_or(self.text.len(), |end| boundary_after(&self.text, end))
             } else {
-                indices
-                    .iter()
-                    .map(|(start, _)| *start)
+                words
+                    .map(|(start, _)| start)
                     .take_while(|start| *start < cursor)
                     .last()
-                    .unwrap_or(0)
+                    .map_or(0, |start| boundary(&self.text, start))
             }
         } else if right {
             self.text
@@ -547,9 +591,9 @@ impl Editor {
         if self.composition.is_some() || !self.shaped() {
             return false;
         }
-        // The shaper leaves out the spaces that end a line too narrow to show
-        // them. A byte among them has no place, `caret_at` answers with the
-        // last caret of the text, and the move would start from that line.
+        // A measurer may leave out the spaces that end a line too narrow to
+        // show them. A byte among them has no place, `caret_at` answers with
+        // the last caret of the text, and the move would start from that line.
         let cursor = self.selection.cursor;
         if !self.geometry.carets.iter().any(|stop| stop.byte == cursor)
             && !self
@@ -584,14 +628,13 @@ impl Editor {
                 y: target.y + target.height / 2.0,
             })
         };
-        // A blank line after a line feed and before a CR LF can start between
-        // the CR and the LF, as glassmere-text reports it. No caret is there
-        // and a selection must not end there: the key scrolls, as it does with
-        // no line to move to.
+        // A measurer may report a blank line before a CR LF as starting
+        // between the CR and the LF. No caret is there and a selection must
+        // not end there: the key scrolls, as it does with no line to move to.
         if boundary(&self.text, byte) != byte {
             return false;
         }
-        // A line can have no clusters and still not be blank, when the shaper
+        // A line can have no clusters and still not be blank, when a measurer
         // leaves out an overlong word in a right-to-left layout. The hit then
         // lands on a neighbouring line and the selection would jump there: the
         // key scrolls instead.
@@ -648,9 +691,13 @@ impl Editor {
             }
             // `cancel_composition` handles this edit before the match.
             TextEdit::CancelComposition => self.composition = None,
-            TextEdit::Insert(text) | TextEdit::Paste(text) | TextEdit::Commit(text) => {
+            TextEdit::Insert(text) | TextEdit::Commit(text) => {
                 self.composition = None;
-                self.replace(&text);
+                self.replace(&text, false);
+            }
+            TextEdit::Paste(text) => {
+                self.composition = None;
+                self.replace(&text, true);
             }
             TextEdit::SelectAll => {
                 self.composition = None;
@@ -680,7 +727,7 @@ impl Editor {
                     self.selection.anchor =
                         self.adjacent(matches!(edit, TextEdit::Delete { .. }), word);
                 }
-                self.replace("");
+                self.replace("", false);
             }
             TextEdit::Undo => {
                 self.composition = None;
@@ -701,6 +748,25 @@ impl Editor {
                 }
             }
         }
+        self.note_edit(&before.0, before.1, typed, moving);
+        before
+            != (
+                self.text.clone(),
+                self.selection,
+                self.composition.clone(),
+                self.affinity,
+            )
+    }
+
+    /// Notes what an edit of `text` and `selection` leaves behind it: what the
+    /// application has yet to answer, and the side of the caret.
+    fn note_edit(&mut self, text: &str, selection: TextSelection, typed: bool, moving: bool) {
+        if self.text != text || self.selection != selection {
+            self.refused = None;
+        }
+        if self.text != text && self.unanswered.is_none() {
+            self.unanswered = Some((text.to_owned(), selection));
+        }
         if !moving {
             // Typed text keeps the caret with the character just entered.
             self.affinity = if typed && self.selection.cursor > 0 {
@@ -709,13 +775,6 @@ impl Editor {
                 Affinity::Downstream
             };
         }
-        before
-            != (
-                self.text.clone(),
-                self.selection,
-                self.composition.clone(),
-                self.affinity,
-            )
     }
 
     /// Moves the caret as `direction` says, selecting from the anchor when

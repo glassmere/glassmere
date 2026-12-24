@@ -83,6 +83,15 @@ impl Context {
         self.declaration.bound_nodes = nodes;
     }
 
+    /// Whether the source of any label has moved since it was shown.
+    pub(super) fn bound_moved(&self) -> bool {
+        let mut nodes = self.declaration.bound_nodes.iter();
+        nodes.any(|id| {
+            let bound = self.nodes.get(id).and_then(|node| node.bound.as_ref());
+            bound.is_some_and(|bound| bound.source.version() != bound.seen)
+        })
+    }
+
     /// Returns whether the node still follows a source.
     fn refresh_bound_node(&mut self, id: NodeId, measurer: &mut impl TextMeasurer) -> bool {
         let Some(node) = self.nodes.get_mut(&id) else {
@@ -100,8 +109,25 @@ impl Context {
         if node.text == text {
             return true;
         }
+        if node.update_one_line(&text) {
+            // The lines to cut are found again, and one line is held to its
+            // box, which several are not.
+            self.census.preparing.valid = false;
+            if !node.placed {
+                let style = layout_style(
+                    &node.style,
+                    node.kind,
+                    node.kind.text_leaf(&node.control) && node.one_line,
+                    node.control.holds_content(),
+                    node.resolved.direction,
+                );
+                self.layout
+                    .set_style(node.layout_id, style)
+                    .expect(TAFFY_NODE);
+                self.pending |= Dirty::LAYOUT;
+            }
+        }
         node.text = text;
-        node.one_line = super::ellipsis::one_line(&node.text);
         self.census.ellipses_due = true;
         let text_style = node.text_style();
         let measured = Measurement::text(&node.text, text_style, measurer);

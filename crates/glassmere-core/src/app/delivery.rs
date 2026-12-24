@@ -26,6 +26,10 @@ pub(super) trait Delivery {
     fn tracks(&self, _key: &str) -> bool {
         true
     }
+    /// Whether nothing can ever arrive here again.
+    fn closed(&mut self) -> bool {
+        false
+    }
     /// How many jobs or values have yet to be delivered.
     fn pending(&self) -> usize;
     fn as_any(&mut self) -> &mut dyn Any;
@@ -74,6 +78,10 @@ impl<T: Send + 'static> Delivery for crate::Mailbox<T> {
 
     fn pending(&self) -> usize {
         crate::Mailbox::pending(self)
+    }
+
+    fn closed(&mut self) -> bool {
+        crate::Mailbox::closed(self)
     }
 
     fn as_any(&mut self) -> &mut dyn Any {

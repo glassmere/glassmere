@@ -1,6 +1,6 @@
 //! The app-owned text document behind code editors and text areas: a rope,
 //! one or more selections and edit-based undo. Offsets are `char` indexes.
-use crate::rich_document::word_class;
+use crate::rich_document::class_at;
 use crate::{CoreError, Indentation, Motion, Selection};
 use alloc::borrow::ToOwned;
 use alloc::format;
@@ -28,6 +28,9 @@ struct Transaction {
     edits: Vec<Edit>,
     before: Vec<Selection>,
     after: Vec<Selection>,
+    /// Which selection was the primary one before the step, and which after it.
+    primary: usize,
+    after_primary: usize,
     /// Plain typing merges with the typing right before it.
     typing: bool,
 }
@@ -166,6 +169,11 @@ impl TextDocument {
     /// inside a line, here and in every other method of the document.
     pub fn len_lines(&self) -> usize {
         self.rope.len_lines()
+    }
+
+    /// The text as it is stored; a clone of it shares the storage.
+    pub(crate) fn rope(&self) -> &Rope {
+        &self.rope
     }
 
     /// Line content without its `\n`; an empty string past the last line.
@@ -318,6 +326,16 @@ impl TextDocument {
         }
     }
 
+    /// Forgets the widest line before a step of many edits, such as Replace
+    /// all: `splice` counts the changed lines again for each one, which for
+    /// many on one long line costs far more than the one pass over the text
+    /// that the next `widest_line` makes instead.
+    fn forget_widest_for(&mut self, edits: usize) {
+        if edits > 16 {
+            self.widest.take();
+        }
+    }
+
     /// Bumped by every content change, undo and redo included.
     pub fn revision(&self) -> u64 {
         self.revision
@@ -445,10 +463,10 @@ impl TextDocument {
             .join("\n")
     }
 
-    /// What copy puts on the clipboard: the selection, or the caret's whole
-    /// line when nothing is selected. That line always ends in a line break,
-    /// the last line of a text that does not end in one included, so that
-    /// pasting it makes a whole line.
+    /// What copy puts on the clipboard: the selection, or, when nothing is
+    /// selected, the whole line of every caret, each line once. Every such
+    /// line ends in a line break, the last line of a text that does not end
+    /// in one included, so that pasting it makes whole lines.
     pub fn copy_text(&self) -> String {
         if self
             .selections
@@ -457,8 +475,21 @@ impl TextDocument {
         {
             return self.selected_text();
         }
-        let (line, _) = self.position(self.primary().cursor);
-        format!("{}\n", self.line(line))
+        self.caret_lines()
+            .into_iter()
+            .map(|line| format!("{}\n", self.line(line)))
+            .collect()
+    }
+
+    /// The line of each selection's cursor, ascending, each once.
+    fn caret_lines(&self) -> Vec<usize> {
+        let mut lines: Vec<usize> = self
+            .selections
+            .iter()
+            .map(|selection| self.position(selection.cursor).0)
+            .collect();
+        lines.dedup();
+        lines
     }
 
     /// Returns what `copy_text` returns and removes the selections, or, when
@@ -466,19 +497,11 @@ impl TextDocument {
     pub fn cut(&mut self) -> String {
         let text = self.copy_text();
         if self.selections.iter().all(|selection| selection.is_caret()) {
-            let lines: Vec<usize> = self
-                .selections
-                .iter()
-                .map(|selection| self.position(selection.cursor).0)
+            let edits = self
+                .caret_lines()
+                .into_iter()
+                .map(|line| (self.line_range(line), String::new()))
                 .collect();
-            let mut edits: Vec<(Range<usize>, String)> = Vec::new();
-            for line in lines {
-                let start = self.rope.line_to_char(line);
-                let end = self.rope.line_to_char((line + 1).min(self.len_lines()));
-                if edits.last().is_none_or(|(range, _)| range.end <= start) {
-                    edits.push((start..end.max(start), String::new()));
-                }
-            }
             self.edit(edits, false);
         } else {
             self.insert("");
@@ -491,6 +514,9 @@ impl TextDocument {
         let mut order: Vec<Selection> = core::mem::take(&mut self.selections);
         order.sort_by_key(|selection| (selection.range().start, selection.range().end));
         let mut merged: Vec<Selection> = Vec::new();
+        // Which of the merged ones holds the primary: its end alone does not
+        // say, as the selection before may end there too.
+        let mut kept = 0;
         for selection in order {
             match merged.last_mut() {
                 Some(last)
@@ -516,13 +542,11 @@ impl TextDocument {
                 }
                 _ => merged.push(selection),
             }
+            if selection == primary {
+                kept = merged.len() - 1;
+            }
         }
-        self.primary = merged
-            .iter()
-            .position(|selection| {
-                selection.range().start <= primary.cursor && primary.cursor <= selection.range().end
-            })
-            .unwrap_or(0);
+        self.primary = kept;
         self.goals = vec![None; merged.len()];
         self.selections = merged;
     }
@@ -530,6 +554,17 @@ impl TextDocument {
     /// Applies ascending, non-overlapping replacements as one undo step and
     /// leaves a caret after each inserted text.
     fn edit(&mut self, edits: Vec<(Range<usize>, String)>, typing: bool) -> bool {
+        self.edit_leaving(edits, typing, &[])
+    }
+
+    /// `edit`, with the caret of each edit that many chars before the end of
+    /// its text.
+    fn edit_leaving(
+        &mut self,
+        edits: Vec<(Range<usize>, String)>,
+        typing: bool,
+        back: &[usize],
+    ) -> bool {
         if edits
             .iter()
             .all(|(range, text)| range.is_empty() && text.is_empty())
@@ -537,9 +572,11 @@ impl TextDocument {
             return false;
         }
         let before = self.selections.clone();
+        let primary = self.primary;
         let point = self.history_point();
         let mut recorded = Vec::with_capacity(edits.len());
         let first_line = self.rope.char_to_line(edits[0].0.start);
+        self.forget_widest_for(edits.len());
         for (range, text) in edits.iter().rev() {
             let removed = String::from(self.rope.slice(range.clone()));
             self.splice(range.start, range.len(), text);
@@ -552,12 +589,14 @@ impl TextDocument {
         recorded.reverse();
         let mut delta = 0isize;
         let mut after = Vec::with_capacity(recorded.len());
-        for edit in &recorded {
+        for (index, edit) in recorded.iter().enumerate() {
             let inserted = edit.inserted.chars().count() as isize;
             let at = (edit.at as isize + delta + inserted) as usize;
+            let at = at - back.get(index).copied().unwrap_or(0);
             after.push(Selection::caret(at));
             delta += inserted - edit.removed.chars().count() as isize;
         }
+        self.past_graphemes(&mut after);
         // Whole-line operations can leave fewer carets than there were selections.
         self.selections = after;
         self.primary = self.primary.min(self.selections.len() - 1);
@@ -568,7 +607,11 @@ impl TextDocument {
             })
             && recorded
                 .iter()
-                .all(|edit| edit.removed.is_empty() && !edit.inserted.contains('\n'));
+                .all(|edit| edit.removed.is_empty() && !edit.inserted.contains('\n'))
+            && self
+                .undo
+                .back()
+                .is_some_and(|last| continues(last, &recorded));
         // The redo steps this edit drops lead to the saved text, if it is past
         // this point.
         if self.saved.is_some_and(|saved| saved > point) {
@@ -579,12 +622,14 @@ impl TextDocument {
             for (old, new) in last.edits.iter_mut().zip(&recorded) {
                 old.inserted.push_str(&new.inserted);
             }
-            last.after.clone_from(&self.selections);
+            self.record_after();
         } else {
             self.undo.push_back(Transaction {
                 edits: recorded,
                 before,
                 after: self.selections.clone(),
+                primary,
+                after_primary: self.primary,
                 typing,
             });
             let mut bytes: usize = self.undo.iter().map(Transaction::bytes).sum();
@@ -596,6 +641,45 @@ impl TextDocument {
         self.redo.clear();
         self.touch(first_line);
         true
+    }
+
+    /// Keeps the selections an edit moved, for redo to bring back.
+    fn record_after(&mut self) {
+        if let Some(last) = self.undo.back_mut() {
+            last.after.clone_from(&self.selections);
+            last.after_primary = self.primary;
+        }
+    }
+
+    /// Takes each end of `selections` that is inside a grapheme to its end:
+    /// an edit can join what it leaves on the two sides of a caret. A line is
+    /// read once however many ends are on it.
+    fn past_graphemes(&self, selections: &mut [Selection]) {
+        // Two ASCII chars never join here: the text holds no `\r`.
+        let ascii = |at: usize| self.rope.get_char(at).is_none_or(|ch| ch.is_ascii());
+        let mut known = (usize::MAX, Vec::new());
+        for selection in selections {
+            for offset in [&mut selection.anchor, &mut selection.cursor] {
+                if *offset == 0 || (ascii(*offset - 1) && ascii(*offset)) {
+                    continue;
+                }
+                let line = self.rope.char_to_line(*offset);
+                if known.0 != line {
+                    let mut end = self.rope.line_to_char(line);
+                    let text = self.line(line);
+                    let ends = text.graphemes(true).map(|grapheme| {
+                        end += grapheme.chars().count();
+                        end
+                    });
+                    known = (line, ends.collect::<Vec<_>>());
+                }
+                // None at a line start, which is a boundary already.
+                let at = known.1.partition_point(|end| *end < *offset);
+                if *offset > self.rope.line_to_char(line) {
+                    *offset = known.1.get(at).copied().unwrap_or(*offset);
+                }
+            }
+        }
     }
 
     fn touch(&mut self, line: usize) {
@@ -616,6 +700,13 @@ impl TextDocument {
             .collect();
         let typing = text.chars().count() == 1 && self.selections.iter().all(|s| s.is_caret());
         self.edit(edits, typing)
+    }
+
+    /// `insert` as a step of its own: a paste of one char is not typing.
+    pub(crate) fn paste(&mut self, text: &str) {
+        self.break_typing();
+        self.insert(text);
+        self.break_typing();
     }
 
     /// Typing with bracket and quote pairing: an opener also inserts its closer
@@ -649,7 +740,7 @@ impl TextDocument {
         // A quote right after a word is an apostrophe or a closing quote.
         let after_word = |selection: &Selection| {
             let start = selection.range().start;
-            start > 0 && word_class(self.rope.char(start - 1)) == 2
+            start > 0 && self.class(start - 1) == 2
         };
         if typed == *close && self.selections.iter().any(after_word) {
             return self.insert(text);
@@ -662,15 +753,9 @@ impl TextDocument {
                 (selection.range(), format!("{typed}{inner}{close}"))
             })
             .collect();
-        let changed = self.edit(edits, false);
-        // Carets sit after each closer: step back inside the pair.
-        for selection in &mut self.selections {
-            *selection = Selection::caret(selection.cursor - 1);
-        }
-        if let Some(last) = self.undo.back_mut() {
-            last.after.clone_from(&self.selections);
-        }
-        changed
+        // Each caret goes back over the closer, inside the pair.
+        let back = vec![1; edits.len()];
+        self.edit_leaving(edits, false, &back)
     }
 
     /// Backspace that removes an empty pair (`(|)`) as a whole.
@@ -727,9 +812,7 @@ impl TextDocument {
         let changed = self.edit(edits, false);
         if let (true, Some(&caret)) = (changed, self.selections.last()) {
             self.set_selection(caret.anchor, caret.cursor);
-            if let Some(last) = self.undo.back_mut() {
-                last.after.clone_from(&self.selections);
-            }
+            self.record_after();
         }
         changed
     }
@@ -806,16 +889,7 @@ impl TextDocument {
                 }
             })
             .collect();
-        let changed = self.edit(edits, false);
-        if changed && splits.iter().any(|back| *back > 0) && splits.len() == self.selections.len() {
-            for (selection, back) in self.selections.iter_mut().zip(&splits) {
-                *selection = Selection::caret(selection.cursor - back);
-            }
-            if let Some(last) = self.undo.back_mut() {
-                last.after.clone_from(&self.selections);
-            }
-        }
-        changed
+        self.edit_leaving(edits, false, &splits)
     }
 
     fn touched_lines(&self) -> Vec<usize> {
@@ -840,6 +914,7 @@ impl TextDocument {
     fn shift_lines(&mut self, change: impl Fn(&str) -> (usize, String)) -> bool {
         // (chars removed at the line start, text inserted there)
         let before = self.selections.clone();
+        let primary = self.primary;
         let edits: Vec<(Range<usize>, String)> = self
             .touched_lines()
             .into_iter()
@@ -873,17 +948,19 @@ impl TextDocument {
             }
             (offset as isize + delta).max(0) as usize
         };
-        self.selections = before
+        let mut selections: Vec<Selection> = before
             .iter()
             .map(|selection| Selection {
                 anchor: map(selection.anchor),
                 cursor: map(selection.cursor),
             })
             .collect();
+        self.past_graphemes(&mut selections);
+        self.selections = selections;
+        // Fewer lines than selections would have moved it to another one.
+        self.primary = primary;
         self.merge_selections(None);
-        if let Some(last) = self.undo.back_mut() {
-            last.after.clone_from(&self.selections);
-        }
+        self.record_after();
         changed
     }
 
@@ -905,6 +982,9 @@ impl TextDocument {
                 }
             });
         }
+        // The line, the byte and the column where the last insertion ended: a
+        // further caret on that line is moved along by it.
+        let mut last = (usize::MAX, 0, 0);
         let edits = self
             .selections
             .iter()
@@ -914,9 +994,17 @@ impl TextDocument {
                     "\t".to_owned()
                 } else {
                     let (line, byte) = self.position(range.start);
-                    let column = self.display_column(&self.line(line)[..byte]);
+                    let head = self.line(line);
+                    let (from, start) = if last.0 == line {
+                        (last.1, last.2)
+                    } else {
+                        (0, 0)
+                    };
+                    let column = self.columns_after(start, &head[from..byte]);
                     let width = self.indentation.unit.chars().count().max(1);
-                    " ".repeat(width - column % width)
+                    let pad = width - column % width;
+                    last = (line, self.position(range.end).1, column + pad);
+                    " ".repeat(pad)
                 };
                 (range, text)
             })
@@ -940,8 +1028,13 @@ impl TextDocument {
     }
 
     fn display_column(&self, head: &str) -> usize {
+        self.columns_after(0, head)
+    }
+
+    /// The column reached from `start` by writing `text`.
+    fn columns_after(&self, start: usize, text: &str) -> usize {
         let tab = self.indentation.tab_width.max(1);
-        head.graphemes(true).fold(0, |column, grapheme| {
+        text.graphemes(true).fold(start, |column, grapheme| {
             if grapheme == "\t" {
                 column + tab - column % tab
             } else {
@@ -1010,12 +1103,12 @@ impl TextDocument {
             }
             Motion::WordLeft => {
                 let mut at = from;
-                while at > 0 && word_class(self.rope.char(at - 1)) == 0 {
+                while at > 0 && self.class(at - 1) == 0 {
                     at -= 1;
                 }
                 if at > 0 {
-                    let class = word_class(self.rope.char(at - 1));
-                    while at > 0 && word_class(self.rope.char(at - 1)) == class {
+                    let class = self.class(at - 1);
+                    while at > 0 && self.class(at - 1) == class {
                         at -= 1;
                     }
                 }
@@ -1024,21 +1117,22 @@ impl TextDocument {
             Motion::WordRight => {
                 let mut at = from;
                 if at < len {
-                    let class = word_class(self.rope.char(at));
-                    while at < len && class != 0 && word_class(self.rope.char(at)) == class {
+                    let class = self.class(at);
+                    while at < len && class != 0 && self.class(at) == class {
                         at += 1;
                     }
                 }
-                while at < len && word_class(self.rope.char(at)) == 0 {
+                while at < len && self.class(at) == 0 {
                     at += 1;
                 }
                 at
             }
             Motion::LineStart => {
                 let text = self.line(line);
+                // A blank under a combining mark is no indentation.
                 let blank = text
-                    .chars()
-                    .take_while(|ch| *ch == ' ' || *ch == '\t')
+                    .graphemes(true)
+                    .take_while(|grapheme| matches!(*grapheme, " " | "\t"))
                     .count();
                 let start = self.rope.line_to_char(line);
                 if from == start + blank {
@@ -1096,6 +1190,10 @@ impl TextDocument {
         self.break_typing();
     }
 
+    fn class(&self, at: usize) -> u8 {
+        class_at(at, |at| self.rope.char(at))
+    }
+
     /// The word (or the run of punctuation or blanks) around `offset`.
     pub fn word_at(&self, offset: usize) -> Range<usize> {
         let len = self.len_chars();
@@ -1109,12 +1207,12 @@ impl TextDocument {
             return offset..offset;
         }
         let at = offset.min(end - 1);
-        let class = word_class(self.rope.char(at));
+        let class = self.class(at);
         let (mut from, mut to) = (at, at + 1);
-        while from > start && word_class(self.rope.char(from - 1)) == class {
+        while from > start && self.class(from - 1) == class {
             from -= 1;
         }
-        while to < end && word_class(self.rope.char(to)) == class {
+        while to < end && self.class(to) == class {
             to += 1;
         }
         from..to
@@ -1190,7 +1288,12 @@ impl TextDocument {
             if case_sensitive {
                 ch
             } else {
-                ch.to_lowercase().next().unwrap_or(ch)
+                // The final form of sigma is a lowercase letter of its own,
+                // which the same capital stands for.
+                match ch.to_lowercase().next().unwrap_or(ch) {
+                    'ς' => 'σ',
+                    lower => lower,
+                }
             }
         };
         let needle: Vec<char> = query.chars().map(fold).collect();
@@ -1203,8 +1306,8 @@ impl TextDocument {
         while at + needle.len() <= chars.len() {
             let word = |index: Option<usize>| {
                 index
-                    .and_then(|index| chars.get(index))
-                    .is_some_and(|ch| word_class(*ch) == 2)
+                    .filter(|index| *index < chars.len())
+                    .is_some_and(|index| class_at(index, |at| chars[at]) == 2)
             };
             if chars[at..at + needle.len()] == needle[..]
                 && !(whole_word && (word(at.checked_sub(1)) || word(Some(at + needle.len()))))
@@ -1241,7 +1344,12 @@ impl TextDocument {
         let taken: Vec<Range<usize>> = self.selections.iter().map(|s| s.range()).collect();
         let last = taken.iter().map(|range| range.end).max().unwrap_or(0);
         let matches = self.find_all(&text, true, false);
-        let free = |range: &&Range<usize>| !taken.contains(range);
+        // An occurrence that overlaps a selection would merge into a longer one.
+        let free = |range: &&Range<usize>| {
+            taken
+                .iter()
+                .all(|held| range.end <= held.start || range.start >= held.end)
+        };
         let next = matches
             .iter()
             .filter(free)
@@ -1403,12 +1511,15 @@ impl TextDocument {
         let Some(transaction) = self.undo.pop_back() else {
             return false;
         };
+        self.forget_widest_for(transaction.edits.len());
         // Earlier edits are restored first, so each `at` is valid again.
         for edit in &transaction.edits {
             let inserted = edit.inserted.chars().count();
             self.splice(edit.at, inserted, &edit.removed);
         }
-        self.restore(&transaction.before);
+        self.restore(&transaction.before, transaction.primary);
+        // What is typed next is not part of the step before the undone one.
+        self.break_typing();
         let line = self
             .rope
             .char_to_line(transaction.edits[0].at.min(self.len_chars()));
@@ -1423,11 +1534,12 @@ impl TextDocument {
         let Some(mut transaction) = self.redo.pop() else {
             return false;
         };
+        self.forget_widest_for(transaction.edits.len());
         for edit in transaction.edits.iter().rev() {
             let removed = edit.removed.chars().count();
             self.splice(edit.at, removed, &edit.inserted);
         }
-        self.restore(&transaction.after);
+        self.restore(&transaction.after, transaction.after_primary);
         transaction.typing = false;
         let line = self
             .rope
@@ -1437,11 +1549,22 @@ impl TextDocument {
         true
     }
 
-    fn restore(&mut self, selections: &[Selection]) {
+    fn restore(&mut self, selections: &[Selection], primary: usize) {
         self.selections = selections.to_vec();
-        self.primary = self.primary.min(self.selections.len().saturating_sub(1));
+        self.primary = primary.min(self.selections.len().saturating_sub(1));
         self.goals = vec![None; self.selections.len()];
     }
+}
+
+/// Whether each of `edits` inserts right where the same one of `last` ended.
+fn continues(last: &Transaction, edits: &[Edit]) -> bool {
+    let mut delta = 0isize;
+    last.edits.iter().zip(edits).all(|(old, new)| {
+        let inserted = old.inserted.chars().count() as isize;
+        let end = old.at as isize + delta + inserted;
+        delta += inserted - old.removed.chars().count() as isize;
+        new.at as isize == end
+    })
 }
 
 /// Adds a deletion to ascending ones, joined with the last when they overlap.

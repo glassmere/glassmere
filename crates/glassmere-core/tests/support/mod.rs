@@ -16,7 +16,7 @@ use glassmere_core::{
     App, AppDriver, Context, DiagnosticKind, Effects, FrameStats, MonospaceMeasurer, Pacing, Ui,
     WindowId, WindowRequest,
 };
-use glassmere_core::{Event, Key, Modifiers, PointerButton, Role, UiEvent};
+use glassmere_core::{Event, Key, Modifiers, PointerButton, Role, TextEdit, UiEvent};
 use glassmere_scene::{
     Point, Primitive, Rect, Size, TextGeometry, TextMeasurer, TextSpan, TextStyle,
 };
@@ -417,6 +417,34 @@ pub fn key(context: &mut Context, key: Key) {
         repeat: false,
     });
     context.event(Event::KeyUp(key));
+}
+
+/// Types `keys` as a host passes them on, the named ones by their symbol
+/// (`✎` is F2). A space is text where the keyboard is with an editor, and a
+/// key elsewhere.
+pub fn types(context: &mut Context, keys: &str) {
+    for typed in keys.chars() {
+        let named = match typed {
+            '⏎' => Key::Enter,
+            '⇥' => Key::Tab,
+            '⎋' => Key::Escape,
+            '↑' => Key::ArrowUp,
+            '↓' => Key::ArrowDown,
+            '←' => Key::ArrowLeft,
+            '→' => Key::ArrowRight,
+            '⌫' => Key::Backspace,
+            '✎' => Key::F2,
+            ' ' if !context.accepts_text() => Key::Space,
+            typed => {
+                context.event(Event::Text(TextEdit::Insert(typed.into())));
+                if typed == ' ' {
+                    context.event(Event::KeyUp(Key::Space));
+                }
+                continue;
+            }
+        };
+        key(context, named);
+    }
 }
 
 /// Without `std` the flag that says a view is declaring is one for the whole

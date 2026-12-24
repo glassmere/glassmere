@@ -161,6 +161,35 @@ impl Context {
             self.invalidate_paint(source);
         }
     }
+    /// Whether a press on `id` drags something of its own, such as a slider's
+    /// thumb or a selection in a field, and so does not pick up a drag source
+    /// around it.
+    fn drags_itself(&self, id: NodeId) -> bool {
+        let node = &self.nodes[&id];
+        node.enabled
+            && (matches!(
+                node.kind,
+                Kind::Slider | Kind::Divider | Kind::TextArea | Kind::RichEditor
+            ) || node.handle()
+                || node.editor.is_some()
+                || matches!(node.control, Control::GridScrollbar { .. }))
+    }
+
+    /// Whether an area at `point` keeps the pointer of a press until its
+    /// release, as a widget of the application's own may ask to.
+    fn holds_the_press(&self, point: Point) -> bool {
+        self.deepest_at(point).is_some_and(|deepest| {
+            self.path_to(deepest).iter().any(|id| {
+                self.nodes[id].enabled
+                    && self
+                        .dispatch
+                        .areas
+                        .get(id)
+                        .is_some_and(|area| area.capture && area.consume && area.pointer)
+            })
+        })
+    }
+
     fn drop_at(&self, point: Point, kind: DropKind) -> Option<NodeId> {
         self.node_at(point, |node| {
             node.enabled
@@ -254,6 +283,10 @@ impl Context {
                 let point = self.pointer.position?;
                 if let Some(id) =
                     self.node_at(point, |node| node.kind == Kind::DragSource && node.enabled)
+                    && !self
+                        .hit_test(point)
+                        .is_some_and(|hit| self.drags_itself(hit))
+                    && !self.holds_the_press(point)
                 {
                     self.begin_drag(id, false);
                 }
@@ -294,7 +327,11 @@ impl Context {
                 }
                 if drag.active {
                     self.pointer.captured = None;
-                    if let Some(target) = drag.over {
+                    // What is under the pointer now: the target of the last
+                    // move may have scrolled or been declared elsewhere since.
+                    let at = self.pointer.position;
+                    if let Some(target) = at.and_then(|at| self.drop_at(at, drag.payload.kind())) {
+                        self.invalidate_paint(target);
                         self.deliver_drop(target, drag.payload);
                     }
                     return Some(true);

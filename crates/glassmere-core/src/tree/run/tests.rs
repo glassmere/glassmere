@@ -394,6 +394,29 @@ fn a_removed_node_leaves_the_tables_kept_per_node_and_no_other_does() {
     }
 }
 
+// Without an `App` there is no handler to take what reaches an event area, so
+// it must not be kept.
+#[test]
+fn a_view_without_an_app_keeps_no_events_for_its_areas() {
+    let mut context = Context::new();
+    let view = |ui: &mut Ui<'_>| {
+        let style = Style::default().width(Length::Px(100.0));
+        let area = crate::AreaBuilder::new(crate::EventArea::pointer());
+        ui.event_area(style.height(Length::Px(100.0)), area, |_| {});
+    };
+    let size = Size::new(200.0, 200.0);
+    context.run(size, &mut MonospaceMeasurer, view);
+    for step in 0..10 {
+        let at = glassmere_scene::Point {
+            x: 10.0 + step as f32,
+            y: 10.0,
+        };
+        context.event(crate::Event::pointer_moved(at));
+    }
+    context.run(size, &mut MonospaceMeasurer, view);
+    assert!(context.dispatch.pending_area_events.borrow().is_empty());
+}
+
 /// A long table whose every cell has an editor, and whether it says that no
 /// row of it ever changes.
 struct Table(Vec<crate::GridColumn>, bool);

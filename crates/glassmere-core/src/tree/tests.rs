@@ -1271,6 +1271,7 @@ fn what_the_side_tables_keep_for_a_node_goes_when_a_declaration_removes_the_node
             item: crate::ItemId(1),
             within: 0.0,
             offset: 0.0,
+            pushed: false,
         };
         tables.list_anchors.get_mut().insert(id, anchor);
         tables

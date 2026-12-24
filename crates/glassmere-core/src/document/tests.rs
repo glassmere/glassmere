@@ -906,17 +906,6 @@ fn type_at_end(document: &mut TextDocument, text: &str) {
 }
 
 #[test]
-fn undoing_back_to_the_text_that_was_made_clears_modified() {
-    let mut document = TextDocument::from_text("x");
-    type_at_end(&mut document, "a");
-    assert!(document.is_modified());
-    assert!(document.undo());
-    assert!(!document.is_modified());
-    assert!(document.redo());
-    assert!(document.is_modified());
-}
-
-#[test]
 fn undoing_and_redoing_across_the_saved_text_follows_it() {
     let mut document = TextDocument::from_text("x");
     type_at_end(&mut document, "a");
@@ -1007,4 +996,165 @@ fn set_text_is_a_change_until_it_is_saved() {
     type_at_end(&mut document, "a");
     assert!(document.undo());
     assert!(!document.is_modified());
+}
+
+#[test]
+fn a_caret_touching_a_selection_stays_primary() {
+    let mut document = TextDocument::from_text("abcd");
+    document.set_selection(0, 2);
+    document.add_selection(2, 2);
+    assert_eq!(document.primary(), Selection::caret(2));
+}
+
+#[test]
+fn undo_ends_the_typing_step_it_returns_to() {
+    let mut document = TextDocument::from_text("..");
+    document.set_selection(0, 0);
+    document.insert("a");
+    document.set_selection(3, 3);
+    document.insert("b");
+    assert!(document.undo());
+    document.set_selection(1, 1);
+    document.insert("c");
+    assert!(document.undo());
+    assert_eq!(document.text(), "a..");
+}
+
+#[test]
+fn outdent_and_undo_keep_the_primary_selection() {
+    let mut document = TextDocument::from_text("    abc\nxyz");
+    document.set_selection(4, 4);
+    document.add_selection(5, 5);
+    document.add_selection(6, 6);
+    assert!(document.outdent());
+    assert_eq!(document.primary(), Selection::caret(2));
+
+    let mut document = TextDocument::from_text("ab\ncd");
+    document.add_selection(3, 3);
+    document.insert("x");
+    document.collapse_selections();
+    assert!(document.undo());
+    assert_eq!(document.primary(), Selection::caret(3));
+}
+
+#[test]
+#[expect(
+    clippy::single_range_in_vec_init,
+    reason = "the expected value is a list of one range"
+)]
+fn a_plain_search_folds_the_final_sigma() {
+    let document = TextDocument::from_text("ΟΔΟΣ οδός");
+    assert_eq!(document.find_all("οδος", false, false), [0..4]);
+    assert_eq!(document.find_all("Σ", false, false), [3..4, 8..9]);
+}
+
+#[test]
+fn the_next_occurrence_never_overlaps_a_selected_one() {
+    let mut document = TextDocument::from_text("aaa");
+    document.set_selection(1, 3);
+    assert!(!document.select_next_occurrence());
+    assert_eq!(document.selected_text(), "aa");
+}
+
+#[test]
+fn combining_marks_belong_to_the_word_of_their_letter() {
+    let mut document = TextDocument::from_text("a cafe\u{301} b");
+    assert_eq!(document.word_at(3), 2..7);
+    assert!(document.find_all("cafe", false, true).is_empty());
+    document.set_selection(7, 7);
+    document.move_cursors(Motion::WordLeft, false);
+    assert_eq!(carets(&document), [2]);
+    document.move_cursors(Motion::WordRight, false);
+    assert_eq!(carets(&document), [8]);
+}
+
+#[test]
+#[expect(
+    clippy::single_range_in_vec_init,
+    reason = "the expected value is a list of one range"
+)]
+fn find_state_searches_again_for_another_document() {
+    let mut find = crate::FindState::default();
+    find.query = "a".into();
+    find.refresh(&TextDocument::from_text("a.."));
+    let other = TextDocument::from_text("..a");
+    find.refresh(&other);
+    assert_eq!(find.matches(), [2..3]);
+}
+
+#[test]
+fn tab_with_two_carets_on_one_line_brings_both_to_a_tab_stop() {
+    let mut document = TextDocument::from_text("abcd\nabcd");
+    document.set_selection(1, 1);
+    for at in [2, 6] {
+        document.add_selection(at, at);
+    }
+    document.indent();
+    assert_eq!(document.text(), "a   b   cd\na   bcd");
+}
+
+#[test]
+fn a_paste_of_one_char_is_an_undo_step_of_its_own() {
+    let mut document = TextDocument::new();
+    document.insert("a");
+    document.apply(crate::TextOp::Paste("b".into()));
+    document.insert("c");
+    assert!(document.undo());
+    assert_eq!(document.text(), "ab");
+    assert!(document.undo());
+    assert_eq!(document.text(), "a");
+}
+
+#[test]
+fn redo_brings_back_the_primary_selection_the_edit_left() {
+    let mut document = TextDocument::from_text("\n\nabc");
+    document.set_selection(1, 1);
+    document.add_selection(5, 5);
+    document.add_selection(2, 2);
+    // The first two carets meet, so the primary one moves down in the list.
+    document.backspace(false);
+    let after = (document.selections().to_vec(), document.primary());
+    document.undo();
+    document.redo();
+    assert_eq!((document.selections().to_vec(), document.primary()), after);
+}
+
+#[test]
+fn the_caret_stays_behind_what_an_edit_joins_to_the_text_after_it() {
+    // A letter typed before a combining mark takes the mark.
+    let mut document = TextDocument::from_text("\u{301}");
+    document.insert("a");
+    assert_eq!(document.primary(), Selection::caret(2));
+    // Typing goes on behind it, and each undo step gives its own text back.
+    document.insert("b");
+    assert_eq!(document.text(), "a\u{301}b");
+    document.undo();
+    assert_eq!(document.text(), "a\u{301}");
+    document.undo();
+    assert_eq!(document.text(), "\u{301}");
+    // Deleting what keeps two halves of a flag apart joins them.
+    let mut document = TextDocument::from_text("\u{1f1f8}a\u{1f1ff}");
+    document.set_selection(2, 2);
+    document.backspace(false);
+    assert_eq!(document.primary(), Selection::caret(2));
+}
+
+#[test]
+fn a_cut_of_several_carets_returns_every_line_it_removes() {
+    let mut document = TextDocument::from_text("one\ntwo\nthree\nfour");
+    document.set_selection(1, 1);
+    document.add_selection(2, 2);
+    document.add_selection(15, 15);
+    assert_eq!(document.copy_text(), "one\nfour\n");
+    assert_eq!(document.cut(), "one\nfour\n");
+    assert_eq!(document.text(), "two\nthree\n");
+}
+
+#[test]
+fn home_stops_on_a_grapheme_boundary_after_the_indentation() {
+    // The second space carries a combining mark, so it is not indentation.
+    let mut document = TextDocument::from_text("  \u{301}x");
+    document.set_selection(4, 4);
+    document.move_cursors(Motion::LineStart, false);
+    assert_eq!(document.primary(), Selection::caret(1));
 }

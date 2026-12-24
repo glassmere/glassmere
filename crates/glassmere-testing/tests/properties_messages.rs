@@ -105,8 +105,11 @@ fn a_draft_equal_to_the_shown_number_sends_nothing() {
 #[test]
 fn the_stepper_sends_the_stepped_number_and_the_view_shows_it() {
     let mut harness = harness();
+    let before = harness.state().views.get();
     let stats = harness.click(find_keyed(&harness, "$more"));
     assert_eq!((stats.messages, stats.declared), (1, true));
+    // One batch runs the view once.
+    assert_eq!(harness.state().views.get(), before + 1);
     assert_eq!(harness.state().messages, [Msg::Width(5.0)]);
     harness.by_label("Shown 5");
 
@@ -145,14 +148,6 @@ fn a_typed_draft_is_committed_by_the_step_that_follows_it() {
 }
 
 #[test]
-fn one_batch_runs_the_view_at_most_once() {
-    let mut harness = harness();
-    let before = harness.state().views.get();
-    harness.click(find_keyed(&harness, "$more"));
-    assert_eq!(harness.state().views.get(), before + 1);
-}
-
-#[test]
 fn a_stepper_click_steps_from_the_draft_and_leaves_the_field_focused() {
     let mut harness = harness();
     let field = harness.by_label("Width");
@@ -167,7 +162,7 @@ fn a_stepper_click_steps_from_the_draft_and_leaves_the_field_focused() {
 }
 
 #[test]
-fn leaving_a_number_field_with_a_bad_draft_reverts_and_the_stepper_steps_the_old_value() {
+fn a_stepper_click_over_a_bad_draft_steps_the_old_value() {
     let mut harness = harness();
     harness.focus(harness.by_label("Width"));
     harness.type_text("abc");

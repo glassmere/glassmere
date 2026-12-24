@@ -20,7 +20,7 @@ pub(super) struct FocusState {
     /// focus events for it.
     pub(super) noted: Option<NodeId>,
     /// Where focus goes back to once the dialog, popover or restoring scope
-    /// that took it is removed: one target for each that went, in the order
+    /// that took it is removed: the targets of each that went, in the order
     /// they went.
     pub(super) pending_restore: Vec<NodeId>,
     /// Where the keyboard moved focus last, and when: the dwell of the

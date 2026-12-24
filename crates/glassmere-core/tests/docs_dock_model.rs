@@ -109,28 +109,6 @@ fn center_joins_the_tabs_and_a_floating_group_never_splits() {
 }
 
 #[test]
-fn new_windows_get_one_more_than_the_largest_id_in_use() {
-    let mut layout = DockLayout::parse(EXAMPLE).unwrap();
-    layout.windows[0].id = DockWindowId(7);
-    let new = DockTarget::Window {
-        width: 300.0,
-        height: 300.0,
-    };
-    assert!(layout.move_panel("output", new.clone()));
-    assert_eq!(
-        layout.place_of("output"),
-        Some(DockPlace::Window(DockWindowId(8)))
-    );
-    // Without windows the first one is 1.
-    let mut layout = DockLayout::new(DockNode::tabs(["a", "b"]));
-    assert!(layout.move_panel("a", new));
-    assert_eq!(
-        layout.place_of("a"),
-        Some(DockPlace::Window(DockWindowId(1)))
-    );
-}
-
-#[test]
 fn a_new_window_is_one_past_the_largest_id_wherever_that_window_sits_in_the_list() {
     let new = DockTarget::Window {
         width: 300.0,
@@ -435,6 +413,14 @@ fn apply_reports_no_change_for_a_select_of_what_is_selected() {
     let mut layout = DockLayout::parse(EXAMPLE).unwrap();
     assert!(!layout.apply(DockAction::Select("files".into())));
     assert!(layout.apply(DockAction::Select("search".into())));
+    // A move that moves a panel is a change too.
+    assert!(layout.apply(DockAction::Move {
+        panel: "output".into(),
+        target: DockTarget::Edge {
+            area: DockArea::Main,
+            zone: DockZone::Left,
+        },
+    }));
 }
 
 #[test]

@@ -355,6 +355,8 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
                 self.ui.take_declared();
             }
             self.skipped = skipped;
+            // A group around this one is in view with it.
+            self.shown |= shown;
         }
         self.rows += rows;
     }
@@ -819,12 +821,11 @@ impl<M: 'static> Ui<'_, M> {
         let header = self
             .context
             .child(self.parent, &WidgetKey::named("$columns"), Kind::SplitRow);
-        let Some(width) = header
-            .and_then(|header| self.context.read_viewport(header))
-            .map(|bounds| bounds.width)
+        let Some(width) =
+            header.and_then(|header| self.context.read_viewport(header, Axis::Horizontal))
         else {
             // A declaration that follows has the width.
-            self.request_redraw();
+            self.await_layout();
             return share;
         };
         let room = width - COLUMN_GAP;
@@ -863,6 +864,8 @@ impl<M: 'static> Ui<'_, M> {
     /// declaration left the scroll.
     fn property_window(&mut self, height: f32) -> Window {
         self.context.note_scroll_read();
+        // Its rows follow its scroll, which no `Ui::memo` state names.
+        self.host.outside += 1;
         let offset = self
             .context
             .child(self.parent, &WidgetKey::named("$scroll"), Kind::Scroll)

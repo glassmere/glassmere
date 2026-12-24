@@ -31,7 +31,8 @@ pub enum UiEvent {
     /// pointer, so the release reaches an area around that control wherever
     /// the pointer has gone. A press on content that takes no pointer holds
     /// nothing, and neither does a press of another button: the release goes
-    /// to whatever is then under the pointer.
+    /// to whatever is then under the pointer. It is also sent, at the last
+    /// position, when the window loses the focus during a press.
     PointerUp {
         /// Where the pointer is.
         position: Point,

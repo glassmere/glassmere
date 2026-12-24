@@ -2,10 +2,12 @@ mod support;
 
 use glassmere_core::Label;
 use glassmere_core::{
-    Align, AutoFlow, Context, GridArea, Justify, Length, MonospaceMeasurer, NodeId, Style,
-    StyleSheet, Track, TrackSize, Ui,
+    Align, AutoFlow, Context, CustomWidget, GridArea, Justify, Length, MonospaceMeasurer, NodeId,
+    Style, StyleSheet, Track, TrackSize, Ui, WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::{Primitive, Rect, Size};
+use std::cell::Cell;
+use std::rc::Rc;
 use support::misuse_reported;
 
 const ROOT: Size = Size::new(500.0, 400.0);
@@ -382,7 +384,10 @@ fn a_ragged_area_template_is_misuse() {
     frame(&mut context, |ui| {
         ui.grid(Style::default().areas(["a a", "b"]), |_| {});
     });
-    assert!(misuse_reported(&context, "same number of cells"));
+    assert!(
+        misuse_reported(&context, "same number of cells"),
+        "not reported"
+    );
 }
 
 #[test]
@@ -392,7 +397,7 @@ fn an_l_shaped_area_is_misuse() {
     frame(&mut context, |ui| {
         ui.grid(Style::default().areas(["a a", "a b"]), |_| {});
     });
-    assert!(misuse_reported(&context, "not a rectangle"));
+    assert!(misuse_reported(&context, "not a rectangle"), "not reported");
 }
 
 #[test]
@@ -966,4 +971,375 @@ fn a_line_as_tall_as_its_box_is_painted_at_its_top_where_rounding_leaves_no_room
         })
         .expect("the label's text");
     assert_eq!((rect.y, rect.height), (top, 40.0));
+}
+
+#[test]
+fn a_responsive_part_asks_for_the_frame_that_tells_it_its_room() {
+    let mut context = Context::new();
+    let declare = |context: &mut Context, beside: f32| {
+        context.run(Size::new(500.0, 200.0), &mut MonospaceMeasurer, |ui| {
+            ui.keyed("page", |ui| {
+                ui.row(Style::default().width(Length::Percent(1.0)), |ui| {
+                    ui.keyed("beside", |ui| {
+                        ui.column(Style::default().width(Length::Px(beside)), |_| {});
+                    });
+                    ui.keyed("room", |ui| {
+                        ui.responsive(Style::default().grow(1.0), |ui, room| {
+                            ui.label(format!("{room}"));
+                        });
+                    });
+                });
+            });
+        });
+    };
+    declare(&mut context, 100.0);
+    assert!(
+        context.animating(),
+        "nothing else would bring the second frame"
+    );
+    declare(&mut context, 100.0);
+    declare(&mut context, 100.0);
+    assert!(!context.animating());
+    // Its room changes without the window: another frame is asked for.
+    declare(&mut context, 200.0);
+    assert!(context.animating());
+}
+
+/// A part whose size the application changes and changes back in the very next
+/// declaration was told the size in between, and still learns the real one.
+#[test]
+fn a_responsive_part_learns_the_size_it_goes_back_to_at_once() {
+    let mut driven = support::Driven::new(Size::new(600.0, 200.0), 500.0, |width: &f32, ui| {
+        ui.column(Style::default().width(Length::Px(*width)), |ui| {
+            let style = Style::default().width(Length::Percent(1.0));
+            ui.responsive(style, |ui, room| ui.label(format!("{room} wide")));
+        });
+    });
+    driven.frame();
+    assert!(!driven.frame().declared, "it is settled");
+    for width in [300.0, 500.0] {
+        *driven.state_mut() = width;
+        driven.frame();
+    }
+    driven.frame();
+    assert!(support::shows(&driven.context, "500 wide"));
+    assert!(!driven.frame().declared, "and it is settled again");
+}
+
+/// Likewise for a rail that is wider while the pointer is on it, which a quick
+/// pointer crosses between two declarations.
+#[test]
+fn a_responsive_part_learns_the_size_it_has_once_the_pointer_has_left() {
+    let mut driven = support::Driven::new(Size::new(600.0, 200.0), (), |(), ui| {
+        let rail = ui.button(glassmere_core::Button::new("Rail"));
+        let width = if rail.hovered() { 300.0 } else { 500.0 };
+        ui.column(Style::default().width(Length::Px(width)), |ui| {
+            let style = Style::default().width(Length::Percent(1.0));
+            ui.responsive(style, |ui, room| ui.label(format!("{room} wide")));
+        });
+    });
+    driven.frame();
+    let rail = support::labelled(&driven.context, glassmere_core::Role::Button, "Rail");
+    for x in [rail.x + 5.0, 590.0] {
+        let point = glassmere_scene::Point { x, y: rail.y + 5.0 };
+        let moved = glassmere_core::Event::pointer_moved(point);
+        driven.context.event(moved);
+        driven.frame();
+    }
+    driven.frame();
+    assert!(support::shows(&driven.context, "500 wide"));
+    assert!(!driven.frame().declared, "and it is settled again");
+}
+
+/// Likewise for a part inside another one that has less room until the outer one
+/// has learned that it is narrow.
+#[test]
+fn a_responsive_part_learns_the_size_that_the_one_around_it_gives_back() {
+    let mut driven = support::Driven::new(Size::new(600.0, 200.0), 500.0, |width: &f32, ui| {
+        let full = Style::default().width(Length::Percent(1.0));
+        ui.column(Style::default().width(Length::Px(*width)), |ui| {
+            ui.responsive(full.clone(), |ui, room| {
+                let main = if room >= 400.0 { 260.0 } else { 60.0 };
+                ui.row(full.clone().gap(0.0), |ui| {
+                    ui.column(Style::default().width(Length::Px(main)).shrink(0.0), |_| {});
+                    let side = Style {
+                        max_width: Length::Px(240.0),
+                        ..Style::default().grow(1.0)
+                    };
+                    ui.responsive(side, |ui, room| {
+                        ui.label(format!("{room} wide"));
+                    });
+                });
+            });
+        });
+    });
+    while driven.frame().declared {}
+    assert!(support::shows(&driven.context, "240 wide"));
+    *driven.state_mut() = 300.0;
+    while driven.frame().declared {}
+    assert!(support::shows(&driven.context, "240 wide"));
+}
+
+/// Likewise for a rail that is wider while the pointer is on it, and that a
+/// dialog covers for a moment.
+#[test]
+fn a_responsive_part_learns_the_size_it_has_once_a_dialog_has_closed() {
+    let mut driven = support::Driven::new(Size::new(600.0, 200.0), false, |open: &bool, ui| {
+        let rail = ui.button(glassmere_core::Button::new("Rail"));
+        let width = if rail.hovered() { 300.0 } else { 500.0 };
+        ui.column(Style::default().width(Length::Px(width)), |ui| {
+            let style = Style::default().width(Length::Percent(1.0));
+            ui.responsive(style, |ui, room| ui.label(format!("{room} wide")));
+        });
+        let options = glassmere_core::DialogOptions::new("Over it");
+        ui.dialog(
+            "over",
+            *open,
+            options,
+            support::on(|state: &mut bool, open| *state = open),
+            |_| {},
+        );
+    });
+    driven.frame();
+    let rail = support::labelled(&driven.context, glassmere_core::Role::Button, "Rail");
+    let point = glassmere_scene::Point {
+        x: rail.x + 5.0,
+        y: rail.y + 5.0,
+    };
+    driven
+        .context
+        .event(glassmere_core::Event::pointer_moved(point));
+    while driven.frame().declared {}
+    assert!(support::shows(&driven.context, "300 wide"));
+    for open in [true, false] {
+        *driven.state_mut() = open;
+        driven.frame();
+    }
+    while driven.frame().declared {}
+    assert!(support::shows(&driven.context, "300 wide"));
+}
+
+/// A responsive part that fills what a column `width` wide leaves of its row.
+/// Returns the room it was told.
+fn part_beside<M: 'static>(
+    ui: &mut Ui<'_, M>,
+    width: f32,
+    content: impl FnOnce(&mut Ui<'_, M>, f32),
+) -> f32 {
+    let mut told = 0.0;
+    let row = Style::default().width(Length::Percent(1.0)).gap(0.0);
+    ui.row(row, |ui| {
+        ui.column(
+            Style::default().width(Length::Px(width)).shrink(0.0),
+            |_| {},
+        );
+        told = ui.responsive(Style::default().grow(1.0), content);
+    });
+    told
+}
+
+/// Likewise when it is given back a second time, after a declaration that
+/// moved nothing.
+#[test]
+fn a_responsive_part_learns_the_size_that_is_given_back_twice() {
+    let told = Rc::new(Cell::new(0.0));
+    let tell = told.clone();
+    let mut driven = support::Driven::new(Size::new(500.0, 200.0), (), move |(), ui| {
+        let full = Style::default().width(Length::Percent(1.0));
+        ui.responsive(full, |ui, room| {
+            // 240 is left once the part around it has learned its size.
+            tell.set(part_beside(ui, room - 240.0, |_, _| {}));
+        });
+    });
+    for width in [500.0, 300.0, 280.0] {
+        driven.size.width = width;
+        while driven.frame().declared {}
+        assert_eq!(told.get(), 240.0, "in a window {width} wide");
+    }
+}
+
+/// Likewise for the innermost of three, which goes back and forth while the
+/// ones around it learn theirs.
+#[test]
+fn a_responsive_part_learns_its_size_once_all_around_it_have_learned_theirs() {
+    let told = Rc::new(Cell::new(0.0));
+    let tell = told.clone();
+    let mut driven = support::Driven::new(Size::new(500.0, 200.0), (), move |(), ui| {
+        let full = Style::default().width(Length::Percent(1.0));
+        ui.responsive(full, |ui, room| {
+            let beside = if room >= 400.0 { 100.0 } else { 0.0 };
+            part_beside(ui, beside, |ui, room| {
+                let beside = match room {
+                    350.0.. => 160.0,
+                    250.0.. => 260.0,
+                    _ => 60.0,
+                };
+                tell.set(part_beside(ui, beside, |_, _| {}));
+            });
+        });
+    });
+    while driven.frame().declared {}
+    assert_eq!(told.get(), 240.0);
+    // It is 40 wide at first, then 240 and at last 40 again.
+    driven.size.width = 300.0;
+    while driven.frame().declared {}
+    assert_eq!(told.get(), 40.0);
+}
+
+/// Likewise after an animation of its size that the view runs itself, however
+/// long it is and whatever it goes through.
+#[test]
+fn a_responsive_part_learns_the_size_that_an_animation_ends_with() {
+    let grows = |step: u32| 100.0 + step as f32;
+    let flips = |step: u32| 100.0 + (step % 2) as f32;
+    for (width, steps) in [(grows as fn(u32) -> f32, 300), (flips, 7), (flips, 8)] {
+        let told = Rc::new(Cell::new(0.0));
+        let (tell, step) = (told.clone(), Cell::new(0));
+        let mut driven = support::Driven::new(Size::new(600.0, 200.0), (), move |(), ui| {
+            step.set(steps.min(step.get() + 1));
+            if step.get() < steps {
+                ui.request_redraw();
+            }
+            let style = Style::default().width(Length::Px(width(step.get())));
+            ui.column(style, |ui| {
+                let full = Style::default().width(Length::Percent(1.0));
+                tell.set(ui.responsive(full, |_, _| {}));
+            });
+        });
+        while driven.frame().declared {}
+        assert_eq!(told.get(), width(steps), "after {steps} steps");
+    }
+}
+
+/// Asks for a declaration now and then, and counts how many follow each time.
+fn declarations(driven: &mut support::Driven<()>) -> [usize; 3] {
+    [(); 3].map(|()| {
+        driven.state_mut();
+        (0..200).filter(|_| driven.frame().declared).count()
+    })
+}
+
+/// Only the side that something was built for has it built again: neither does
+/// content that grows with every message double the declarations, nor does a
+/// window that changes around it.
+#[test]
+fn what_goes_by_its_width_is_not_declared_again_for_its_height() {
+    use glassmere_core::{Axis, SplitOptions};
+    let size = Size::new(600.0, 800.0);
+    let mut driven = support::Driven::new(size, 1, |lines: &usize, ui| {
+        let labels = |ui: &mut Ui<'_, _>| {
+            for line in 0..*lines {
+                ui.label(format!("line {line}"));
+            }
+        };
+        ui.responsive(Style::default(), |ui, _| labels(ui));
+        let moved = support::on(|_: &mut usize, _| {});
+        let options = SplitOptions {
+            style: Style::default().width(Length::Px(300.0)),
+            ..SplitOptions::default()
+        };
+        ui.split(0.5, Axis::Horizontal, options, moved, labels, |_| {});
+    });
+    while driven.frame().declared {}
+    for _ in 0..3 {
+        *driven.state_mut() += 1;
+        assert!(driven.frame().declared);
+        assert!(!driven.frame().declared, "{} lines", driven.state());
+    }
+    for size in [Size::new(600.0, 900.0), Size::new(700.0, 900.0)] {
+        driven.size = size;
+        assert!(driven.frame().declared);
+        assert!(!driven.frame().declared, "a window of {size:?}");
+    }
+}
+
+/// What opens moves the button from under the pointer, so that a new part is
+/// there for one frame and another new one in its place from then on.
+#[test]
+fn a_responsive_part_that_takes_the_place_of_a_new_one_learns_its_size() {
+    let mut driven = support::Driven::new(Size::new(600.0, 200.0), false, |open: &bool, ui| {
+        let banner = Length::Px(if *open { 80.0 } else { 0.0 });
+        ui.column(Style::default().height(banner).shrink(0.0), |_| {});
+        let button = ui.button(glassmere_core::Button::new("Open"));
+        if *open {
+            let part = if button.hovered() {
+                "over it"
+            } else {
+                "beside it"
+            };
+            ui.keyed(part, |ui| {
+                let style = Style::default().width(Length::Percent(1.0));
+                ui.responsive(style, |ui, room| ui.label(format!("{room} {part}")));
+            });
+        }
+    });
+    let button = support::labelled(&driven.context, glassmere_core::Role::Button, "Open");
+    let point = glassmere_scene::Point {
+        x: button.x + 5.0,
+        y: button.y + 5.0,
+    };
+    let moved = glassmere_core::Event::pointer_moved(point);
+    driven.context.event(moved);
+    while driven.frame().declared {}
+    *driven.state_mut() = true;
+    while driven.frame().declared {}
+    assert!(support::shows(&driven.context, "600 beside it"));
+}
+
+/// What it shows makes it narrow when it is wide and wide when it is narrow:
+/// that has no end, and asks for no frame without one. Nor does it when what
+/// it shows at either size is new each time, and has yet to learn its own.
+#[test]
+fn a_responsive_part_that_swings_with_its_own_size_comes_to_rest() {
+    for new_in in [["", ""], ["wide", ""], ["narrow", ""], ["wide", "narrow"]] {
+        let size = Size::new(600.0, 200.0);
+        let mut driven = support::Driven::new(size, (), move |(), ui| {
+            ui.row(Style::default(), |ui| {
+                ui.responsive(Style::default(), |ui, room| {
+                    let (shape, width) = if room >= 300.0 {
+                        ("wide", 200.0)
+                    } else {
+                        ("narrow", 400.0)
+                    };
+                    ui.column(Style::default().width(Length::Px(width)), |ui| {
+                        if new_in.contains(&shape) {
+                            ui.keyed(shape, |ui| ui.responsive(Style::default(), |_, _| {}));
+                        }
+                    });
+                });
+            });
+        });
+        let counts = declarations(&mut driven);
+        assert!(counts.iter().all(|it| *it < 5), "{new_in:?}: {counts:?}");
+    }
+}
+
+/// Nor does what goes round three sizes.
+#[test]
+fn what_goes_round_three_sizes_with_its_own_comes_to_rest() {
+    let next = |width: f32| match width {
+        300.0.. => 100.0,
+        150.0.. => 400.0,
+        _ => 250.0,
+    };
+    let mut part = support::Driven::new(Size::new(600.0, 200.0), (), move |(), ui| {
+        ui.row(Style::default(), |ui| {
+            ui.responsive(Style::default(), |ui, room| {
+                ui.column(Style::default().width(Length::Px(next(room))), |_| {});
+            });
+        });
+    });
+    let mut widget = support::Driven::new(Size::new(600.0, 200.0), (), move |(), ui| {
+        ui.row(Style::default(), |ui| {
+            let build = |input: &WidgetInput| CustomWidget {
+                size: Size::new(next(input.size.width), 20.0),
+                ..CustomWidget::default()
+            };
+            ui.widget(Style::default(), WidgetBuilder::new(build));
+        });
+    });
+    for driven in [&mut part, &mut widget] {
+        let counts = declarations(driven);
+        assert!(counts.iter().all(|count| *count < 100), "{counts:?}");
+    }
 }

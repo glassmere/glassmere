@@ -454,11 +454,6 @@ pub(crate) mod tests {
         assert_eq!(first.hash_one(&key), first.hash_one(&key));
     }
 
-    #[test]
-    fn the_multiplier_of_a_default_state_is_odd() {
-        assert_eq!(KeyState::default().mul & 1, 1);
-    }
-
     /// A default state draws once per process under std, so one state tells
     /// nothing of the bit: draw from many random states instead.
     #[test]

@@ -441,6 +441,31 @@ fn an_empty_document_and_an_empty_line_are_lines_of_their_own() {
 }
 
 #[test]
+fn a_line_break_inside_a_block_ends_the_line_before_it() {
+    let mut app = Driven::new(
+        ROOT,
+        Pages {
+            document: RichDocument::from_blocks(vec![
+                Block::new(BlockKind::Code, "one\n\ntwo"),
+                Block::new(BlockKind::Paragraph, "three"),
+            ]),
+        },
+        pages,
+    );
+    app.frame();
+    let editor = editor_named(&app.context, "Pages");
+    let text = app.context.editor_text(editor).unwrap();
+    let lines: Vec<_> = text.lines.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(lines, ["one\n", "\n", "two\n", "three"]);
+    let lengths: Vec<_> = text
+        .lines
+        .iter()
+        .map(|line| line.characters.len())
+        .collect();
+    assert_eq!(lengths, [4, 1, 4, 5]);
+}
+
+#[test]
 fn a_grapheme_longer_than_a_length_can_say_is_split_into_characters() {
     let mut context = Context::new();
     // One cluster of 401 bytes.

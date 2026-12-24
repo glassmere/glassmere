@@ -10,7 +10,7 @@ use crate::collections::KeyState;
 use crate::controls::{Control, ControlUpdate};
 use crate::widget_kind::WidgetFlags;
 use crate::window::caption;
-use crate::{Component, Context, CustomWidget, NodeId, Style};
+use crate::{Axis, Component, Context, CustomWidget, NodeId, Style};
 #[cfg(feature = "std")]
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
@@ -334,6 +334,8 @@ pub(crate) struct HostOutbox {
     /// declared, or not in it at all, and that goes when a frame does not
     /// declare it: a layer, a title bar, a drawn menu, a file, a store.
     pub outside: u32,
+    /// Whether anything new is to be declared again once layout has seen it.
+    pub awaits_layout: bool,
     #[cfg(feature = "std")]
     pub watched: Vec<std::path::PathBuf>,
     /// The native menu and tray icon as the view last declared them.
@@ -343,6 +345,8 @@ pub(crate) struct HostOutbox {
     pub frameless: bool,
     /// Whether what is being declared sits in a title bar.
     pub in_title_bar: bool,
+    /// Whether what is being declared sits in a form field.
+    pub in_field: bool,
     pub tray: Option<Option<crate::Tray>>,
     /// Commands a menu the framework drew itself chose.
     pub commands: Vec<String>,
@@ -569,6 +573,11 @@ impl Element {
 /// [`Response::pressed`] or [`Response::focused`] tells the framework the view depends on that state,
 /// so a change in it declares the view again; a change in a state nobody
 /// read only repaints.
+///
+/// What the view shows for such a change can change the state in turn: a
+/// popover shown while a field has the keyboard takes it from the field. The
+/// view is not declared again for that alone, which could go on without end;
+/// it reads the new state the next time it is declared.
 #[derive(Clone, Copy, Default)]
 pub struct Response<'a> {
     hovered: bool,
@@ -784,6 +793,15 @@ impl<'a, M: 'static> Ui<'a, M> {
     #[track_caller]
     pub fn request_redraw(&mut self) {
         *self.redraw = true;
+        // A memo must not skip what asked for the frame.
+        self.host.outside += 1;
+    }
+
+    /// Asks for a declaration after the next layout, for what is new and has
+    /// no node or no size to go by yet.
+    pub(crate) fn await_layout(&mut self) {
+        self.host.awaits_layout = true;
+        self.host.outside += 1;
     }
 
     /// Content of a file the host keeps current: it is loaded after the first
@@ -1427,14 +1445,23 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// retained subtree is kept as it was otherwise: it still paints, scrolls,
     /// animates and takes part in layout, so this costs nothing in appearance.
     ///
-    /// `state` must cover everything the content reads, and the content's
+    /// `state` must cover everything the content reads, the window's size
+    /// ([`Ui::window_size`]) among it, and the content's
     /// `Response` values are not delivered on a frame that was skipped. Use it
     /// for a large subtree over stable data, not for a handful of widgets.
     /// Returns whether the content ran.
     ///
     /// What lies outside the subtree is not kept with it, so content that
     /// declares a dialog, a title bar, a menu bar or a file, or observes a
-    /// store, runs every frame.
+    /// store, runs every frame. So does content whose declaration follows
+    /// scrolling or layout (a virtual list, tree or grid, a property grid, a
+    /// text area or code editor, [`Ui::responsive`]), content that calls
+    /// [`Ui::request_redraw`], and a memo inside a form field. It also runs
+    /// while a menu or list inside it is open, when the hover, focus or press
+    /// of something it read moves, when a split, custom widget or dock with
+    /// floating groups in it gets another size, for a split when the window
+    /// does, and after a change of theme, language, bindings, whether it is
+    /// enabled, or what the host says about the window.
     #[track_caller]
     pub fn memo<S: core::hash::Hash>(
         &mut self,
@@ -1442,17 +1469,22 @@ impl<'a, M: 'static> Ui<'a, M> {
         style: Style,
         content: impl FnOnce(&mut Ui<'_, M>),
     ) -> bool {
-        use core::hash::Hasher;
+        use core::hash::{Hash, Hasher};
         let key = self.next_key();
         let mut hasher = crate::collections::StableHasher::new();
-        state.hash(&mut hasher);
+        // With what the content reads that the caller cannot name.
+        (state, self.enabled).hash(&mut hasher);
+        self.context.hash_surroundings(&mut hasher);
         let hash = hasher.finish();
         let existing = self.context.child(self.parent, &key, Kind::Memo);
         // Input waiting inside the subtree has to reach the widget that owns
         // it, so the frame that carries it is never skipped.
-        let declare = existing.is_none_or(|id| {
-            self.context.memo_hash(id) != Some(hash) || self.context.awaits_declaration(id)
-        });
+        // In a form field it is always declared: the field's error and help
+        // are put on the control declared in it.
+        let declare = self.host.in_field
+            || existing.is_none_or(|id| {
+                self.context.memo_hash(id) != Some(hash) || self.context.awaits_declaration(id)
+            });
         let mut outside = 0;
         if declare {
             self.group(key, Kind::Memo, style, |ui| {
@@ -1482,13 +1514,18 @@ impl<'a, M: 'static> Ui<'a, M> {
     #[track_caller]
     pub fn responsive(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>, f32)) -> f32 {
         let key = self.next_key();
-        let inside = self
+        // Its content follows the layout, which no `Ui::memo` state names.
+        self.host.outside += 1;
+        // Reading the viewport asks for another frame when layout changes
+        // it; one that was never laid out has to be asked for here.
+        let width = self
             .context
             .child(self.parent, &key, Kind::Container)
-            .and_then(|id| self.context.node(id))
-            .map_or(0.0, |node| {
-                (node.bounds.width - 2.0 * style.inset()).max(0.0)
-            });
+            .and_then(|id| self.context.read_viewport(id, Axis::Horizontal));
+        if width.is_none() {
+            self.await_layout();
+        }
+        let inside = width.map_or(0.0, |width| (width - 2.0 * style.inset()).max(0.0));
         self.group(key, Kind::Container, style, |ui| content(ui, inside));
         inside
     }

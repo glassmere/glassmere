@@ -268,7 +268,7 @@ impl InputCx<'_> {
 
     /// Keeps `value` on `id` until the node is removed. A declaration builds
     /// a widget again from the application's state; this is what the widget
-    /// keeps of its own, such as the month a calendar shows.
+    /// keeps of its own, such as where a press took hold of a divider.
     pub fn set_state<T: 'static>(&mut self, id: NodeId, value: T) {
         self.context.widget_states.insert(id, Box::new(value));
     }
@@ -292,6 +292,9 @@ impl InputCx<'_> {
         // The room it keeps before its text may be what is changed.
         self.context.census.ellipses_due = true;
         self.context.invalidate_paint(id);
+        // The view may read it, as a calendar does for its title, and no
+        // message may follow.
+        self.context.declare_again(id);
         match &mut live_mut(&mut self.context.nodes, id).control {
             Control::Widget(widget) => (widget.as_mut() as &mut dyn Any).downcast_mut::<T>(),
             _ => None,

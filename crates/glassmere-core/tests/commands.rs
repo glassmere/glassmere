@@ -1388,3 +1388,34 @@ fn a_palette_rows_shortcut_is_in_the_text_colour_on_its_fill_at_rest_and_under_t
     assert_eq!(ink, text);
     assert_ne!(hovered, rest, "the pointer changes the fill");
 }
+
+#[test]
+fn a_closed_palette_beside_an_open_one_leaves_its_highlight_alone() {
+    fn view(state: &Palette, ui: &mut Ui<'_, Handler<Palette>>) {
+        let commands = [
+            Command::with_id("save", "Save file", None),
+            Command::with_id("open", "Open file", None),
+        ];
+        for open in [state.open, false] {
+            ui.command_palette(
+                open,
+                &state.query,
+                &commands,
+                CommandPalette::new(on(|s: &mut Palette, query: String| s.query = query))
+                    .on_pick(on(|s: &mut Palette, index: usize| s.picks.push(index))),
+            );
+        }
+    }
+    let open = Palette {
+        open: true,
+        ..Palette::default()
+    };
+    let mut driven = Driven::new(ROOT, open, view);
+    driven.frame();
+    key(&mut driven.context, Key::ArrowDown);
+    driven.frame();
+    let field = named(&driven.context, "Search commands");
+    submit(&mut driven.context, field);
+    driven.frame();
+    assert_eq!(driven.state().picks, [1]);
+}

@@ -263,6 +263,41 @@ fn a_split_fits_the_window_on_its_first_frame() {
     }
 }
 
+/// In a column without a size of its own, only the minimums give the split a
+/// width: 566 px with the divider, or the window's when that is less.
+#[test]
+fn a_split_lowered_for_a_small_window_grows_with_it() {
+    for memo in [false, true] {
+        let page = |ui: &mut Ui<'_>| {
+            ui.keyed("page", |ui| {
+                if memo {
+                    ui.memo(&(), Style::default(), |ui| split(ui, 0.5));
+                } else {
+                    ui.column(Style::default(), |ui| split(ui, 0.5));
+                }
+            });
+        };
+        let mut context = Context::new();
+        // Not even the divider fits a window that has no size yet.
+        run(&mut context, Size::new(0.0, 300.0), page);
+        for (window, wide) in [(320.0, 320.0), (400.0, 400.0), (800.0, 566.0)] {
+            run(&mut context, Size::new(window, 300.0), page);
+            let split = bounds(&context, &["page", "split"]);
+            assert_eq!(split.width, wide, "in a memo: {memo}");
+        }
+    }
+}
+
+/// As a host may give that takes a frame of its own off the window.
+#[test]
+fn a_split_settles_in_a_window_of_less_than_no_width() {
+    let mut context = Context::new();
+    for _ in 0..3 {
+        run(&mut context, Size::new(-10.0, 100.0), |ui| split(ui, 0.5));
+    }
+    assert!(!context.animating());
+}
+
 #[test]
 fn a_text_with_line_breaks_is_drawn_whole() {
     let text = format!("{LONG}\n{LONG}");
@@ -271,4 +306,28 @@ fn a_text_with_line_breaks_is_drawn_whole() {
         ui.keyed("label", |ui| ui.label(text.as_str()));
     });
     assert_eq!(texts(&context), [text]);
+}
+
+#[test]
+fn a_lowered_split_keeps_both_panes_inside_its_padding() {
+    for axis in [Axis::Horizontal, Axis::Vertical] {
+        let mut context = Context::new();
+        let size = Size::new(320.0, 240.0);
+        for _ in 0..3 {
+            context.run(size, &mut MonospaceMeasurer, |ui| {
+                ui.keyed("split", |ui| {
+                    let options = SplitOptions {
+                        min_first: 320.0,
+                        min_second: 240.0,
+                        style: Style::default().padding(10.0).grow(1.0),
+                        ..SplitOptions::default()
+                    };
+                    ui.split(0.5, axis, options, |_| (), |_| (), |_| ());
+                });
+            });
+        }
+        let second = bounds(&context, &["split", "$second"]);
+        assert!(second.x + second.width <= size.width - 10.0, "{second:?}");
+        assert!(second.y + second.height <= size.height - 10.0, "{second:?}");
+    }
 }

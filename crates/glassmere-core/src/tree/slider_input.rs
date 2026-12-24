@@ -4,6 +4,26 @@
 use super::*;
 use crate::controls::slider_track;
 
+/// The number `steps` of the slider's step away from the one it shows. Down
+/// from a maximum that no step lands on is to the last number that one does.
+pub(super) fn slider_step(numeric: NumericValue, steps: f64) -> f64 {
+    let NumericValue {
+        value,
+        min,
+        max,
+        step,
+    } = numeric;
+    if steps < 0.0 && value >= max && step > 0.0 {
+        // `ceil`, which `f64` lacks without `std`.
+        let steps_up = (max - min) / step - 1e-9;
+        let whole = steps_up as i64 as f64;
+        let top = if steps_up > whole { whole + 1.0 } else { whole };
+        min + (top + steps) * step
+    } else {
+        value + steps * step
+    }
+}
+
 impl Context {
     /// A number asked of a widget of the application's own, which hears it as
     /// `UiEvent::SetNumber`. A step is the number the widget declared, moved
@@ -92,6 +112,19 @@ impl Context {
                         fraction
                     }
         };
+        // Stacked at an end of the track, only one of the two can leave it.
+        if let (Some((first, (from, to))), Some((second, _))) = (
+            self.nodes[&low].range_thumb(),
+            self.nodes[&high].range_thumb(),
+        ) && first >= second
+        {
+            if first <= from {
+                return high;
+            }
+            if first >= to {
+                return low;
+            }
+        }
         let (near, far) = (x(low) - position.x, x(high) - position.x);
         match near.abs().total_cmp(&far.abs()) {
             core::cmp::Ordering::Less => low,

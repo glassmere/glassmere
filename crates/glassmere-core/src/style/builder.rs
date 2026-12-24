@@ -1,6 +1,7 @@
 //! The builder methods of `Style`: the presets and one setter per property.
 //! `setter!` writes the plain ones, so it is defined here, ahead of its use.
 
+use super::engine::Finite;
 use super::*;
 
 macro_rules! setter {
@@ -231,11 +232,12 @@ impl Style {
     );
 
     /// How far the content starts inside the box: `padding` and `border`,
-    /// which both take room. A negative `padding` or `border` counts as 0. It
-    /// does not see `padding_sides` or `border_sides`.
+    /// which both take room. A negative `padding` or `border` counts as 0, as
+    /// one that is not finite does. It does not see `padding_sides` or
+    /// `border_sides`.
     #[must_use]
     pub fn inset(&self) -> f32 {
-        self.padding.max(0.0) + self.border.max(0.0)
+        self.padding.finite().max(0.0) + self.border.finite().max(0.0)
     }
     /// Sets the gap between rows and between columns. It replaces any
     /// [`row_gap`](Self::row_gap) or [`column_gap`](Self::column_gap) set

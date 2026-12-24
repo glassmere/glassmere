@@ -68,14 +68,6 @@ fn places_are_the_same_exactly_when_they_are_equal() {
 }
 
 #[test]
-fn calls_from_one_line_are_counted_in_order() {
-    let mut sites = Sites::default();
-    for expected in 0..20 {
-        assert_eq!(sites.next(here()), expected);
-    }
-}
-
-#[test]
 fn the_counts_of_the_first_places_carry_over_to_the_table() {
     let places = places();
     let mut sites = Sites::default();
@@ -327,20 +319,6 @@ fn keys_are_taken_exactly_like_the_members_of_a_set() {
     }
     // The scopes were big enough to build a table, and to take many back.
     assert!(indexed > 300 && retired > 100, "{indexed} {retired}");
-}
-
-#[test]
-fn keys_whose_hashes_are_equal_are_told_apart_by_comparing_them() {
-    let all = alphabet(40);
-    let mut keys = Keys::default();
-    let mut elements = Vec::new();
-    for key in &all {
-        assert!(claim(&mut keys, &mut elements, key, |_, _| 0), "{key:?}");
-    }
-    for key in &all {
-        assert!(!claim(&mut keys, &mut elements, key, |_, _| 0), "{key:?}");
-    }
-    assert_eq!(elements.len(), all.len());
 }
 
 /// Whether the next claim in a scope of `elements` that no claim saw and

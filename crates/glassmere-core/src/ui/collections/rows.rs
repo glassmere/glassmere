@@ -10,8 +10,8 @@ use super::*;
 )]
 use crate::float::FloatExt as _;
 use crate::{
-    Length, ListModel, ListState, RowHeights, VirtualListOptions,
-    collection::{CollectionInput, CollectionKind},
+    Axis, Length, ListModel, ListState, RowHeights, VirtualListOptions,
+    collection::{CollectionInput, CollectionKind, ListAnchor},
 };
 use alloc::borrow::ToOwned;
 
@@ -32,12 +32,12 @@ impl<Msg: 'static> Ui<'_, Msg> {
         key: WidgetKey,
         model: &M,
         state: &ListState,
-        options: VirtualListOptions,
+        mut options: VirtualListOptions,
         kind: CollectionKind,
+        show: Option<crate::ItemId>,
         seen: impl Fn(crate::ItemId, bool) -> Option<u64>,
         row: impl FnMut(&mut Ui<'_, Msg>, &M, usize, bool),
     ) -> Nav {
-        let mut options = options;
         let heights = model.row_heights().filter(|_| kind != CollectionKind::Grid);
         if heights.is_some_and(|heights| heights.len() != model.len()) {
             self.misuse("row heights need one entry per row of the model".to_owned());
@@ -59,8 +59,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
         // for everything that depends on the true height.
         let realize_height = if options.fill {
             let laid_out = owner
-                .and_then(|id| self.context.read_viewport(id))
-                .map(|bounds| bounds.height)
+                .and_then(|id| self.context.read_viewport(id, Axis::Vertical))
                 .filter(|height| height.is_finite() && *height > 0.0);
             let window = self.context.size().height;
             options.height = laid_out.unwrap_or(options.height);
@@ -87,7 +86,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
         let mut offset = native.clamp(0.0, top);
         // A row the user or the application just moved to, or asked to
         // reveal, is scrolled into view once; so is an offset it asked for
-        // with `ListState::scroll_to`.
+        // with `ListState::scroll_to`, and the row `show` asks for.
         // The first declaration has no node to remember the request for: it is
         // noted below for the one that is made.
         let target = state.reveal_target();
@@ -95,35 +94,30 @@ impl<Msg: 'static> Ui<'_, Msg> {
             if let Some(target) = state.scroll_target() {
                 offset = target.clamp(0.0, top);
             } else if let Some(index) = target.0.and_then(|id| model.index_of(id)) {
-                let first = geometry.top(index);
-                let last = first + geometry.height(index);
-                if first < offset {
-                    offset = first;
-                }
-                if last > offset + options.height {
-                    offset = last - options.height;
-                }
-                offset = offset.clamp(0.0, top);
+                offset = geometry
+                    .revealed(index, offset, options.height)
+                    .clamp(0.0, top);
             }
         }
+        if let Some(index) = show.and_then(|id| model.index_of(id)) {
+            offset = geometry
+                .revealed(index, offset, options.height)
+                .clamp(0.0, top);
+        }
+        // A selection the model no longer has is for the application to
+        // drop: the next batch sends it, once per lost id.
+        let lost = state.selected().filter(|&id| model.index_of(id).is_none());
         if let Some(owner) = owner {
-            let first = geometry.row_at(offset);
-            self.context.set_list_anchor(
-                owner,
-                (first < model.len()).then(|| crate::collection::ListAnchor {
-                    item: model.item_id(first),
-                    within: offset - geometry.top(first),
-                    offset,
-                }),
-            );
-            // A selection the model no longer has is for the application to
-            // drop: the next batch sends it, once per lost id.
-            let lost = state.selected().filter(|&id| model.index_of(id).is_none());
+            self.note_top_row(owner, model, geometry, offset);
             if self.context.report_lost_selection(owner, lost) {
                 self.context
                     .queue_grid_input(owner, CollectionInput::Deselect);
                 self.request_redraw();
             }
+        } else if lost.is_some() {
+            // A list that has just appeared has no node to report through:
+            // the next declaration does.
+            self.await_layout();
         }
         let pages = geometry.pages(model, state.selected(), options.height);
         let nav = Nav::new(model, state.selected(), &options, pages);
@@ -147,12 +141,36 @@ impl<Msg: 'static> Ui<'_, Msg> {
         self.rows_body(key, model, window, options, kind, seen, row);
         if owner.is_none() {
             if again {
-                self.request_redraw();
+                self.await_layout();
             } else if let Some(seq) = self.declared().map(|element| element.seq) {
                 self.context.note_reveal(seq, target);
             }
         }
         nav
+    }
+
+    /// Notes the row that `offset` puts at the top, for the next declaration.
+    fn note_top_row<M: ListModel>(
+        &self,
+        owner: NodeId,
+        model: &M,
+        geometry: Geometry<'_>,
+        offset: f32,
+    ) {
+        let first = geometry.row_at(offset);
+        let last = self.context.list_anchor(owner);
+        let anchor = (first < model.len()).then(|| {
+            let item = model.item_id(first);
+            let had = |last: ListAnchor| model.index_of(last.item).is_some();
+            ListAnchor {
+                item,
+                within: offset - geometry.top(first),
+                offset,
+                pushed: self.context.diagnostics_enabled()
+                    && last.is_some_and(|last| last.item != item && had(last)),
+            }
+        });
+        self.context.set_list_anchor(owner, anchor);
     }
 
     /// The rows of a collection, as `window` shows them.
@@ -171,6 +189,9 @@ impl<Msg: 'static> Ui<'_, Msg> {
         seen: impl Fn(crate::ItemId, bool) -> Option<u64>,
         mut row: impl FnMut(&mut Ui<'_, Msg>, &M, usize, bool),
     ) {
+        // Which rows there are follows the scroll, which no `Ui::memo` state
+        // names.
+        self.host.outside += 1;
         let count = model.len();
         let selected = window.selected;
         let theme = self.context.theme();
@@ -385,6 +406,14 @@ impl Geometry<'_> {
             Some(heights) => heights.top(index, self.fixed) as f32,
             None => index as f32 * self.fixed,
         }
+    }
+
+    /// The offset nearest to `offset` that shows row `index` in a view
+    /// `height` high, from its start when it is taller than that.
+    fn revealed(&self, index: usize, offset: f32, height: f32) -> f32 {
+        let first = self.top(index);
+        let last = first + self.height(index);
+        offset.max(last - height).min(first)
     }
 
     /// The height of `len` rows.
