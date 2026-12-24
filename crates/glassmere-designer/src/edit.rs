@@ -17,6 +17,24 @@ fn replace(source: &str, range: std::ops::Range<usize>, with: &str) -> String {
     format!("{}{with}{}", &source[..range.start], &source[range.end..])
 }
 
+/// The line break the file uses.
+fn newline(source: &str) -> &'static str {
+    if source.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    }
+}
+
+/// One level of indentation as the file has it.
+fn unit(source: &str) -> &'static str {
+    if source.lines().any(|line| line.starts_with('\t')) {
+        "\t"
+    } else {
+        "    "
+    }
+}
+
 /// Removes `range`, and its whole line when nothing else is on it.
 fn remove(source: &str, mut range: std::ops::Range<usize>) -> String {
     let after = &source[range.end..];
@@ -24,7 +42,9 @@ fn remove(source: &str, mut range: std::ops::Range<usize>) -> String {
     if after[trailing..].starts_with(';') {
         range.end += trailing + 1;
     }
-    let line_start = source[..range.start].rfind('\n').map_or(0, |at| at + 1);
+    // A byte order mark is not something else on the first line.
+    let top = source.len() - source.trim_start_matches('\u{feff}').len();
+    let line_start = source[..range.start].rfind('\n').map_or(top, |at| at + 1);
     let line_end = source[range.end..]
         .find('\n')
         .map_or(source.len(), |at| range.end + at);
@@ -42,9 +62,11 @@ fn remove(source: &str, mut range: std::ops::Range<usize>) -> String {
 /// Sets the value of a property the element has, or gives it the property.
 #[must_use]
 pub fn set_property(source: &str, element: &Element, name: &str, value: &str) -> String {
+    // Of a property written twice, the last counts.
     if let Some(property) = element
         .properties
         .iter()
+        .rev()
         .find(|property| property.name == name)
     {
         return replace(source, property.value_span.clone(), value);
@@ -60,7 +82,12 @@ pub fn set_property(source: &str, element: &Element, name: &str, value: &str) ->
     // the new property would run into what stands there.
     let opening = source[body.clone()].split('\n').next().unwrap_or_default();
     if source[body.clone()].contains('\n') && opening.trim().is_empty() {
-        let inner = format!("\n{}    {name}: {value}", indent(source, element));
+        let inner = format!(
+            "{}{}{}{name}: {value}",
+            newline(source),
+            indent(source, element),
+            unit(source)
+        );
         replace(source, body.start..body.start, &inner)
     } else {
         replace(
@@ -72,18 +99,19 @@ pub fn set_property(source: &str, element: &Element, name: &str, value: &str) ->
 }
 
 /// Removes the property called `name` from the element, with a `;` after it and
-/// with its line when nothing else is on it. The text is returned unchanged if
-/// the element has no such property.
+/// with its line when nothing else is on it, each time it is written. The text is
+/// returned unchanged if the element has no such property.
 #[must_use]
 pub fn remove_property(source: &str, element: &Element, name: &str) -> String {
-    match element
+    // From the last, so that the places before it stay where they are.
+    element
         .properties
         .iter()
-        .find(|property| property.name == name)
-    {
-        Some(property) => remove(source, property.span.clone()),
-        None => source.to_owned(),
-    }
+        .rev()
+        .filter(|property| property.name == name)
+        .fold(source.to_owned(), |text, property| {
+            remove(&text, property.span.clone())
+        })
 }
 
 /// Sets the text after the element's name to `text`, written between new quotes exactly
@@ -135,11 +163,12 @@ pub fn remove_element(source: &str, element: &Element) -> String {
 #[must_use]
 pub fn add_child(source: &str, element: &Element, snippet: &str) -> String {
     let outer = indent(source, element);
+    let (nl, unit) = (newline(source), unit(source));
     let Some(body) = &element.body else {
         return replace(
             source,
             element.span.end..element.span.end,
-            &format!(" {{\n{outer}    {snippet}\n{outer}}}"),
+            &format!(" {{{nl}{outer}{unit}{snippet}{nl}{outer}}}"),
         );
     };
     let content = &source[body.clone()];
@@ -148,23 +177,32 @@ pub fn add_child(source: &str, element: &Element, snippet: &str) -> String {
     let closing = if content.contains('\n') {
         source[end..body.end].to_owned()
     } else {
-        format!("\n{outer}")
+        format!("{nl}{outer}")
     };
     replace(
         source,
         end..body.end,
-        &format!("\n{outer}    {snippet}{closing}"),
+        &format!("{nl}{outer}{unit}{snippet}{closing}"),
     )
 }
 
 /// Puts `snippet` after the element, as its next sibling.
 #[must_use]
 pub fn add_after(source: &str, element: &Element, snippet: &str) -> String {
-    let at = element.span.end;
+    // The span may take in the blanks after the element.
+    let written = source[element.span.clone()].trim_end();
+    let mut at = element.span.start + written.len();
+    // A comment that ends the line stays with the element it follows.
+    let line = source[at..].split('\n').next().unwrap_or_default();
+    let rest = line.trim_start();
+    let rest = rest.strip_prefix(';').unwrap_or(rest).trim_start();
+    if rest.is_empty() || rest.starts_with("//") {
+        at += line.trim_end().len();
+    }
     replace(
         source,
         at..at,
-        &format!("\n{}{snippet}", indent(source, element)),
+        &format!("{}{}{snippet}", newline(source), indent(source, element)),
     )
 }
 
@@ -176,13 +214,20 @@ pub fn swap(source: &str, first: &Element, second: &Element) -> String {
     } else {
         (second, first)
     };
+    // A span can end with the blank after its element; that stays in place.
+    let trimmed = |element: &Element| {
+        let start = element.span.start;
+        start..start + source[element.span.clone()].trim_end().len()
+    };
+    let (first, second) = (trimmed(first), trimmed(second));
+    let between = &source[first.end..second.start];
     format!(
         "{}{}{}{}{}",
-        &source[..first.span.start],
-        &source[second.span.clone()],
-        &source[first.span.end..second.span.start],
-        &source[first.span.clone()],
-        &source[second.span.end..]
+        &source[..first.start],
+        &source[second.clone()],
+        if between.is_empty() { " " } else { between },
+        &source[first],
+        &source[second.end..]
     )
 }
 
@@ -286,5 +331,11 @@ mod tests {
         let text = checked(swap(SOURCE, &spacer, &label));
         assert!(text.contains("    spacer\n    row {"), "{text}");
         assert!(text.ends_with("    label.title \"Hi\"\n}\n"), "{text}");
+
+        // Nothing need stand between a quote and the next element.
+        let joined = "column {label \"Hi\"spacer}";
+        let (label, spacer) = (find(joined, "label"), find(joined, "spacer"));
+        let text = checked(swap(joined, &label, &spacer));
+        assert_eq!(text, "column {spacer label \"Hi\"}");
     }
 }

@@ -352,7 +352,7 @@ pub(super) fn scene_tab(
 
 fn scene_body(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Style) {
     let memory = &model.memory;
-    let kb = |bytes: usize| format!("{:.1} kB", bytes as f64 / 1024.0);
+    let kb = |bytes: usize| format!("{:.1} KiB", bytes as f64 / 1024.0);
     for (index, line) in [
         format!(
             "{}  ·  {} flat  ·  {} of text and keys",
@@ -617,16 +617,19 @@ fn gpu_time(
 ) {
     let timed: Vec<Duration> = model.frames.iter().filter_map(|frame| frame.gpu).collect();
     if gpu.timestamps {
-        let average =
-            timed.iter().sum::<Duration>().as_secs_f64() * 1000.0 / timed.len().max(1) as f64;
+        let times = timed.last().map_or_else(
+            || "no frame timed yet".to_owned(),
+            |last| {
+                let average = millis(timed.iter().sum()) / timed.len() as f64;
+                format!(
+                    "last {:.2} ms  ·  average {average:.2} ms over {}",
+                    millis(*last),
+                    counted(timed.len(), "frame")
+                )
+            },
+        );
         ui.keyed("time", |ui| {
-            ui.label(format!(
-                "GPU frame time  ·  last {}  ·  average {average:.2} ms over {}",
-                timed
-                    .last()
-                    .map_or_else(|| "-".to_owned(), |last| format!("{:.2} ms", millis(*last))),
-                counted(timed.len(), "frame")
-            ));
+            ui.label(format!("GPU frame time  ·  {times}"));
         });
     } else {
         let note = Label::new(

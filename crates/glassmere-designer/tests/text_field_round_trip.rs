@@ -32,18 +32,6 @@ fn field(harness: &Harness<Designer>) -> String {
         .expect("the Text field")
 }
 
-/// The repro: a text with an escaped quote, selected and given one more character.
-#[test]
-fn a_quote_in_the_text_is_not_escaped_a_second_time() {
-    let (mut harness, path) = open("quote", "label \"a\\\"b\"\n");
-    harness.send(Msg::Select(0));
-    assert_eq!(field(&harness), "a\\\"b");
-    harness.send(Msg::Text("a\\\"bc".into()));
-    assert_eq!(saved(&path), "label \"a\\\"bc\"\n");
-    assert_eq!(field(&harness), "a\\\"bc");
-    std::fs::remove_file(path).unwrap();
-}
-
 /// Quotes, backslashes, a newline, a tab, an escape the parser reads as its character, braces
 /// and a value: each text is shown as written, and a character added to the end of it changes
 /// nothing else in the file.
@@ -74,6 +62,7 @@ fn adding_a_character_keeps_every_other_character_of_the_text() {
             format!("data {{ name: \"x\" }}\nlabel \"{text}!\" {{ padding: 4 }}\n"),
             "{text}"
         );
+        assert_eq!(field(&harness), format!("{text}!"), "{text}");
         // The same message with the text as it is changes nothing.
         harness.send(Msg::Text((*text).to_owned()));
         assert_eq!(saved(&path), source, "{text}");

@@ -145,3 +145,16 @@ fn a_plain_text_document_has_no_strings_or_comments() {
     highlighter.begin(&document);
     assert!(highlighter.strings_and_comments(&document, 0).is_empty());
 }
+
+/// An application that opens another file in the same editor hands the
+/// highlighter a document that has been through fewer changes.
+#[test]
+fn a_document_with_an_earlier_revision_is_highlighted_from_its_start() {
+    let mut old = TextDocument::from_text("x\n");
+    old.insert("/*");
+    let new = TextDocument::from_text("let a = 1;\n");
+    let mut highlighter = SyntectHighlighter::new("rs", true);
+    frame(&mut highlighter, &old, 0);
+    let fresh = frame(&mut SyntectHighlighter::new("rs", true), &new, 0);
+    assert_eq!(frame(&mut highlighter, &new, 0), fresh);
+}

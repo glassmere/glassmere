@@ -173,6 +173,8 @@ struct Document {
     values: Values,
     /// The text the file watcher last handed over.
     delivered: Option<Arc<str>>,
+    /// The file's text as it was last read or written here.
+    on_disk: String,
     /// Why the file lacks what the window shows: the last write failed. Kept
     /// until a write succeeds or the file is read again.
     unsaved: Option<String>,
@@ -189,6 +191,7 @@ impl Document {
         )]
         {
             self.source = text.to_owned();
+            self.on_disk = text.to_owned();
         }
         self.unsaved = None;
         match Markup::parse(text) {
@@ -292,6 +295,7 @@ impl Designer {
             error: None,
             values: Values::new(),
             delivered: None,
+            on_disk: String::new(),
             unsaved: None,
         };
         let source = std::fs::read_to_string(&path).map_err(|error| {
@@ -337,6 +341,9 @@ impl Designer {
         draft: String,
         change: impl FnOnce(&str, &Markup, &Element) -> Option<String>,
     ) -> bool {
+        if self.changed_underneath() {
+            return false;
+        }
         let mut document = self.document.borrow_mut();
         if document.error.is_some() {
             return false;
@@ -356,6 +363,9 @@ impl Designer {
                 document.unsaved = write_atomically(&self.path, &text)
                     .err()
                     .map(|error| format!("{}: {error}", self.path.display()));
+                if document.unsaved.is_none() {
+                    document.on_disk.clone_from(&text);
+                }
                 document.values.fill_from(markup.defaults());
                 document.markup = Some(markup);
                 document.source = text;
@@ -372,31 +382,105 @@ impl Designer {
         }
     }
 
-    /// Writes `text` as the text of the selected element, unless it would not
-    /// be read back as it is.
-    fn edit_text(&mut self, text: String) {
+    /// Whether another program saved the file and the watcher has not handed
+    /// it over yet. The file is then read again instead of being written over.
+    fn changed_underneath(&mut self) -> bool {
+        // A file that cannot be read is left to the write to report.
+        let Ok(disk) = std::fs::read(&self.path) else {
+            return false;
+        };
+        let document = self.document.get_mut();
+        if disk == document.on_disk.as_bytes() {
+            return false;
+        }
+        let why = match String::from_utf8(disk) {
+            Ok(text) => {
+                let kept = document.load(&text, self.selected.get());
+                self.selected.set(kept);
+                self.drafts.clear();
+                "the file was changed by another program and has been read again"
+            }
+            Err(_) => "the file was changed by another program and is not UTF-8 text",
+        };
+        self.problem = Some(format!("{why}; nothing was written"));
+        true
+    }
+
+    /// As `edit`, for what was typed: it is written only if the element then
+    /// holds it, as `kept` tells. A value that holds more than itself, such
+    /// as a `}`, would change the file around it.
+    fn edit_typed(
+        &mut self,
+        field: &str,
+        typed: &str,
+        change: impl FnOnce(&str, &Element) -> String,
+        kept: impl Fn(&Element) -> bool,
+    ) -> bool {
         let mut altered = false;
-        self.edit("text", text.clone(), |source, _, element| {
-            let changed = edit::set_text(source, element, &text);
-            // A quote with no backslash ends the text there, and the
-            // rest is read as what follows it in the file: the file
-            // would parse, and not hold what was typed. A file that
-            // does not parse is refused with its error below.
+        let done = self.edit(field, typed.to_owned(), |source, _, element| {
+            let changed = change(source, element);
+            // A file that does not parse is refused with its error by `edit`.
             let Ok(markup) = Markup::parse(&changed) else {
                 return Some(changed);
             };
-            let kept = markup
-                .element(element.id)
-                .and_then(|element| element.text.as_ref())
-                .is_some_and(|written| written.raw == text);
-            altered = !kept;
-            kept.then_some(changed)
+            altered = !markup.element(element.id).is_some_and(&kept);
+            (!altered).then_some(changed)
         });
         if altered {
-            self.drafts.insert("text".to_owned(), text);
+            if !field.is_empty() {
+                self.drafts.insert(field.to_owned(), typed.to_owned());
+            }
             self.problem =
                 Some("the text would not be read back as it is: write a quote as \\\"".to_owned());
         }
+        done
+    }
+
+    /// Writes `text` as the text of the selected element.
+    fn edit_text(&mut self, text: String) {
+        self.edit_typed(
+            "text",
+            &text,
+            |source, element| edit::set_text(source, element, &text),
+            |element| element.text.as_ref().is_some_and(|kept| kept.raw == text),
+        );
+    }
+
+    /// Keeps a field as it was typed when the file, which takes the value
+    /// without the blanks around it, would show it shorter: a space could
+    /// not be typed otherwise.
+    fn keep_blanks(&mut self, field: String, typed: &str) {
+        if typed != typed.trim() {
+            self.drafts.insert(field, typed.to_owned());
+        }
+    }
+
+    fn edit_class(&mut self, class: &str) {
+        let written = class.trim().trim_start_matches('.');
+        if self.edit_typed(
+            "class",
+            class,
+            |source, element| edit::set_class(source, element, class),
+            |element| element.class.as_deref().unwrap_or_default() == written,
+        ) {
+            self.keep_blanks("class".to_owned(), class);
+        }
+    }
+
+    fn edit_property(&mut self, field: &str, name: &str, value: &str) -> bool {
+        self.edit_typed(
+            field,
+            value,
+            |source, element| edit::set_property(source, element, name, value),
+            |element| {
+                element
+                    .properties
+                    .iter()
+                    .rev()
+                    .find(|property| property.name == name)
+                    .is_some_and(|property| property.value == value.trim())
+            },
+        )
     }
 
     /// Adds the property that was typed in the new-property fields.
@@ -409,9 +493,7 @@ impl Designer {
             self.problem = Some("a property needs a name and a value".into());
             return;
         }
-        if self.edit("", String::new(), |source, _, element| {
-            Some(edit::set_property(source, element, &name, &value))
-        }) {
+        if self.edit_property("", &name, &value) {
             self.new_name.clear();
             self.new_value.clear();
         }
@@ -428,10 +510,11 @@ impl Designer {
             };
             // Numbers follow the order of writing, so the moved
             // element takes its neighbour's or passes its subtree.
+            // Components written between the two keep theirs.
             moved = Some(if up {
                 neighbour.id
             } else {
-                element.id + weight(&list[other])
+                neighbour.id + weight(&list[other]) - weight(&list[index])
             });
             Some(edit::swap(source, element, neighbour))
         });
@@ -506,17 +589,12 @@ impl App for Designer {
                 self.problem = None;
             }
             Msg::Text(text) => self.edit_text(text),
-            Msg::Class(class) => {
-                self.edit("class", class.clone(), |source, _, element| {
-                    Some(edit::set_class(source, element, &class))
-                });
-            }
+            Msg::Class(class) => self.edit_class(&class),
             Msg::Property(name, value) => {
-                self.edit(
-                    &format!("property {name}"),
-                    value.clone(),
-                    |source, _, element| Some(edit::set_property(source, element, &name, &value)),
-                );
+                let field = format!("property {name}");
+                if self.edit_property(&field, &name, &value) {
+                    self.keep_blanks(field, &value);
+                }
             }
             Msg::RemoveProperty(name) => {
                 self.drafts.remove(&format!("property {name}"));
@@ -571,7 +649,9 @@ impl App for Designer {
                 .as_ref()
                 .is_some_and(|known| Arc::ptr_eq(known, &text))
             {
-                if *text != *document.source {
+                // What was last read or written is no change, also while
+                // the window holds one that could not be written.
+                if *text != *document.on_disk {
                     // What was typed for the old element is not shown for
                     // another: with none selected there is nothing to show it
                     // in, and selecting one clears the drafts.
@@ -931,7 +1011,13 @@ impl Designer {
             Msg::Class,
         );
 
-        for property in &element.properties {
+        // Of a property written twice only the last counts, and has a row.
+        let properties = &element.properties;
+        for (_, property) in properties.iter().enumerate().filter(|(index, property)| {
+            !properties[index + 1..]
+                .iter()
+                .any(|later| later.name == property.name)
+        }) {
             ui.keyed(format!("property {}", property.name), |ui| {
                 ui.row(
                     wide.clone().gap(6.0).align_items(glassmere::Align::Center),

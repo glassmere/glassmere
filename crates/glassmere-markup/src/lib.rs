@@ -55,7 +55,10 @@
 //! Every element except a `tab` also takes `enabled`, `tooltip` and `key`. A
 //! `tab` shows only its text and what is inside it. A use of a component
 //! takes `key` and the parameters of its component; `enabled` and `tooltip`
-//! have no meaning of their own there.
+//! have no meaning of their own there. A property written twice takes the
+//! last. What has no effect (a class or child elements on a use of a
+//! component, its first parameter given as text too, `key`, `enabled` or
+//! `tooltip` on a `tab`) is reported in `Context::style_warnings`.
 //!
 //! `key: value` names the element by the value, scoped to the parent it is
 //! declared in. Without `key`, an element in a loop is named by its position
@@ -75,6 +78,8 @@
 //! `on-click: name` sends a [`MarkupEvent`] called `name`, and
 //! `on-click: remove(item.id)` one with an argument. `bind: path` shows the
 //! value at `path` and sends an event [`Values::apply`] stores back there.
+//! In a loop or a component it stores at the place the item or parameter was
+//! read from.
 //!
 //! `component Card(title, body) { ... }` at the top level defines an element
 //! of its own, used as `Card { title: "Hello"; body: text }` or, for the
@@ -182,6 +187,7 @@ pub struct Markup {
     components: BTreeMap<String, Component>,
     defaults: Values,
     elements: usize,
+    ignored: Vec<String>,
 }
 
 impl Markup {
@@ -198,6 +204,7 @@ impl Markup {
             components: parsed.components,
             defaults: parsed.defaults,
             elements: parsed.elements,
+            ignored: parsed.ignored,
         })
     }
 
@@ -233,6 +240,9 @@ impl Markup {
         // views declared one after another in one parent do not share keys.
         let site = std::panic::Location::caller();
         let scope = format!("{}:{}:{}/", site.file(), site.line(), site.column());
+        for warning in &self.ignored {
+            ui.style_warning(warning.clone());
+        }
         show::Shower {
             markup: self,
             scope: eval::Scope::new(values),

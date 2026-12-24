@@ -7,7 +7,16 @@ use std::cmp::Ordering;
 /// it, innermost last, then the application's values.
 pub(crate) struct Scope<'a> {
     values: Option<&'a Values>,
-    pub locals: Vec<(String, Value)>,
+    pub locals: Vec<Local>,
+}
+
+/// A loop or component variable.
+pub(crate) struct Local {
+    pub name: String,
+    pub value: Value,
+    /// Where among the application's values it was read from, which is where
+    /// a `bind` to it writes. `None` for a value that was worked out.
+    pub source: Option<Vec<String>>,
 }
 
 impl<'a> Scope<'a> {
@@ -26,12 +35,32 @@ impl<'a> Scope<'a> {
         }
     }
 
+    fn local(&self, name: &str) -> Option<&Local> {
+        self.locals.iter().rev().find(|local| local.name == name)
+    }
+
+    /// The path among the application's values that `path` names.
+    pub fn source(&self, path: &[String]) -> Option<Vec<String>> {
+        let (first, rest) = path.split_first()?;
+        match self.local(first) {
+            Some(local) => local.source.as_ref().map(|from| [from, rest].concat()),
+            None => Some(path.to_vec()),
+        }
+    }
+
+    /// `source` of an expression that is a name.
+    pub fn source_of(&self, expr: &Expr) -> Option<Vec<String>> {
+        match expr {
+            Expr::Path(path) => self.source(path),
+            _ => None,
+        }
+    }
+
     /// The value a path names, where it lies.
     fn find(&self, path: &[String]) -> Option<&Value> {
         let (first, rest) = path.split_first().expect("a path has a name");
-        let local = self.locals.iter().rev().find(|(name, _)| name == first);
-        let root = match local {
-            Some((_, value)) => Some(value),
+        let root = match self.local(first) {
+            Some(local) => Some(&local.value),
             None => self.values.and_then(|values| values.get(first)),
         };
         root.and_then(|root| rest.iter().try_fold(root, |value, name| value.field(name)))
