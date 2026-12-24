@@ -3,9 +3,14 @@
 
 mod support;
 
-use glassmere_core::{Context, Length, MonospaceMeasurer, NodeSnapshot, Role, Store, Style};
-use glassmere_devtools::{ExportStatus, GpuSnapshot, Inspector, InspectorModel, Recorder, Tab};
-use glassmere_scene::{Primitive, Size};
+use glassmere_core::{
+    Context, GridMsg, ItemId, Length, MIN_TEXT_CONTRAST, MonospaceMeasurer, NodeSnapshot, Role,
+    Store, Style, Theme,
+};
+use glassmere_devtools::{
+    ExportStatus, GpuSnapshot, Inspector, InspectorModel, InspectorMsg, Recorder, Tab,
+};
+use glassmere_scene::{Point, Primitive, Size};
 use std::time::Duration;
 use support::Shown;
 
@@ -227,6 +232,80 @@ fn the_tab_panel_ends_inside_the_window_for_every_tab() {
                 let room = shown.context.node(layers).unwrap().bounds.height;
                 assert!(room >= 60.0, "{width}x{height}: {room}");
             }
+        }
+    }
+}
+
+/// The first text of the scene that is harder to read than it should be on the
+/// fill that is under it.
+fn unreadable(context: &Context) -> Option<String> {
+    let primitives = &context.scene().primitives;
+    primitives
+        .iter()
+        .enumerate()
+        .find_map(|(index, primitive)| {
+            let (Primitive::Text {
+                rect, text, color, ..
+            }
+            | Primitive::StyledText {
+                rect, text, color, ..
+            }) = primitive
+            else {
+                return None;
+            };
+            let at = Point {
+                x: rect.x + 1.0,
+                y: rect.y + rect.height / 2.0,
+            };
+            let fill = |primitive: &Primitive| match primitive {
+                Primitive::Quad { rect, color, .. } if rect.contains(at) && color.3 == 255 => {
+                    Some(*color)
+                }
+                _ => None,
+            };
+            let under = primitives[..index].iter().rev().find_map(fill);
+            let ratio = color.contrast_ratio(under.unwrap_or(context.theme().window));
+            (ratio < MIN_TEXT_CONTRAST).then(|| format!("{text:?} is {ratio:.2} : 1"))
+        })
+}
+
+/// The window has the system's theme, which may be a light or a high-contrast one.
+#[test]
+fn every_text_is_readable_in_every_theme() {
+    let mut model = full_model();
+    model.warnings = vec!["unknown class: titel".into()];
+    let nodes = model.nodes();
+    let changed = nodes.iter().find(|node| !node.details.changed.is_empty());
+    let changed = ItemId(changed.expect("a changed node").snapshot.id.0);
+    let ignored = model.events.iter().find(|event| !event.handled);
+    let ignored = ItemId(ignored.expect("an event nothing took").sequence);
+    for theme in [
+        Theme::dark(),
+        Theme::light(),
+        Theme::high_contrast(),
+        Theme::high_contrast_light(),
+    ] {
+        for (tab, select) in ALL_TABS
+            .into_iter()
+            .flat_map(|tab| [(tab, false), (tab, true)])
+        {
+            let mut shown = Shown::new(Inspector::showing(tab), model.clone());
+            if select {
+                for select in [
+                    InspectorMsg::Tree(GridMsg::Select(changed)),
+                    InspectorMsg::Events(GridMsg::Select(ignored)),
+                ] {
+                    shown.host.inspector.update(select, &model);
+                }
+            }
+            shown.context.set_theme(theme.clone());
+            shown.frame();
+            assert_eq!(
+                unreadable(&shown.context),
+                None,
+                "{tab:?} in {}, with a row selected: {select}",
+                theme.name
+            );
         }
     }
 }

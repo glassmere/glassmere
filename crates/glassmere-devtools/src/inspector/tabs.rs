@@ -4,14 +4,14 @@
 
 use super::details::details;
 use super::rows::{EventRows, FrameRows, Rows};
-use super::{ACCENT, Inspector, InspectorMsg, MUTED, PANEL_HEIGHT_INSET};
+use super::{Inspector, InspectorMsg, PANEL_HEIGHT_INSET, orange};
 use crate::model::{ExportStatus, InspectorModel, Tab};
 use crate::record::{FrameRecord, GpuSnapshot, millis};
 use glassmere_core::{Button, Label};
 use glassmere_core::{
     Length, NodeId, StateKind, Style, TextOverflow, TextWrap, Ui, VirtualListOptions,
 };
-use glassmere_scene::{Affine, Color};
+use glassmere_scene::Affine;
 use std::fmt::Display;
 use std::time::Duration;
 
@@ -72,7 +72,7 @@ impl Inspector {
         )
         .style(Style {
             font_size: Some(13.0),
-            foreground: Some(MUTED),
+            foreground: Some(ui.theme().text_muted),
             width: Length::Percent(1.0),
             wrap: TextWrap::Word,
             ..Style::default()
@@ -87,7 +87,7 @@ impl Inspector {
                         &self.tree,
                         options,
                         InspectorMsg::Tree,
-                        |ui, rows, index, _| {
+                        |ui, rows, index, selected| {
                             let node = rows.node(index);
                             let changed = !node.details.changed.is_empty();
                             let style = Style {
@@ -97,7 +97,7 @@ impl Inspector {
                                 shrink: 1.0,
                                 padding: ROW_PADDING,
                                 font_size: Some(13.0),
-                                foreground: changed.then_some(Color::rgb(255, 196, 96)),
+                                foreground: (changed && !selected).then(|| orange(ui.theme())),
                                 ..Style::default()
                             };
                             row_label(ui, "label", rows.text(index), style);
@@ -137,9 +137,9 @@ impl Inspector {
                 &self.events,
                 options,
                 InspectorMsg::Events,
-                |ui, rows, index, _| {
+                |ui, rows, index, selected| {
                     let event = &rows.0[index];
-                    let shade = if event.handled { Color::WHITE } else { MUTED };
+                    let muted = !event.handled && !selected;
                     let text = format!(
                         "f{:<6} {} {}",
                         event.frame,
@@ -147,7 +147,7 @@ impl Inspector {
                         event.description
                     );
                     let style = Style {
-                        foreground: Some(shade),
+                        foreground: muted.then(|| ui.theme().text_muted),
                         padding: ROW_PADDING,
                         ..mono.clone()
                     };
@@ -217,7 +217,7 @@ impl Inspector {
                         };
                         let style = Style {
                             font_size: Some(13.0),
-                            foreground: Some(MUTED),
+                            foreground: Some(ui.theme().text_muted),
                             width: Length::Percent(1.0),
                             ..Style::default()
                         };
@@ -225,7 +225,7 @@ impl Inspector {
                     }
                     ui.keyed("columns", |ui| {
                         ui.label(Label::new(FrameRecord::SUMMARY_HEADER).style(Style {
-                            foreground: Some(MUTED),
+                            foreground: Some(ui.theme().text_muted),
                             padding: ROW_PADDING,
                             ..mono.clone()
                         }));
@@ -276,7 +276,7 @@ pub(super) fn diagnostics_tab(
         ui.keyed("none", |ui| {
             ui.label(
                 Label::new("No framework diagnostics. Checks run in debug builds.").style(Style {
-                    foreground: Some(MUTED),
+                    foreground: Some(ui.theme().text_muted),
                     ..mono.clone()
                 }),
             );
@@ -322,7 +322,7 @@ pub(super) fn diagnostics_tab(
                 });
                 let message = Label::new(entry.message.clone()).style(Style {
                     font_size: Some(12.0),
-                    foreground: Some(MUTED),
+                    foreground: Some(ui.theme().text_muted),
                     width: Length::Percent(1.0),
                     wrap: TextWrap::Word,
                     ..Style::default()
@@ -384,7 +384,11 @@ fn scene_body(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Styl
     {
         ui.keyed(format!("memory-{index}"), |ui| {
             ui.label(Label::new(line).style(Style {
-                foreground: Some(if index == 4 { MUTED } else { ACCENT }),
+                foreground: Some(if index == 4 {
+                    ui.theme().text_muted
+                } else {
+                    ui.theme().accent
+                }),
                 width: Length::Percent(1.0),
                 wrap: TextWrap::Word,
                 ..mono.clone()
@@ -398,7 +402,7 @@ fn scene_body(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Styl
                     "No layers in the last scene. One is made by an opacity or a transform.",
                 )
                 .style(Style {
-                    foreground: Some(MUTED),
+                    foreground: Some(ui.theme().text_muted),
                     ..mono.clone()
                 }),
             );
@@ -445,7 +449,7 @@ pub(super) fn state_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, m
                     "No reactive store observed. Call Ui::observe(&store) in the window's view.",
                 )
                 .style(Style {
-                    foreground: Some(MUTED),
+                    foreground: Some(ui.theme().text_muted),
                     ..mono.clone()
                 }),
             );
@@ -502,7 +506,11 @@ pub(super) fn state_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, m
                     let changed = node.changed_at == newest && newest > 0;
                     ui.keyed(format!("state-{index}"), |ui| {
                         ui.label(Label::new(row).style(Style {
-                            foreground: Some(if changed { ACCENT } else { MUTED }),
+                            foreground: Some(if changed {
+                                ui.theme().accent
+                            } else {
+                                ui.theme().text_muted
+                            }),
                             wrap: TextWrap::Word,
                             ..mono.clone()
                         }));
@@ -568,7 +576,7 @@ fn bar_row(
 pub(super) fn gpu_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Style) {
     let muted = Style {
         font_size: Some(13.0),
-        foreground: Some(MUTED),
+        foreground: Some(ui.theme().text_muted),
         ..Style::default()
     };
     let Some(gpu) = &model.gpu else {
