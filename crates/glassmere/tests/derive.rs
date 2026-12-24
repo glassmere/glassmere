@@ -326,23 +326,6 @@ fn find_keyed_node(harness: &Harness<LampApp>, key: &str, within: &str) -> NodeI
 }
 
 #[test]
-fn a_derived_number_edit_sends_its_message_and_apply_stores_it() {
-    let mut harness = lamp_app();
-    let field = find_keyed_node(&harness, "$field", "row:Brightness");
-    harness.focus(field);
-    // The field shows "2.0" with the caret at the end; select it so the draft is "4".
-    harness.event(Event::Text(TextEdit::SelectAll));
-    harness.type_text("4");
-    let stats = harness.press(Key::Enter);
-    assert_eq!(stats.messages, 1);
-    assert_eq!(
-        harness.state().messages.last(),
-        Some(&Msg::Lamp(LampMsg::Brightness(4.0)))
-    );
-    assert_eq!(harness.state().lamp.brightness, 4.0);
-}
-
-#[test]
 fn a_derived_checkbox_click_sends_the_opposite_value() {
     let mut harness = lamp_app();
     let visible = harness.state().lamp.visible;

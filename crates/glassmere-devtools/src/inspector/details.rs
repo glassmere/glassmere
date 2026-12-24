@@ -202,7 +202,13 @@ fn node_style(ui: &mut Ui<'_, InspectorMsg>, node: &InspectedNode) {
             style.aspect_ratio
         ),
     );
-    if !style.columns.is_empty() || !style.rows.is_empty() || style.area.is_some() {
+    let tracks = [
+        &style.columns,
+        &style.rows,
+        &style.auto_columns,
+        &style.auto_rows,
+    ];
+    if tracks.iter().any(|tracks| !tracks.is_empty()) || style.area.is_some() {
         line(
             ui,
             "grid",

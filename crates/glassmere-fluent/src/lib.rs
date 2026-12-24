@@ -157,7 +157,16 @@ impl FluentMessages {
         else {
             return Ok(false);
         };
-        let resource = FluentResource::try_new(source.to_owned()).map_err(|(_, errors)| {
+        // The parser panics on some broken input, such as an escape cut off
+        // before a letter of more than one byte.
+        let parsed = std::panic::catch_unwind(|| FluentResource::try_new(source.to_owned()))
+            .map_err(|_| FluentError {
+                locale: tag.clone(),
+                file: file.map(Path::to_owned),
+                line: 0,
+                message: "the catalog could not be parsed".to_owned(),
+            })?;
+        let resource = parsed.map_err(|(_, errors)| {
             let first = &errors[0];
             FluentError {
                 locale: tag.clone(),

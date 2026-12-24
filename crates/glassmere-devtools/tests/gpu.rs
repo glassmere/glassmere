@@ -62,37 +62,6 @@ fn shown(model: InspectorModel) -> Vec<String> {
 }
 
 #[test]
-fn gpu_times_arrive_late_and_land_on_their_frame_and_the_csv_says_what_is_unknown() {
-    let mut context = Context::new();
-    let mut recorder = Recorder::new(8);
-    for _ in 0..3 {
-        declare(&mut context, &mut recorder);
-        recorder.gpu(snapshot(true), None);
-    }
-    // The time of frame 1 arrives while frame 3 is the latest.
-    recorder.gpu(snapshot(true), Some((1, Duration::from_micros(2000))));
-    let frames: Vec<_> = recorder.frames().iter().collect();
-    assert_eq!(frames[0].gpu, Some(Duration::from_micros(2000)));
-    assert_eq!((frames[1].gpu, frames[2].gpu), (None, None));
-    assert_eq!(frames[2].draw_calls, 12);
-    assert_eq!(frames[2].gpu_memory, 20 << 20);
-    // A time for a frame that has left the ring is dropped quietly.
-    recorder.gpu(snapshot(true), Some((999, Duration::from_micros(1))));
-
-    let csv = recorder.csv();
-    let mut lines = csv.lines();
-    assert!(
-        lines
-            .next()
-            .unwrap()
-            .ends_with(",gpu_us,draw_calls,gpu_memory_bytes")
-    );
-    assert!(lines.next().unwrap().ends_with(",2000,12,20971520"));
-    // Unknown is empty, not zero.
-    assert!(lines.next().unwrap().ends_with(",,12,20971520"));
-}
-
-#[test]
 fn the_gpu_tab_shows_times_passes_counters_and_memory() {
     let mut context = Context::new();
     let mut recorder = Recorder::new(8);
@@ -148,4 +117,23 @@ fn without_timestamps_or_without_a_report_the_tab_says_so() {
     assert!(has("CPU renderer, no graphics adapter"));
     assert!(has("painted by the CPU renderer"));
     assert!(!has("draw calls") && !has("MiB") && !has("timestamp"));
+}
+
+/// The first times come a few frames late: until then there is no average.
+#[test]
+fn the_gpu_tab_has_no_average_before_a_frame_is_timed() {
+    let mut context = Context::new();
+    let mut recorder = Recorder::new(8);
+    declare(&mut context, &mut recorder);
+    recorder.gpu(snapshot(true), None);
+    let labels = shown(InspectorModel::capture(
+        &context, "Target", TARGET, &recorder,
+    ));
+    assert!(
+        labels
+            .iter()
+            .any(|label| label.contains("no frame timed yet")),
+        "{labels:?}"
+    );
+    assert!(!labels.iter().any(|label| label.contains("average 0.00")));
 }

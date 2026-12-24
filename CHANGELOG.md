@@ -223,6 +223,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An application with a tray icon no longer grows with every movement of the mouse over it. One that uses the `tray-icon` crate itself gets no events for Glassmere's icon.
 - An empty `app_id` registers no name for notifications, and a window state that could not be saved leaves no temporary file.
 - `glassmere-dev` says when a path given with `--watch` does not exist.
+- Markup: `bind` inside a loop or a component writes to the value it reads. It wrote to a value of the same name at the top, so the widget did not change.
+- Markup: style properties apply in the order they are written, `{values}` among them, and of a property written twice the last counts for events and bindings too.
+- Markup: `fit: cover` needs no quotes, a `spacer` keeps `grow: 0`, a selection of -1 chooses no radio button, a `data` block may open its brace on the next line, and a `\` before a CRLF joins the lines as before a line feed.
+- Markup: what has no effect, such as a class on a component or an image `fit` that does not exist, is reported in `Context::style_warnings`.
+- Markup: errors on the first line of a file with a byte order mark name the right column.
+- Designer: an edit keeps line breaks, tabs, comments and a byte order mark, does not overwrite a save it has not shown, and refuses a value that would not be read back. A property written twice no longer panics the inspector, a space can be typed at the end of a field, and two elements written on one line can be moved past each other.
+- Designer: `--style` without a file is an error.
+- `#[derive(Properties)]` compiles in a crate that denies missing docs, for field types made by a macro and for fields such as `self_`. `tr!` takes an argument named `type`, any expression for `ui`, and a manifest with comments or single quotes.
+- Numbers written in any of the digits a locale can ask for with `-u-nu-` are read back, a large number keeps its decimals, and `1e+3` is read.
+- A highlighter starts over when its editor shows a document with an earlier revision. It kept the colours of the other document.
+- A message file that ends in half an escape is an error. The Fluent parser panicked and ended the application.
+- `assert_snapshot` reports a stored snapshot it cannot read. It took it for a missing one and wrote over it.
+- The inspector shows the grid of a widget that sets only `auto_columns` or `auto_rows`, and gives no average GPU time before one has arrived.
 
 ## [0.2.1] - 2026-12-20
 

@@ -339,6 +339,8 @@ fn the_scene_tab_counts_what_is_held_and_lists_the_layers() {
         "{}",
         nodes.text
     );
+    // Divided by 1024, as every other tab says it.
+    assert!(nodes.text.contains(" KiB flat"), "{}", nodes.text);
     let layer = host
         .find(&["inspector", "tabs", "$panel", "scene", "layers", "layer-0"])
         .and_then(|id| host.details(id))
@@ -677,4 +679,32 @@ fn the_frame_summary_wraps_and_the_export_path_is_cut_instead_of_running_out_of_
             .iter()
             .any(|text| text.starts_with("Written to") && text.ends_with('\u{2026}'))
     );
+}
+
+#[test]
+fn the_details_panel_shows_a_grid_that_sets_only_its_implicit_tracks() {
+    let mut context = Context::new();
+    context.run(TARGET, &mut MonospaceMeasurer, |ui| {
+        let style = Style {
+            auto_rows: vec![glassmere_core::Track::Px(20.0)],
+            ..Style::default()
+        };
+        ui.keyed("box", |ui| ui.container(style, |_| {}));
+    });
+    let model = InspectorModel::capture(&context, "Target", TARGET, &Recorder::new(1));
+    let mut shown = Shown::new(Inspector::default(), model);
+    shown.frame();
+    let tree = shown
+        .context
+        .find(&["inspector", "tabs", "$panel", "body", "tree"])
+        .unwrap();
+    shown.context.action(tree, Action::Focus);
+    key(&mut shown.context, Key::End);
+    shown.frame();
+    let grid = shown
+        .context
+        .find(&["inspector", "tabs", "$panel", "body", "details", "grid"])
+        .expect("a grid line");
+    let text = shown.context.node(grid).unwrap().semantics.label.clone();
+    assert!(text.contains("Px(20.0)"), "{text}");
 }

@@ -179,3 +179,36 @@ fn an_icu_error_names_the_text_and_keeps_the_cause() {
     assert_eq!(failed.to_string(), "no date format for xx: no data");
     assert_eq!(failed.source().unwrap().to_string(), "no data");
 }
+
+#[test]
+fn the_digits_of_any_numbering_system_are_read_back() {
+    for system in [
+        "arab", "arabext", "beng", "cakm", "deva", "fullwide", "hanidec", "java", "khmr", "laoo",
+        "mtei", "mymr", "nkoo", "olck", "orya", "sund", "tamldec", "thai", "tibt", "vaii",
+    ] {
+        let format = IcuFormat::new(&format!("en-u-nu-{system}")).unwrap();
+        let text = format.number(1_234_567.25, 2);
+        assert_eq!(
+            format.parse_number(&text),
+            Some(1_234_567.25),
+            "{system}: {text:?}"
+        );
+    }
+}
+
+#[test]
+fn many_decimals_keep_the_locale_and_the_fraction() {
+    let czech = IcuFormat::new("cs-CZ").unwrap();
+    assert_eq!(czech.number(12345.5, 15), "12\u{a0}345,500000000000000");
+    assert_eq!(
+        czech.number(-1e19, 1),
+        "-10\u{a0}000\u{a0}000\u{a0}000\u{a0}000\u{a0}000\u{a0}000,0"
+    );
+}
+
+#[test]
+fn an_exponent_may_carry_its_sign() {
+    let english = IcuFormat::new("en-US").unwrap();
+    assert_eq!(english.parse_number("1.5e+3"), Some(1500.0));
+    assert_eq!(english.parse_number("1.5E\u{2212}1"), Some(0.15));
+}
