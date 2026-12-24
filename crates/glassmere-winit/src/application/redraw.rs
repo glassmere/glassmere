@@ -539,10 +539,6 @@ impl Application {
     }
 }
 
-/// Whether a frame may redraw only the damage of its own declaration. A scene
-/// change that an earlier frame did not draw (`carried`: that frame was
-/// skipped or has to be retried) is in no declaration's damage, and the
-/// renderer's canvas does not hold it: that frame redraws everything.
 /// What a frame of this window is cleared to.
 pub(super) fn clear_colour(options: &AppOptions, context: &Context) -> Color {
     options
@@ -551,6 +547,10 @@ pub(super) fn clear_colour(options: &AppOptions, context: &Context) -> Color {
         .unwrap_or(context.theme().window)
 }
 
+/// Whether a frame may redraw only the damage of its own declaration. A scene
+/// change that an earlier frame did not draw (`carried`: that frame was
+/// skipped or has to be retried) is in no declaration's damage, and the
+/// renderer's canvas does not hold it: that frame redraws everything.
 fn partial_redraw(
     scene_changed: bool,
     carried: bool,
