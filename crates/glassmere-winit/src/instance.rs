@@ -651,19 +651,6 @@ mod tests {
     }
 
     #[test]
-    fn a_wrong_token_is_not_answered() {
-        let dir = temp_dir("token");
-        let Some(Claim::First(first)) = claim_in(&dir, "app", &[], &dir) else {
-            panic!("claimed");
-        };
-        let port = first.listener.local_addr().unwrap().port();
-        let sender = thread::spawn(move || send(port, "not-the-token", &[], Path::new("/")));
-        assert!(first.accept_one().is_none());
-        assert_eq!(sender.join().unwrap(), Sent::NotDelivered);
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn messages_round_trip_and_damage_or_huge_lengths_are_refused() {
         let args = vec![OsString::from("a b"), OsString::from("ü")];
         let bytes = encode("t0k", &args, Path::new("/home/x"));

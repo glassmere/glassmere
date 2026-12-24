@@ -16,6 +16,10 @@ pub(crate) fn start(window: &Window, payload: &DragPayload) -> Option<Receiver<D
     let DragPayload::Files(files) = payload else {
         return None;
     };
+    if !draggable(files) {
+        tracing::warn!("system drag not started: no files, or one the shell cannot name");
+        return None;
+    }
     let (sender, receiver) = std::sync::mpsc::channel();
     drag::start_drag(
         window,
@@ -46,4 +50,56 @@ pub(crate) fn start(window: &Window, payload: &DragPayload) -> Option<Receiver<D
 #[cfg(not(any(windows, target_os = "macos")))]
 pub(crate) fn start(_: &Window, _: &DragPayload) -> Option<Receiver<DragOutcome>> {
     None
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn draggable(files: &[std::path::PathBuf]) -> bool {
+    !files.is_empty() && files.iter().all(|file| shell_can_name(file))
+}
+
+/// `drag` panics on a path the shell has no item for. It resolves each file,
+/// which on Windows gives the `\\?\` form, and keeps that form for a network
+/// share or a path past `MAX_PATH`. A file that cannot be resolved is left to
+/// `drag`, which reports it.
+#[cfg(windows)]
+fn shell_can_name(file: &std::path::Path) -> bool {
+    let Ok(resolved) = file.canonicalize() else {
+        return true;
+    };
+    let resolved = resolved.to_string_lossy();
+    let plain = resolved.strip_prefix(r"\\?\").unwrap_or(&resolved);
+    plain.as_bytes().get(1) == Some(&b':') && plain.encode_utf16().count() < 260
+}
+
+#[cfg(target_os = "macos")]
+fn shell_can_name(_: &std::path::Path) -> bool {
+    true
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::draggable;
+    use std::path::PathBuf;
+
+    #[test]
+    fn an_ordinary_file_can_be_dragged_out() {
+        let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        assert!(draggable(&[file]));
+    }
+
+    #[test]
+    fn a_drag_of_no_files_stays_inside() {
+        assert!(!draggable(&[]));
+    }
+
+    #[test]
+    fn a_file_past_the_shells_path_length_stays_inside() {
+        let root = std::env::temp_dir().join(format!("glassmere-drag-{}", std::process::id()));
+        let folder = root.join("a".repeat(150)).join("b".repeat(150));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("file.txt"), "x").unwrap();
+        let dragged = draggable(&[folder.join("file.txt")]);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(!dragged);
+    }
 }
