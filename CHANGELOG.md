@@ -122,6 +122,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A tooltip on a number field, or on a password field with a reveal button, shows over the field.
 - A tooltip whose delay is `Duration::MAX` never shows. It panicked.
 - A tooltip goes, or does not come, once its widget is moved, hidden or covered under a pointer that rests. It stayed until the pointer moved.
+- A tooltip leaves nothing behind when it goes. Under a high-contrast theme, and with a border wider than its shadow reaches, its edge stayed on the window until something else was drawn there.
 - Two command palettes in one view keep a query and a highlight each.
 - A split view that is smaller than the minimums of its panes lowers them from its first frame, leaves room for its own padding and border, and grows with the window again. Its divider no longer jumps to the middle.
 - A split inside `Ui::memo` lowers its panes' minimums when it gets less room, and raises them again. Its divider and second pane went out of view.
@@ -236,6 +237,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A message file that ends in half an escape is an error. The Fluent parser panicked and ended the application.
 - `assert_snapshot` reports a stored snapshot it cannot read. It took it for a missing one and wrote over it.
 - The inspector shows the grid of a widget that sets only `auto_columns` or `auto_rows`, and gives no average GPU time before one has arrived.
+- The inspector can be read on a light desktop. Its window follows the system's theme, but its hints, its changed rows and the events that were handled were in colours made for a dark one.
+- The details of a node in the inspector scroll. A node with a long text or many style fields had lines below the window's edge, and its "Focus in inspected window" button with them, that could not be reached.
+- The inspector's GPU tab scrolls. With a dozen layers, each a pass of its own, or in a lower window its last lines were below the window's edge.
+- Style warnings no longer push the end of the inspector's lists, and the newest event with it, out of the window. More than two lines of them scroll.
+- The layers of the inspector's Scene tab are there in a low, narrow window as well, where the lines about the memory took all the room.
 - Examples: text and lines can be read under the light theme, small windows reach the whole page, and buttons with nothing to do are disabled. In `ide` the file in use follows the tab that shows, in `panes` the tabs, file buttons and word wrap work, `grid` keeps its sort when a filter changes, "Keep a backup copy" in `dialogs` has a setting of its own and "Wrap long lines" in `docking` wraps.
 - The `dial-widget` example turns the way the built-in slider does, takes the wheel only while it has the focus, and refuses a value that is not a number.
 
