@@ -405,4 +405,15 @@ mod tests {
     fn a_small_window_scrolls_to_the_file_card() {
         assert_page_reachable(&mut gallery(SMALL), SMALL);
     }
+
+    #[test]
+    fn the_frame_labels_are_readable_under_the_light_theme() {
+        let sheet = glassmere::StyleSheet::parse(include_str!("images.style")).unwrap();
+        let ink = sheet.class("frame").unwrap().foreground;
+        let window = glassmere::Theme::light().window;
+        assert!(
+            ink.is_none_or(|ink| ink.contrast_ratio(window) >= 3.0),
+            "{ink:?} on {window:?}"
+        );
+    }
 }

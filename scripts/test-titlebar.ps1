@@ -6,6 +6,7 @@ param([string]$Executable = 'target/debug/examples/titlebar.exe')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms
 . (Join-Path $(if ($PSScriptRoot) { $PSScriptRoot } else { 'scripts' }) 'uia.ps1')
 Add-Type -TypeDefinition @'
 using System;
@@ -25,8 +26,8 @@ function Move-Pointer([double]$X, [double]$Y) {
     [BarNative]::mouse_event($MOVE -bor $ABSOLUTE, [int](($X * 65535) / ($width - 1)), [int](($Y * 65535) / ($height - 1)), 0, [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 50
 }
-function Press-Pointer { [BarNative]::mouse_event($LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 90 }
-function Release-Pointer { [BarNative]::mouse_event($LEFTUP, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 250 }
+function Press-Pointer { [BarNative]::mouse_event($LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero); $script:buttonDown = $true; Start-Sleep -Milliseconds 90 }
+function Release-Pointer { [BarNative]::mouse_event($LEFTUP, 0, 0, 0, [UIntPtr]::Zero); $script:buttonDown = $false; Start-Sleep -Milliseconds 250 }
 function Get-Rect($Window) { $Window.Current.BoundingRectangle }
 # Restoring animates the window back to its size, and the state says Normal
 # before it ends; the rectangle is read once two reads 100 ms apart agree.
@@ -46,6 +47,8 @@ function Get-State($Window) {
 }
 
 $process = [System.Diagnostics.Process]::Start((Resolve-Path -LiteralPath $Executable).Path)
+$restoreCursor = [System.Windows.Forms.Cursor]::Position
+$buttonDown = $false
 try {
     $window = Wait-Window 'Glassmere / Title bar'
     Start-Sleep -Seconds 2
@@ -120,7 +123,20 @@ try {
     Start-Sleep -Milliseconds 600
     Write-Output ("STATE " + (Get-State $window))
     if ((Get-State $window) -ne 'Minimized') { throw 'the window did not minimize' }
+
+    # Minimized it draws nothing, and still does what it is asked and says so.
+    $menu = [System.Windows.Automation.ExpandCollapsePattern](Wait-Element $window 'File').GetCurrentPattern(
+        [System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $menu.Expand()
+    for ($try = 0; $try -lt 30 -and $menu.Current.ExpandCollapseState -ne 'Expanded'; $try++) {
+        Start-Sleep -Milliseconds 100
+    }
+    Write-Output ("MENU " + $menu.Current.ExpandCollapseState)
+    if ($menu.Current.ExpandCollapseState -ne 'Expanded') { throw 'the minimized window did not open its menu' }
     Write-Output 'TITLEBAR_OK'
 } finally {
+    # A step that failed may have left the button down and the pointer moved.
+    if ($buttonDown) { [BarNative]::mouse_event($LEFTUP, 0, 0, 0, [UIntPtr]::Zero) }
+    [System.Windows.Forms.Cursor]::Position = $restoreCursor
     if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
 }

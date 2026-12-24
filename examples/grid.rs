@@ -190,13 +190,15 @@ impl GridModel for People {
         let everyone = &self.everyone;
         self.rows.sort_by(|a, b| {
             let (a, b) = (&everyone[*a], &everyone[*b]);
-            match column {
+            let by_column = match column {
                 1 => a.name.cmp(&b.name),
                 2 => CITIES[a.city].cmp(CITIES[b.city]),
                 3 => a.age.total_cmp(&b.age),
                 4 => a.salary.total_cmp(&b.salary),
-                _ => a.id.cmp(&b.id),
-            }
+                _ => std::cmp::Ordering::Equal,
+            };
+            // Equal rows keep one order however often they are sorted.
+            by_column.then(a.id.cmp(&b.id))
         });
         if direction == SortDirection::Descending {
             self.rows.reverse();
@@ -280,6 +282,10 @@ impl App for Directory {
                     .map(|(column, text)| (*column, text.as_str()))
                     .collect();
                 self.people.filter(&filters);
+                // The rows that came back are still unsorted.
+                if let Some((column, direction)) = self.grid.sort {
+                    self.people.sort(column, direction);
+                }
             }
             GridMsg::Edit { row, column, value } => {
                 if let Some(index) = self.people.index_of(row) {
@@ -321,12 +327,15 @@ impl App for Directory {
         // footer and its sideways scrollbar.
         ui.scroll(page, |ui| {
             ui.label(
-                Label::new(format!("People · {} of 2,000 rows", self.people.rows.len())).style(
-                    Style {
-                        font_size: Some(24.0),
-                        ..wrapped.clone()
-                    },
-                ),
+                Label::new(format!(
+                    "People · {} of {} rows",
+                    self.people.rows.len(),
+                    self.people.everyone.len()
+                ))
+                .style(Style {
+                    font_size: Some(24.0),
+                    ..wrapped.clone()
+                }),
             );
             ui.label(
                 Label::new(
@@ -444,5 +453,38 @@ mod tests {
             footer.y >= 0.0 && footer.y + footer.height <= 300.0,
             "the footer is at {footer:?}"
         );
+    }
+
+    #[test]
+    fn rows_that_a_filter_gives_back_are_sorted_like_the_rest() {
+        let mut harness = people(Size::new(860.0, 640.0));
+        harness.send(GridMsg::Sort(1, SortDirection::Ascending));
+        let filter = |harness: &mut Harness<Directory>, text: &str| {
+            harness.send(GridMsg::Filter {
+                column: 1,
+                text: text.into(),
+            });
+            harness.send(GridMsg::FiltersApplied);
+        };
+        filter(&mut harness, "Ada");
+        filter(&mut harness, "");
+        let people = &harness.state().people;
+        assert_eq!(people.rows.len(), 2000);
+        assert!((1..people.rows.len()).all(|row| people.cell(row - 1, 1) <= people.cell(row, 1)));
+    }
+
+    #[test]
+    fn a_descending_sort_stays_put_when_it_is_made_again() {
+        let mut harness = people(Size::new(860.0, 640.0));
+        harness.send(GridMsg::Sort(2, SortDirection::Descending));
+        let sorted = harness.state().people.rows.clone();
+        harness.send(GridMsg::FiltersApplied);
+        assert!(harness.state().people.rows == sorted);
+    }
+
+    #[test]
+    fn the_heading_writes_both_row_counts_alike() {
+        let harness = people(Size::new(860.0, 640.0));
+        harness.by_label("People · 2000 of 2000 rows");
     }
 }

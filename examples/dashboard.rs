@@ -352,6 +352,8 @@ impl Event {
 /// How the system is doing, as the worker reports it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Sample {
+    /// When it was taken, on the clock the events carry.
+    at_ms: u64,
     cpu: f64,
     memory: f64,
     queue: f64,
@@ -418,6 +420,7 @@ fn feed(out: MessageSender<Feed>, control: Arc<Control>) {
     let mut random = Lcg(7);
     let (mut seq, mut at_ms, mut owed) = (0, 0u64, 0.0f64);
     let mut sample = Sample {
+        at_ms,
         cpu: 0.35,
         memory: 0.52,
         queue: 0.1,
@@ -431,6 +434,7 @@ fn feed(out: MessageSender<Feed>, control: Arc<Control>) {
             };
             let busy = f64::from(control.rate.load(Ordering::Relaxed)) / 200.0;
             sample = Sample {
+                at_ms,
                 cpu: drift(sample.cpu, 1.0).max(busy * 0.5),
                 memory: drift(sample.memory, 0.3),
                 queue: drift(sample.queue, 1.0).max(busy * 0.3),
@@ -511,11 +515,12 @@ impl Stats {
         };
         self.revenue += event.cents;
         self.recent.push_back(event.at_ms);
-        while self
-            .recent
-            .front()
-            .is_some_and(|at| at + 1000 <= event.at_ms)
-        {
+        self.forget_before(event.at_ms);
+    }
+
+    /// Drops what is a second old at `now_ms`, events arriving or not.
+    fn forget_before(&mut self, now_ms: u64) {
+        while self.recent.front().is_some_and(|at| at + 1000 <= now_ms) {
             self.recent.pop_front();
         }
     }
@@ -561,6 +566,7 @@ impl Dashboard {
             event_list: ListState::default(),
             stats: Stats::default(),
             sample: Sample {
+                at_ms: 0,
                 cpu: 0.0,
                 memory: 0.0,
                 queue: 0.0,
@@ -981,7 +987,10 @@ impl App for Dashboard {
                 self.stats.add(&event);
                 self.events.push(event);
             }
-            Msg::Feed(Feed::Sample(sample)) => self.sample = sample,
+            Msg::Feed(Feed::Sample(sample)) => {
+                self.stats.forget_before(sample.at_ms);
+                self.sample = sample;
+            }
             Msg::Live(on) => {
                 self.live = on;
                 self.control.running.store(on, Ordering::Relaxed);
@@ -1389,6 +1398,7 @@ mod tests {
             harness.send(Msg::Feed(Feed::Event(event(seq, level))));
         }
         harness.send(Msg::Feed(Feed::Sample(Sample {
+            at_ms: 0,
             cpu: 0.5,
             memory: 0.5,
             queue: 0.5,
@@ -1464,6 +1474,28 @@ mod tests {
             harness.state().events.len() > stopped,
             "and it starts again"
         );
+    }
+
+    #[test]
+    fn the_events_of_the_last_second_run_out_when_the_stream_stops() {
+        let mut harness = dashboard(true);
+        let started = std::time::Instant::now();
+        while harness.state().events.is_empty() && started.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(20));
+            harness.run();
+        }
+        assert!(
+            !harness.state().stats.recent.is_empty(),
+            "the last second holds events while the feed runs"
+        );
+        harness.send(Msg::Live(false));
+        let stopped = std::time::Instant::now();
+        while !harness.state().stats.recent.is_empty() && stopped.elapsed() < Duration::from_secs(5)
+        {
+            std::thread::sleep(Duration::from_millis(100));
+            harness.run();
+        }
+        harness.by_label("0 in the last second");
     }
 
     #[test]

@@ -6,8 +6,8 @@ Run them from the repository root.
 
 | Script | What it does |
 | --- | --- |
-| `check.sh` | The checks of `ci.yml` that need only the stable toolchain, in one command: the two Python checks below, `cargo fmt`, clippy, the tests and doc tests, and rustdoc. Run it before you push. |
-| `check-workflows.py` | Fails when a file under `.github` is not valid YAML. Needs PyYAML. The `desktop.yml` workflow runs it, so that a broken `ci.yml` turns a check red instead of removing it. |
+| `check.sh` | The main checks of `ci.yml`, with the stable toolchain, in one command: the two Python checks below, `cargo fmt`, clippy, the tests and doc tests, and rustdoc. Run it before you push. |
+| `check-workflows.py` | Fails when a file under `.github` is not valid YAML or repeats a key. Needs PyYAML. The `desktop.yml` workflow runs it, so that a broken `ci.yml` turns a check red instead of removing it. |
 | `check-crate-metadata.py` | Fails when a published crate would show an empty page on crates.io, when the lint list of a crate with its own table differs from the workspace's, and when `dependabot.yml` targets a branch that does not exist. |
 | `check-template.sh` | Renders `templates/app` as `cargo generate` would, points it at this checkout, and builds, tests and lints the result. |
 
@@ -30,4 +30,4 @@ Run them from the repository root.
 | Script | What it does |
 | --- | --- |
 | `screenshot.ps1` | Launches an example, optionally focuses, hovers, clicks or types, and saves `target/<Name>.png`. |
-| `measure-window-memory.ps1` | Starts an example with `--smoke`, or with `-Stress` and `--stress --frames`, and reports its private, shared and committed memory. |
+| `measure-window-memory.ps1` | Starts an executable and reports its private, shared and committed memory. With `-TraceStages` it reports at each checkpoint of a `--smoke` run, or with `-Stress` as well of a `--stress --frames` run; the build needs `--features glassmere/diagnostics`. |

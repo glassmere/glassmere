@@ -109,8 +109,16 @@ impl App for Windows {
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         ui.label(format!("Main window: count {}", self.count));
         ui.button(Button::new("Count").on_click(Msg::Bump));
-        ui.button(Button::new("Open second window").on_click(Msg::OpenSecond));
-        ui.button(Button::new("Close second window").on_click(Msg::CloseSecond));
+        ui.button(
+            Button::new("Open second window")
+                .enabled(self.second.is_none())
+                .on_click(Msg::OpenSecond),
+        );
+        ui.button(
+            Button::new("Close second window")
+                .enabled(self.second.is_some())
+                .on_click(Msg::CloseSecond),
+        );
     }
 
     fn view_window(&self, _window: WindowId, ui: &mut Ui<'_, Msg>) {
@@ -148,4 +156,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("windows smoke: the second window or its message did not happen".into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere_testing::Harness;
+
+    #[test]
+    fn only_what_would_do_something_can_be_pressed() {
+        let mut harness = Harness::app(
+            Size::new(480.0, 320.0),
+            Windows {
+                count: 0,
+                second: None,
+                smoke: false,
+                checks: Checks::default(),
+            },
+        );
+        let enabled = |harness: &Harness<Windows>, label| {
+            let id = harness.by_label(label);
+            !harness.context().node(id).unwrap().semantics.disabled
+        };
+        assert!(enabled(&harness, "Open second window"));
+        assert!(!enabled(&harness, "Close second window"));
+        harness.click(harness.by_label("Open second window"));
+        assert!(!enabled(&harness, "Open second window"));
+        assert!(enabled(&harness, "Close second window"));
+    }
 }

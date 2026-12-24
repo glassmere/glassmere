@@ -236,6 +236,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A message file that ends in half an escape is an error. The Fluent parser panicked and ended the application.
 - `assert_snapshot` reports a stored snapshot it cannot read. It took it for a missing one and wrote over it.
 - The inspector shows the grid of a widget that sets only `auto_columns` or `auto_rows`, and gives no average GPU time before one has arrived.
+- Examples: text and lines can be read under the light theme, small windows reach the whole page, and buttons with nothing to do are disabled. In `ide` the file in use follows the tab that shows, in `panes` the tabs, file buttons and word wrap work, `grid` keeps its sort when a filter changes, "Keep a backup copy" in `dialogs` has a setting of its own and "Wrap long lines" in `docking` wraps.
+- The `dial-widget` example turns the way the built-in slider does, takes the wheel only while it has the focus, and refuses a value that is not a number.
 
 ## [0.2.1] - 2026-12-20
 

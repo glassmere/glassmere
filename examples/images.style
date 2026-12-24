@@ -15,7 +15,6 @@ class frame {
     background-image: url(assets/frame.svg)
     background-slice: 12
     background-tint: foreground
-    foreground: #67e8ce
     padding: 16
     align-items: center; justify-content: center
 }

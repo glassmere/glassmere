@@ -51,8 +51,10 @@ def problems(targets):
         if target.get("unit") == "check":
             if target.get("target") != "pass" or target.get("measured", "pass") not in ("pass", "fail"):
                 yield f"{where}: a check targets \"pass\" and measures \"pass\" or \"fail\""
-        elif not isinstance(target.get("target"), (int, float)):
-            yield f"{where}: target is not a number"
+        elif not all(isinstance(target.get(field, 0), (int, float)) for field in ("target", "stretch", "measured")):
+            yield f"{where}: target, stretch or measured is not a number"
+        elif "target" not in target:
+            pass  # reported as a missing field
         elif "stretch" in target and not target["stretch"] <= target["target"]:
             yield f"{where}: stretch is looser than the target"
         if "measured" in target and not {"confidence", "source"} <= target.keys():

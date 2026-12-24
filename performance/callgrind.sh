@@ -14,7 +14,7 @@ set -euo pipefail
 out=${1:?usage: callgrind.sh OUT_DIR [--steps N] [--jobs N] [scenario...]}
 shift
 steps=100
-jobs=$(( $(nproc) / 2 ))
+jobs=$(( ($(nproc) + 1) / 2 )) # 0 would tell xargs to run all at once
 names=()
 while (($#)); do
   case $1 in
@@ -31,7 +31,9 @@ cargo build -q --manifest-path "$root/Cargo.toml" -p glassmere-bench --profile p
   --bin profile --locked --target-dir "$target"
 exe="$target/profiling/profile"
 if ((${#names[@]} == 0)); then
-  mapfile -t names < <("$exe" --list | awk '{print $1}')
+  # Not `< <(...)`, whose failure set -e does not see.
+  list=$("$exe" --list | awk '{print $1}')
+  mapfile -t names <<< "$list"
 fi
 
 mkdir -p "$out/callgrind"
@@ -39,7 +41,8 @@ count() {
   local name=$1 file
   file="$out/callgrind/${name//\//_}.out"
   valgrind --tool=callgrind --toggle-collect='profile::run' --callgrind-out-file="$file" \
-    "$exe" "$name" --steps "$steps" > /dev/null 2> "$file.log"
+    "$exe" "$name" --steps "$steps" > /dev/null 2> "$file.log" ||
+    { echo "$name failed; see $file.log" >&2; return 1; } # bash -c has no set -e
   # `totals:` is what was collected inside `profile::run`.
   awk -v name="$name" -v steps="$steps" \
     '/^totals:/ { printf "%s,%d,%.0f,%.0f\n", name, steps, $2, $2 / steps }' "$file"

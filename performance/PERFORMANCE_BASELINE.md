@@ -39,7 +39,7 @@ process. p99.9 is not given: a process has 300 steps. Instructions are
 Callgrind's count per step at b5e153b3, the same code
 ([raw](raw/2026-12-13-b5e153b3/callgrind.csv)).
 
-| Scenario | Mean µs [95% CI] | p50 | p95 | p99 | Max | Declare / layout / paint µs | Instructions |
+| Scenario | Mean Âµs [95% CI] | p50 | p95 | p99 | Max | Declare / layout / paint Âµs | Instructions |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `animation/transitions` | 60.6 [59.8, 60.9] | 40.0 | 59.0 | 441.4 | 837.7 | 19.5 / 0.0 / 22.8 | 637,548 |
 | `animation/transitions-1000` | 127.4 [126.6, 130.2] | 76.7 | 103.2 | 1,091.8 | 1,786.4 | 48.4 / 0.0 / 38.9 | 1,187,086 |

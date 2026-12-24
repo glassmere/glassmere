@@ -50,10 +50,12 @@ test = true
 [[example]]
 name = "bound"
 path = "bound.rs"
+test = true
 
 [[example]]
 name = "controls"
 path = "controls.rs"
+test = true
 
 [[example]]
 name = "counter"
@@ -78,6 +80,7 @@ test = true
 [[example]]
 name = "docking"
 path = "docking.rs"
+test = true
 
 [[example]]
 name = "editor"
@@ -132,6 +135,7 @@ test = true
 [[example]]
 name = "panes"
 path = "panes.rs"
+test = true
 
 [[example]]
 name = "paths"
@@ -182,6 +186,7 @@ test = true
 [[example]]
 name = "windows"
 path = "windows.rs"
+test = true
 
 [[example]]
 name = "workbench"

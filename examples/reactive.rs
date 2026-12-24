@@ -9,8 +9,7 @@
 )]
 use glassmere::UiWidgets;
 use glassmere::{
-    App, AppOptions, Color, Effects, Label, Length, Memo, Signal, Size, Store, Style, TextWrap, Ui,
-    run,
+    App, AppOptions, Effects, Label, Length, Memo, Signal, Size, Store, Style, TextWrap, Ui, run,
 };
 
 /// Tall enough for the whole page, so that the window needs no scrollbar.
@@ -134,7 +133,7 @@ impl App for Pricing {
             ] {
                 ui.keyed(key, |ui| {
                     ui.label(Label::new(format!("{label}: {value:.2}")).style(Style {
-                        foreground: Some(Color::rgb(103, 232, 206)),
+                        foreground: Some(ui.theme().accent),
                         font_size: Some(if key == "total" { 20.0 } else { 15.0 }),
                         ..Style::default()
                     }));
@@ -165,6 +164,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 #[path = "tests/reachable/mod.rs"]
 mod reachable;
+
+#[cfg(test)]
+#[path = "support/light_theme.rs"]
+mod light_theme;
 
 #[cfg(test)]
 mod tests {
@@ -201,6 +204,14 @@ mod tests {
             total.y + total.height <= 240.0,
             "the total ends at {}",
             total.y + total.height
+        );
+    }
+
+    #[test]
+    fn the_totals_are_readable_under_the_light_theme() {
+        assert_eq!(
+            crate::light_theme::unreadable(Pricing::new(false), SIZE),
+            Vec::<String>::new()
         );
     }
 }
