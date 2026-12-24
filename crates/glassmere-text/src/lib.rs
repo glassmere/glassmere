@@ -4,16 +4,19 @@
 
 pub use cosmic_text;
 use cosmic_text::{
-    Attrs, Buffer, Family, FontSystem, LayoutRun, LineEnding, LineIter, Metrics, Shaping, Wrap,
+    Attrs, AttrsList, Buffer, BufferLine, Family, FontSystem, LayoutRun, LineEnding, Metrics,
+    Shaping, Wrap,
 };
 use glassmere_scene::{
     CaretStop, FontFamily, Rect, Size, TextAlign, TextCluster, TextGeometry, TextLine,
     TextMeasurer, TextSpan, TextStyle, TextWrap,
 };
+use std::borrow::Cow;
 use std::collections::hash_map::RandomState;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::hash::{BuildHasher, Hash, Hasher};
+use std::ops::Range;
 use std::sync::OnceLock;
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
@@ -216,19 +219,49 @@ fn mark(rtl: bool) -> &'static str {
     if rtl { "\u{200f}" } else { "\u{200e}" }
 }
 
-/// Where each line of `text` starts, as cosmic-text splits it: after each
-/// line ending, so a text that ends with one has an empty last line.
-fn line_starts(text: &str) -> Vec<usize> {
-    let mut starts = Vec::new();
-    let mut ended = true;
-    for (range, ending) in LineIter::new(text) {
-        starts.push(range.start);
-        ended = ending != LineEnding::None;
+/// The lines of `text` and how each ends: at `\n`, `\r\n` or a lone `\r`. A
+/// text that ends with one of these has an empty last line.
+///
+/// cosmic-text's own two splitters disagree with each other: one reads `\n\r`
+/// as one ending, which puts the line after `\n\r\n` a byte late, and the one
+/// for rich text makes two lines of a `\r\n`.
+fn split_lines(text: &str) -> impl Iterator<Item = (Range<usize>, LineEnding)> {
+    let mut next = Some(0);
+    std::iter::from_fn(move || {
+        let start = next.take()?;
+        let Some(found) = text[start..].find(['\r', '\n']) else {
+            return Some((start..text.len(), LineEnding::None));
+        };
+        let end = start + found;
+        let ending = if text[end..].starts_with("\r\n") {
+            LineEnding::CrLf
+        } else if text[end..].starts_with('\n') {
+            LineEnding::Lf
+        } else {
+            LineEnding::Cr
+        };
+        next = Some(end + ending.as_str().len());
+        Some((start..end, ending))
+    })
+}
+
+/// `line` without the paragraph separators that do not end a line, each
+/// replaced by a character of its own length that separates nothing:
+/// cosmic-text panics when the paragraphs of one line differ in direction.
+fn one_paragraph(line: &str) -> Cow<'_, str> {
+    const SEPARATORS: [char; 5] = ['\u{1c}', '\u{1d}', '\u{1e}', '\u{85}', '\u{2029}'];
+    if !line.contains(SEPARATORS) {
+        return Cow::Borrowed(line);
     }
-    if ended {
-        starts.push(text.len());
-    }
-    starts
+    line.chars()
+        .map(|ch| match ch {
+            '\u{1c}'..='\u{1e}' => '\u{1f}',
+            '\u{85}' => '\u{84}',
+            '\u{2029}' => '\u{2028}',
+            other => other,
+        })
+        .collect::<String>()
+        .into()
 }
 
 /// A font file an application ships with itself, such as a brand typeface or
@@ -382,13 +415,13 @@ impl TextSystem {
 
     /// Whether a named family is installed. A style that asks for one that
     /// is not gets the default font instead, silently, which is what makes
-    /// it worth reporting.
+    /// it worth reporting. The name is compared as shaping compares it, so
+    /// its case counts.
     pub fn has_family(&self, name: &str) -> bool {
-        self.fonts.db().faces().any(|face| {
-            face.families
-                .iter()
-                .any(|(family, _)| family.eq_ignore_ascii_case(name))
-        })
+        self.fonts
+            .db()
+            .faces()
+            .any(|face| face.families.iter().any(|(family, _)| family == name))
     }
 
     /// Shapes `text` at `font_size` in the default style, unless a buffer for
@@ -534,14 +567,7 @@ impl TextSystem {
             0.0
         };
         let metrics = Metrics::new(font_size, font_size * line_height);
-        // Buffer::new shapes and lays out an empty line that set_text then
-        // drops. set_rich_text reuses that line instead, so a rich block
-        // starts from it.
-        let mut buffer = if spans.is_empty() {
-            Buffer::new_empty(metrics)
-        } else {
-            Buffer::new(fonts, metrics)
-        };
+        let mut buffer = Buffer::new_empty(metrics);
         buffer.set_wrap(if style.wrap == TextWrap::None {
             Wrap::None
         } else {
@@ -549,83 +575,110 @@ impl TextSystem {
         });
         buffer.set_size(width, None);
         let base = spaced(&style.family, style.weight, style.italic, spacing);
-        // A forced paragraph direction is a mark that starts each line.
-        let forced = style.base.map(|rtl| (mark(rtl), line_starts(text)));
-        if spans.is_empty() {
-            let marked = forced.as_ref().map(|(mark, starts)| {
-                let mut marked = String::with_capacity(text.len() + MARK * starts.len());
-                let mut at = 0;
-                for &start in starts {
-                    marked.push_str(&text[at..start]);
-                    marked.push_str(mark);
-                    at = start;
-                }
-                marked.push_str(&text[at..]);
-                marked
-            });
-            let text = marked.as_deref().unwrap_or(text);
-            buffer.set_text(text, &base, Shaping::Advanced, None);
-        } else {
-            // A span colour overrides the text area's default colour per glyph.
-            // A text that ends with a line ending has no empty last line here.
-            let mut starts = forced
-                .as_ref()
-                .map_or(&[][..], |(_, starts)| starts)
-                .iter()
-                .filter(|&&start| start < text.len() || text.is_empty())
-                .peekable();
-            let mark = forced.as_ref().map_or("", |(mark, _)| mark);
-            let mut runs = Vec::new();
-            let mut at = 0;
-            for span in spans {
+        // Where each run lies in `text`, and how it looks.
+        let mut at = 0;
+        let runs: Vec<(Range<usize>, Attrs)> = spans
+            .iter()
+            .map(|span| {
                 let run = spaced(
                     span.family.as_ref().unwrap_or(&style.family),
                     span.weight.unwrap_or(style.weight),
                     span.italic.unwrap_or(style.italic),
                     spacing,
                 );
+                // A span colour overrides the text area's default colour per glyph.
                 let run = match span.color {
                     Some(color) => {
                         run.color(cosmic_text::Color::rgba(color.0, color.1, color.2, color.3))
                     }
                     None => run,
                 };
-                // The mark of a line goes before its first run, which may
-                // begin inside a span.
-                let mut rest = span.text.as_str();
-                loop {
-                    while starts.next_if_eq(&&at).is_some() {
-                        runs.push((mark, base.clone()));
-                    }
-                    match starts.peek() {
-                        Some(&&next) if next < at + rest.len() => {
-                            let (head, tail) = rest.split_at(next - at);
-                            runs.push((head, run.clone()));
-                            (at, rest) = (next, tail);
-                        }
-                        _ => break,
-                    }
-                }
-                runs.push((rest, run));
-                at += rest.len();
-            }
-            while starts.next_if_eq(&&at).is_some() {
-                runs.push((mark, base.clone()));
-            }
-            // cosmic-text shapes an ASCII word in one run when every explicit
-            // span overlapping it is compatible, and text with the default
-            // attributes is not an explicit span: "bold:" would be all bold.
-            // Defaults that no run uses make every run explicit.
-            let unused = base
-                .clone()
-                .weight(cosmic_text::Weight(style.weight.clamp(100, 900) ^ 1));
-            buffer.set_rich_text(runs, &unused, Shaping::Advanced, None);
-        }
+                let start = at;
+                at += span.text.len();
+                (start..at, run)
+            })
+            .collect();
+        // cosmic-text shapes an ASCII word in one run when every explicit
+        // span overlapping it is compatible, and text with the default
+        // attributes is not an explicit span: "bold:" would be all bold.
+        // Defaults that no run uses make every run explicit.
+        let defaults = if spans.is_empty() {
+            base.clone()
+        } else {
+            base.clone()
+                .weight(cosmic_text::Weight(style.weight.clamp(100, 900) ^ 1))
+        };
+        Self::set_lines(&mut buffer, text, &base, &defaults, &runs, style.base);
         if width.is_some() {
             Self::align_lines(&mut buffer, style);
         }
         buffer.shape_until_scroll(fonts, false);
+        Self::keep_long_words(&mut buffer, fonts);
         buffer
+    }
+
+    /// Lays a paragraph out again that lost the start of a word: cosmic-text
+    /// 0.19 gives a line without glyphs for it when the word has to be broken,
+    /// runs against the direction of the paragraph and follows another that
+    /// does.
+    // ponytail: such a paragraph breaks at any glyph, not only in that word;
+    // drop this once cosmic-text keeps the word.
+    fn keep_long_words(buffer: &mut Buffer, fonts: &mut FontSystem) {
+        let (size, width) = (buffer.metrics().font_size, buffer.size().0);
+        let (cut, mono) = (buffer.ellipsize(), buffer.monospace_width());
+        let (tab, hint) = (buffer.tab_width(), buffer.hinting());
+        for line in &mut buffer.lines {
+            let rows = line.layout_opt().map_or(&[][..], Vec::as_slice);
+            if rows.len() > 1 && rows.iter().any(|row| row.glyphs.is_empty()) {
+                line.reset_layout();
+                line.layout(fonts, size, width, Wrap::Glyph, cut, mono, tab, hint);
+            }
+        }
+    }
+
+    /// Gives an empty buffer the lines of `text`, with the attributes of the
+    /// `runs` that lie on each.
+    fn set_lines(
+        buffer: &mut Buffer,
+        text: &str,
+        base: &Attrs,
+        defaults: &Attrs,
+        runs: &[(Range<usize>, Attrs)],
+        forced: Option<bool>,
+    ) {
+        // Marks the text as new, so that shaping does not skip the lines.
+        buffer.set_text("", defaults, Shaping::Advanced, None);
+        buffer.lines.clear();
+        // A forced paragraph direction is a mark that starts each line.
+        let mark = forced.map_or("", mark);
+        let mut first = 0;
+        for (line, ending) in split_lines(text) {
+            let mut attrs = AttrsList::new(defaults);
+            if !mark.is_empty() && !runs.is_empty() {
+                attrs.add_span(0..mark.len(), base);
+            }
+            // Lines come in order, so the runs before this one are done with.
+            first += runs[first..]
+                .iter()
+                .take_while(|(run, _)| run.end <= line.start)
+                .count();
+            for (run, look) in runs[first..]
+                .iter()
+                .take_while(|(run, _)| run.start < line.end)
+            {
+                let start = run.start.max(line.start) - line.start + mark.len();
+                let end = run.end.min(line.end) - line.start + mark.len();
+                if start < end {
+                    attrs.add_span(start..end, look);
+                }
+            }
+            buffer.lines.push(BufferLine::new(
+                [mark, &one_paragraph(&text[line])].concat(),
+                ending,
+                attrs,
+                Shaping::Advanced,
+            ));
+        }
     }
 
     /// Aligns the lines of a buffer that has a width, as the style says.
@@ -687,10 +740,27 @@ impl TextSystem {
     fn size(buffer: &Buffer) -> Size {
         let mut size = Size::new(0.0, buffer.metrics().line_height);
         for run in buffer.layout_runs() {
-            size.width = size.width.max(run.line_w);
+            let width = match buffer.size().0 {
+                Some(wrap) if run.line_w > wrap => run.line_w.min(wrap.max(Self::ink_width(&run))),
+                _ => run.line_w,
+            };
+            size.width = size.width.max(width);
             size.height = size.height.max(run.line_top + run.line_height);
         }
         size
+    }
+
+    /// From the left of the first glyph of a line that is not a space to the
+    /// right of the last: what of an overlong wrapped line does not hang.
+    fn ink_width(run: &LayoutRun<'_>) -> f32 {
+        let (left, right) = run
+            .glyphs
+            .iter()
+            .filter(|glyph| glyph.w > 0.0 && !run.text[glyph.start..glyph.end].trim().is_empty())
+            .fold((f32::MAX, f32::MIN), |(left, right), glyph| {
+                (left.min(glyph.x), right.max(glyph.x + glyph.w))
+            });
+        (right - left).max(0.0)
     }
 }
 
@@ -792,21 +862,23 @@ impl TextSystem {
             size: Self::size(buffer),
             ..TextGeometry::default()
         };
-        let bases = line_starts(text);
+        let bases: Vec<usize> = split_lines(text).map(|(line, _)| line.start).collect();
         let mut clusters = Vec::new();
+        let mut paragraph = None;
         for run in buffer.layout_runs() {
             let base = bases.get(run.line_i).copied().unwrap_or(0);
-            let lead = if forced && run.line_i < bases.len() {
-                MARK
-            } else {
-                0
-            };
+            let lead = if forced { MARK } else { 0 };
             let (start, end) = Self::glyph_range(&run, lead);
+            // A wrap can leave the space a paragraph starts with off its first
+            // line, which it is part of all the same.
+            let first = paragraph.replace(run.line_i) != Some(run.line_i);
+            let left_off = if first { start } else { 0 };
+            let stops = result.carets.len();
             result.lines.push(TextLine {
                 y: run.line_top,
                 height: run.line_height,
                 rtl: run.rtl,
-                bytes: base + start..base + end,
+                bytes: base + start - left_off..base + end,
             });
             glyph_clusters(run.glyphs, &mut clusters);
             // Only the graphemes this line's glyphs cover: a wrapped line's
@@ -859,11 +931,17 @@ impl TextSystem {
                     },
                 });
             }
+            if let Some(stop) = result.carets.get(stops).copied() {
+                for (byte, _) in text_of_line[..left_off].grapheme_indices(true) {
+                    let byte = base + byte;
+                    result.carets.push(CaretStop { byte, ..stop });
+                }
+            }
             if run.glyphs.is_empty() || run.text.len() == lead {
                 result.carets.push(CaretStop {
                     byte: base,
                     rect: Rect {
-                        x: 0.0,
+                        x: Self::empty_line_x(buffer, &run),
                         y: run.line_top,
                         width: 1.0,
                         height: run.line_height,
@@ -872,9 +950,25 @@ impl TextSystem {
             }
         }
         result.clusters.sort_by_key(|cluster| cluster.bytes.start);
+        Self::skipped_carets(&mut result, text);
         result.carets.sort_by_key(|caret| caret.byte);
+        result.carets.dedup_by_key(|caret| caret.byte);
         Self::close_carets(&mut result, text.len());
         result
+    }
+
+    /// Where the text of an empty line would start: at its mark, which is
+    /// placed like any text, or where its alignment puts nothing.
+    fn empty_line_x(buffer: &Buffer, run: &LayoutRun<'_>) -> f32 {
+        if let Some(mark) = run.glyphs.first() {
+            return mark.x;
+        }
+        let width = buffer.size().0.unwrap_or(0.0);
+        match buffer.lines[run.line_i].align() {
+            Some(cosmic_text::Align::Center) => width / 2.0,
+            Some(cosmic_text::Align::Right | cosmic_text::Align::End) => width,
+            _ => 0.0,
+        }
     }
 
     /// The first and last byte of the glyphs of a line, less its mark.
@@ -896,6 +990,40 @@ impl TextSystem {
         (start, end)
     }
 
+    /// Adds the stops in the whitespace a wrap leaves off its lines, at the
+    /// end of the grapheme before it. Without one, `TextGeometry::caret` puts
+    /// an offset there at the end of the whole text.
+    fn skipped_carets(result: &mut TextGeometry, text: &str) {
+        let ends = result.clusters.iter().skip(1).map(|next| next.bytes.start);
+        for (last, next) in result.clusters.iter().zip(ends.chain([text.len()])) {
+            let Some(gap) = text.get(last.bytes.end..next) else {
+                continue;
+            };
+            // Past a line break, the lines have stops of their own.
+            let gap = &gap[..gap.find(['\r', '\n']).map_or(gap.len(), |at| at + 1)];
+            for (at, _) in gap.grapheme_indices(true).skip(1) {
+                result.carets.push(CaretStop {
+                    byte: last.bytes.end + at,
+                    rect: Self::trailing_edge(last),
+                });
+            }
+        }
+    }
+
+    /// The caret box at the end of a cluster in reading order.
+    fn trailing_edge(cluster: &TextCluster) -> Rect {
+        let x = if cluster.rtl {
+            cluster.rect.x
+        } else {
+            cluster.rect.x + cluster.rect.width
+        };
+        Rect {
+            x,
+            width: 1.0,
+            ..cluster.rect
+        }
+    }
+
     /// Adds the stop at the end of the text when the last cluster does not
     /// reach it.
     fn close_carets(result: &mut TextGeometry, len: usize) {
@@ -906,15 +1034,7 @@ impl TextSystem {
         {
             result.carets.push(CaretStop {
                 byte: len,
-                rect: Rect {
-                    x: if last.rtl {
-                        last.rect.x
-                    } else {
-                        last.rect.x + last.rect.width
-                    },
-                    width: 1.0,
-                    ..last.rect
-                },
+                rect: Self::trailing_edge(last),
             });
         }
     }

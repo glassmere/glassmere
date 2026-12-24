@@ -255,12 +255,15 @@ pub fn add_damage(regions: &mut Vec<Rect>, mut rect: Rect) {
             && a.y - DAMAGE_GAP <= b.y + b.height
             && b.y - DAMAGE_GAP <= a.y + a.height
     };
-    while let Some(at) = regions.iter().position(|region| near(*region, rect)) {
-        rect = rect.union(regions.swap_remove(at));
-    }
-    regions.push(rect);
     let area = |rect: Rect| rect.width * rect.height;
-    while regions.len() > DAMAGE_REGIONS {
+    loop {
+        while let Some(at) = regions.iter().position(|region| near(*region, rect)) {
+            rect = rect.union(regions.swap_remove(at));
+        }
+        regions.push(rect);
+        if regions.len() <= DAMAGE_REGIONS {
+            return;
+        }
         let waste = |a: usize, b: usize| {
             area(regions[a].union(regions[b])) - area(regions[a]) - area(regions[b])
         };
@@ -268,8 +271,8 @@ pub fn add_damage(regions: &mut Vec<Rect>, mut rect: Rect) {
             .flat_map(|a| (a + 1..regions.len()).map(move |b| (a, b)))
             .min_by(|x, y| waste(x.0, x.1).total_cmp(&waste(y.0, y.1)))
             .unwrap();
-        let joined = regions[a].union(regions.swap_remove(b));
-        regions[a] = joined;
+        // The join is added like any damage: it can reach further regions.
+        rect = regions.swap_remove(b).union(regions.swap_remove(a));
     }
 }
 

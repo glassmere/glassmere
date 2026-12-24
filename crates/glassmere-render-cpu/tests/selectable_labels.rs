@@ -1,6 +1,6 @@
 //! Selecting in a label that the real text shaper lays out, which reports
-//! lines the test measurer never does: one with no characters in it, and line
-//! endings other than a line feed.
+//! lines the test measurer never does: those that wrap at a space or run right
+//! to left, and line endings other than a line feed.
 use glassmere_core::{Context, Event, Key, Label, Length, Modifiers, Style, TextWrap, Ui};
 use glassmere_scene::{Point, Rect, Size, TextGeometry, TextMeasurer, TextSpan, TextStyle};
 use glassmere_text::TextSystem;
@@ -139,54 +139,43 @@ impl Shown {
     }
 }
 
-/// Hebrew, then a Latin word wider than the label: the shaper reports a line
-/// of no characters and no bytes between the lines that hold the word.
+/// Hebrew, then a Latin word wider than the label, which has to be broken.
 const OVERLONG_WORD: &str = "\u{5d1}\u{5d9}\u{5ea} https://example.com/very/long/path/name \
                              \u{5e2}\u{5d5}\u{5dc}\u{5dd} ok a order \u{5e9}\u{5dc}\u{5d5}\u{5dd} shipped";
 
 #[test]
-fn a_line_without_characters_is_not_moved_to_by_shift_and_up_or_down() {
+fn shift_and_down_or_up_go_through_every_line_of_an_overlong_word() {
     let mut shown = Shown::new(OVERLONG_WORD);
-    let lines = &shown.geometry.lines;
-    let empty = (0..lines.len())
-        .find(|line| {
-            let y = lines[*line].y;
-            !shown
-                .geometry
-                .clusters
-                .iter()
-                .any(|cluster| (cluster.rect.y - y).abs() < 0.5)
-        })
-        .expect("the shaper reports a line of no characters for this text");
-    assert!(empty > 0 && empty + 1 < lines.len());
-
-    let above = shown.cluster_in(empty - 1);
-    shown.click(above, 1);
-    assert_eq!(shown.selected(), Some(""));
+    let lines = shown.geometry.lines.len();
+    let first = shown.cluster_in(0);
+    shown.click(first, 1);
+    for line in 1..lines {
+        assert!(!shown.left_to_scroll(Key::ArrowDown, true), "to {line}");
+    }
     assert!(shown.left_to_scroll(Key::ArrowDown, true));
-    assert_eq!(shown.selected(), Some(""));
-
-    let below = shown.cluster_in(empty + 1);
-    shown.click(below, 1);
-    assert_eq!(shown.selected(), Some(""));
+    let selected = shown.selected().unwrap();
+    assert!(selected.contains("example.com/very/long/path/name"));
+    for line in 1..lines {
+        assert!(!shown.left_to_scroll(Key::ArrowUp, true), "back {line}");
+    }
     assert!(shown.left_to_scroll(Key::ArrowUp, true));
     assert_eq!(shown.selected(), Some(""));
 }
 
 #[test]
-fn shift_and_up_or_down_do_not_start_from_a_paragraph_end_the_shaper_gives_no_place() {
+fn shift_and_down_start_from_a_paragraph_end_past_the_spaces_a_wrap_leaves_out() {
     // The shaper leaves out the two spaces that end the first line, which do
-    // not fit its width, so the end of a triple click has no place on screen.
+    // not fit its width; the end of a triple click is still on that line.
     let mut shown = Shown::new("4711 a see  \nsecond line here\nthird line");
     assert_eq!(shown.geometry.lines[0].bytes, 0..10);
     assert_eq!(shown.geometry.lines[1].bytes, 13..19);
     let first = shown.cluster_at(0);
     shown.click(first, 3);
     assert_eq!(shown.selected(), Some("4711 a see  "));
-    for key in [Key::ArrowUp, Key::ArrowDown] {
-        assert!(shown.left_to_scroll(key, true), "{key:?}");
-        assert_eq!(shown.selected(), Some("4711 a see  "), "{key:?}");
-    }
+    assert!(shown.left_to_scroll(Key::ArrowUp, true));
+    assert_eq!(shown.selected(), Some("4711 a see  "));
+    assert!(!shown.left_to_scroll(Key::ArrowDown, true));
+    assert_eq!(shown.selected(), Some("4711 a see  \nsecond"));
 }
 
 #[test]
@@ -204,12 +193,11 @@ fn shift_and_down_visit_a_blank_line_the_shaper_draws() {
 
 #[test]
 fn shift_and_down_do_not_end_between_the_carriage_return_and_the_line_feed() {
-    // The shaper starts the blank line of "a\n\r\nb" between the two.
     let mut shown = Shown::new("a\n\r\nb");
     let first = shown.cluster_at(0);
     shown.click(first, 1);
-    assert!(shown.left_to_scroll(Key::ArrowDown, true));
-    assert_eq!(shown.selected(), Some(""));
+    assert!(!shown.left_to_scroll(Key::ArrowDown, true));
+    assert_eq!(shown.selected(), Some("a\n"));
 }
 
 #[test]

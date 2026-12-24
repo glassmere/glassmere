@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- An SVG image reads no file or address it names. An `image` element with a path was opened from disk, so a picture from someone else could show a local file, or make Windows reach for a network share. Pictures in `data:` URLs show as before, unless they are over the limits for raster images: such a picture was decoded whatever its size, and now draws nothing.
+
 ### Fixed
 
 - An event area in a window with its own title bar (`Ui::title_bar`, `Ui::app_bar` or `Ui::resize_frame`) hears the pointer and the wheel again. The frame that holds the resize edges lies over the whole window, and everything was taken to have happened on it.
@@ -17,6 +21,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Dialogs and toasts lie over a widget at the top level of the view that has a `Style::z_index`.
 - The GPU renderer draws a square gradient, and a square shadow without blur, with whole edges, as it does a square box. Two side by side had a line between them, a gradient that filled the window had a pale frame, and an inset shadow meant for one side showed faintly on the others.
 - A square corner next to a round one looks the same on every graphics API: the GPU renderer drew the pixel in it, or the one inside it, lighter or darker than the sides on some.
+- Text with a paragraph separator, such as U+2029, before text that runs the other way no longer panics when it is measured.
+- Rich text breaks into the lines plain text has. With a CRLF, text that is not all ASCII got an empty line too many, a lone CR did not break ASCII text, and a line break at the end added no line. In both, the carets after a line feed followed by a CRLF were a byte off.
+- The caret of an empty line that is centred, aligned to the end or right to left stands where its text will start, not at the left.
+- A space typed where a line wraps, or before a first word that fills its line, keeps the caret on its line. It jumped to the end of the text.
+- A long word that runs against the direction of its paragraph, such as an address in a Hebrew sentence, is shown whole when it has to break. Its beginning was lost and a line stayed empty. Such a paragraph may now break between any two letters.
+- Spaces past the width of a wrapped line do not count towards its measured width, so a label is no wider than the box it was wrapped to.
+- A font family asked for in another case than the installed one (`inter` for Inter) is reported as missing. It was drawn in the default font without a word.
+- No two damaged regions of a frame overlap. With more than eight, a part could be painted twice.
+- A comment in the style sheet of an SVG no longer hides a chain of references from the depth limit, which could overflow the stack.
+- Animated PNG and WebP images are turned by their EXIF orientation and converted by their colour profile, as still ones are.
 
 ## [0.2.1] - 2026-12-20
 

@@ -194,7 +194,8 @@ pub struct TextLine {
     /// The bytes of the text on this line, not including a line break.
     /// `MonospaceMeasurer` wraps between graphemes, so a wrapped line ends where
     /// the next one starts. When `TextSystem` in `glassmere-text` wraps a line
-    /// at a space, that space is in the bytes of neither line.
+    /// at a space, that space is in the bytes of neither line, unless the
+    /// paragraph starts with it.
     pub bytes: Range<usize>,
 }
 
@@ -222,7 +223,9 @@ pub struct TextGeometry {
     /// grapheme that is laid out, at the start of every empty line, and at the
     /// end of the text. The offset just before a line break has none, and no
     /// offset has two: the end of a text that ends in a line break is the start
-    /// of its last, empty line.
+    /// of its last, empty line. Where a wrap leaves whitespace off both of its
+    /// lines, `TextSystem` in `glassmere-text` puts a stop in it at the end of
+    /// the wrapped line.
     pub carets: Vec<CaretStop>,
     /// The graphemes that are laid out on a line, each with its box, sorted by
     /// where it starts in the text. A line break is not one.
