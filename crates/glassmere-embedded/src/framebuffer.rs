@@ -41,13 +41,16 @@ impl<'a, P: Pixel> Framebuffer<'a, P> {
     /// When `stride` is under `width` or `pixels` cannot hold the last row.
     pub fn with_stride(pixels: &'a mut [P], width: u32, height: u32, stride: u32) -> Self {
         assert!(stride >= width, "stride {stride} is under width {width}");
+        // `None` for more pixels than a 32-bit `usize` counts.
         let needed = if height == 0 {
-            0
+            Some(0)
         } else {
-            stride as usize * (height as usize - 1) + width as usize
+            (stride as usize)
+                .checked_mul(height as usize - 1)
+                .and_then(|rows| rows.checked_add(width as usize))
         };
         assert!(
-            pixels.len() >= needed,
+            needed.is_some_and(|needed| pixels.len() >= needed),
             "{} pixels cannot hold {width}x{height} with stride {stride}",
             pixels.len()
         );

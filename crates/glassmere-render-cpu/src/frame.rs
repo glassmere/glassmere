@@ -2,10 +2,10 @@
 //! display list with its clip and layer stacks, and the composite of a layer
 //! onto its parent. The draws the walk hands out to are in other modules.
 use crate::photo;
-use crate::skia::{affine, rounded, skia_dash, skia_path, skia_stroke, toward};
+use crate::skia::{affine, drawn_bounds, rounded, skia_dash, skia_path, skia_stroke, toward};
 use crate::surface::Surface;
 use crate::text_memo::{TextMemo, ensure_text, text_bytes};
-use crate::{CpuRenderer, MAX_SIDE};
+use crate::{CpuRenderer, GLYPH_IMAGES, MAX_SIDE};
 use glassmere_scene::{
     Affine, Brush, Color, Fill, Path, Point, Primitive, Rect, Scene, Stroke, add_damage,
 };
@@ -47,6 +47,9 @@ struct Composite {
     offset: Option<[i32; 2]>,
     /// The parent's pixels the composite may touch: x, y, width, height.
     clip: [u32; 4],
+    /// `clip` as a whole frame has it. A turned or scaled layer is resampled
+    /// into these, so that a damaged frame samples it alike.
+    whole: [u32; 4],
 }
 
 /// How a layer lands in `surface`, its parent, within `clip`, and the surface
@@ -95,6 +98,7 @@ fn begin_composite(
     // The clip at the push bounds the composite; turned groups
     // are bounded by their bounding box.
     let composite_clip = surface.pixels(clip.intersect(covered));
+    let whole = surface.whole_pixels(clip.intersect(covered));
     let visible = opacity > 0.0
         && bounds.width > 0.0
         && bounds.height > 0.0
@@ -116,10 +120,12 @@ fn begin_composite(
         offset: (moved && landing.iter().all(|at| at.fract() == 0.0))
             .then(|| landing.map(|at| at as i32)),
         clip: composite_clip,
+        whole,
     };
     // A pixmap per layer per frame. Pool them by size,
     // as the GPU renderer does, if animations show it in a profile.
     let surface = Surface {
+        confine: [0, 0, size[0], size[1]],
         pixmap: child,
         origin: child_origin,
         scale: child_scale,
@@ -175,20 +181,20 @@ impl CpuRenderer {
         let kept = self.painted == Some((physical_size, scale.to_bits()));
         // Painting over the last frame: only what the damage shows is drawn.
         let partial = kept && !damage.is_empty();
-        let regions = match (kept, damage.is_empty()) {
-            (true, false) => {
-                let mut regions = Vec::new();
-                for &rect in damage {
-                    add_damage(&mut regions, rect);
-                }
-                regions
+        let viewport = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: physical_size[0] as f32 / scale,
+            height: physical_size[1] as f32 / scale,
+        };
+        let regions = if partial {
+            let mut regions = Vec::new();
+            for &rect in damage {
+                add_damage(&mut regions, rect);
             }
-            _ => vec![Rect {
-                x: 0.0,
-                y: 0.0,
-                width: physical_size[0] as f32 / scale,
-                height: physical_size[1] as f32 / scale,
-            }],
+            regions
+        } else {
+            vec![viewport]
         };
         // The target is out of the renderer until the frame is painted, so a
         // frame that unwinds must not leave it saying that the target holds
@@ -197,17 +203,26 @@ impl CpuRenderer {
         self.stats.frames += 1;
         self.stats.layers = 0;
         self.stats.glyphs = 0;
+        if self.swash.image_cache.len() > GLYPH_IMAGES {
+            self.swash.image_cache.clear();
+        }
         let mut root = Surface {
             pixmap,
             origin: [0.0; 2],
             scale,
+            confine: [0, 0, physical_size[0], physical_size[1]],
         };
         self.stats.redrawn = 0;
         let stride = root.pixmap.width() as usize * 4;
         let clear = [clear.0, clear.1, clear.2, clear.3];
         for region in regions {
             // Clearing only the damaged pixels is what keeps the rest.
+            root.confine = [0, 0, physical_size[0], physical_size[1]];
             let cleared = root.pixels(region);
+            // At a fractional scale a pixel at the edge of the region is
+            // shared with what lies outside it, so the scene is clipped to the
+            // cleared pixels and not to the region.
+            root.confine = cleared;
             self.stats.redrawn += u64::from(cleared[2]) * u64::from(cleared[3]);
             let data = root.pixmap.data_mut();
             for row in 0..cleared[3] {
@@ -216,7 +231,7 @@ impl CpuRenderer {
                     *pixel = clear;
                 }
             }
-            root = self.paint(scene, region, root, partial);
+            root = self.paint(scene, viewport, root, partial);
         }
         self.painted = Some((physical_size, scale.to_bits()));
         // A frame painted in part leaves the text cache alone, so text
@@ -237,16 +252,20 @@ impl CpuRenderer {
         self.target.insert(root.pixmap).data()
     }
 
-    /// `region` is what may be painted: the whole viewport, or the damage.
+    /// `viewport` is the whole target in logical pixels; a damaged frame
+    /// confines the root surface instead.
     ///
     /// A `partial` frame is painted over the last one. Text and paths
     /// outside the region are then not looked at, where a whole frame looks
     /// at every text to know which shaped text it can let go of.
-    fn paint(&mut self, scene: &Scene, region: Rect, root: Surface, partial: bool) -> Surface {
-        // Oversized layers render at a lower resolution, as on the GPU.
-        let cap = root.size().map(|side| side.saturating_mul(2).min(MAX_SIDE));
+    fn paint(&mut self, scene: &Scene, viewport: Rect, root: Surface, partial: bool) -> Surface {
+        // Oversized layers render at a lower resolution, as on the GPU; one no
+        // larger than the window never does.
+        let cap = root
+            .size()
+            .map(|side| side.saturating_mul(2).min(MAX_SIDE.max(side)));
         // Every draw is clipped, so bounding the stack bounds the frame.
-        let mut clips = vec![region];
+        let mut clips = vec![viewport];
         let mut surfaces = vec![root];
         let mut frames: Vec<LayerFrame> = Vec::new();
         // Out of the renderer for the length of a whole frame and back at its
@@ -417,6 +436,8 @@ impl CpuRenderer {
                         *to,
                         stops,
                         *radial,
+                        // A hairline keeps the part of a pixel it covers.
+                        *radius > 0.0 || rect.width.min(rect.height) * surface.scale < 1.0,
                     );
                 }
             }
@@ -477,7 +498,7 @@ impl CpuRenderer {
         // mitred corner reaches out half the miter limit times the width,
         // and a cap or a round join half the width or so: the limit counts
         // as at least 2.
-        let bounds = path.bounds();
+        let bounds = drawn_bounds(path);
         let reach = stroke.as_ref().map_or(0.0, |stroke| {
             stroke.width * skia_stroke(stroke).miter_limit.max(2.0) / 2.0 + 1.0
         });
@@ -494,8 +515,9 @@ impl CpuRenderer {
             return;
         };
         if let Some(fill) = fill {
+            let visible = surface.pixels(clip.intersect(drawn_bounds(path)));
+            // A gradient is laid out over the points alone, as on the GPU.
             let bounds = path.bounds();
-            let visible = surface.pixels(clip.intersect(bounds));
             let rule = match fill.rule {
                 glassmere_scene::FillRule::EvenOdd => FillRule::EvenOdd,
                 _ => FillRule::Winding,
@@ -509,7 +531,7 @@ impl CpuRenderer {
                 {
                     let radial = matches!(fill.brush, Brush::Radial { .. });
                     self.gradient(
-                        surface, visible, bounds, &shape, rule, *from, *to, stops, radial,
+                        surface, visible, bounds, &shape, rule, *from, *to, stops, radial, true,
                     );
                 }
                 _ => {}
@@ -517,9 +539,8 @@ impl CpuRenderer {
         }
         if let Some(stroke) = stroke
             // tiny-skia cuts the dashes in the painter, not the stroker.
-            // Past the most dashes, or with none to draw, it is solid.
-            && let Some(along) = match skia_dash(stroke, path) {
-                Some(dash) => shape.dash(&dash, surface.scale).or(Some(shape)),
+            && let Some(along) = match skia_dash(stroke, path, surface.scale) {
+                Some(dash) => shape.dash(&dash, surface.scale),
                 None => Some(shape),
             }
             && let Some(outline) = along.stroke(&skia_stroke(stroke), surface.scale)
@@ -551,7 +572,7 @@ impl CpuRenderer {
             None => {
                 // Turned or scaled: tiny-skia resamples the child
                 // into the clipped pixels, and those are laid over.
-                let Some(mut placed) = Pixmap::new(clip[2], clip[3]) else {
+                let Some(mut placed) = Pixmap::new(composite.whole[2], composite.whole[3]) else {
                     return;
                 };
                 placed.draw_pixmap(
@@ -562,10 +583,10 @@ impl CpuRenderer {
                         quality: FilterQuality::Bilinear,
                         ..PixmapPaint::default()
                     },
-                    toward(composite.transform, clip),
+                    toward(composite.transform, composite.whole),
                     None,
                 );
-                let corner = [clip[0] as i32, clip[1] as i32];
+                let corner = [composite.whole[0] as i32, composite.whole[1] as i32];
                 self.picture(parent, placed.as_ref(), corner, clip, composite.opacity);
             }
         }

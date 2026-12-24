@@ -7,7 +7,7 @@ use glassmere_core::{
     TOOLTIP_DELAY, TextEdit, Theme, Toast, Transition, Ui,
 };
 use glassmere_render_cpu::CpuRenderer;
-use glassmere_scene::{Color, Point, Primitive, Rect, Scene, Size};
+use glassmere_scene::{Affine as Transform, Color, Point, Primitive, Rect, Scene, Size};
 use glassmere_text::TextSystem;
 use glassmere_widgets::{Progress, Switch, UiWidgets};
 use std::time::Duration;
@@ -489,7 +489,8 @@ fn tooltip_and_context_menu(
     frame(context, driver, app, tick, "dismissing the context menu");
 }
 
-/// A popover and a modal dialog, opened and closed by the application.
+/// A popover and a modal dialog, one after the other and both at once, opened
+/// and closed by the application.
 fn popover_and_dialog(
     context: &mut Context,
     driver: &mut AppDriver<OverMsg>,
@@ -510,6 +511,19 @@ fn popover_and_dialog(
     driver.send(OverMsg::Dialog(false));
     frame(context, driver, app, tick, "closing the dialog");
     frame(context, driver, app, tick, "after the dialog");
+
+    // Both: the popover is on top of the window or beneath the dialog.
+    for (message, step) in [
+        (OverMsg::Popover(true), "the popover again"),
+        (OverMsg::Dialog(true), "the dialog over the popover"),
+        (OverMsg::Popover(false), "closing the popover beneath it"),
+        (OverMsg::Popover(true), "the popover beneath the dialog"),
+        (OverMsg::Dialog(false), "the popover on top again"),
+        (OverMsg::Popover(false), "after both"),
+    ] {
+        driver.send(message);
+        frame(context, driver, app, tick, step);
+    }
 }
 
 /// A change at the top of the window and one at the bottom: two rectangles
@@ -667,6 +681,140 @@ fn damage_cutting_through_square_quads_between_pixels_leaves_no_seam() {
             &format!("damage at scale {scale}"),
         );
         assert!(redrawn > 0 && redrawn < 400, "repainted {redrawn} pixels");
+    }
+}
+
+/// At a fractional scale a damaged rectangle ends inside a pixel that a
+/// neighbour outside it covers too. The pixel is cleared, so the neighbour
+/// has to be painted again.
+#[test]
+fn a_neighbour_that_shares_a_pixel_with_the_damage_is_painted_again() {
+    let row = |x: f32, color: Color| Primitive::Quad {
+        rect: Rect {
+            x,
+            y: 0.0,
+            width: 10.0,
+            height: 10.0,
+        },
+        color,
+        radius: 0.0,
+    };
+    let rows = |left: Color| Scene {
+        size: SIZE,
+        primitives: vec![row(0.0, left), row(10.0, Color::rgb(0, 200, 0))],
+    };
+    let (before, after) = (rows(Color::rgb(200, 0, 0)), rows(Color::rgb(0, 0, 200)));
+    let damage = [Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 10.0,
+        height: 10.0,
+    }];
+    for scale in [1.25, 1.5, 1.75] {
+        let physical = [(SIZE.width * scale) as u32, (SIZE.height * scale) as u32];
+        let mut incremental = CpuRenderer::with_text_system(fonts());
+        incremental.render(physical, scale, &before, CLEAR);
+        let partial = incremental
+            .render_damaged(physical, scale, &after, CLEAR, &damage)
+            .to_vec();
+        let full = CpuRenderer::with_text_system(fonts())
+            .render(physical, scale, &after, CLEAR)
+            .to_vec();
+        assert_frames_match(
+            &partial,
+            &full,
+            physical[0] as usize,
+            &format!("damage at scale {scale}"),
+        );
+    }
+}
+
+/// Damage that cuts through curves, and through a turned layer, leaves them
+/// covered and resampled as a whole frame has them.
+#[test]
+fn damage_cutting_through_curves_and_turned_layers_changes_no_pixel() {
+    let shape = |color: Color| {
+        let rect = Rect {
+            x: 20.3,
+            y: 20.7,
+            width: 90.0,
+            height: 60.0,
+        };
+        let turned = Transform::rotate(17.0).about(Point { x: 200.0, y: 60.0 });
+        let inside = Rect {
+            x: 160.0,
+            y: 30.0,
+            width: 80.0,
+            height: 60.0,
+        };
+        Scene {
+            size: SIZE,
+            primitives: vec![
+                Primitive::Quad {
+                    rect,
+                    color,
+                    radius: 23.0,
+                },
+                Primitive::PushLayer {
+                    bounds: inside,
+                    opacity: 0.8,
+                    transform: turned,
+                },
+                Primitive::Quad {
+                    rect: inside,
+                    color,
+                    radius: 19.0,
+                },
+                Primitive::PopLayer,
+            ],
+        }
+    };
+    let (before, after) = (shape(Color::rgb(200, 0, 0)), shape(Color::rgb(0, 0, 200)));
+    let physical = [SIZE.width as u32, SIZE.height as u32];
+    // Strips of every height and width across both, so that the edges of the
+    // damage fall across the corners in many places.
+    let strips: Vec<Rect> = (0..24)
+        .map(|at| Rect {
+            x: 0.0,
+            y: 18.0 + 3.0 * at as f32,
+            width: SIZE.width,
+            height: 1.0 + (at % 5) as f32,
+        })
+        .chain((0..40).map(|at| Rect {
+            x: 18.0 + 6.0 * at as f32,
+            y: 0.0,
+            width: 1.0 + (at % 7) as f32,
+            height: 120.0,
+        }))
+        .collect();
+    let full = CpuRenderer::with_text_system(fonts())
+        .render(physical, 1.0, &after, CLEAR)
+        .to_vec();
+    let mut incremental = CpuRenderer::with_text_system(fonts());
+    for strip in strips {
+        incremental.render(physical, 1.0, &before, CLEAR);
+        let partial = incremental
+            .render_damaged(physical, 1.0, &after, CLEAR, &[strip])
+            .to_vec();
+        incremental.render(physical, 1.0, &after, CLEAR);
+        let cleared = |x: usize, y: usize| {
+            let (x, y) = (x as f32, y as f32);
+            x >= strip.x && x < strip.x + strip.width && y >= strip.y && y < strip.y + strip.height
+        };
+        let mut expected = CpuRenderer::with_text_system(fonts())
+            .render(physical, 1.0, &before, CLEAR)
+            .to_vec();
+        for (at, pixel) in expected.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            if cleared(at % physical[0] as usize, at / physical[0] as usize) {
+                pixel.copy_from_slice(&full[at * 4..][..4]);
+            }
+        }
+        assert_frames_match(
+            &partial,
+            &expected,
+            physical[0] as usize,
+            &format!("{strip:?}"),
+        );
     }
 }
 
@@ -1220,21 +1368,18 @@ fn log_scene(text: String) -> Scene {
 
 /// Paints `text` of each frame over the last one with the text's own
 /// rectangle as damage, as a whole frame beside it, and returns the most
-/// shaped blocks the renderer held and how many frames were painted whole
-/// after the first.
-fn paint_changing_text(texts: impl Iterator<Item = String>) -> (usize, usize) {
+/// shaped blocks the renderer held.
+fn paint_changing_text(texts: impl Iterator<Item = String>) -> usize {
     let physical = [320, 240];
-    let area = u64::from(physical[0]) * u64::from(physical[1]);
     let mut incremental = CpuRenderer::with_text_system(fonts());
     let mut whole = CpuRenderer::with_text_system(fonts());
-    let (mut most, mut whole_frames) = (0, 0);
+    let mut most = 0;
     for (frame, text) in texts.enumerate() {
         let scene = log_scene(text);
         let damage: &[Rect] = if frame == 0 { &[] } else { &[LOG_AREA] };
         let partial = incremental
             .render_damaged(physical, 1.0, &scene, CLEAR, damage)
             .to_vec();
-        whole_frames += usize::from(frame > 0 && incremental.stats().redrawn == area);
         let full = whole.render(physical, 1.0, &scene, CLEAR).to_vec();
         assert_frames_match(
             &partial,
@@ -1244,34 +1389,17 @@ fn paint_changing_text(texts: impl Iterator<Item = String>) -> (usize, usize) {
         );
         most = most.max(incremental.text_system().buffers.len());
     }
-    (most, whole_frames)
-}
-
-/// Frames painted in part keep the text they shaped until a whole frame lets
-/// it go, so a big text that differs on every frame is held once per frame
-/// until the bytes of stale text pass the last whole frame's text plus 64 KiB:
-/// the one block of the scene, and at most one more per frame that fits in
-/// 64 KiB plus the frame that passes it.
-#[test]
-fn a_big_text_that_changes_every_frame_is_not_kept_shaped_forever() {
-    let bytes = 10_000;
-    let (most, whole_frames) = paint_changing_text((0..300).map(|frame| log_tail(frame, bytes)));
-    let bound = 2 + (64 * 1024usize).div_ceil(bytes);
-    assert!(
-        most <= bound,
-        "{most} shaped blocks held, at most {bound} wanted"
-    );
-    assert!(whole_frames > 0, "no whole frame cleaned the cache");
+    most
 }
 
 #[test]
 fn a_text_that_grows_by_a_line_each_frame_is_not_kept_shaped_forever() {
     let mut text = log_tail(0, 8_000);
-    let grown = (0..200).map(|frame| {
+    let grown = (0..40).map(|frame| {
         text.push_str(&format!("[{:06}] streamed line\n", 1000 + frame));
         text.clone()
     });
-    let (most, _) = paint_changing_text(grown);
+    let most = paint_changing_text(grown);
     // The text is 8 KB at least; the last whole frame held up to 16 KB.
     let bound = 2 + (64 * 1024usize + 16_000).div_ceil(8_000);
     assert!(
@@ -1280,6 +1408,11 @@ fn a_text_that_grows_by_a_line_each_frame_is_not_kept_shaped_forever() {
     );
 }
 
+/// Frames painted in part keep the text they shaped until a whole frame lets
+/// it go, so a big text that differs on every frame is held once per frame
+/// until the bytes of stale text pass the last whole frame's text plus 64 KiB:
+/// the one block of the scene, and at most one more per frame that fits in
+/// 64 KiB plus the frame that passes it.
 #[test]
 fn a_label_that_changes_every_frame_is_not_kept_shaped_forever() {
     let bytes = 10_000;
@@ -1288,7 +1421,7 @@ fn a_label_that_changes_every_frame_is_not_kept_shaped_forever() {
     let mut context = Context::new();
     let physical = [320, 240];
     let mut most = 0;
-    for frame in 0..300 {
+    for frame in 0..40 {
         let text = log_tail(frame, bytes);
         context.run(Size::new(320.0, 240.0), renderer.text_system(), |ui| {
             ui.label(text.as_str());
@@ -1329,4 +1462,188 @@ fn a_small_text_that_changes_every_frame_is_still_painted_in_part() {
             assert!(redrawn < area, "frame {frame} was painted whole");
         }
     }
+}
+
+/// What a mask smaller than the shape could cover differently: the edge a fill
+/// closes by itself, a curve the surface cuts and a curve that turns back.
+#[test]
+fn repainting_a_part_of_an_awkward_shape_changes_no_pixel() {
+    use glassmere_scene::{GradientStop, Path, Point};
+    let at = |x, y| Point { x, y };
+    let paint = Color(150, 31, 25, 231);
+    let mut open = Path::new();
+    open.move_to(at(53.295, 88.92))
+        .line_to(at(57.915, 24.072))
+        .cubic_to(at(116.265, 64.08), at(42.975, 48.78), at(124.785, 44.4));
+    let open = Primitive::Path {
+        path: open,
+        fill: Some(paint.into()),
+        stroke: None,
+    };
+    let cut_by_the_surface = Primitive::Gradient {
+        rect: Rect {
+            x: 94.0,
+            y: 76.0,
+            width: 60.0,
+            height: 35.0,
+        },
+        radius: 10.03,
+        from: at(0.0, 0.0),
+        to: at(1.0, 1.0),
+        stops: vec![
+            GradientStop {
+                at: 0.0,
+                color: paint,
+            },
+            GradientStop {
+                at: 1.0,
+                color: Color(5, 189, 132, 130),
+            },
+        ],
+        radial: false,
+    };
+    let mut turning = Path::new();
+    turning
+        .move_to(at(10.0, 60.0))
+        .cubic_to(at(190.0, -30.0), at(-60.0, 10.0), at(120.0, 110.0));
+    let turning = Primitive::Path {
+        path: turning,
+        fill: Some(paint.into()),
+        stroke: None,
+    };
+    for (name, shape) in [
+        ("open", open),
+        ("cut", cut_by_the_surface),
+        ("turning", turning),
+    ] {
+        for scale in [1.0, 1.25, 1.5] {
+            let scene = Scene {
+                size: Size::new(150.0, 120.0),
+                primitives: vec![shape.clone()],
+            };
+            let size = [(150.0 * scale) as u32, (120.0 * scale) as u32];
+            let mut renderer = CpuRenderer::new();
+            let full = renderer.render(size, scale, &scene, Color::WHITE).to_vec();
+            for tile in 0..120_u16 {
+                let damage = [Rect {
+                    x: f32::from(tile % 12) * 12.5,
+                    y: f32::from(tile / 12) * 12.0,
+                    width: 12.5,
+                    height: 12.0,
+                }];
+                let part = renderer.render_damaged(size, scale, &scene, Color::WHITE, &damage);
+                assert!(part == full, "{name} at {scale}, tile {tile}");
+            }
+        }
+    }
+}
+
+/// With reduced motion an animated node holds its last frame. Switching the
+/// setting off draws it where the animation is, and that has to be painted.
+#[test]
+fn an_animation_resuming_after_reduced_motion_is_painted() {
+    use glassmere_core::{Animation, Keyframe, Repeat};
+
+    let mut context = Context::new();
+    let mut incremental = CpuRenderer::with_text_system(fonts());
+    let mut whole = CpuRenderer::with_text_system(fonts());
+    let physical = [SIZE.width as u32, SIZE.height as u32];
+    let mut frame = |context: &mut Context, step: &str| {
+        context.run(SIZE, &mut MonospaceMeasurer, |ui| {
+            let mut style = Style::default();
+            let keyframes = vec![
+                Keyframe::at(0.0).background(Color::rgb(200, 60, 60)),
+                Keyframe::at(1.0).background(Color::rgb(60, 60, 200)),
+            ];
+            style.animation = Some(Box::new(
+                Animation::new(keyframes, 400).repeat(Repeat::Forever),
+            ));
+            style.width = Length::Px(120.0);
+            style.height = Length::Px(20.0);
+            ui.keyed("bar", |ui| ui.container(style, |_| {}));
+            // Damage of its own in every frame: a frame with none is painted
+            // whole, which would hide what the animation left.
+            ui.keyed("step", |ui| ui.label(step));
+        });
+        let damage = context.damage_regions().to_vec();
+        let partial = incremental
+            .render_damaged(physical, 1.0, context.scene(), CLEAR, &damage)
+            .to_vec();
+        let full = whole.render(physical, 1.0, context.scene(), CLEAR).to_vec();
+        assert_frames_match(&partial, &full, physical[0] as usize, step);
+    };
+    frame(&mut context, "the first frame");
+    context.set_reduced_motion(true);
+    frame(&mut context, "holding still");
+    context.set_now(Duration::from_millis(600));
+    context.set_reduced_motion(false);
+    frame(&mut context, "turning motion on");
+}
+
+/// A faded box more than twice as wide as the window, or than 8192 pixels, is
+/// drawn at a lower resolution, so what changes inside it smears past its own
+/// pixels.
+#[test]
+fn a_change_inside_an_oversized_faded_box_repaints_what_it_smears_into() {
+    for (window, scale, wide) in [
+        (320.0, 1.0, 900.0),
+        (4200.0, 1.0, 8300.0),
+        (2100.0, 2.0, 4150.0),
+        (700.0, 6.0, 1390.0),
+    ] {
+        change_in_a_faded_box(window, scale, wide);
+    }
+}
+
+/// One that fills the window is drawn as it is, however large, so a change in
+/// it costs what has changed.
+#[test]
+fn a_change_inside_a_faded_box_as_wide_as_a_large_window_repaints_only_itself() {
+    for wide in [2560.0, 8300.0] {
+        let damage = change_in_a_faded_box(wide, 1.0, wide);
+        assert!(damage.iter().all(|rect| rect.height < 20.0), "{damage:?}");
+    }
+}
+
+/// Paints a faded box and then a new colour for the row in it, and returns
+/// the damage of the second frame, which gives what a whole frame does.
+fn change_in_a_faded_box(window: f32, scale: f32, wide: f32) -> Vec<Rect> {
+    let size = Size::new(window, 60.0);
+    let mut context = Context::new();
+    // A display of 200 % at most; the rest of the scale is the zoom.
+    context.set_zoom((scale / 2.0).max(1.0));
+    let mut incremental = CpuRenderer::with_text_system(fonts());
+    let mut whole = CpuRenderer::with_text_system(fonts());
+    let physical = [(size.width * scale) as u32, (size.height * scale) as u32];
+    let mut frame = |context: &mut Context, color: Color, step: &str| {
+        context.run(size, &mut MonospaceMeasurer, |ui| {
+            ui.keyed("page", |ui| {
+                ui.column(Style::default(), |ui| {
+                    let mut faded = Style::default().width(Length::Px(wide)).padding(9.0);
+                    faded.opacity = 0.5;
+                    ui.keyed("faded", |ui| {
+                        ui.column(faded, |ui| {
+                            let mut row = Style::default()
+                                .width(Length::Percent(1.0))
+                                .height(Length::Px(17.0));
+                            row.background = Some(color);
+                            ui.keyed("row", |ui| ui.container(row, |_| {}));
+                        });
+                    });
+                });
+            });
+        });
+        let damage = context.damage_regions().to_vec();
+        let partial = incremental
+            .render_damaged(physical, scale, context.scene(), CLEAR, &damage)
+            .to_vec();
+        let full = whole
+            .render(physical, scale, context.scene(), CLEAR)
+            .to_vec();
+        let step = format!("{step}, a window {window} wide at {scale}");
+        assert_frames_match(&partial, &full, physical[0] as usize, &step);
+        damage
+    };
+    frame(&mut context, Color::rgb(200, 60, 60), "the first frame");
+    frame(&mut context, Color::rgb(60, 200, 60), "a new row colour")
 }

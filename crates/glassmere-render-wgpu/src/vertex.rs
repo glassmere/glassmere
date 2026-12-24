@@ -63,16 +63,19 @@ impl GradientVertex {
 
 /// The offsets and linear colours of `stops`, of which there is at least one.
 /// Stops past the eighth are dropped; the slots left over repeat the last one
-/// and mix into nothing.
+/// and mix into nothing. An offset out of order or out of range is pushed into
+/// place, as the CPU and embedded renderers push it.
 pub(crate) fn ramp(
     stops: &[GradientStop],
 ) -> ([f32; MAX_GRADIENT_STOPS], [[f32; 4]; MAX_GRADIENT_STOPS]) {
     let kept = stops.len().min(MAX_GRADIENT_STOPS);
     let mut offsets = [0.0; MAX_GRADIENT_STOPS];
     let mut colors = [[0.0; 4]; MAX_GRADIENT_STOPS];
+    let mut last = 0.0_f32;
     for (index, (offset, color)) in offsets.iter_mut().zip(&mut colors).enumerate() {
         let stop = stops[index.min(kept - 1)];
-        *offset = stop.at;
+        last = stop.at.clamp(0.0, 1.0).max(last);
+        *offset = last;
         *color = stop.color.linear();
     }
     (offsets, colors)
@@ -125,6 +128,27 @@ pub(crate) const UNIT_QUAD: [[f32; 2]; 6] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glassmere_scene::Color;
+
+    /// The CPU and embedded renderers walk the same ramp.
+    #[test]
+    fn a_stop_out_of_order_or_out_of_range_is_pushed_into_place() {
+        let offsets = |at: [f32; 4]| {
+            let stops = at.map(|at| GradientStop {
+                at,
+                color: Color::WHITE,
+            });
+            ramp(&stops).0
+        };
+        assert_eq!(
+            offsets([-1.0, 1.5, 0.25, 0.5]),
+            [0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+        );
+        assert_eq!(
+            offsets([f32::NAN, 0.8, f32::NAN, 0.2]),
+            [0.0, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8]
+        );
+    }
 
     /// The shader and the vertex layout are written out for as many stops as
     /// `MAX_GRADIENT_STOPS`, which the CPU and embedded renderers drop at too.

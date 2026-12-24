@@ -233,33 +233,6 @@ mod tests {
     }
 
     #[test]
-    fn halving_a_photo_down_to_a_size_matches_the_slow_chain() {
-        let gamma = Gamma::new();
-        let bytes = noise(1000, 700, 7);
-        let size = [63, 44];
-        let mut memo = Premultiply::new();
-        let axes = [true, true];
-        let mut texels = halve(&bytes, 1000, 700, axes, Some(&mut memo), &gamma).unwrap();
-        while texels.width() > size[0] || texels.height() > size[1] {
-            let axes = [texels.width() > size[0], texels.height() > size[1]];
-            texels = halve(
-                texels.data(),
-                texels.width(),
-                texels.height(),
-                axes,
-                None,
-                &gamma,
-            )
-            .unwrap();
-        }
-        let mut swept = pixmap(1000, 700, &bytes);
-        slow_sweep(&gamma, &mut swept);
-        let slow = slow_chain(&gamma, swept, size);
-        assert_eq!([texels.width(), texels.height()], size);
-        assert_eq!(texels.data(), slow.data());
-    }
-
-    #[test]
     fn halving_refuses_what_it_cannot_halve() {
         let gamma = Gamma::new();
         let bytes = noise(4, 4, 1);

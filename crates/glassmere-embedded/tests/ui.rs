@@ -5,12 +5,13 @@
 //! writes the frame as `<dir>/ui.ppm`.
 mod support;
 
-use glassmere_core::{Context, Style, Ui};
+use glassmere_core::{Context, Effect, Length, Style, Ui};
 use glassmere_embedded::{
     EmbeddedMeasurer, EmbeddedRenderer, Framebuffer, Gray8, Mono, Pixel, Rgb565, Rgb888, Xrgb8888,
 };
 use glassmere_scene::{Color, Primitive, Rect, Scene, Size};
 use glassmere_widgets::{Progress, UiWidgets};
+use std::time::Duration;
 
 const SIZE: Size = Size::new(320.0, 240.0);
 const WIDTH: usize = 320;
@@ -297,4 +298,30 @@ fn every_pixel_format_gets_the_ui() {
     }
     assert!(decided > WIDTH * HEIGHT / 2, "{decided}");
     assert!(mono.iter().any(|rgb| rgb[0] == 255), "some of it is lit");
+}
+
+/// This renderer draws a scaled layer where it is, unscaled, so what such a
+/// layer leaves behind has to be damaged there too.
+#[test]
+fn a_box_that_leaves_shrinking_is_wiped_where_this_renderer_drew_it() {
+    let mut context = Context::new();
+    let mut renderer = EmbeddedRenderer::default();
+    let mut kept = vec![background(); WIDTH * HEIGHT];
+    for (millis, shown) in [(0, true), (10, false), (200, false), (1000, false)] {
+        context.set_now(Duration::from_millis(millis));
+        context.run(SIZE, &mut EmbeddedMeasurer::default(), |ui: &mut Ui<'_>| {
+            if shown {
+                let mut style = Style::default().width(Length::Px(100.0));
+                style = style.height(Length::Px(100.0));
+                style.background = Some(Color(200, 40, 40, 255));
+                style.exit = Some(Box::new(Effect::zoom(0.2, 300)));
+                ui.column(style, |_| {});
+            }
+        });
+        let mut frame = Framebuffer::new(&mut kept, WIDTH as u32, HEIGHT as u32);
+        for damage in context.damage_regions() {
+            renderer.render_damage(context.scene(), &mut frame, *damage, Some(BACKGROUND));
+        }
+        assert_eq!(first_difference(&kept, &render(context.scene())), None);
+    }
 }

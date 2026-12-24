@@ -32,14 +32,15 @@ pub(crate) fn fill(path: &Path, rule: FillRule, pixel: f32, out: &mut Vec<Corner
 }
 
 /// How far a stroke reaches from its path, in the stroke's own units: a mitre
-/// at most the limit's worth of widths, the other joins and the caps one.
-pub(crate) fn reach(stroke: &Stroke) -> f32 {
+/// at most the limit's worth of widths, the other joins and the caps one. A
+/// line under `pixel` wide is drawn that wide.
+pub(crate) fn reach(stroke: &Stroke, pixel: f32) -> f32 {
     let widths = if stroke.join == Join::Miter && stroke.miter_limit.is_finite() {
         stroke.miter_limit.max(1.0)
     } else {
         1.0
     };
-    stroke.width * widths
+    stroke.width.max(pixel) * widths
 }
 
 /// Triangles covering the outline `stroke.width` wide drawn along `path`,
@@ -60,7 +61,7 @@ pub(crate) fn stroke(
         && let Some(pattern) = dash.pattern()
     {
         lines = dashed(lines, &pattern, dash.offset, stroke.cap, pixel);
-        let margin = reach(stroke) + pixel;
+        let margin = reach(stroke, pixel) + pixel;
         lines.retain(|(points, _)| near(points, margin, visible));
     }
     // A limit that is not a number bevels every corner.
@@ -178,7 +179,9 @@ fn near(points: &[Point], margin: f32, visible: Rect) -> bool {
 }
 
 /// The outline of what a cap draws at a stroke of no length, if it draws
-/// anything: a circle, or a square with its sides along the axes.
+/// anything: a circle, or a square with its sides along the axes. It winds as
+/// the other outlines of a stroke do, so that where they overlap it adds to
+/// them.
 fn dot(at: Point, half: f32, cap: Cap, pixel: f32) -> Option<Vec<Point>> {
     match cap {
         Cap::Round => {
@@ -186,7 +189,7 @@ fn dot(at: Point, half: f32, cap: Cap, pixel: f32) -> Option<Vec<Point>> {
             Some(
                 (0..pieces)
                     .map(|piece| {
-                        let angle = 2.0 * std::f32::consts::PI * piece as f32 / pieces as f32;
+                        let angle = -2.0 * std::f32::consts::PI * piece as f32 / pieces as f32;
                         along(
                             at,
                             Point {
@@ -200,7 +203,7 @@ fn dot(at: Point, half: f32, cap: Cap, pixel: f32) -> Option<Vec<Point>> {
             )
         }
         Cap::Square => Some(
-            [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+            [(-1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (1.0, -1.0)]
                 .map(|(x, y)| Point {
                     x: at.x + x * half,
                     y: at.y + y * half,
@@ -214,8 +217,9 @@ fn dot(at: Point, half: f32, cap: Cap, pixel: f32) -> Option<Vec<Point>> {
 /// Each subpath flattened, without repeated points, and whether it was closed.
 /// One that was drawn but never left its point has that point twice.
 fn polylines(path: &Path, pixel: f32) -> Vec<(Vec<Point>, bool)> {
-    // A shape with a point that is not a number has nowhere to be drawn.
-    let finite = |point: &Point| point.x.is_finite() && point.y.is_finite();
+    // A shape with a point that is not a number has nowhere to be drawn, and
+    // so has one with a point so far out that its outline overflows.
+    let finite = |point: &Point| point.x.abs() <= 1.0e18 && point.y.abs() <= 1.0e18;
     let drawable = path.segments().iter().all(|segment| match *segment {
         Segment::Move(a) | Segment::Line(a) => finite(&a),
         Segment::Quad(a, b) => finite(&a) && finite(&b),
@@ -352,14 +356,6 @@ fn dashed(
     }
     let mut out = Vec::new();
     for (points, closed) in lines {
-        if points.iter().all(|point| *point == points[0]) {
-            out.push((points, closed));
-            continue;
-        }
-        let mut stops = points.clone();
-        if closed {
-            stops.push(points[0]);
-        }
         let mut index = 0;
         let mut into = offset.rem_euclid(cycle);
         while into > 0.0 && into >= pattern[index] {
@@ -368,6 +364,17 @@ fn dashed(
         }
         let mut remaining = pattern[index] - into;
         let started_on = index % 2 == 0;
+        // A dot shows where the pattern starts drawn.
+        if points.iter().all(|point| *point == points[0]) {
+            if started_on {
+                out.push((points, closed));
+            }
+            continue;
+        }
+        let mut stops = points.clone();
+        if closed {
+            stops.push(points[0]);
+        }
         let first = out.len();
         let mut current = started_on.then(|| vec![stops[0]]);
         let mut toggled = false;

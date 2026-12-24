@@ -1,10 +1,10 @@
 //! Box shadows: the Gaussian of a rounded box in closed form, as the GPU's
 //! shadow shader works it out, and the draw that lays it down.
 use crate::CpuRenderer;
-use crate::skia::{rounded, toward};
+use crate::skia::rounded;
 use crate::surface::Surface;
 use glassmere_scene::{Color, Point, Rect};
-use tiny_skia::{FillRule, Mask};
+use tiny_skia::FillRule;
 
 /// Abramowitz and Stegun 7.1.26, the approximation shader code uses.
 fn erf(x: f32) -> f32 {
@@ -104,20 +104,15 @@ impl CpuRenderer {
         // Inside a rectangle the blur only darkens its own edge, so the plain
         // coverage of the rectangle bounds it.
         let inner = inset.then(|| {
-            let mut mask = Mask::new(visible[2], visible[3])?;
             let path = rounded(rect, radius)?;
-            mask.fill_path(
-                &path,
-                FillRule::Winding,
-                true,
-                toward(surface.transform(), visible),
-            );
-            Some(mask)
+            surface.mask(visible, &path, FillRule::Winding, radius > 0.0)
         });
         if inset && inner.as_ref().is_none_or(Option::is_none) {
             return;
         }
         let inner = inner.flatten();
+        // One thinner than a pixel keeps the part it covers, as a quad does.
+        let tiles = corner <= 0.0 && half[0].min(half[1]) * 2.0 * scale >= 1.0;
         let data = surface.pixmap.data_mut();
         for row in 0..visible[3] {
             let y = origin[1] + ((visible[1] + row) as f32 + 0.5) / scale - centre[1];
@@ -126,6 +121,11 @@ impl CpuRenderer {
                 let x = origin[0] + ((visible[0] + column) as f32 + 0.5) / scale - centre[0];
                 let mut coverage = if empty {
                     0.0
+                } else if sigma <= 0.0 && tiles {
+                    // A square one tiles: it takes the pixels whose centres it
+                    // holds, as a square quad and the GPU's shader do.
+                    let holds = |at: f32, half: f32| -half <= at && at < half;
+                    f32::from(u8::from(holds(x, half[0]) && holds(y, half[1])))
                 } else if sigma <= 0.0 {
                     rounded_coverage([x, y], half, corner)
                 } else {

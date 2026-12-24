@@ -2,8 +2,9 @@
 //! stand-ins for the hardware, and checks what that page says `EmbeddedUi`
 //! reports: the whole screen as damage at first, none after `presented`.
 use core::time::Duration;
-use glassmere_core::{App, Button, Effects, Label, Ui};
+use glassmere_core::{App, Button, Effects, Label, Shadow, Style, Ui};
 use glassmere_embedded::{EmbeddedUi, Framebuffer, Rgb565};
+use glassmere_scene::Color;
 
 #[derive(Default)]
 struct Thermostat {
@@ -123,7 +124,7 @@ fn the_loop_on_the_page_runs() {
 }
 
 fn painted(transform: glassmere_scene::Affine) -> Vec<Rgb565> {
-    use glassmere_scene::{Color, Primitive, Rect, Scene, Size};
+    use glassmere_scene::{Primitive, Rect, Scene, Size};
     let scene = Scene {
         size: Size::new(40.0, 20.0),
         primitives: vec![
@@ -212,4 +213,93 @@ fn the_view_is_declared_only_when_something_changed() {
     ui.update(Duration::from_millis(100));
     assert_eq!(ui.app().taps, 1);
     assert!(ui.app().declared.get() > first);
+}
+
+struct Name(String);
+
+impl App for Name {
+    type Message = String;
+
+    fn update(&mut self, name: String, _: &mut Effects<'_, String>) {
+        self.0 = name;
+    }
+
+    fn view(&self, ui: &mut Ui<'_, String>) {
+        ui.text_input("Name", &self.0, |name| name);
+    }
+}
+
+/// Input is stamped with the time of the `update` that handles it, not of the
+/// one before the processor went to sleep: two taps a minute apart are not a
+/// double click.
+#[test]
+fn a_tap_after_a_long_sleep_is_not_the_second_of_a_double_click() {
+    use glassmere_core::{Event, TextEdit};
+    let mut ui = EmbeddedUi::new(Name("hello world".into()), 320, 240);
+    ui.update(Duration::ZERO);
+    let tap = |ui: &mut EmbeddedUi<Name>, at| {
+        ui.press(40.0, 16.0);
+        ui.release();
+        ui.update(Duration::from_millis(at));
+    };
+    tap(&mut ui, 10);
+    tap(&mut ui, 60_000);
+    ui.event(Event::Text(TextEdit::Insert("X".into())));
+    ui.update(Duration::from_millis(60_010));
+    let name = &ui.app().0;
+    assert_eq!(name.len(), 12, "a word was selected: {name:?}");
+}
+
+/// The first frame damages the screen once, so a panel is sent it once.
+#[test]
+fn the_first_frame_damages_the_screen_once() {
+    let mut ui = EmbeddedUi::new(Thermostat::default(), 320, 240);
+    ui.update(Duration::ZERO);
+    assert_eq!(ui.damage().len(), 1, "{:?}", ui.damage());
+}
+
+struct Shadowed(bool);
+
+impl App for Shadowed {
+    type Message = ();
+
+    fn update(&mut self, _: (), _: &mut Effects<'_, ()>) {
+        self.0 = true;
+    }
+
+    fn view(&self, ui: &mut Ui<'_, ()>) {
+        let shadow = Shadow {
+            color: Color(0, 0, 0, 200),
+            blur: 6.0,
+            spread: 4.0,
+            offset: (0.0, 0.0),
+            inset: false,
+        };
+        ui.column(Style::default().shadow(shadow), |ui| {
+            ui.label(Label::new(if self.0 { "on" } else { "off" }));
+            if self.0 {
+                ui.label(Label::new("more"));
+            }
+        });
+    }
+}
+
+/// Damage is what a panel is sent, so none of it lies off the screen, however
+/// far a shadow reaches.
+#[test]
+fn damage_stays_on_the_screen() {
+    let mut ui = EmbeddedUi::new(Shadowed(false), 160, 80);
+    ui.update(Duration::ZERO);
+    ui.presented();
+    ui.send(());
+    assert!(ui.update(Duration::from_millis(16)));
+    for damage in ui.damage() {
+        assert!(
+            damage.x >= 0.0
+                && damage.y >= 0.0
+                && damage.x + damage.width <= 160.0
+                && damage.y + damage.height <= 80.0,
+            "{damage:?}"
+        );
+    }
 }

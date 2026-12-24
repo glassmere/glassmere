@@ -6,11 +6,11 @@ use crate::path::PathScratch;
 use crate::pixel::Pixel;
 use crate::raster::{IRect, Shape, blend, div255};
 use crate::shader::{Gradient, Shader, Shadow, Solid, Texture};
-use crate::text::{EmbeddedMeasurer, LineSpan, max_cols, place, span_chars};
+use crate::text::{EmbeddedMeasurer, LineSpan, is_extend, max_cols, place, span_chars};
 use alloc::vec::Vec;
 use glassmere_scene::{
     Affine, Brush, Color, Corners, Fill, GradientStop, Image, Path, Point, Primitive, Rect, Scene,
-    Stroke, TextSpan, TextStyle,
+    Segment, Stroke, TextSpan, TextStyle,
 };
 
 /// How a raster image is sampled when it is drawn at another size than its
@@ -678,7 +678,12 @@ impl<P: Pixel> Painter<'_, '_, P> {
     /// has its caps and joins but is drawn whole: a dash is not applied.
     fn path(&mut self, path: &Path, fill: Option<&Fill>, stroke: Option<&Stroke>) {
         let offset = self.offset;
-        let bounds = path.bounds();
+        let mut bounds = path.bounds();
+        // With no move to begin at, a path starts at the origin, which is none
+        // of its points.
+        if !matches!(path.segments().first(), Some(Segment::Move(_))) {
+            bounds = bounds.union(Rect::default());
+        }
         if let Some(fill) = fill
             && self.reaches(bounds, 1.0)
         {
@@ -828,7 +833,8 @@ fn glyph<P: Pixel>(
     rgb: [u8; 3],
     alpha: u32,
 ) {
-    if ch == ' ' || ch.is_control() {
+    // One that joins the character before is met here only when none is.
+    if ch == ' ' || ch.is_control() || is_extend(ch) {
         return;
     }
     let (width, height) = (face.width() as i32, face.height() as i32);

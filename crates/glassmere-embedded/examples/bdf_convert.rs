@@ -93,9 +93,12 @@ fn read_glyph(lines: &mut std::str::Lines<'_>) -> Result<Glyph, String> {
             Some("ENDCHAR") => break,
             Some(hex) if in_bitmap => {
                 let bytes = (0..hex.len() / 2)
-                    .map(|at| u8::from_str_radix(&hex[at * 2..at * 2 + 2], 16))
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|_| format!("bad bitmap row {hex:?}"))?;
+                    .map(|at| {
+                        let pair = hex.get(at * 2..at * 2 + 2)?;
+                        u8::from_str_radix(pair, 16).ok()
+                    })
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or_else(|| format!("bad bitmap row {hex:?}"))?;
                 glyph.rows.push(bytes);
             }
             Some("DWIDTH") => glyph.advance = number(tokens.next())?,
@@ -104,6 +107,14 @@ fn read_glyph(lines: &mut std::str::Lines<'_>) -> Result<Glyph, String> {
                 glyph.height = number(tokens.next())?;
                 glyph.x = number(tokens.next())?;
                 glyph.y = number(tokens.next())?;
+                // Past this, placing the bitmap in its cell overflows.
+                let far = |value: i32| value.unsigned_abs() > i32::MAX.unsigned_abs() / 4;
+                if [glyph.width, glyph.height, glyph.x, glyph.y]
+                    .into_iter()
+                    .any(far)
+                {
+                    return Err(format!("bad BBX line {line:?}"));
+                }
             }
             Some("BITMAP") => in_bitmap = true,
             _ => {}
@@ -127,7 +138,9 @@ fn blit(
         if !(0..cell_height).contains(&cell_row) {
             continue;
         }
-        for column in 0..glyph.width {
+        // The box may be far wider than the row, and past the row nothing is set.
+        let columns = i32::try_from(bits.len() * 8).unwrap_or(i32::MAX);
+        for column in 0..glyph.width.min(columns) {
             let set = bits
                 .get(column as usize / 8)
                 .is_some_and(|byte| byte & (0x80 >> (column % 8)) != 0);
@@ -193,7 +206,7 @@ fn convert(input: &str, out_dir: &str, name: &str, ranges: &str) -> Result<(), S
         ascent,
         mut glyphs,
     } = read_font(&source, &wanted).map_err(|error| format!("{input}: {error}"))?;
-    let ascent = ascent.unwrap_or(cell_height + cell_y);
+    let ascent = ascent.unwrap_or(cell_height.saturating_add(cell_y));
     // `BitmapFont` keeps its cell in bytes, and a cell that does not fit
     // would be a compile error in the generated file.
     let fits = |value: i32| u8::try_from(value).is_ok();
@@ -263,4 +276,55 @@ fn convert(input: &str, out_dir: &str, name: &str, ranges: &str) -> Result<(), S
         }
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Converts `source`, keeping `41`, into a directory that is gone after.
+    fn converted(name: &str, source: &str) -> Result<(), String> {
+        let dir = env::temp_dir().join(format!("bdf_convert-{}-{name}", process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let input = dir.join("font.bdf");
+        fs::write(&input, source).unwrap();
+        let result = convert(input.to_str().unwrap(), dir.to_str().unwrap(), "font", "41");
+        fs::remove_dir_all(&dir).unwrap();
+        result
+    }
+
+    fn font(row: &str) -> String {
+        format!(
+            "FONTBOUNDINGBOX 8 1 0 0\nSTARTCHAR A\nENCODING 65\nDWIDTH 8 0\n\
+             BBX 8 1 0 0\nBITMAP\n{row}\nENDCHAR\n"
+        )
+    }
+
+    #[test]
+    fn a_bitmap_row_that_is_not_hexadecimal_is_an_error() {
+        assert!(converted("hex", &font("FF")).is_ok());
+        let message = converted("row", &font("0\u{e9}0")).unwrap_err();
+        assert!(message.contains("bad bitmap row"), "{message}");
+    }
+
+    #[test]
+    fn a_box_far_wider_than_its_rows_costs_only_the_rows() {
+        let rows = "FF\n".repeat(64);
+        let source = font(rows.trim_end()).replace("BBX 8 1 0 0", "BBX 500000000 64 0 0");
+        let started = std::time::Instant::now();
+        assert!(converted("wide", &source).is_ok());
+        assert!(started.elapsed().as_secs() < 5);
+    }
+
+    #[test]
+    fn a_box_too_far_off_to_compute_with_is_an_error() {
+        for (name, bbx) in [("y", "8 1 0 2147483647"), ("x", "8 1 2147483647 0")] {
+            let source = font("FF").replace("BBX 8 1 0 0", &format!("BBX {bbx}"));
+            let message = converted(name, &source).unwrap_err();
+            assert!(message.contains("bad BBX"), "{message}");
+        }
+        let source = font("FF").replace("8 1 0 0\nSTART", "8 1 0 2147483647\nSTART");
+        let message = converted("font box", &source).unwrap_err();
+        assert!(message.contains("does not fit"), "{message}");
+    }
 }

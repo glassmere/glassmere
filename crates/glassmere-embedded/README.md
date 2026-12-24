@@ -46,6 +46,7 @@ shows.
 | Primitive | Support |
 | --- | --- |
 | `Quad` | Full: anti-aliased rounded corners, a fast path for opaque rows |
+| `RoundedQuad` | Full: a radius of its own at each corner |
 | `Text`, `StyledText`, `RichText` | Bitmap fonts on a character grid |
 | `Image` | Raster only: source rectangle, nearest or bilinear, tint, rounded corners. Vector images are skipped |
 | `Gradient` | Linear and radial, up to eight stops, interpolated in sRGB |
@@ -59,7 +60,8 @@ Text is left to right whatever the style says, and its `align`, `line_height` an
 of the face whose height is nearest the style's `font_size`; a weight of 600 or
 more selects the bold glyphs, and the family and italic are ignored. Lines break
 at `\n` and, for `TextWrap::Word`, at spaces. A character the font lacks is
-drawn as a box. Characters that combine with the one before (accents, joiners)
+drawn as a box. Characters that combine with the one before (accents, joiners),
+and ones that are never seen (direction marks, a soft hyphen),
 share its cell and are not drawn. Grapheme boundaries follow that simple rule
 instead of full Unicode segmentation, which would need another dependency.
 
