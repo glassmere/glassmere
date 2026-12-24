@@ -10,12 +10,15 @@ use glassmere_scene::{
     TextWrap,
 };
 
-/// A character that goes with the one before it: combining marks, joiners and
-/// variation selectors. It takes no cell of its own and is not drawn.
-fn is_extend(ch: char) -> bool {
+/// A character that goes with the one before it: combining marks, joiners,
+/// variation selectors and the characters that are never seen, such as
+/// direction marks, a soft hyphen or a byte order mark. It takes no cell of its
+/// own and is not drawn.
+pub(crate) fn is_extend(ch: char) -> bool {
     matches!(ch as u32,
-        0x0300..=0x036F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x200C | 0x200D
-        | 0x20D0..=0x20FF | 0xFE00..=0xFE0F | 0xFE20..=0xFE2F | 0xE0100..=0xE01EF)
+        0x00AD | 0x0300..=0x036F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF
+        | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x2064 | 0x2066..=0x2069
+        | 0x20D0..=0x20FF | 0xFE00..=0xFE0F | 0xFE20..=0xFE2F | 0xFEFF | 0xE0100..=0xE01EF)
 }
 
 /// What one cell of text holds: a character and the marks that follow it, or
@@ -85,8 +88,8 @@ pub(crate) struct LineSpan {
     pub end: usize,
     /// Cells, the spaces that hang off a wrapped line included.
     pub cols: u32,
-    /// Cells up to the last character that is not a hanging space: what the
-    /// line measures.
+    /// Cells up to the last character that is not a hanging space, and no more
+    /// than a line may have: what the line measures.
     pub shown: u32,
 }
 
@@ -113,7 +116,7 @@ pub(crate) fn break_lines(
                 start: line_start,
                 end: cluster.start,
                 cols,
-                shown: cols,
+                shown: cols.min(max_cols),
             });
             line_start = cluster.end;
             last_end = cluster.end;
@@ -143,7 +146,7 @@ pub(crate) fn break_lines(
                     start: line_start,
                     end: cluster.start,
                     cols,
-                    shown: cols,
+                    shown: cols.min(max_cols),
                 });
                 line_start = cluster.start;
                 cols = 0;
@@ -156,7 +159,7 @@ pub(crate) fn break_lines(
         start: line_start,
         end: last_end,
         cols,
-        shown: cols,
+        shown: cols.min(max_cols),
     });
 }
 
@@ -408,6 +411,15 @@ mod tests {
         assert_eq!(shown, [(8, 4), (2, 2)]);
         // Leading spaces of a line are text, and stay.
         assert_eq!(lines("  ab cd", 4), ["  ab ", "cd"]);
+    }
+
+    #[test]
+    fn spaces_past_the_width_of_a_wrapped_line_are_not_measured() {
+        let mut measurer = EmbeddedMeasurer::default();
+        for text in ["abcd    \nx", "    abcd", "abcd    "] {
+            let size = measurer.measure_styled(text, &wrapped(), Some(24.0));
+            assert_eq!(size.width, 24.0, "{text:?}");
+        }
     }
 
     #[test]

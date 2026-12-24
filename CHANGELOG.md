@@ -24,6 +24,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The header of a data grid with many columns is arranged in one pass: 6 µs a call for 1,000 columns, where it took 1.3 ms.
 - Editors in dock tabs that are not shown take no time in a frame. With 50 tabs of 500 paragraphs each a frame of the kernel took 11 ms and takes 2 ms.
 - The view is declared once, no longer twice, when only the height of a side-by-side split changes, or only the width of a stacked one or of a virtual list that fills its parent.
+- Input given to `EmbeddedUi::event` is handled by the next `update`, at the time of that update. It was timed by the one before, so two taps either side of a long sleep were a double click.
+- The CPU renderer keeps at most about 16,000 glyph images. It kept one for each size and position a glyph was ever drawn at, so animated text made it grow without end.
 
 ### Fixed
 
@@ -181,6 +183,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A style number that is not finite counts as not set. The widget had no place and was not drawn.
 - Lengths, shares and text sizes near the limit of `f32` are held to a bound that layout can add up. Such a box became infinite and was neither drawn nor hit.
 - A step that is not finite and above zero snaps nothing, and a maximum that is not a number leaves a number field's range open.
+- The GPU renderer draws text again after a frame with more glyphs than its atlas holds. Every later frame failed.
+- The GPU renderer draws gradient stops that are out of order or out of range, and the colour past the last stop, as the CPU and embedded renderers do.
+- A custom draw that is registered or removed shows on the next frame when only damage is drawn.
+- The GPU renderer keeps a gradient thinner than a pixel and the whole mitre of a hairline, a dot on a stroke cuts no hole in it, and no dot is drawn where a dash pattern starts in a gap.
+- A path that does not begin with a move starts at the origin and is drawn whole by every renderer. Parts of it were cut off, or missing in the embedded one.
+- A path with a coordinate near the limit of `f32` draws nothing. A debug build panicked in the GPU renderer.
+- The CPU renderer paints back everything that shares a pixel with what it repaints, so a frame drawn from damage is the same as a whole one. At a scale of 1.25 or 1.5 the edge of a neighbour could vanish, and round corners and turned layers could differ.
+- The CPU renderer draws square gradients, shadows without blur and boxes with some square corners with whole edges. Two side by side had a line between them.
+- The CPU renderer turns the square dots of a dotted line along the line, as the GPU renderer does, and draws nothing for a line that ends within the gap its dashes start with. The dots stood upright, and such a line was solid.
+- In a window over 8,192 pixels the CPU renderer draws a transparent widget as large as the window sharp. It drew it at a lower resolution.
+- A gradient stop that is not a number no longer blanks a gradient, and an image drawn from a rectangle far outside it no longer panics, in the CPU and embedded renderers.
+- The CPU renderer skips text placed far off the surface and glyphs over 4,096 physical pixels. A development build panicked, and drawing an enormous glyph did not come to an end.
+- Embedded: the damage of a frame stays on the screen, and the first frame lists the screen once.
+- Embedded: what a box that shrinks, grows or turns leaves behind is cleared. The renderer draws such a box where it is, and only its transformed place was repainted.
+- Embedded: a line that turns back on itself has its round join, and a line without length its round or square caps.
+- Embedded: spaces past the width of a wrapped line do not count towards its measured width, and characters that show nothing (a byte order mark, direction marks, a soft hyphen, a zero width space) are not drawn as boxes.
+- Embedded: a `Framebuffer` larger than a 32-bit address space is refused, not taken for a small one.
+- `bdf_convert` reports a bitmap row or a glyph box it cannot use instead of panicking, and a very wide box takes it no longer than its rows.
 
 ## [0.2.1] - 2026-12-20
 

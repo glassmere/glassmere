@@ -1375,6 +1375,51 @@ fn a_dash_of_no_length_is_a_dot_for_round_caps_and_nothing_for_butt() {
     assert_near(pixel(&with(Cap::Butt), 24, 32), WHITE);
 }
 
+/// As on the GPU: tiny-skia draws a square upright where a line has no length.
+#[test]
+fn a_square_dot_is_turned_along_its_line() {
+    let pixels = stroked(
+        polyline(&[(8.0, 8.0), (56.0, 56.0)]),
+        Stroke {
+            width: 10.0,
+            color: BLUE,
+            cap: Cap::Square,
+            dash: Some(Dash {
+                lengths: vec![0.0, 100.0],
+                offset: 100.0 - 24.0 * std::f32::consts::SQRT_2,
+            }),
+            ..Stroke::default()
+        },
+    );
+    // One dot, at (32, 32), whose corners point up, down, left and right.
+    assert_near(pixel(&pixels, 32, 32), [0, 0, 255, 255]);
+    assert_near(pixel(&pixels, 37, 32), [0, 0, 255, 255]);
+    assert_near(pixel(&pixels, 27, 27), WHITE);
+}
+
+#[test]
+fn a_line_within_the_gap_its_dashes_start_with_is_not_drawn() {
+    let dashed = |to, offset| {
+        stroked(
+            polyline(&[(16.0, 32.0), (to, 32.0)]),
+            Stroke {
+                width: 6.0,
+                color: BLUE,
+                cap: Cap::Round,
+                dash: Some(Dash {
+                    lengths: vec![8.0, 60.0],
+                    offset,
+                }),
+                ..Stroke::default()
+            },
+        )
+    };
+    let blank = dashed(48.0, 8.0);
+    assert!(blank.as_chunks().0.iter().all(|pixel| *pixel == WHITE));
+    // One without length is a dot, dashed or not.
+    assert_near(pixel(&dashed(16.0, 0.0), 16, 32), [0, 0, 255, 255]);
+}
+
 #[test]
 fn dash_offsets_wrap_the_pattern_either_way_and_too_many_dashes_draw_solid() {
     let line = || polyline(&[(4.0, 32.0), (60.0, 32.0)]);
@@ -2384,5 +2429,169 @@ fn an_image_drawn_without_smoothing_enlarges_into_blocks() {
             let expected = texels[usize::from((x < 26) != (y < 26))];
             assert_eq!(pixel(&blocky, x, y), expected, "at {x},{y}");
         }
+    }
+}
+
+#[test]
+fn square_gradients_that_abut_leave_no_seam() {
+    let mut renderer = renderer();
+    let stops = vec![
+        GradientStop {
+            at: 0.0,
+            color: RED,
+        },
+        GradientStop {
+            at: 1.0,
+            color: RED,
+        },
+    ];
+    // Rows of 5 logical pixels, which at 125% meet between device pixels.
+    let rows: Vec<Primitive> = (0..3)
+        .map(|n| Primitive::Gradient {
+            rect: rect(2.0, 2.0 + n as f32 * 5.0, 10.0, 5.0),
+            radius: 0.0,
+            from: Point { x: 0.0, y: 0.0 },
+            to: Point { x: 1.0, y: 0.0 },
+            stops: stops.clone(),
+            radial: false,
+        })
+        .collect();
+    for scale in [1.25, 1.5] {
+        let pixels = render(&mut renderer, scale, rows.clone());
+        let inside = |logical: f32| (logical * scale) as usize;
+        for y in inside(3.0)..inside(16.0) {
+            assert_eq!(
+                pixel(&pixels, inside(5.0), y),
+                [255, 0, 0, 255],
+                "{scale} row {y}"
+            );
+        }
+    }
+    // Thinner than a pixel, it is faint rather than gone.
+    let mut hairline = rows[0].clone();
+    if let Primitive::Gradient { rect, .. } = &mut hairline {
+        rect.height = 0.3;
+    }
+    let pixels = render(&mut renderer, 1.0, vec![hairline]);
+    assert!(pixel(&pixels, 5, 2)[1] < 255, "{:?}", pixel(&pixels, 5, 2));
+}
+
+#[test]
+fn a_gradient_stop_that_is_not_a_number_counts_as_the_start() {
+    let gradient = Primitive::Gradient {
+        rect: rect(0.0, 0.0, 64.0, 64.0),
+        radius: 0.0,
+        from: Point { x: 0.0, y: 0.0 },
+        to: Point { x: 1.0, y: 0.0 },
+        stops: vec![
+            GradientStop {
+                at: f32::NAN,
+                color: RED,
+            },
+            GradientStop {
+                at: 1.0,
+                color: BLUE,
+            },
+        ],
+        radial: false,
+    };
+    let pixels = render(&mut renderer(), 1.0, vec![gradient]);
+    assert_near(pixel(&pixels, 0, 5), [254, 0, 22, 255]);
+    let middle = pixel(&pixels, 32, 5);
+    assert!(middle[0] > 150 && middle[2] > 150, "{middle:?}");
+}
+
+#[test]
+fn an_image_source_far_outside_the_image_draws_its_edge() {
+    let image = Image::from_rgba8(2, 2, [255, 0, 0, 255].repeat(4)).unwrap();
+    let pixels = render(
+        &mut renderer(),
+        1.0,
+        vec![Primitive::Image {
+            rect: rect(0.0, 0.0, 8.0, 8.0),
+            image,
+            source: rect(1.0e20, 1.0e20, 2.0, 2.0),
+            tint: None,
+            radius: 0.0,
+        }],
+    );
+    assert_eq!(pixel(&pixels, 4, 4), [255, 0, 0, 255]);
+}
+
+#[test]
+fn a_path_with_no_move_is_drawn_whole_from_the_origin() {
+    let at = |x, y| Point { x, y };
+    let mut renderer = CpuRenderer::new();
+    // A triangle whose first corner, the origin, is none of its points.
+    let mut triangle = Path::new();
+    triangle.line_to(at(20.0, 0.0)).line_to(at(20.0, 20.0));
+    let pixels = render(
+        &mut renderer,
+        1.0,
+        vec![Primitive::Path {
+            path: triangle,
+            fill: Some(Fill {
+                brush: Brush::Solid(Color(255, 0, 0, 255)),
+                rule: FillRule::NonZero,
+            }),
+            stroke: None,
+        }],
+    );
+    assert_eq!(pixel(&pixels, 10, 5), [255, 0, 0, 255]);
+}
+
+#[test]
+fn damage_near_the_origin_repaints_a_path_with_no_move() {
+    let mut line = Path::new();
+    line.line_to(Point { x: 30.0, y: 30.0 });
+    let scene = |color| Scene {
+        size: Size::new(SIDE as f32, SIDE as f32),
+        primitives: vec![Primitive::Path {
+            path: line.clone(),
+            fill: None,
+            stroke: Some(Stroke {
+                width: 4.0,
+                color,
+                ..Stroke::default()
+            }),
+        }],
+    };
+    let mut renderer = CpuRenderer::new();
+    renderer.render(
+        [SIDE as u32; 2],
+        1.0,
+        &scene(Color(255, 0, 0, 255)),
+        Color::WHITE,
+    );
+    let damage = [rect(8.0, 8.0, 4.0, 4.0)];
+    let pixels = renderer.render_damaged(
+        [SIDE as u32; 2],
+        1.0,
+        &scene(Color(0, 0, 255, 255)),
+        Color::WHITE,
+        &damage,
+    );
+    assert_eq!(pixel(pixels, 10, 10), [0, 0, 255, 255]);
+}
+
+/// Text placed past any surface, or of a size no surface holds, overflowed the
+/// integers its glyphs are placed with, or rasterized without end.
+#[test]
+fn text_far_off_or_enormous_is_not_drawn() {
+    let text = |x: f32, font_size: f32| Primitive::Text {
+        rect: rect(x, 0.0, f32::MAX, 64.0),
+        text: "MMMM".into(),
+        color: Color(0, 0, 0, 255),
+        font_size,
+    };
+    let mut renderer = renderer();
+    for primitive in [
+        text(-1e12, 16.0),
+        text(f32::MIN, 16.0),
+        text(0.0, 6000.0),
+        text(0.0, 1e30),
+    ] {
+        let pixels = render(&mut renderer, 1.0, vec![primitive.clone()]);
+        assert!(pixels.iter().all(|&byte| byte == 255), "{primitive:?}");
     }
 }

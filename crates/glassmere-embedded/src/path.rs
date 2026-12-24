@@ -67,17 +67,18 @@ fn add(points: &mut Vec<Pt>, point: Pt) {
     }
 }
 
-/// The point a segment starts from. A polyline that has been closed starts
-/// again at the subpath's `start`.
-fn current(points: &mut Vec<Pt>, start: Option<Pt>) -> Option<Pt> {
+/// The point a segment starts from. A polyline that is empty, at the beginning
+/// or once closed, starts at the subpath's `start`.
+fn current(points: &mut Vec<Pt>, start: Pt) -> Pt {
     if points.is_empty() {
-        points.push(start?);
+        points.push(start);
     }
-    points.last().copied()
+    points[points.len() - 1]
 }
 
 /// Turns `path`, moved by `offset`, into polylines and hands each to `emit`
-/// with whether the subpath was closed. `false` when a coordinate is not a
+/// with whether the subpath was closed. A subpath that draws to nowhere but its
+/// start is handed over as that one point. `false` when a coordinate is not a
 /// number.
 fn flatten(
     path: &Path,
@@ -86,19 +87,25 @@ fn flatten(
     emit: &mut impl FnMut(&[Pt], bool),
 ) -> bool {
     let place = |p: Point| [p.x + offset[0], p.y + offset[1]];
-    let mut start: Option<Pt> = None;
+    // A path that begins without a `Move` starts at its origin, as it does in
+    // the other renderers.
+    let mut start: Pt = offset;
+    // Whether something was drawn since the last `Move`: a `Move` alone is not
+    // a subpath to emit.
+    let mut drawn = false;
     points.clear();
     for segment in path.segments() {
         match *segment {
             Segment::Move(to) => {
-                if points.len() > 1 {
+                if points.len() > usize::from(!drawn) {
                     emit(points, false);
                 }
+                drawn = false;
                 let to = place(to);
                 if !finite(to) {
                     return false;
                 }
-                start = Some(to);
+                start = to;
                 points.clear();
                 points.push(to);
             }
@@ -107,20 +114,17 @@ fn flatten(
                 if !finite(to) {
                     return false;
                 }
-                if current(points, start).is_none() {
-                    // A line with nothing before it begins the path.
-                    start = Some(to);
-                }
+                current(points, start);
                 add(points, to);
+                drawn = true;
             }
             Segment::Quad(control, to) => {
                 let (control, to) = (place(control), place(to));
                 if !(finite(control) && finite(to)) {
                     return false;
                 }
-                let Some(from) = current(points, start) else {
-                    continue;
-                };
+                let from = current(points, start);
+                drawn = true;
                 let count = splits(distance(from, control) + distance(control, to));
                 for step in 1..=count {
                     let t = step as f32 / count as f32;
@@ -139,9 +143,8 @@ fn flatten(
                 if !(finite(first) && finite(second) && finite(to)) {
                     return false;
                 }
-                let Some(from) = current(points, start) else {
-                    continue;
-                };
+                let from = current(points, start);
+                drawn = true;
                 let count =
                     splits(distance(from, first) + distance(first, second) + distance(second, to));
                 for step in 1..=count {
@@ -158,9 +161,10 @@ fn flatten(
                 }
             }
             Segment::Close => {
-                if points.len() > 1 {
+                if !points.is_empty() {
                     emit(points, true);
                 }
+                drawn = false;
                 // What follows starts again where this subpath did.
                 points.clear();
             }
@@ -168,7 +172,7 @@ fn flatten(
             _ => {}
         }
     }
-    if points.len() > 1 {
+    if points.len() > usize::from(!drawn) {
         emit(points, false);
     }
     points.clear();
@@ -308,6 +312,11 @@ impl PathScratch {
         };
         let count = line.len();
         if count < 2 {
+            // A line of no length is its two caps, back to back.
+            if let &[at] = line {
+                self.cap(at, [1.0, 0.0], half, cap);
+                self.cap(at, [-1.0, 0.0], half, cap);
+            }
             return;
         }
         let segments = if closed { count } else { count - 1 };
@@ -353,8 +362,13 @@ impl PathScratch {
                 self.solid_polygon(&[v, p0, tip, p1]);
             } else if join == Join::Round {
                 // A fan from the corner along the arc between the two edges.
-                let turned =
-                    libm::atan2f(o0[0] * o1[1] - o0[1] * o1[0], o0[0] * o1[0] + o0[1] * o1[1]);
+                // A line that turns right back has no outer side: the arc goes
+                // past the turn, where the sign of a zero would send it either way.
+                let turned = if turn == 0.0 {
+                    -core::f32::consts::PI
+                } else {
+                    libm::atan2f(o0[0] * o1[1] - o0[1] * o1[0], o0[0] * o1[0] + o0[1] * o1[1])
+                };
                 let mut fan = alloc::vec![v];
                 arc(&mut fan, v, o0, turned);
                 self.solid_polygon(&fan);
@@ -861,6 +875,69 @@ mod tests {
         assert_eq!(rows[9][9], 255, "corner");
         assert_eq!(rows[0][5], 255, "edge");
         assert_eq!(rows[5][5], 0, "inside");
+    }
+
+    #[test]
+    fn a_line_that_turns_back_has_its_round_join_past_the_turn() {
+        for (from, to, past) in [(10.0, 30.0, 32), (30.0, 10.0, 7)] {
+            let mut path = Path::new();
+            path.move_to(point(from, 10.0))
+                .line_to(point(to, 10.0))
+                .line_to(point(20.0, 10.0));
+            let mut scratch = PathScratch::default();
+            scratch.stroke(
+                &path,
+                [0.0, 0.0],
+                &Stroke {
+                    join: Join::Round,
+                    ..plain(8.0)
+                },
+            );
+            let (bounds, rows) = coverage(&mut scratch);
+            let column = past - bounds.x0;
+            assert!(column >= 0 && column < bounds.x1 - bounds.x0, "{bounds:?}");
+            assert_eq!(rows[(9 - bounds.y0) as usize][column as usize], 255, "{to}");
+        }
+    }
+
+    #[test]
+    fn a_subpath_of_no_length_is_a_dot_of_its_caps() {
+        let (mut line, mut closed, mut lone) = (Path::new(), Path::new(), Path::new());
+        line.move_to(point(10.0, 10.0)).line_to(point(10.0, 10.0));
+        closed.move_to(point(10.0, 10.0)).close();
+        lone.move_to(point(10.0, 10.0));
+        let cap = |cap| Stroke { cap, ..plain(6.0) };
+        for path in [line, closed] {
+            let round = styled_area(&path, &cap(Cap::Round));
+            assert!((round - core::f32::consts::PI * 9.0).abs() < 1.5, "{round}");
+            assert!((styled_area(&path, &cap(Cap::Square)) - 36.0).abs() < 0.5);
+            assert!(styled_area(&path, &cap(Cap::Butt)) < 0.5);
+        }
+        assert!(styled_area(&lone, &cap(Cap::Round)) < 0.5);
+    }
+
+    #[test]
+    fn a_path_that_begins_without_a_move_starts_at_the_origin() {
+        let (corner, end) = (point(12.0, 2.0), point(12.0, 12.0));
+        let (mut lines, mut curve) = (Path::new(), Path::new());
+        lines.line_to(corner).line_to(end);
+        curve.quad_to(corner, end);
+        for path in [lines, curve] {
+            let mut moved = Path::new();
+            moved.move_to(point(0.0, 0.0));
+            let mut scratch = PathScratch::default();
+            scratch.fill(&path, [3.0, 4.0], FillRule::NonZero);
+            let ours = coverage(&mut scratch);
+            for segment in path.segments() {
+                match *segment {
+                    Segment::Line(to) => moved.line_to(to),
+                    Segment::Quad(control, to) => moved.quad_to(control, to),
+                    _ => unreachable!(),
+                };
+            }
+            scratch.fill(&moved, [3.0, 4.0], FillRule::NonZero);
+            assert_eq!(ours, coverage(&mut scratch));
+        }
     }
 
     #[test]
