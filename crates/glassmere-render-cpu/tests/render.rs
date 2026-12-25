@@ -866,6 +866,13 @@ fn a_damaged_frame_repaints_only_what_changed() {
     assert_eq!(pixels[(31 * 32 + 31) * 4..][..4], WHITE);
 }
 
+/// What dithering may tell two pixels of the same colour apart by.
+#[track_caller]
+fn assert_within_a_level(left: [u8; 4], right: [u8; 4]) {
+    let near = left.iter().zip(right).all(|(a, b)| a.abs_diff(b) <= 1);
+    assert!(near, "{left:?} and {right:?}");
+}
+
 /// A ramp straight across the rectangle.
 fn gradient(rect: Rect, stops: Vec<glassmere_scene::GradientStop>) -> Primitive {
     Primitive::Gradient {
@@ -899,8 +906,8 @@ fn a_gradient_mixes_its_stops_in_linear_light_and_stops_at_eight() {
     let (first, last) = (pixel(&pixels, 0, 0), pixel(&pixels, 63, 15));
     assert!(first[0] > 240 && first[2] < 40, "{first:?}");
     assert!(last[2] > 240 && last[0] < 40, "{last:?}");
-    // Along the ramp only: every row is the same.
-    assert_eq!(pixel(&pixels, 20, 2), pixel(&pixels, 20, 14));
+    // Along the ramp only: every row is the same, but for the level of dithering.
+    assert_within_a_level(pixel(&pixels, 20, 2), pixel(&pixels, 20, 14));
 
     // A stop in the middle bends the ramp.
     let pixels = render(
@@ -1470,8 +1477,8 @@ fn a_gradient_fill_ramps_across_the_bounds_of_the_path() {
     let right = pixel(&pixels, 53, 32);
     assert!(left[0] > 200 && left[2] < 100, "{left:?}");
     assert!(right[2] > 200 && right[0] < 100, "{right:?}");
-    // The ramp runs along x alone.
-    assert_eq!(pixel(&pixels, 32, 12), pixel(&pixels, 32, 52));
+    // The ramp runs along x alone, but for the level of dithering.
+    assert_within_a_level(pixel(&pixels, 32, 12), pixel(&pixels, 32, 52));
     assert_near(pixel(&pixels, 4, 32), WHITE);
 }
 
@@ -2603,6 +2610,74 @@ fn an_image_drawn_without_smoothing_enlarges_into_blocks() {
         for x in 2..=50 {
             let expected = texels[usize::from((x < 26) != (y < 26))];
             assert_eq!(pixel(&blocky, x, y), expected, "at {x},{y}");
+        }
+    }
+}
+
+/// On a dark page a slow fade has a dozen levels to go through. The steps between
+/// them are dithered, so no level fills a band of its own.
+#[test]
+fn slow_fades_on_a_dark_page_have_no_bands() {
+    const SIDE: usize = 128;
+    let whole = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: SIDE as f32,
+        height: SIDE as f32,
+    };
+    let shadow = Primitive::Shadow {
+        rect: Rect {
+            x: -100.0,
+            y: -100.0,
+            width: 120.0,
+            height: 400.0,
+        },
+        radius: 0.0,
+        color: Color(0, 0, 0, 140),
+        blur: 32.0,
+        spread: 0.0,
+        offset: Point { x: 0.0, y: 0.0 },
+        inset: false,
+    };
+    let ramp = Primitive::Gradient {
+        rect: whole,
+        radius: 0.0,
+        from: Point { x: 0.0, y: 0.0 },
+        to: Point { x: 1.0, y: 0.0 },
+        stops: vec![
+            GradientStop {
+                at: 0.0,
+                color: Color(0, 0, 0, 140),
+            },
+            GradientStop {
+                at: 1.0,
+                color: Color(0, 0, 0, 0),
+            },
+        ],
+        radial: false,
+    };
+    for (what, fade) in [("shadow", shadow), ("gradient", ramp)] {
+        let scene = Scene {
+            size: Size::new(SIDE as f32, SIDE as f32),
+            primitives: vec![fade],
+        };
+        let pixels = CpuRenderer::default()
+            .render([SIDE as u32; 2], 1.0, &scene, Color::rgb(27, 27, 27))
+            .to_vec();
+        let shown = &pixels;
+        let column = |x: usize| (16..112).map(move |y| shown[(y * SIDE + x) * 4]);
+        let mean = |x: usize| column(x).map(f32::from).sum::<f32>() / 96.0;
+        let fading: Vec<usize> = (0..SIDE)
+            .filter(|&x| mean(x) > 20.0 && mean(x) < 26.4)
+            .collect();
+        assert!(fading.len() > 30, "{what}: {}", fading.len());
+        // Two levels mixed evenly are what the eye sees between them.
+        let mut flat = 0;
+        for &x in &fading {
+            let (low, high) = (column(x).min().unwrap(), column(x).max().unwrap());
+            assert!(high - low <= 1, "{what} at {x}: {low} to {high}");
+            flat = if low == high { flat + 1 } else { 0 };
+            assert!(flat <= 3, "{what} at {x}: a band {flat} px wide");
         }
     }
 }
