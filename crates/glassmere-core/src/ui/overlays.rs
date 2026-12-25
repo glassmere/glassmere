@@ -1,6 +1,7 @@
 //! Widgets that sit over or around other content: tooltips, context menus,
 //! popovers and the command palette.
 
+use super::window::MenuWidth;
 use super::*;
 use crate::{Length, MenuItem, PopoverOptions, Tooltip, VirtualListOptions};
 use alloc::borrow::ToOwned;
@@ -15,6 +16,9 @@ use alloc::vec::Vec;
 const ROW_HEIGHT: f32 = 40.0;
 const ROWS_SHOWN: usize = 12;
 const DIALOG_SPACE: f32 = 190.0;
+
+/// How wide a context menu is at least; longer items make it wider.
+const CONTEXT_MENU: f32 = 220.0;
 
 /// What a command palette sends; see [`Ui::command_palette`].
 #[must_use]
@@ -245,14 +249,9 @@ impl<M: 'static> Ui<'_, M> {
         content: impl FnOnce(&mut Ui<'_, M>),
     ) {
         let key = self.next_key();
-        let popup = self.popup_children(
-            &key,
-            Kind::ContextArea,
-            items,
-            usize::MAX,
-            true,
-            Length::Px(220.0),
-        );
+        let owner = self.context.child(self.parent, &key, Kind::ContextArea);
+        let width = Length::Px(self.menu_width(owner, items, CONTEXT_MENU));
+        let popup = self.popup_children(&key, Kind::ContextArea, items, usize::MAX, true, width);
         self.context_area(key, popup, items.to_vec(), style, content);
         self.set_handler(pick);
     }
@@ -274,7 +273,8 @@ impl<M: 'static> Ui<'_, M> {
         let chosen = self.take_command(&key, Kind::ContextArea, &menu.entries);
         let items = crate::platform::level_items(&menu.entries);
         let owner = self.context.child(self.parent, &key, Kind::ContextArea);
-        let popup = self.menu_level(owner, &menu.entries, &items, Length::Px(220.0));
+        let width = MenuWidth::AtLeast(CONTEXT_MENU);
+        let popup = self.menu_level(owner, &menu.entries, &items, width);
         self.context_area(key, popup, items, style, content);
         if let Some(id) = chosen {
             self.host.commands.push(id);

@@ -11,6 +11,15 @@ use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
 
+/// How wide a menu and the submenus under it are.
+#[derive(Clone, Copy)]
+pub(super) enum MenuWidth {
+    /// What the application chose, whatever is in them.
+    Set(crate::Length),
+    /// Each as wide as its longest item needs, and this at least.
+    AtLeast(f32),
+}
+
 /// The size of the caption buttons [`Ui::window_buttons_with`] draws. The
 /// default is 46 logical pixels wide and 30 tall.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -426,7 +435,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                     label.clone(),
                     entries,
                     heading.clone(),
-                    crate::Length::Px(260.0),
+                    MenuWidth::AtLeast(260.0),
                 );
                 if command.is_some() {
                     chosen = command;
@@ -449,7 +458,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         text: String,
         entries: &[crate::MenuEntry],
         style: Style,
-        popup_width: crate::Length,
+        popup_width: MenuWidth,
     ) -> (Response<'a>, Option<String>) {
         let chosen = self.take_command(&key, Kind::MenuButton, entries);
         let items = crate::platform::level_items(entries);
@@ -491,7 +500,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         owner: Option<NodeId>,
         entries: &[crate::MenuEntry],
         items: &[crate::MenuItem],
-        width: crate::Length,
+        widths: MenuWidth,
     ) -> Vec<Element> {
         let Some(popup) = owner
             .and_then(|owner| self.context.popup_of(owner))
@@ -504,6 +513,10 @@ impl<'a, M: 'static> Ui<'a, M> {
             (theme.selection, theme.text)
         };
         let lead = crate::MenuItem::lead(items);
+        let width = match widths {
+            MenuWidth::Set(width) => width,
+            MenuWidth::AtLeast(least) => crate::Length::Px(self.menu_width(owner, items, least)),
+        };
         let mut child = self.scope(owner);
         child.group(
             WidgetKey::named("$popup"),
@@ -522,7 +535,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                         crate::MenuEntry::Submenu { entries, .. } => {
                             let row = ui.context.child(ui.parent, &key, Kind::Choice);
                             let inner = crate::platform::level_items(entries);
-                            let children = ui.menu_level(row, entries, &inner, width);
+                            let children = ui.menu_level(row, entries, &inner, widths);
                             let control = Control::Submenu {
                                 items: inner,
                                 hint: forward_mark(ui.context.direction()).into(),

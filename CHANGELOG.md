@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A context menu (`Ui::context_menu` or `Ui::command_context_menu`), a menu of `Ui::menu_bar` and their submenus are as wide as their longest item needs. They were 220 and 260 px wide whatever was in them, and the shortcut of a longer item was drawn over its label. A menu button keeps the width its application gives it.
 - An event area in a window with its own title bar (`Ui::title_bar`, `Ui::app_bar` or `Ui::resize_frame`) hears the pointer and the wheel again. The frame that holds the resize edges lies over the whole window, and everything was taken to have happened on it.
 - The GPU renderer draws a box with both round and square corners (`Style::radius_corners`) without a seam one pixel wide through its middle, which showed at some sizes.
 - A custom widget in a title bar (`Ui::title_bar` or `Ui::app_bar`) stops hearing the pointer once a press on it moves the window. Where the platform sends no release after such a drag, the widget went on hearing every move until the next press.

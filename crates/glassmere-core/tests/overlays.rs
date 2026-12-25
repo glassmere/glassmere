@@ -3,7 +3,7 @@ mod support;
 use glassmere_core::{
     Action, Axis, Button, Context, DialogOptions, Event, Key, Length, MenuItem, Modifiers,
     MonospaceMeasurer, PopoverOptions, Role, SplitOptions, Style, TOOLTIP_DELAY, Tab, TextEdit,
-    TouchPhase, Ui,
+    TextMeasurer, TouchPhase, Ui,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use std::time::Duration;
@@ -548,6 +548,43 @@ fn a_context_menu_asked_for_elsewhere_while_it_is_open_opens_there() {
     key(&mut driven.context, Key::Escape);
     driven.frame();
     assert_eq!(driven.context.focused(), Some(outside));
+}
+
+#[test]
+fn a_context_menu_is_wide_enough_for_its_longest_label_and_the_hint_beside_it() {
+    // How wide the open menu of one item is.
+    let width = |label: &'static str, hint: &'static str, window: Size| {
+        let page = move |_: &Menu, ui: &mut Ui<'_, Handler<Menu>>| {
+            let mut item = MenuItem::new(label);
+            item.hint = hint.into();
+            ui.keyed("area", |ui| {
+                ui.context_menu(
+                    &[item],
+                    Style::default()
+                        .width(Length::Px(200.0))
+                        .height(Length::Px(100.0)),
+                    on(|s: &mut Menu, index: usize| s.picks.push(index)),
+                    |ui| ui.label("Right-click me"),
+                );
+            });
+        };
+        let mut driven = Driven::new(window, Menu::default(), page);
+        let at = Point { x: 20.0, y: 20.0 };
+        driven.context.event(Event::ContextMenu(at));
+        driven.frame();
+        let size = driven.context.theme().font_size;
+        let text = |text: &str| MonospaceMeasurer.measure(text, size).width;
+        let texts = text(label) + text(hint);
+        (bounds(&driven.context, &["area", "$popup"]).width, texts)
+    };
+    assert_eq!(width("Copy", "Ctrl+C", ROOT).0, 220.0, "short items");
+    let (label, hint) = ("Remember this payment for later", "Ctrl+Shift+R");
+    let (menu, texts) = width(label, hint, ROOT);
+    assert!(menu >= texts + 24.0, "{menu} for {texts} of text");
+    assert!(menu <= texts + 60.0, "no wider than it has to be: {menu}");
+    // A window with no room for all of it keeps the menu inside.
+    let (menu, _) = width(label, hint, Size::new(260.0, 300.0));
+    assert_eq!(menu, 260.0);
 }
 
 #[derive(Default)]

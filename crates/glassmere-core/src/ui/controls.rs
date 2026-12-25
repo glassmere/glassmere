@@ -410,7 +410,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             format!("{}  ▾", button.label),
             &menu.entries,
             button.style.unwrap_or_else(Self::menu_style),
-            button.popup_width.unwrap_or(Length::Percent(1.0)),
+            super::window::MenuWidth::Set(button.popup_width.unwrap_or(Length::Percent(1.0))),
         );
         if let Some(id) = chosen {
             self.host.commands.push(id);
@@ -451,6 +451,32 @@ impl<'a, M: 'static> Ui<'a, M> {
             },
             ..Element::new(key, Kind::MenuButton)
         })
+    }
+
+    /// How wide the menu of `items` that `owner` has open has to be for no
+    /// label to lie under what is at the other end of its row, such as a
+    /// shortcut: `least` or more, and no wider than the window. Nothing is
+    /// measured while the menu is closed.
+    pub(super) fn menu_width(&self, owner: Option<NodeId>, items: &[MenuItem], least: f32) -> f32 {
+        let Some(style) = owner
+            .filter(|owner| self.enabled && self.context.popup_of(*owner).is_some())
+            .and_then(|owner| self.context.text_inside(owner))
+        else {
+            return least;
+        };
+        let row = |item: &MenuItem| {
+            let hint = if item.hint.is_empty() {
+                0.0
+            } else {
+                HINT_GAP + self.measure_text(&item.hint, &style).width
+            };
+            self.measure_text(&item.label, &style).width + hint
+        };
+        let widest = items.iter().map(row).fold(0.0, f32::max);
+        // The padding of the panel and of a row, on both sides.
+        let around = 2.0 * (4.0 + 5.0) + crate::MenuItem::lead(items);
+        let window = self.window_size().width;
+        (widest + around).ceil().min(window).max(least)
     }
 
     /// The popup of the combo box or menu declared under `key`: a panel
@@ -571,6 +597,9 @@ pub(super) fn separator_row(key: WidgetKey, text: Color) -> Element {
         ..Element::new(key, Kind::Container)
     }
 }
+
+/// The least room between the label of a menu item and its hint.
+const HINT_GAP: f32 = 24.0;
 
 /// The row of one choice of a popup.
 pub(super) fn item_style(highlighted: bool, selection: Color) -> Style {
