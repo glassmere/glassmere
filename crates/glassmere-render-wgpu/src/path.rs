@@ -839,9 +839,9 @@ fn outline(mesh: &VertexBuffers<Point, u32>) -> Vec<Vec<Point>> {
     // The side of another triangle that is the same edge.
     let mut across = vec![NONE; sides.len()];
     for same in sides.chunk_by(|first, second| (first.0, first.1) == (second.0, second.1)) {
-        for pair in same.chunks_exact(2) {
-            across[pair[0].2 as usize] = pair[1].2;
-            across[pair[1].2 as usize] = pair[0].2;
+        for [first, second] in same.as_chunks::<2>().0 {
+            across[first.2 as usize] = second.2;
+            across[second.2 as usize] = first.2;
         }
     }
     let mut rings = Vec::new();
@@ -854,7 +854,7 @@ fn outline(mesh: &VertexBuffers<Point, u32>) -> Vec<Vec<Point>> {
         // Twice the area of the triangles along the ring, on its left.
         let mut area = 0.0;
         let (mut side, mut from) = (first, corners[first]);
-        loop {
+        while !walked[side] {
             walked[side] = true;
             let third = corners[after(after(side))];
             let to = if corners[side] == from {
@@ -879,9 +879,6 @@ fn outline(mesh: &VertexBuffers<Point, u32>) -> Vec<Vec<Point>> {
                 side = across[side] as usize;
             }
             from = to;
-            if side == first {
-                break;
-            }
         }
         if area < 0.0 {
             ring.reverse();
