@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `UiEvent::DoubleClick`: event areas and custom widgets hear two quick clicks on one spot, and two quick taps of a finger. It follows the second release and the message of what was clicked.
 - `Context::event_waits` tells a host that a key comes ahead of what the input before it leads to. The host runs the view first, and what has the keyboard then decides whether the key is text, a shortcut or a copy.
 - `Button::selected` makes a button that stays on or off, such as one of a few choices, a filter or a row that can be picked. A screen reader reads it as pressed or not pressed, and in the default style it is drawn in the theme's accent.
+- `Ui::popup_effects` gives the menus, submenus, drop-down lists and popovers declared in it an `Effect` to appear with and one to disappear with. Without it they come and go at once, as before.
 
 ### Changed
 

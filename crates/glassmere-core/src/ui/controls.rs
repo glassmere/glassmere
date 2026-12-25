@@ -486,7 +486,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             WidgetKey::named("$popup"),
             Kind::Popup,
             // Percent widths match the owner; compact owners pass pixels.
-            popup_style(width, height),
+            child.popup_style(width, height),
             |ui| {
                 ui.popup_rows(items, popup, height, |ui, index, key| {
                     let item = &items[index];
@@ -573,6 +573,19 @@ impl<'a, M: 'static> Ui<'a, M> {
         }
         leave_free(self, free);
     }
+
+    /// The panel of a combo box or menu popup, `height` tall.
+    pub(super) fn popup_style(&self, width: Length, height: f32) -> Style {
+        let mut style = Style {
+            width,
+            height: Length::Px(height),
+            gap: ROW_GAP,
+            padding: POPUP_PADDING,
+            ..Style::default()
+        };
+        self.give_popup_effects(&mut style);
+        style
+    }
 }
 
 /// The mark of a collapsed row or of a submenu. It points toward what opens:
@@ -599,17 +612,6 @@ fn row_room(item: &MenuItem) -> f32 {
 /// The height of a popup that shows every one of `items`, with its padding.
 pub(super) fn popup_rows_height(items: &[MenuItem]) -> f32 {
     items.iter().map(row_room).sum::<f32>() + POPUP_PADDING * 2.0
-}
-
-/// The panel of a combo box or menu popup, `height` tall.
-pub(super) fn popup_style(width: Length, height: f32) -> Style {
-    Style {
-        width,
-        height: Length::Px(height),
-        gap: ROW_GAP,
-        padding: POPUP_PADDING,
-        ..Style::default()
-    }
 }
 
 /// A rule across the middle of a short row, in the text colour `text` made

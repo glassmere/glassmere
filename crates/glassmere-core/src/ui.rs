@@ -650,6 +650,13 @@ impl Response<'_> {
     }
 }
 
+/// What [`Ui::popup_effects`] gives to what floats over the page.
+#[derive(Clone, Copy)]
+pub(crate) struct PopupEffects {
+    enter: Option<crate::Effect>,
+    exit: Option<crate::Effect>,
+}
+
 /// Declarations are rebuilt on input; matching nodes and layout caches persist.
 ///
 /// A widget is identified by where it is declared: the source line that
@@ -701,6 +708,9 @@ pub struct Ui<'a, M: 'static = ()> {
     /// [`Style::inherited_text`] makes it from the styles declared above
     /// them. What is kept from an earlier frame is kept under the same one.
     pub(crate) text: u64,
+    /// How what floats over the page comes and goes here, as
+    /// [`Ui::popup_effects`] says; `None` for at once.
+    pub(crate) popup_effects: Option<Rc<PopupEffects>>,
     /// What the widgets of this declaration send, in the order they were
     /// declared; an element names its own by index.
     pub(crate) handlers: &'a mut Vec<crate::app::Handler<M>>,
@@ -1308,6 +1318,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             layers: &mut *self.layers,
             enabled: self.enabled,
             text: self.text,
+            popup_effects: self.popup_effects.clone(),
             handlers: &mut handlers,
             handler_base: self.handler_base + self.handlers.len() as u32,
         };
@@ -1346,6 +1357,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             layers: self.layers,
             enabled: self.enabled,
             text: self.text,
+            popup_effects: self.popup_effects.clone(),
             handlers: self.handlers,
             handler_base: self.handler_base,
         }
@@ -1634,6 +1646,62 @@ impl<'a, M: 'static> Ui<'a, M> {
         self.enabled &= enabled;
         content(self);
         self.enabled = previous;
+    }
+
+    /// Gives every menu, submenu, drop-down list and popover declared in
+    /// `content` an effect to appear with and one to disappear with, without
+    /// changing widget identities. They come and go at once unless this says
+    /// otherwise, and `None` says so again for a part of the view. A popover
+    /// with an effect of its own in [`PopoverOptions::style`](crate::PopoverOptions::style)
+    /// keeps it.
+    ///
+    /// A popup answers from its first frame, and what is still fading out
+    /// takes no input. Nothing moves or fades under
+    /// [`Context::set_reduced_motion`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::{Effect, MenuItem, Style};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # #[derive(Clone)]
+    /// # enum Msg { Row(usize) }
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| ui.map(|_: Msg| (), |ui| {
+    /// ui.popup_effects(Some(Effect::fade(120)), Some(Effect::fade(90)), |ui| {
+    ///     let items = [MenuItem::new("Copy"), MenuItem::new("Delete")];
+    ///     ui.context_menu(&items, Style::default(), Msg::Row, |ui| {
+    ///         ui.label("A row with a menu");
+    ///     });
+    /// });
+    /// # }));
+    /// ```
+    #[track_caller]
+    pub fn popup_effects(
+        &mut self,
+        enter: Option<crate::Effect>,
+        exit: Option<crate::Effect>,
+        content: impl FnOnce(&mut Ui<'_, M>),
+    ) {
+        let effects =
+            (enter.is_some() || exit.is_some()).then(|| Rc::new(PopupEffects { enter, exit }));
+        let previous = core::mem::replace(&mut self.popup_effects, effects);
+        content(self);
+        self.popup_effects = previous;
+    }
+
+    /// Gives `style`, of a panel over the page, the effects of
+    /// [`Ui::popup_effects`] where it has none of its own.
+    pub(crate) fn give_popup_effects(&self, style: &mut Style) {
+        let Some(effects) = &self.popup_effects else {
+            return;
+        };
+        if style.enter.is_none() {
+            style.enter = effects.enter.map(Box::new);
+        }
+        if style.exit.is_none() {
+            style.exit = effects.exit.map(Box::new);
+        }
     }
 }
 

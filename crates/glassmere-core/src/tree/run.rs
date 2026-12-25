@@ -106,6 +106,7 @@ impl Context {
             layers: &mut layers,
             enabled: true,
             text: self.inherited_at_root(),
+            popup_effects: None,
             handlers,
             handler_base: 0,
         };
