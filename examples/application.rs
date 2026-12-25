@@ -484,7 +484,7 @@ impl Application {
         };
         ui.label(
             Label::new(format!(
-                "Tickets ({})  ·  Enter opens details",
+                "Tickets ({})  ·  Enter or a double click opens details",
                 self.tickets.len()
             ))
             .style(heading.clone()),

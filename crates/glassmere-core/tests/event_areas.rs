@@ -850,10 +850,15 @@ fn a_double_click_on_a_label_in_an_area_selects_the_word_and_the_area_hears_both
     let (at, quick, word, clicks) = two_clicks(100);
     let (_, slow, caret, slow_clicks) = two_clicks(1000);
 
-    // The press ends at the label and the area still hears both presses.
+    // The press ends at the label and the area still hears both presses, and
+    // that they were a double click.
     let click = [heard_moved(at), heard_down(at), heard_up(at)];
-    assert_eq!(quick, [click.clone(), click].concat());
-    assert_eq!(quick, slow);
+    assert_eq!(slow, [click.clone(), click].concat());
+    let double = UiEvent::DoubleClick {
+        position: at,
+        modifiers: Modifiers::default(),
+    };
+    assert_eq!(quick, [slow, vec![double]].concat());
     assert_eq!(word.as_deref(), Some("4711"));
     assert_eq!(caret.as_deref(), Some(""));
     assert_eq!((clicks, slow_clicks), (0, 0));

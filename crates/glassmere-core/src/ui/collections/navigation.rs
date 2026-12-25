@@ -170,7 +170,9 @@ pub(super) fn rows_handler<M: 'static>(
                         out.push(on(GridMsg::Activate(entry.id)));
                     }
                 }
-                CollectionInput::Activated(row) => out.push(on(GridMsg::Activate(row))),
+                CollectionInput::Activated(row) | CollectionInput::DoubleClick(row) => {
+                    out.push(on(GridMsg::Activate(row)));
+                }
                 CollectionInput::Deselect => out.push(on(GridMsg::Deselect)),
                 CollectionInput::FiltersDue => out.push(on(GridMsg::FiltersApplied)),
                 CollectionInput::EditValue {

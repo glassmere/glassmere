@@ -479,7 +479,7 @@ struct Dispatch {
     /// then costs a lookup.
     areas: HashMap<NodeId, crate::EventArea>,
     /// A cell because `Ui` holds the context by a shared reference.
-    pending_area_events: core::cell::RefCell<HashMap<NodeId, Vec<crate::UiEvent>>>,
+    pending_area_events: core::cell::RefCell<HashMap<NodeId, VecDeque<crate::UiEvent>>>,
 }
 
 /// The popup menus, popovers and tooltips on show or about to be.
@@ -515,11 +515,13 @@ struct InputState {
     /// The last press of the pointer, for counting a double and a triple
     /// click.
     last_press: Option<press_count::Press>,
-    /// Which press of a quick row the press being handled is (1, 2 or 3).
-    /// Set only while `Context::event` hands a press on, and 1 at every other
-    /// time, so that a press reaching `handle_event` another way (touch) is
-    /// always a single one.
+    /// Which press of a quick row the press or release being handled is (1, 2
+    /// or 3). Set only while `Context::event` hands one on and for the release
+    /// of a double tap, and 1 at every other time, so that a press reaching
+    /// `handle_event` another way (touch) is always a single one.
     press_count: u8,
+    /// The last press that event areas could hear, for `UiEvent::DoubleClick`.
+    heard_press: Option<press_count::HeardPress>,
     /// Source of a drag the host handed to the operating system.
     exported_drag: Option<NodeId>,
     /// The node whose scrollbar the pointer is on, drawn wider.
@@ -538,6 +540,7 @@ impl Default for InputState {
             keyboard_pressed: None,
             last_press: None,
             press_count: 1,
+            heard_press: None,
             exported_drag: None,
             bar_hovered: None,
             edge_scroll_at: None,
