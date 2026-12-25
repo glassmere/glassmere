@@ -7,7 +7,7 @@ Most of Glassmere is tested without a window: the kernel, layout, styling, both 
 | Check | Where | What it covers |
 | --- | --- | --- |
 | Windowed smoke runs | `ci.yml` | `counter` on all three platforms, and `ide`, `dashboard` and `shader` on Linux under Xvfb with the CPU renderer, open a window, present frames and exit cleanly. |
-| Desktop scripts | `desktop.yml`, Windows | The `scripts/test-*.ps1` scripts drive the examples through UI Automation: controls by keyboard and pointer, theming, the drawn title bar, the inspector, a drag between two windows, the workbench, and touch. |
+| Desktop scripts | `desktop.yml`, Windows | The `scripts/test-*.ps1` scripts drive the examples through UI Automation: controls by keyboard and pointer, theming, the drawn title bar, the inspector, a drag between two windows, the workbench, touch, and a file dialog. |
 | Accessibility snapshots | `cargo test`, all platforms | The accessibility trees of the `ide` and `dashboard` examples, as the kernel builds them. |
 
 Each desktop script takes `-Executable` to run against another build, and runs by hand the same way:
