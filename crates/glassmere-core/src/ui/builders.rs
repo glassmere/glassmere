@@ -66,6 +66,7 @@ pub struct Button<M = ()> {
     pub(crate) text: String,
     pub(crate) style: Option<Style>,
     pub(crate) enabled: bool,
+    pub(crate) selected: Option<bool>,
     pub(crate) on_click: Option<M>,
     pub(crate) command: Option<crate::Command>,
 }
@@ -85,6 +86,7 @@ impl<M> Button<M> {
             text: text.into(),
             style: None,
             enabled: true,
+            selected: None,
             on_click: None,
             command: None,
         }
@@ -107,6 +109,42 @@ impl<M> Button<M> {
     /// same to everything declared in it.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+
+    /// Makes this a button that stays on or off, such as one of a few choices,
+    /// a filter or a row that can be picked, and says which it is:
+    /// assistive technology reads it as pressed or not pressed, and
+    /// `NodeSnapshot::selected` has it. The click still only sends its message;
+    /// what is selected is the application's to change.
+    ///
+    /// A selected button in the default style is drawn in the theme's accent.
+    /// One with a [`Button::style`] is drawn as that says, so give the selected
+    /// one a style that can be told from the others.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::Button;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # #[derive(Clone)]
+    /// # enum Msg { Show(usize) }
+    /// # let shown = 0;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| ui.map(|_: Msg| (), |ui| {
+    /// for (index, name) in ["Day", "Week", "Month"].into_iter().enumerate() {
+    ///     ui.keyed(name, |ui| {
+    ///         ui.button(
+    ///             Button::new(name)
+    ///                 .selected(shown == index)
+    ///                 .on_click(Msg::Show(index)),
+    ///         );
+    ///     });
+    /// }
+    /// # }));
+    /// ```
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = Some(selected);
         self
     }
 

@@ -125,8 +125,10 @@ pub struct Command {
     /// command is not a check item. `None` unless set.
     pub icon: Option<crate::Icon>,
     /// Whether it is a toggle, such as "Show sidebar", and whether it is on:
-    /// a menu shows a check mark for `Some(true)`, and a native menu makes
-    /// it a check item. `None`, the default, is an ordinary command.
+    /// a menu shows a check mark for `Some(true)`, a native menu makes it a
+    /// check item, and a button of it is on, as with
+    /// [`Button::selected`](crate::Button::selected). `None`, the default, is
+    /// an ordinary command.
     pub checked: Option<bool>,
 }
 impl Default for Command {

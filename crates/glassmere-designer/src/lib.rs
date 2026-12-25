@@ -715,20 +715,12 @@ impl Designer {
         ui.row(bar, |ui| {
             let name = self.path.file_name().unwrap_or_default().to_string_lossy();
             ui.label(Label::new(name).style(Style::default().font_weight(700)));
-            let mut pick = Button::new(if self.pick {
+            let pick = Button::new(if self.pick {
                 "Click an element..."
             } else {
                 "Pick element"
-            })
-            .on_click(Msg::TogglePick);
-            if self.pick {
-                pick = pick.style(
-                    Style::button()
-                        .background(theme.accent)
-                        .foreground(theme.window),
-                );
-            }
-            ui.button(pick);
+            });
+            ui.button(pick.selected(self.pick).on_click(Msg::TogglePick));
             ui.tooltip("Select an element by clicking it in the preview");
             let sizes: Vec<&str> = SIZES.iter().map(|(name, _)| *name).collect();
             ui.combo_box(ComboBox::new("Preview size"), self.size, &sizes, Msg::Size);

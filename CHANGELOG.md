@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `UiEvent::DoubleClick`: event areas and custom widgets hear two quick clicks on one spot, and two quick taps of a finger. It follows the second release and the message of what was clicked.
 - `Context::event_waits` tells a host that a key comes ahead of what the input before it leads to. The host runs the view first, and what has the keyboard then decides whether the key is text, a shortcut or a copy.
+- `Button::selected` makes a button that stays on or off, such as one of a few choices, a filter or a row that can be picked. A screen reader reads it as pressed or not pressed, and in the default style it is drawn in the theme's accent.
 
 ### Changed
 
@@ -36,12 +37,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A button of a command with `Command::checked` (`Ui::command_button`, `Button::command`) shows whether it is on and tells a screen reader. Only `Ui::tool_button` did. A custom widget with `Role::Button` tells its `Semantics::selected` on Windows, where it was left out.
+- The buttons of a rich editor's toolbar have names, such as "Bold (Ctrl+B)" and "Heading 1", and say whether they are on. A screen reader read "B" and "H1", and only the colour showed the state.
 - Decoding an SVG searches the system fonts for the fallback of a character once per process, not once for each text, and maps the font files instead of reading them. 500 labels with an emoji took 100 s on Windows.
 - An event area in a window with its own title bar (`Ui::title_bar`, `Ui::app_bar` or `Ui::resize_frame`) hears the pointer and the wheel again. The frame that holds the resize edges lies over the whole window, and everything was taken to have happened on it.
 - The GPU renderer draws a box with both round and square corners (`Style::radius_corners`) without a seam one pixel wide through its middle, which showed at some sizes.
 - A custom widget in a title bar (`Ui::title_bar` or `Ui::app_bar`) stops hearing the pointer once a press on it moves the window. Where the platform sends no release after such a drag, the widget went on hearing every move until the next press.
 - An event area hears the pointer and the wheel beside a dialog that is not modal and between toasts. The layer that only places them was taken for what the pointer was on.
-- A window with its own title bar can be resized by its edges while a modal dialog is open, and a wheel turned on an edge reaches the event area there, not only the list in it.
+- A window with its own title bar can be resized by its edges while a modal dialog is open, and a wheel turned on an edge reaches the event area or the canvas (`Ui::gesture_area`) there, not only the list in it.
 - A title bar that the view draws (`Ui::title_bar`, `Ui::app_bar`) works while a modal dialog is open, as the system's does: it is not dimmed, it moves and maximizes the window, and its window buttons work. They did nothing, or closed the dialog.
 - A press on such a title bar, on its window buttons or on an edge of the window leaves the keyboard with the field that has it. Typing went nowhere until the field was pressed again.
 - A dialog, a title bar, a menu bar or a file (`Ui::image_file`, `Ui::watched_text`, `BackgroundImage::file`) declared in a `Ui::memo` stays. Each was dropped by the first frame that skipped the memo: the dialog closed, the system's title bar came back and an image was never loaded. The inspector lost a store observed in a memo (`Ui::observe`) the same way. Such a memo is now declared every frame.
