@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `Context::event_waits` tells a host that a key comes ahead of what the input before it leads to. The host runs the view first, and what has the keyboard then decides whether the key is text, a shortcut or a copy.
+- `Button::selected` makes a button that stays on or off, such as one of a few choices, a filter or a row that can be picked. A screen reader reads it as pressed or not pressed, and in the default style it is drawn in the theme's accent.
 
 ### Changed
 
@@ -34,6 +35,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A button of a command with `Command::checked` (`Ui::command_button`, `Button::command`) shows whether it is on and tells a screen reader. Only `Ui::tool_button` did. A custom widget with `Role::Button` tells its `Semantics::selected` on Windows, where it was left out.
+- The buttons of a rich editor's toolbar have names, such as "Bold (Ctrl+B)" and "Heading 1", and say whether they are on. A screen reader read "B" and "H1", and only the colour showed the state.
 - Decoding an SVG searches the system fonts for the fallback of a character once per process, not once for each text, and maps the font files instead of reading them. 500 labels with an emoji took 100 s on Windows.
 - An event area in a window with its own title bar (`Ui::title_bar`, `Ui::app_bar` or `Ui::resize_frame`) hears the pointer and the wheel again. The frame that holds the resize edges lies over the whole window, and everything was taken to have happened on it.
 - The GPU renderer draws a box with both round and square corners (`Style::radius_corners`) without a seam one pixel wide through its middle, which showed at some sizes.

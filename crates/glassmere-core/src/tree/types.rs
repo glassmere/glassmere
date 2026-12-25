@@ -172,7 +172,8 @@ pub struct Semantics {
     /// Whether it is on, for a checkbox or a switch of the application's own.
     /// `None` is a widget that has no such state.
     pub checked: Option<bool>,
-    /// Whether it is the chosen one, for a radio button, a tab or an option.
+    /// Whether it is the chosen one, for a radio button, a tab, an option or a
+    /// button that stays on, which a screen reader reads as pressed.
     pub selected: Option<bool>,
     /// Whether what it opens is open, for a disclosure or a menu button.
     pub expanded: Option<bool>,
@@ -236,8 +237,8 @@ pub struct NodeSnapshot {
     /// with no such state.
     pub checked: Option<bool>,
     /// Whether the node is the chosen one, for a radio button, a tab, a
-    /// calendar day, a collection row or an option. `None` for a node with no
-    /// such state.
+    /// calendar day, a collection row, an option or a button with
+    /// `Button::selected`. `None` for a node with no such state.
     pub selected: Option<bool>,
     /// The node's value on a scale: a slider, a number field, a determinate
     /// progress bar (as a percentage from 0 to 100), a splitter divider (its

@@ -567,16 +567,22 @@ pub enum Control {
         icon: Option<crate::Icon>,
         /// A toggle's state, reported as the button's pressed state.
         checked: Option<bool>,
+        /// As `Control::Button`'s.
+        selected: Option<bool>,
         /// The room the icon takes before the text.
         lead: f32,
         /// The button holds the children its declaration gave it, not text
         /// of its own: see `Control::holds_content`.
         content: bool,
     },
-    /// A button that holds children, with no command: `label` is its
-    /// accessible name, and nothing of it is drawn as text.
-    Content {
+    /// A button with no command that is more than its text.
+    Button {
+        /// The accessible name.
         label: String,
+        /// The state of a button that stays on or off.
+        selected: Option<bool>,
+        /// As `Control::Command`'s.
+        content: bool,
     },
     DragSource {
         label: String,
@@ -599,7 +605,7 @@ impl Control {
     pub(crate) fn holds_content(&self) -> bool {
         matches!(
             self,
-            Self::Content { .. } | Self::Command { content: true, .. }
+            Self::Button { content: true, .. } | Self::Command { content: true, .. }
         )
     }
 
