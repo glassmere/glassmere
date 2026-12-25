@@ -702,6 +702,74 @@ fn a_comment_in_a_style_sheet_does_not_hide_a_chain() {
         let error = decode(svg.as_bytes()).map(|_| ()).unwrap_err().to_string();
         assert!(error.contains("32 levels"), "{name}: {error}");
     }
+    // Nor does one in a `style` attribute, after a `;` that ends nothing.
+    let svg = String::from_utf8(pattern_fill(16)).unwrap();
+    let hidden = svg.replace(r#"fill="url("#, r#"style="/*;*/fill:url("#);
+    assert_ne!(hidden, svg);
+    let error = decode(hidden.as_bytes()).unwrap_err().to_string();
+    assert!(error.contains("32 levels"), "{error}");
+}
+
+/// What `decode` says of `svg`, which it has to say within 30 seconds.
+fn soon(name: &str, svg: String) -> Result<(), ImageError> {
+    let (answer, decoded) = channel();
+    std::thread::spawn(move || answer.send(decode(svg.as_bytes()).map(|_| ())));
+    decoded
+        .recv_timeout(Duration::from_secs(30))
+        .unwrap_or_else(|_| panic!("{name} takes minutes"))
+}
+
+/// An SVG of `body`, with the style sheet `rules`.
+fn styled(rules: &str, body: &str) -> String {
+    format!("{SVG_OPEN}<style>{rules}</style>{body}</svg>")
+}
+
+// `usvg` counts the lines from the start of the text at every value, and tries
+// every choice of ancestors for a selector.
+#[test]
+fn a_style_sheet_takes_no_minutes() {
+    let rules: String = (0..50_000)
+        .map(|index| format!(".c{index}{{fill:#{index:06x};stroke-width:1}}"))
+        .collect();
+    let rect = r#"<rect class="c7" width="1" height="1"/>"#;
+    soon("a long style sheet", styled(&rules, rect)).unwrap();
+
+    let selector = format!("q {}rect{{fill:red}}", "g ".repeat(14));
+    let body = [&"<g>".repeat(28), &rect.repeat(100), &"</g>".repeat(28)];
+    let body = body.map(String::as_str).concat();
+    soon("a long selector", styled(&selector, &body)).unwrap();
+}
+
+#[test]
+fn styles_that_would_take_minutes_are_an_error() {
+    let rect = r#"<rect width="1" height="1"/>"#;
+    let rules = "rect{fill:red}".repeat(50_000);
+    let svg = styled(&rules, &rect.repeat(50_000));
+    for kind in ["<style>", "<style type='Text/CSS'>"] {
+        let svg = svg.replace("<style>", kind);
+        let error = soon("many rules", svg).unwrap_err();
+        assert!(matches!(error, ImageError::TooLarge(_)), "{error}");
+    }
+
+    let style = "fill:red;".repeat(400_000);
+    let svg = format!(r#"{SVG_OPEN}<rect style="{style}"/></svg>"#);
+    let error = soon("a long attribute", svg).unwrap_err();
+    assert!(matches!(error, ImageError::TooLarge(_)), "{error}");
+}
+
+#[test]
+fn a_style_sheet_of_an_svg_in_an_svg_is_applied_within_the_same_limit() {
+    let rect = r#"<rect width="4" height="4"/>"#;
+    let red = holding(styled("rect{fill:#f00}", rect).as_bytes(), 0);
+    // As a file that starts with a byte order mark.
+    let red = ["\u{feff}".as_bytes(), &red].concat();
+    let pixels = decode(&red).unwrap().vector().unwrap().rasterize(4, 4);
+    assert_eq!(pixels, [255, 0, 0, 255].repeat(16));
+
+    let rules = "rect{fill:red}".repeat(50_000);
+    let slow = holding(styled(&rules, &rect.repeat(50_000)).as_bytes(), 0);
+    let error = soon("many rules", String::from_utf8(slow).unwrap()).unwrap_err();
+    assert!(error.to_string().contains("too long"), "{error}");
 }
 
 /// `inner` as base64, for a data URL.

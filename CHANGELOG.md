@@ -51,6 +51,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A font family asked for in another case than the installed one (`inter` for Inter) is reported as missing. It was drawn in the default font without a word.
 - No two damaged regions of a frame overlap. With more than eight, a part could be painted twice.
 - A comment in the style sheet of an SVG no longer hides a chain of references from the depth limit, which could overflow the stack.
+- The style sheets of an SVG are applied in time that the size of the file bounds: 10,000 rules on one line took 3.3 s and take 8 ms, and a file of 1 KB could take minutes. An SVG whose styles would still take seconds is an error.
 - Animated PNG and WebP images are turned by their EXIF orientation and converted by their colour profile, as still ones are.
 - `Ui::responsive` is told a new width without further input. It stayed at width 0, and after a resize at the width before, until the next event.
 - A list, grid, split, text area or `Ui::responsive` part whose size changes and changes back within two frames, as one inside another responsive part does, is built for the size it has. It kept the one in between until the next input.

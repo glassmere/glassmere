@@ -10,12 +10,14 @@
 //! `usvg` and take no stack, so they do not count.
 //!
 //! The document becomes a graph: an element points to its children and to
-//! everything its attributes, its `style` and the style sheet make it use. A
-//! property that is inherited (`fill`, `stroke` and the markers) is passed to
-//! every element below, and through a `use` to the whole target. The answer is
-//! the number of elements on the longest path from the root. `usvg` drops the
-//! reference that closes a cycle, and so does the walk.
+//! everything its attributes and its `style` make it use, where `style` has
+//! what the style sheets say by now. A property that is inherited (`fill`,
+//! `stroke` and the markers) is passed to every element below, and through a
+//! `use` to the whole target. The answer is the number of elements on the
+//! longest path from the root. `usvg` drops the reference that closes a cycle,
+//! and so does the walk.
 
+use crate::styles::{Declaration, declarations};
 use roxmltree::{Document, Node};
 use std::collections::HashMap;
 
@@ -100,13 +102,6 @@ fn urls<'a>(value: &'a str, ids: &'a Ids) -> impl Iterator<Item = usize> + 'a {
     })
 }
 
-/// The `name: value` pairs of a `style` attribute or a rule body.
-fn declarations(text: &str) -> impl Iterator<Item = (&str, &str)> {
-    text.split(';')
-        .filter_map(|declaration| declaration.split_once(':'))
-        .map(|(name, value)| (name.trim(), value))
-}
-
 /// Puts the resources a property names in `own`, or in `paint` when it is inherited.
 fn sort(name: &str, value: &str, ids: &Ids, own: &mut Vec<usize>, paint: &mut Vec<usize>) {
     let list = if INHERITED.contains(&name) {
@@ -115,81 +110,6 @@ fn sort(name: &str, value: &str, ids: &Ids, own: &mut Vec<usize>, paint: &mut Ve
         own
     };
     list.extend(urls(value, ids));
-}
-
-/// What an element is looked up by in a style sheet: its class (0), else its
-/// id (1), else its tag (2), where `*` stands for every element. The last
-/// compound selector decides, and a selector that needs more than a name to
-/// match is left to every element.
-fn selector_key(selector: &str) -> (usize, &str) {
-    let compound = selector
-        .rsplit(|c: char| c.is_whitespace() || matches!(c, '>' | '+' | '~'))
-        .find(|part| !part.is_empty())
-        .unwrap_or("*");
-    if compound.contains(['[', '(', ':', '@']) {
-        return (2, "*");
-    }
-    let name = |marker| {
-        compound
-            .split_once(marker)
-            .map(|(_, rest)| rest.split(['.', '#']).next().unwrap_or(""))
-    };
-    if let Some(class) = name('.') {
-        (0, class)
-    } else if let Some(id) = name('#') {
-        (1, id)
-    } else {
-        (2, compound.split(['.', '#']).next().unwrap_or("*"))
-    }
-}
-
-/// A style sheet with a space for each comment, which may hold braces and may
-/// stand between a selector and its rule.
-fn without_comments(mut text: &str) -> String {
-    let mut kept = String::with_capacity(text.len());
-    while let Some((before, comment)) = text.split_once("/*") {
-        kept.push_str(before);
-        kept.push(' ');
-        // An unclosed comment runs to the end.
-        text = comment.split_once("*/").map_or("", |(_, after)| after);
-    }
-    kept + text
-}
-
-/// The rules of the `<style>` elements that use a resource, by `selector_key`,
-/// as two nodes each: what they make the element use, and what they make it
-/// inherit. A rule is read without its specificity or its order, so an element
-/// counts every rule that could match it.
-type Sheet = [HashMap<String, [usize; 2]>; 3];
-
-fn style_sheet(xml: &Document, ids: &Ids, graph: &mut Graph) -> Sheet {
-    let mut sheet = Sheet::default();
-    for style in xml.descendants().filter(|node| node.has_tag_name("style")) {
-        let text: String = style.children().filter_map(|child| child.text()).collect();
-        let text = without_comments(&text);
-        // A nested at-rule leaves its own header in front of the selector.
-        for rule in text.split('}') {
-            let Some((selectors, body)) = rule.rsplit_once('{') else {
-                continue;
-            };
-            let (mut own, mut paint) = (Vec::new(), Vec::new());
-            for (name, value) in declarations(body) {
-                sort(name, value, ids, &mut own, &mut paint);
-            }
-            if own.is_empty() && paint.is_empty() {
-                continue;
-            }
-            for selector in selectors.rsplit('{').next().unwrap_or("").split(',') {
-                let (kind, name) = selector_key(selector);
-                let [own_node, paint_node] = *sheet[kind]
-                    .entry(name.to_string())
-                    .or_insert_with(|| [graph.add(0), graph.add(0)]);
-                graph.edges[own_node].extend(&own);
-                graph.edges[paint_node].extend(&paint);
-            }
-        }
-    }
-    sheet
 }
 
 /// The element a `use` or `feImage` points at.
@@ -246,7 +166,6 @@ pub(crate) fn levels(xml: &Document) -> u32 {
     let root = xml.root_element().id().get_usize();
     let nesting = graph.depths(root);
 
-    let sheet = style_sheet(xml, &ids, &mut graph);
     // Per element, the node that stands for what it inherits.
     let mut inherited: Vec<Option<usize>> = vec![None; count];
     for node in &elements {
@@ -254,7 +173,7 @@ pub(crate) fn levels(xml: &Document) -> u32 {
         let (mut own, mut paint) = (Vec::new(), Vec::new());
         for attribute in node.attributes() {
             if attribute.name() == "style" {
-                for (name, value) in declarations(attribute.value()) {
+                for Declaration { name, value, .. } in declarations(attribute.value()) {
                     sort(name, value, &ids, &mut own, &mut paint);
                 }
             } else if attribute.name() != "href" {
@@ -266,19 +185,6 @@ pub(crate) fn levels(xml: &Document) -> u32 {
                     &mut paint,
                 );
             }
-        }
-        let classes = node.attribute("class").unwrap_or("").split_whitespace();
-        let matched = classes
-            .filter_map(|class| sheet[0].get(class))
-            .chain(node.attribute("id").and_then(|id| sheet[1].get(id)))
-            .chain(
-                [node.tag_name().name(), "*"]
-                    .into_iter()
-                    .filter_map(|tag| sheet[2].get(tag)),
-            );
-        for [own_node, paint_node] in matched {
-            own.push(*own_node);
-            paint.push(*paint_node);
         }
         let from_parent = node
             .parent()
