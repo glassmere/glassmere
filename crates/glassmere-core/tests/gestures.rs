@@ -292,6 +292,41 @@ fn mouse() -> Canvas {
     }
 }
 
+#[test]
+fn a_canvas_hears_the_wheel_and_a_pinch_on_the_edge_that_resizes_the_window() {
+    let mut driven = Driven::new(ROOT, mouse(), |state: &Canvas, ui| {
+        ui.keyed("canvas", |ui| {
+            ui.gesture_area(
+                sized(600.0, 500.0),
+                GestureBuilder::new()
+                    .mouse_pans(state.mouse_pans)
+                    .on_gesture(on(|s: &mut Canvas, gesture| {
+                        s.gesture = gesture;
+                        s.reports += 1;
+                    })),
+                |_| {},
+            );
+        });
+        ui.resize_frame(6.0);
+    });
+    let wheel = Event::Scroll {
+        delta_x: 0.0,
+        delta_y: 30.0,
+        modifiers: Modifiers::default(),
+    };
+    for x in [300.0, 2.0] {
+        driven.context.event(Event::pointer_moved(at(x, 250.0)));
+        assert!(driven.context.event(wheel.clone()), "at {x}");
+        assert_eq!(frame(&mut driven).pan_y, -30.0, "at {x}");
+        assert!(driven.context.event(Event::Zoom(1.5)), "at {x}");
+        assert_eq!(frame(&mut driven).scale, 1.5, "at {x}");
+    }
+    // A press there is the edge's.
+    driven.state_mut().gesture = GestureResponse::default();
+    drag(&mut driven.context, at(2.0, 250.0), at(40.0, 250.0));
+    assert!(!frame(&mut driven).changed());
+}
+
 /// Presses the primary button at `from` and moves the pointer to `to`.
 fn drag(context: &mut Context, from: Point, to: Point) {
     context.event(Event::pointer_moved(from));
