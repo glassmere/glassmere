@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Changing the kind of many selected blocks in a rich editor takes linear time: 100,000 code blocks took 11 s in a development build and take 0.3 s.
 - The header of a data grid with many columns is arranged in one pass: 6 µs a call for 1,000 columns, where it took 1.3 ms.
 - Editors in dock tabs that are not shown take no time in a frame. With 50 tabs of 500 paragraphs each a frame of the kernel took 11 ms and takes 2 ms.
+- An open menu or drop-down list with more than 100 items declares only the rows in view. With 8,000 items a frame took 20 ms, and the one that opens it 70 ms; both take 1 ms. A test or assistive technology finds those rows in the tree, each with its place among all of them (`NodeSnapshot::collection`).
 - The view is declared once, no longer twice, when only the height of a side-by-side split changes, or only the width of a stacked one or of a virtual list that fills its parent.
 - Input given to `EmbeddedUi::event` is handled by the next `update`, at the time of that update. It was timed by the one before, so two taps either side of a long sleep were a double click.
 - The CPU renderer keeps at most about 16,000 glyph images. It kept one for each size and position a glyph was ever drawn at, so animated text made it grow without end.
@@ -88,6 +89,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A double tap or a long press on the first half of a word selects that word, not the one before it.
 - A gesture area hears that a contact or a pan taken away from it is over. Its response stayed active.
 - A submenu no longer opens or closes after the pointer has left the window, and a menu whose owner is outside the window opens inside it.
+- A submenu stays open when the wheel scrolls the menu beside it. The row that had been under the pointer took the menu 200 ms later, wherever it was by then.
 - Tab goes on from a radio button that is not the chosen one. It went back to the start of the window.
 - The buttons of a toast take it off the screen at once. It stayed there until the next input.
 - Escape closes a popover that holds nothing to focus. Inside a dialog it closed the dialog.

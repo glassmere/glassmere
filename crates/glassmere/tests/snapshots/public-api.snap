@@ -2170,7 +2170,7 @@ glassmere-core   variant kernel::Control::Sizer { label: String, size: f32, min:
 glassmere-core   variant kernel::Control::StatusBar
 glassmere-core   variant kernel::Control::Stepper
 glassmere-core   variant kernel::Control::StripScroll { end: bool }
-glassmere-core   variant kernel::Control::Submenu { items: Vec<MenuItem>, hint: String, lead: f32 }
+glassmere-core   variant kernel::Control::Submenu { items: Vec<MenuItem>, hint: String, lead: f32, index: usize }
 glassmere-core   variant kernel::Control::TextArea { label: String, lines: Vec<crate::text_area::AreaLine>, first_line: usize, total_lines: usize, widest: String, selections: Vec<crate::text_area::AreaSelection>, selection_count: usize, primary: (usize, usize), font_size: f32, line_numbers: bool, read_only: bool, scroll_y: f32, marks: Vec<crate::text_area::AreaMark>, gutter_marks: Vec<(usize, crate::Severity)> } #[cfg_attr(not(feature = "std"), allow(dead_code, reason = "used only with the `std` feature"))]
 glassmere-core   variant kernel::Control::TextInput { label: String, value: String, placeholder: String, number: Option<crate::NumericValue>, suggestions: Option<Vec<MenuItem>>, draft: bool, commit: bool, password: bool }
 glassmere-core   variant kernel::Control::TitleBar

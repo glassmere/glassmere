@@ -842,6 +842,36 @@ fn the_focus_is_on_the_lit_row_of_an_open_context_menu() {
 }
 
 #[test]
+fn a_row_of_a_long_menu_or_list_has_its_place_among_all_of_them() {
+    let labels: Vec<String> = (0..300).map(|index| format!("Item {index}")).collect();
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let mut items: Vec<MenuItem> = labels.iter().map(|label| MenuItem::new(*label)).collect();
+    items[2].checked = Some(true);
+    let mut context = Context::new();
+    let run = |context: &mut Context| {
+        context.run(Size::new(400.0, 300.0), &mut MonospaceMeasurer, |ui| {
+            ui.keyed("menu", |ui| ui.menu("Menu", &items, |_| ()));
+            ui.keyed("list", |ui| ui.combo_box("List", 0, &labels, |_| ()));
+        });
+        tree(context, "Long", 1.0)
+    };
+    run(&mut context);
+    for (owner, row, role) in [
+        ("menu", 1, Role::MenuItem),
+        ("menu", 2, Role::MenuItemCheckBox),
+        ("list", 1, Role::ListBoxOption),
+    ] {
+        context.action(context.find(&[owner]).unwrap(), CoreAction::Expand);
+        let update = run(&mut context);
+        let id = context.find(&[owner, "$popup", &row.to_string()]).unwrap();
+        let node = node_in(&update, NodeId(id.0));
+        assert_eq!(node.role(), role);
+        let place = (node.position_in_set(), node.size_of_set());
+        assert_eq!(place, (Some(row + 1), Some(300)), "{role:?}");
+    }
+}
+
+#[test]
 fn progress_bars_and_spinners_are_progress_indicators_with_a_value_only_when_it_is_known() {
     let mut context = Context::new();
     context.run(Size::new(400.0, 300.0), &mut MonospaceMeasurer, |ui| {

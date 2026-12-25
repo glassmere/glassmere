@@ -130,7 +130,26 @@ impl Context {
                 _ => None,
             },
             drag: self.drag_of(id, node),
-            collection: collection_of(node),
+            collection: collection_of(node).or_else(|| self.item_place(id)),
+        })
+    }
+
+    /// Where a row of a long popup is among all of them, separators left out.
+    /// Those of a short one are all in the tree to be counted.
+    fn item_place(&self, row: NodeId) -> Option<CollectionInfo> {
+        let (owner, index) = self.row_place(row)?;
+        let items = self.popup_items(owner)?;
+        if !self.shows_part_of(items) {
+            return None;
+        }
+        let count = |items: &[crate::MenuItem]| {
+            let separators = items.iter().filter(|item| item.is_separator());
+            items.len() - separators.count()
+        };
+        Some(CollectionInfo {
+            index: count(items.get(..index)?),
+            total: count(items),
+            ..CollectionInfo::default()
         })
     }
 
@@ -218,14 +237,7 @@ impl Context {
                     .is_some_and(|outer| outer.owner == id)
                     && !node.free_popup()
             })
-            .and_then(|popup| {
-                self.nodes[&popup.owner]
-                    .children
-                    .iter()
-                    .find(|child| self.nodes[*child].kind == Kind::Popup)
-                    .and_then(|panel| self.nodes[panel].children.get(popup.highlighted))
-                    .copied()
-            })
+            .and_then(|popup| self.highlighted_row(popup))
             .or_else(|| self.widget_active_descendant(id))
             .or_else(|| self.palette_active_descendant(id))
             .or_else(|| {

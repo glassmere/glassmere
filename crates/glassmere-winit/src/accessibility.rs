@@ -468,17 +468,17 @@ fn set_flags(node: &mut Node, snapshot: &NodeSnapshot) {
     }
 }
 
-/// The position of a node in the list, tree or grid it belongs to.
+/// The position of a node in the list, menu, tree or grid it belongs to.
 fn set_collection(node: &mut Node, snapshot: &NodeSnapshot, role: Role) {
     if let Some(info) = snapshot.collection {
-        if matches!(role, Role::ListBox | Role::ListBoxOption) {
+        let item = matches!(
+            role,
+            Role::ListBoxOption | Role::MenuItem | Role::MenuItemCheckBox | Role::Tab
+        );
+        if item || role == Role::ListBox {
             node.set_size_of_set(info.total);
-            if info.item.is_some() {
-                node.set_position_in_set(info.index + 1);
-            }
         }
-        if role == Role::Tab {
-            node.set_size_of_set(info.total);
+        if item {
             node.set_position_in_set(info.index + 1);
         }
         if role == Role::TreeItem {
