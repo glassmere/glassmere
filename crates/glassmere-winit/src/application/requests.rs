@@ -8,13 +8,15 @@ use crate::{conversions::direction, platform};
 use glassmere_core::Event;
 #[cfg(windows)]
 use glassmere_scene::Point;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use winit::event_loop::ActiveEventLoop;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 impl Application {
-    /// Fulfils what the last declaration asked the desktop for. Called
-    /// between frames, because a file dialog runs a message loop of its own
-    /// and nothing may be borrowed across it.
+    /// Fulfils what the last declaration asked the desktop for, and takes
+    /// what a file dialog answered. Called between frames, because a file
+    /// dialog may run a message loop of its own here and nothing may be
+    /// borrowed across it.
     pub(crate) fn platform_requests(&mut self) {
         self.caption_frame();
         // A window that draws its own title bar asks for what the system's
@@ -98,11 +100,30 @@ impl Application {
         if let Some(request) = self.context.take_file_request()
             && let Some(state) = &self.state
         {
+            // The context hands out the next request only after the answer.
             let window = state.window.clone();
-            let paths = platform::choose_files(&window, request);
-            self.context.set_chosen_files(paths);
-            self.request_redraw();
+            self.file_dialog = Some(platform::choose_files(&window, request, self.wake.clone()));
         }
+        self.poll_file_dialog();
+    }
+
+    /// Whether a file dialog of this window is open, which Windows then gives
+    /// no input to. Elsewhere it is waited for, so nobody finds it open.
+    pub(crate) fn choosing_files(&self) -> bool {
+        self.file_dialog.is_some()
+    }
+
+    /// Hands over what the file dialog answered, once it has.
+    fn poll_file_dialog(&mut self) {
+        let paths = match self.file_dialog.as_ref().map(Receiver::try_recv) {
+            None | Some(Err(TryRecvError::Empty)) => return,
+            Some(Ok(paths)) => paths,
+            // It was not shown, which is answered as if it was cancelled.
+            Some(Err(TryRecvError::Disconnected)) => Vec::new(),
+        };
+        self.file_dialog = None;
+        self.context.set_chosen_files(paths);
+        self.request_redraw();
     }
 
     /// A command was chosen in a native menu. A check item there flips its

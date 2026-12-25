@@ -97,6 +97,8 @@ pub(crate) struct Application {
     diagnostics_seen: usize,
     /// A drag that was handed to the operating system and has not ended.
     os_drag: Option<std::sync::mpsc::Receiver<glassmere_core::DragOutcome>>,
+    /// Where the paths chosen in an open file dialog arrive.
+    file_dialog: Option<std::sync::mpsc::Receiver<Vec<std::path::PathBuf>>>,
     /// An in-app drag has left this window and the platform would not carry
     /// it. The desktop decides whether another of its windows is under the
     /// pointer.
@@ -210,6 +212,7 @@ impl Application {
             redraw_asked: Cell::new(None),
             diagnostics_seen: 0,
             os_drag: None,
+            file_dialog: None,
             drag_escaped: false,
             families_seen: std::collections::HashSet::new(),
             motion_seen,

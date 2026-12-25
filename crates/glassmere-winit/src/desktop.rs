@@ -516,9 +516,13 @@ impl Desktop {
         });
     }
 
-    /// Whether a native modal dialog is open over this window.
+    /// Whether a native modal dialog or a file dialog is open over this window.
     fn blocked(&self, key: WindowKey) -> bool {
         self.modals.values().any(|owner| *owner == key)
+            || self
+                .windows
+                .get(&key)
+                .is_some_and(Application::choosing_files)
     }
 
     fn window_key(&self, id: WindowId) -> Option<WindowKey> {
@@ -695,7 +699,8 @@ impl ApplicationHandler<UserEvent> for Desktop {
         for (key, app) in &mut self.windows {
             #[cfg(windows)]
             {
-                app.blocked = self.modals.values().any(|owner| owner == key);
+                app.blocked =
+                    self.modals.values().any(|owner| owner == key) || app.choosing_files();
             }
             #[cfg(not(windows))]
             let _ = key;

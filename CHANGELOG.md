@@ -267,6 +267,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The layers of the inspector's Scene tab are there in a low, narrow window as well, where the lines about the memory took all the room.
 - Examples: text and lines can be read under the light theme, small windows reach the whole page, and buttons with nothing to do are disabled. In `ide` the file in use follows the tab that shows, in `panes` the tabs, file buttons and word wrap work, `grid` keeps its sort when a filter changes, "Keep a backup copy" in `dialogs` has a setting of its own and "Wrap long lines" in `docking` wraps.
 - The `dial-widget` example turns the way the built-in slider does, takes the wheel only while it has the focus, and refuses a value that is not a number.
+- A file dialog on Windows (`Effects::choose_files`) fills its list at once also when it opens over a window that is about to be repainted, as during an animation. That repaint was asked for again and again while the dialog was open, so the timers the dialog loads by were hardly ever served: its list stayed empty and it took a whole core. The dialog now has a thread of its own; the window it belongs to is still drawn while it is open, and other windows can be used.
 
 ## [0.2.1] - 2026-12-20
 

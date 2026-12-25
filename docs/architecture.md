@@ -196,6 +196,7 @@ The application runs on one thread, the one that runs the host's event loop: `Ap
 | --- | --- | --- |
 | `glassmere-task:<key>` | each `Effects::spawn`; `Tasks::spawn` names its thread `glassmere-task` | The job, a closure that is `Send + 'static`. What it sends goes through a bounded mailbox, wakes the UI thread and reaches `update` as a message. |
 | `glassmere-image` | the desktop host, with the `images` feature, at the first image file a view asks for (`glassmere_image::Loader`) | Decoding, one file at a time, and then the callback that requests a redraw. The UI thread takes the result. |
+| `glassmere-file-dialog` | the desktop host on Windows, for each `Effects::choose_files` | Showing the dialog, with its message loop, until it closes. The answer wakes the loop and is taken on the UI thread. |
 | `glassmere-instance`, `glassmere-instance-read` | the desktop host, for `AppOptions::single_instance` | Listening for a later start of the application, and reading each connection on a thread of its own. The arrival is posted to the event loop and handled on the UI thread. |
 | `glassmere-gsettings`, `glassmere-motion-read` | the desktop host on Linux and the BSDs | Asking `gsettings` for the reduced-motion, high-contrast and text-size settings, and reading its output. A changed answer wakes the loop. On Windows the host asks the system on the spot, on the UI thread. |
 
@@ -209,7 +210,7 @@ What crosses threads is `Send`, and `crates/glassmere/tests/send_bounds.rs` chec
 | A misuse of the API, such as two siblings with one key | A panic in a debug build; in a release build the misused node is left out and a `DiagnosticKind::Misuse` is recorded ([extending](extending.md#a-misuse-panics-in-debug-and-recovers-in-release)). |
 | A kernel invariant | A panic that names the node and the caller, from `live_mut`. It is a bug in the kernel. |
 
-Failures that are not panics are reported where they are found. `run` returns a `RunError` for the event loop, the window or the graphics stack. A lost graphics device is answered by a new device, and by the CPU renderer when that fails ([limitations](limitations.md#rendering)). A watched file that cannot be read keeps its last good content, and `Context::watch_error` has the reason; a stylesheet edit that does not parse keeps the last good sheet. Clipboard and file dialog calls run on the UI thread and report little back, and a notification is posted from a thread of its own and reports nothing, which [limitations](limitations.md#windows-and-docking) lists.
+Failures that are not panics are reported where they are found. `run` returns a `RunError` for the event loop, the window or the graphics stack. A lost graphics device is answered by a new device, and by the CPU renderer when that fails ([limitations](limitations.md#rendering)). A watched file that cannot be read keeps its last good content, and `Context::watch_error` has the reason; a stylesheet edit that does not parse keeps the last good sheet. Clipboard calls run on the UI thread, as file dialogs do outside Windows, and report little back, and a notification is posted from a thread of its own and reports nothing, which [limitations](limitations.md#windows-and-docking) lists.
 
 ## Kernel invariants
 

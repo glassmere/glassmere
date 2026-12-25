@@ -13,6 +13,7 @@ pub(crate) use enabled::*;
 
 #[cfg(feature = "platform")]
 mod enabled {
+    use crate::wakeup::WakeHandle;
     use glassmere_core::{
         Command, FileKind, FileRequest, Menu, MenuEntry, Notification, Theme, Tray,
     };
@@ -27,11 +28,25 @@ mod enabled {
     };
     use winit::window::Window;
 
-    /// Puts up a file dialog and waits for it, which is what a modal dialog
-    /// is. Call it between frames: it runs a message loop of its own, so
-    /// anything borrowed across it would still be borrowed when a window
-    /// repaints inside it.
-    pub(crate) fn choose_files(window: &Window, request: FileRequest) -> Vec<PathBuf> {
+    /// Puts up a file dialog. The paths chosen come through the channel, an
+    /// empty list when it was cancelled; one that closes without them could
+    /// not show the dialog.
+    ///
+    /// On Windows the dialog runs on a thread of its own, which wakes the loop
+    /// when it is done. Here, inside winit's event handler, winit would put off
+    /// a repaint of the window by asking for another one, over and over. The
+    /// messages of a timer come after those of a repaint, so the dialog, which
+    /// fills its list by timers, would stay empty and a core would be busy.
+    ///
+    /// Elsewhere it is waited for, and the answer is there on return. Call it
+    /// between frames: the dialog runs a message loop of its own, so anything
+    /// borrowed across it would still be borrowed when a window repaints
+    /// inside it.
+    pub(crate) fn choose_files(
+        window: &Window,
+        request: FileRequest,
+        wake: WakeHandle,
+    ) -> mpsc::Receiver<Vec<PathBuf>> {
         let mut dialog = rfd::FileDialog::new()
             .set_title(&request.title)
             .set_parent(window);
@@ -45,7 +60,27 @@ mod enabled {
         if let Some(name) = &request.file_name {
             dialog = dialog.set_file_name(name);
         }
-        match request.kind {
+        let (send, chosen) = mpsc::channel();
+        let show = move || {
+            // The window may be gone when the dialog closes.
+            send.send(show_dialog(dialog, request.kind)).ok();
+            wake.wake();
+        };
+        #[cfg(windows)]
+        if let Err(error) = thread::Builder::new()
+            .name("glassmere-file-dialog".to_owned())
+            .spawn(show)
+        {
+            tracing::error!("the file dialog's thread not started: {error}");
+        }
+        #[cfg(not(windows))]
+        show();
+        chosen
+    }
+
+    /// Shows the dialog and waits until it closes.
+    fn show_dialog(dialog: rfd::FileDialog, kind: FileKind) -> Vec<PathBuf> {
+        match kind {
             FileKind::Open => dialog.pick_file().into_iter().collect(),
             FileKind::OpenMany => dialog.pick_files().unwrap_or_default(),
             FileKind::Save => dialog.save_file().into_iter().collect(),
@@ -420,7 +455,7 @@ mod enabled {
     /// menu is served over D-Bus from a thread of its own, so nothing else
     /// would wake the loop and a chosen command would wait for unrelated
     /// input. Once a handler is set, muda's own channel stays empty.
-    pub(crate) fn wake_on_menu_events(wake: crate::wakeup::WakeHandle) {
+    pub(crate) fn wake_on_menu_events(wake: WakeHandle) {
         muda::MenuEvent::set_event_handler(Some(std::sync::Arc::new(
             move |event: muda::MenuEvent| {
                 if let Ok(mut chosen) = CHOSEN.lock() {
@@ -591,12 +626,16 @@ mod enabled {
 #[cfg(not(feature = "platform"))]
 mod disabled {
     use glassmere_core::{FileRequest, Menu, Notification, Theme, Tray};
-    use std::path::PathBuf;
+    use std::{path::PathBuf, sync::mpsc};
     use winit::window::Window;
 
-    pub(crate) fn choose_files(_: &Window, _: FileRequest) -> Vec<PathBuf> {
+    pub(crate) fn choose_files(
+        _: &Window,
+        _: FileRequest,
+        _: crate::wakeup::WakeHandle,
+    ) -> mpsc::Receiver<Vec<PathBuf>> {
         tracing::warn!("a file dialog was asked for without the `platform` feature");
-        Vec::new()
+        mpsc::channel().1
     }
 
     pub(crate) fn notify(_: Notification, _: &str, _: Option<&str>) {

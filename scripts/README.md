@@ -23,6 +23,7 @@ Run them from the repository root.
 | `test-inspector.ps1` | The inspector window, opened with `GLASSMERE_INSPECT=1`. |
 | `test-cross-window-drag.ps1` | Drags a ticket from the application workbench into its details window. |
 | `test-desktop.ps1` | The architecture workbench. |
+| `test-file-dialog.ps1` | The save dialog of the platform example: the window is blocked and idle while it is open, and hears what was chosen. |
 | `test-touch.ps1` | Injected touch input: a tap, a slider drag and a swipe in the controls gallery; a pinch and two sliders at once in the gestures example. |
 
 ## Tools for a developer
