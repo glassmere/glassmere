@@ -4,7 +4,18 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a breaking change raises the minor version; see [API stability](docs/api-stability.md).
 
-## [Unreleased]
+## [0.2.2] - 2026-12-25
+
+The API only grows in this release. These changes in behaviour need no edit to compile, but an application or its tests may notice them; the entries are under Changed and Fixed:
+
+- An SVG image reads no file or address it names, and one that would take minutes to convert is refused.
+- Event areas, gesture areas and custom widgets hear the wheel and the pointer under the edges that resize a window, also under a title bar.
+- A double click or double tap on a row of a list, tree or data grid sends `GridMsg::Activate` after its `Select`.
+- An area or custom widget that is dragging hears a `UiEvent::PointerUp` when the window loses the focus or a modal dialog opens.
+- A `Ui::memo` declares its content again for more of what it reads.
+- A signal or memo leaves its `Store` with its last handle, and dropping `Tasks` cancels the jobs still running.
+- A minimized window goes on running `App::update`.
+- An open menu or drop-down list with more than 100 items declares only the rows in view.
 
 ### Added
 
@@ -1009,7 +1020,8 @@ First release. What does not work yet is listed in [docs/limitations.md](docs/li
 - `AppOptions::gpu` and `Primitive::Custom` hand a rectangle to an application's own wgpu drawing.
 - `Primitive::Path`: filled and stroked shapes of lines and curves, tessellated by lyon on the GPU and rasterized by tiny-skia on the CPU.
 
-[Unreleased]: https://github.com/glassmere/glassmere/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/glassmere/glassmere/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/glassmere/glassmere/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/glassmere/glassmere/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/glassmere/glassmere/compare/v0.1.9...v0.2.0
 [0.1.9]: https://github.com/glassmere/glassmere/compare/v0.1.8...v0.1.9
