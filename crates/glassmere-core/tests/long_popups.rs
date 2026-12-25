@@ -248,13 +248,13 @@ fn assistive_technology_is_told_where_a_row_is_among_all_of_them() {
         assert!(index > ITEMS - 5, "{kind}: {name}");
         assert_eq!(place, Some((index, ITEMS)), "{kind}");
     }
-    // One of few items has every row there to be counted.
+    // So is one of few, which are all in the tree.
     let mut driven = driven(20);
     open(&mut driven, "menu");
     let panel = panel(&driven.context, "menu");
     let rows = rows(&driven.context, &panel);
-    assert_eq!(rows.len(), 20);
-    assert!(rows.iter().all(|row| row.collection.is_none()));
+    let places = rows.iter().map(|row| told(&driven.context, row.id));
+    assert!(places.eq((0..20).map(|index| (label(index), Some((index, 20))))));
 }
 
 #[test]

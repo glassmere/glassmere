@@ -4,8 +4,8 @@ use super::*;
 use glassmere_core::{
     Block, BlockKind, Button, CodeEditorOptions, Date, EditorPoint, Event, ItemId, Key, Label,
     Length, Link, ListModel, ListState, Mark, MenuItem, Modifiers, MonospaceMeasurer, RichDocument,
-    RichEditorOptions, RichOp, RichPosition, Style, TextDocument, TextEdit, TextInput, TreeItem,
-    TreeModel, VirtualListOptions,
+    RichEditorOptions, RichOp, RichPosition, Style, Tab, TextDocument, TextEdit, TextInput,
+    TreeItem, TreeModel, VirtualListOptions,
 };
 use glassmere_scene::Size;
 use glassmere_widgets::UiWidgets;
@@ -620,6 +620,10 @@ fn expanded_state_reaches_combo_boxes_and_tree_rows_with_children() {
     assert!(node_in(&update, NodeId(combo.0)).supports_action(Action::Collapse));
     assert_eq!(expanded(parent), Some(true));
     assert_eq!(expanded(leaf), None);
+    // The platform counts levels from zero.
+    let child = context.find(&["tree", "item-2"]).unwrap();
+    let level = |id: CoreNodeId| node_in(&update, NodeId(id.0)).level();
+    assert_eq!((level(parent), level(child)), (Some(0), Some(1)));
 }
 
 #[test]
@@ -841,33 +845,68 @@ fn the_focus_is_on_the_lit_row_of_an_open_context_menu() {
     assert_eq!(run(&mut context), NodeId(inner.0));
 }
 
+/// The place of a node as the platform adapters read it: its position, counted
+/// from zero, and the number of items of the nearest node around it that has one.
+fn place(update: &TreeUpdate, id: CoreNodeId) -> (Option<usize>, Option<usize>) {
+    let mut inner = NodeId(id.0);
+    let position = node_in(update, inner).position_in_set();
+    while let Some((id, node)) = (update.nodes.iter()).find(|(_, n)| n.children().contains(&inner))
+    {
+        if node.size_of_set().is_some() {
+            return (position, node.size_of_set());
+        }
+        inner = *id;
+    }
+    (position, None)
+}
+
 #[test]
-fn a_row_of_a_long_menu_or_list_has_its_place_among_all_of_them() {
+fn an_item_has_its_place_and_what_holds_it_the_number_of_items() {
     let labels: Vec<String> = (0..300).map(|index| format!("Item {index}")).collect();
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let mut items: Vec<MenuItem> = labels.iter().map(|label| MenuItem::new(*label)).collect();
     items[2].checked = Some(true);
+    let row = |id| TreeItem::new(ItemId(id), format!("Row {id}"));
+    let model = TreeModel::new((0..50).map(row).collect()).unwrap();
     let mut context = Context::new();
     let run = |context: &mut Context| {
-        context.run(Size::new(400.0, 300.0), &mut MonospaceMeasurer, |ui| {
+        context.run(Size::new(400.0, 600.0), &mut MonospaceMeasurer, |ui| {
             ui.keyed("menu", |ui| ui.menu("Menu", &items, |_| ()));
             ui.keyed("list", |ui| ui.combo_box("List", 0, &labels, |_| ()));
+            ui.keyed("short menu", |ui| ui.menu("Menu", &items[..5], |_| ()));
+            ui.keyed("short list", |ui| {
+                ui.combo_box("List", 0, &labels[..5], |_| ())
+            });
+            ui.keyed("tabs", |ui| {
+                let tabs = ["One", "Two", "Three"].map(Tab::closable);
+                ui.tabs(0, &tabs, |_| (), |_, _| {});
+            });
+            ui.keyed("rows", |ui| {
+                let options = VirtualListOptions::default();
+                ui.virtual_list(&model, &ListState::default(), options, |_| ());
+            });
         });
-        tree(context, "Long", 1.0)
+        tree(context, "Items", 1.0)
     };
     run(&mut context);
-    for (owner, row, role) in [
-        ("menu", 1, Role::MenuItem),
-        ("menu", 2, Role::MenuItemCheckBox),
-        ("list", 1, Role::ListBoxOption),
+    for (path, role, total) in [
+        (["tabs", "$strip", "1"].as_slice(), Role::Tab, 3),
+        (&["rows", "item-1"], Role::ListBoxOption, 50),
+        (&["menu", "$popup", "1"], Role::MenuItem, 300),
+        (&["menu", "$popup", "2"], Role::MenuItemCheckBox, 300),
+        (&["list", "$popup", "1"], Role::ListBoxOption, 300),
+        (&["short menu", "$popup", "1"], Role::MenuItem, 5),
+        (&["short list", "$popup", "1"], Role::ListBoxOption, 5),
     ] {
-        context.action(context.find(&[owner]).unwrap(), CoreAction::Expand);
+        if path[1] == "$popup" {
+            context.action(context.find(&path[..1]).unwrap(), CoreAction::Expand);
+        }
         let update = run(&mut context);
-        let id = context.find(&[owner, "$popup", &row.to_string()]).unwrap();
-        let node = node_in(&update, NodeId(id.0));
-        assert_eq!(node.role(), role);
-        let place = (node.position_in_set(), node.size_of_set());
-        assert_eq!(place, (Some(row + 1), Some(300)), "{role:?}");
+        let id = context.find(path).unwrap();
+        assert_eq!(node_in(&update, NodeId(id.0)).role(), role, "{path:?}");
+        let index = path[path.len() - 1].trim_start_matches("item-");
+        let index: usize = index.parse().unwrap();
+        assert_eq!(place(&update, id), (Some(index), Some(total)), "{path:?}");
     }
 }
 
@@ -1378,7 +1417,8 @@ fn a_calendar_is_a_grid_of_named_cells_that_can_be_clicked() {
     );
     assert_eq!(node(weekday).role(), Role::ColumnHeader);
     assert_eq!(node(weekday).label(), Some("Wednesday"));
-    assert_eq!(node(day).role(), Role::Cell);
+    // Windows tells of a selected cell only for this role.
+    assert_eq!(node(day).role(), Role::GridCell);
     assert_eq!(node(day).label(), Some("2026-09-09"));
     assert_eq!(
         (node(day).row_index(), node(day).column_index()),
@@ -1549,6 +1589,14 @@ fn every_role_is_announced_as_the_platform_role_that_means_it() {
     snapshot.semantics.role = CoreRole::MenuItem;
     snapshot.checked = Some(false);
     assert_eq!(platform_role(&snapshot, root), Role::MenuItemCheckBox);
+    // A cell that can be selected is one of a grid that is worked in.
+    snapshot.semantics.role = CoreRole::Cell;
+    snapshot.selected = Some(false);
+    assert_eq!(platform_role(&snapshot, root), Role::GridCell);
+    // Text that says nothing is no text.
+    snapshot.semantics.role = CoreRole::Label;
+    snapshot.semantics.label = String::new();
+    assert_eq!(platform_role(&snapshot, root), Role::GenericContainer);
     // Whatever the root says it is, it is the window.
     snapshot.id = root;
     assert_eq!(platform_role(&snapshot, root), Role::Window);
@@ -1584,6 +1632,11 @@ fn what_a_node_announces_reaches_the_platform_node() {
     assert_eq!(node.invalid(), Some(accesskit::Invalid::True));
     assert_eq!(node.description(), Some("Enter a date"));
     assert_eq!(node.keyboard_shortcut(), Some("Ctrl+S"));
+    // A button that is named by its tooltip is not described by it as well.
+    let mut node = Node::new(Role::Button);
+    node.set_label("Enter a date");
+    set_flags(&mut node, &snapshot);
+    assert_eq!(node.description(), None);
     // The divider between panes laid out side by side is a vertical bar.
     snapshot.orientation = Some(glassmere_core::Axis::Horizontal);
     assert_eq!(

@@ -134,14 +134,11 @@ impl Context {
         })
     }
 
-    /// Where a row of a long popup is among all of them, separators left out.
-    /// Those of a short one are all in the tree to be counted.
+    /// Where a row of a menu or drop-down list is among all of them,
+    /// separators left out.
     fn item_place(&self, row: NodeId) -> Option<CollectionInfo> {
         let (owner, index) = self.row_place(row)?;
         let items = self.popup_items(owner)?;
-        if !self.shows_part_of(items) {
-            return None;
-        }
         let count = |items: &[crate::MenuItem]| {
             let separators = items.iter().filter(|item| item.is_separator());
             items.len() - separators.count()
