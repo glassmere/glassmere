@@ -2,7 +2,7 @@
 //! and the parts of a window that draws its own frame (title bar, caption
 //! buttons, resize grips, menu bar and the ready-made `AppBar`).
 
-use super::controls::{forward_mark, item_style, popup_rows_height, popup_style, separator_row};
+use super::controls::{forward_mark, item_style, popup_rows_height, separator_row};
 use super::*;
 use alloc::borrow::ToOwned;
 use alloc::format;
@@ -509,7 +509,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             WidgetKey::named("$popup"),
             Kind::Popup,
             // As tall as its rows: the window is what cuts it short.
-            popup_style(width, popup_rows_height(items)),
+            child.popup_style(width, popup_rows_height(items)),
             |ui| {
                 for (index, (entry, item)) in entries.iter().zip(items).enumerate() {
                     let key = WidgetKey::Named(index.to_string());

@@ -487,7 +487,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             WidgetKey::named("$popup"),
             Kind::Popup,
             // Percent widths match the owner; compact owners pass pixels.
-            popup_style(width, height),
+            child.popup_style(width, height),
             |ui| {
                 for (index, item) in items.iter().enumerate() {
                     if item.is_separator() {
@@ -515,6 +515,19 @@ impl<'a, M: 'static> Ui<'a, M> {
         child.elements[0].control = Control::Popup { menu };
         child.elements
     }
+
+    /// The panel of a combo box or menu popup, `height` tall.
+    pub(super) fn popup_style(&self, width: Length, height: f32) -> Style {
+        let mut style = Style {
+            width,
+            height: Length::Px(height),
+            gap: 2.0,
+            padding: 4.0,
+            ..Style::default()
+        };
+        self.give_popup_effects(&mut style);
+        style
+    }
 }
 
 /// The height of a popup that shows every one of `items`, with its padding.
@@ -533,17 +546,6 @@ pub(super) fn popup_rows_height(items: &[MenuItem]) -> f32 {
         .map(|item| if item.is_separator() { 11.0 } else { 34.0 })
         .sum::<f32>()
         + 8.0
-}
-
-/// The panel of a combo box or menu popup, `height` tall.
-pub(super) fn popup_style(width: Length, height: f32) -> Style {
-    Style {
-        width,
-        height: Length::Px(height),
-        gap: 2.0,
-        padding: 4.0,
-        ..Style::default()
-    }
 }
 
 /// A rule across the middle of a short row, in the text colour `text` made

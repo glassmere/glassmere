@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `Context::event_waits` tells a host that a key comes ahead of what the input before it leads to. The host runs the view first, and what has the keyboard then decides whether the key is text, a shortcut or a copy.
+- `Ui::popup_effects` gives the menus, submenus, drop-down lists and popovers declared in it an `Effect` to appear with and one to disappear with. Without it they come and go at once, as before.
 
 ### Changed
 

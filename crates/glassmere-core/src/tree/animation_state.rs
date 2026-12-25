@@ -401,6 +401,25 @@ impl Context {
             }
             return;
         };
+        self.capture_ghost(id, effect);
+        // A popup is drawn over the window and not in what it opened from, so
+        // it is not in the paint just kept.
+        if self.census.popup_count + self.census.popover_count > 0 {
+            let mut inside = Vec::new();
+            self.order(id, &mut inside);
+            for inner in inside.into_iter().skip(1) {
+                let node = &self.nodes[&inner];
+                if matches!(node.kind, Kind::Popup | Kind::Popover)
+                    && let Some(effect) = node.style.exit.as_deref().copied()
+                {
+                    self.capture_ghost(inner, effect);
+                }
+            }
+        }
+    }
+
+    /// Keeps what node `id` draws, without the popups opened from it.
+    fn capture_ghost(&mut self, id: NodeId, effect: Effect) {
         let mut primitives = Vec::new();
         self.paint(id).append_to(&mut primitives);
         let node = &self.nodes[&id];

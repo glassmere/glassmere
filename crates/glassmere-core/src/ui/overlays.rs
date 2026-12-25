@@ -366,6 +366,7 @@ impl<M: 'static> Ui<'_, M> {
         if panel.padding == 0.0 {
             panel.padding = 12.0;
         }
+        self.give_popup_effects(&mut panel);
         let enabled = self.enabled;
         let handler = Some(self.handler_index(closing(on_open)));
         let mut child = self.scope(popover_id);
