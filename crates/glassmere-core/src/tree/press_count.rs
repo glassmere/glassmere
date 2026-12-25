@@ -1,7 +1,9 @@
 //! Which press of a quick row of presses a press is: the rule that selectable
 //! labels, text areas and rich editors share.
 
-use super::NodeId;
+use super::{Context, Event, NodeId, touch_input};
+use crate::{PointerButton, UiEvent};
+use alloc::vec::Vec;
 use core::time::Duration;
 use glassmere_scene::Point;
 
@@ -28,13 +30,99 @@ pub(super) fn next(last: Option<Press>, now: Duration, point: Point, node: Optio
         Some(last)
             if last.node == node
                 && now.saturating_sub(last.when) < WITHIN
-                && (last.point.x - point.x).abs() < NEAR
-                && (last.point.y - point.y).abs() < NEAR =>
+                && beside(last.point, point, NEAR) =>
         {
             last.count % 3 + 1
         }
         _ => 1,
     }
+}
+
+/// A press of the primary button, or a finger's, as the event areas heard it.
+#[derive(Debug)]
+pub(super) struct HeardPress {
+    when: Duration,
+    point: Point,
+    by: Vec<NodeId>,
+    /// Those of `by` for which it is the second press of a double click.
+    again: Vec<NodeId>,
+    /// Whether it followed another one, so that a third press starts over.
+    second: bool,
+}
+
+impl Context {
+    /// How soon after a press, and how near it on each axis, another one is
+    /// the second of a double click.
+    fn double_click_reach(&self) -> (Duration, f32) {
+        if self.touch.touching {
+            (touch_input::DOUBLE_TAP, touch_input::DOUBLE_TAP_NEAR)
+        } else {
+            (WITHIN, NEAR)
+        }
+    }
+
+    /// The areas in `by` heard `event`. When it is a press, one that heard the
+    /// last press too, a moment ago and next to it, is due a double click.
+    pub(super) fn press_heard(&mut self, event: &Event, by: Vec<NodeId>) {
+        let Event::PointerDown {
+            button: PointerButton::Primary,
+            ..
+        } = event
+        else {
+            return;
+        };
+        let (within, near) = self.double_click_reach();
+        let (when, point) = (self.now, self.pointer.position.unwrap_or_default());
+        let last = self.input.heard_press.take().filter(|last| {
+            !last.second
+                && when.saturating_sub(last.when) < within
+                && beside(last.point, point, near)
+        });
+        let heard = |id: &NodeId| last.as_ref().is_some_and(|last| last.by.contains(id));
+        self.input.heard_press = Some(HeardPress {
+            when,
+            point,
+            again: by.iter().copied().filter(heard).collect(),
+            by,
+            second: last.is_some(),
+        });
+    }
+
+    /// Tells the areas that are due one of a double click, once the widgets
+    /// have had `event`, when it lets go where the press was.
+    pub(super) fn double_clicked(&mut self, event: &Event) {
+        let Event::PointerUp {
+            button: PointerButton::Primary,
+            modifiers,
+        } = *event
+        else {
+            return;
+        };
+        let (_, near) = self.double_click_reach();
+        let (Some(press), Some(position)) = (&mut self.input.heard_press, self.pointer.position)
+        else {
+            return;
+        };
+        // A press that was dragged away is no click, neither the second nor the
+        // first of two.
+        if !beside(press.point, position, near) {
+            self.input.heard_press = None;
+            return;
+        }
+        for id in core::mem::take(&mut press.again) {
+            self.send_to_area(
+                id,
+                UiEvent::DoubleClick {
+                    position,
+                    modifiers,
+                },
+            );
+        }
+    }
+}
+
+fn beside(a: Point, b: Point, near: f32) -> bool {
+    (a.x - b.x).abs() < near && (a.y - b.y).abs() < near
 }
 
 #[cfg(test)]

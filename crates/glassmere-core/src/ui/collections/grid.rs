@@ -36,7 +36,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
     /// filter field sends `Filter`, which the grid turns into
     /// `FiltersApplied` once typing pauses; filter text the application set
     /// itself applies at once. Committing a cell edit sends `Edit`, and Enter
-    /// on a cell that cannot be edited sends `Activate`. The model's
+    /// or a double click on a cell that cannot be edited sends `Activate`. The model's
     /// [`footer`](GridModel::footer) rows are pinned under the body. A
     /// column's text is aligned by [`column_align`](GridModel::column_align)
     /// in its header, body and footer alike, and a body cell is coloured, or
@@ -204,6 +204,13 @@ impl<Msg: 'static> Ui<'_, Msg> {
                     if let Some(item) = selected
                         && grid.edit.is_none()
                     {
+                        sends.push(CollectionInput::Activated(item));
+                    }
+                }
+                // The second press of it has opened an editable cell already,
+                // and may have moved the cursor in this very batch.
+                CollectionInput::DoubleClick(item) => {
+                    if columns[grid.cursor].editor.is_none() && grid.edit.is_none() {
                         sends.push(CollectionInput::Activated(item));
                     }
                 }

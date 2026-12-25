@@ -32,8 +32,8 @@ const FLING_DECAY: f32 = 0.325;
 /// as two remain.
 const VELOCITY_WINDOW: Duration = Duration::from_millis(100);
 /// How soon after a tap, and how near it, a second one is a double tap.
-const DOUBLE_TAP: Duration = Duration::from_millis(400);
-const DOUBLE_TAP_NEAR: f32 = 24.0;
+pub(super) const DOUBLE_TAP: Duration = Duration::from_millis(400);
+pub(super) const DOUBLE_TAP_NEAR: f32 = 24.0;
 /// Logical pixels a second that a flick must reach to be reported as a
 /// `Swipe`.
 const SWIPE_SPEED: f32 = 350.0;
@@ -344,7 +344,9 @@ impl Context {
     /// A finger's event, which the areas hear as they do the mouse's when
     /// `heard`.
     fn finger_event(&mut self, heard: bool, event: Event) -> bool {
-        heard && self.travelled(&event) || self.handle_event(event)
+        let handled = heard && self.travelled(&event) || self.handle_event(event.clone());
+        self.double_clicked(&event);
+        handled
     }
 
     /// What a press held back until it was known not to be a pan. What it was
@@ -591,13 +593,15 @@ impl Context {
         match touch.mode {
             // What it landed on is what it taps.
             Mode::Pressing if self.tapped_again(touch.start, self.hit_test(touch.start)) => {
-                // A second tap selects the word under it, as a double click
-                // does, and otherwise behaves like the first.
+                // A second tap selects the word under it and opens a row, as a
+                // double click does, and otherwise behaves like the first.
                 let start = touch.start;
                 self.as_touch(&mut touch, |context| {
                     context.land(waits, focus);
                     hear_tap(context);
+                    context.input.press_count = 2;
                     context.finger_event(true, Event::pointer_up());
+                    context.input.press_count = 1;
                     context.select_word_at(start)
                 });
             }

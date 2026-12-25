@@ -8,11 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `UiEvent::DoubleClick`: event areas and custom widgets hear two quick clicks on one spot, and two quick taps of a finger. It follows the second release and the message of what was clicked.
 - `Context::event_waits` tells a host that a key comes ahead of what the input before it leads to. The host runs the view first, and what has the keyboard then decides whether the key is text, a shortcut or a copy.
 - `Button::selected` makes a button that stays on or off, such as one of a few choices, a filter or a row that can be picked. A screen reader reads it as pressed or not pressed, and in the default style it is drawn in the theme's accent.
 
 ### Changed
 
+- A double click or double tap on a row of a list, a tree or a data grid sends `GridMsg::Activate` after its `GridMsg::Select`. Only Enter sent it. A grid cell that can be edited opens its editor, as before.
 - An SVG image reads no file or address it names. An `image` element with a path was opened from disk, so a picture from someone else could show a local file, or make Windows reach for a network share. Pictures in `data:` URLs show as before, unless they are over the limits for raster images: such a picture was decoded whatever its size, and now draws nothing.
 - A `Ui::memo` declares its content again for more of what it reads: the hover, focus or press of something in it, a menu or list that is open, whether it is enabled, the theme, language and shortcuts, and what the host says about the window. Content that follows scrolling or layout (a virtual list, tree or grid, a property grid, a text area or code editor, `Ui::responsive`) and content that calls `Ui::request_redraw` is declared every frame. Inside a memo a drop-down never opened, `ui.enabled(false)` disabled nothing, a list showed no rows after a scroll and a new theme left old colours. The window's size is still for the state to name.
 - A signal or memo leaves its `Store` once its last handle is dropped. A store kept one entry for each value ever made, so an application that makes a signal for each row grew for as long as it ran. `Store::graph` lists the values that still have a handle, and the `inputs` of a `GraphNode` in the order the signals were made.
