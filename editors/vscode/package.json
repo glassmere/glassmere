@@ -2,7 +2,7 @@
   "name": "glassmere-markup",
   "displayName": "Glassmere Markup",
   "description": "Syntax highlighting and a live preview for Glassmere .glass views.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "publisher": "glassmere",
   "license": "Apache-2.0",
   "repository": { "type": "git", "url": "https://github.com/glassmere/glassmere", "directory": "editors/vscode" },

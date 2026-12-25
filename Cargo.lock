@@ -1007,7 +1007,7 @@ checksum = "7cd812cc2bc1d69d4764bd80df88b4317eaef9e773c75226407d9bc0876b211c"
 
 [[package]]
 name = "dial-widget"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "glassmere",
  "glassmere-testing",
@@ -1760,7 +1760,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "glassmere-core",
  "glassmere-derive",
@@ -1784,7 +1784,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-allocations"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "glassmere-core",
  "glassmere-scene",
@@ -1793,7 +1793,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-bench"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "criterion",
  "glassmere-allocations",
@@ -1806,7 +1806,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-book"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "glassmere",
  "glassmere-testing",
@@ -1814,7 +1814,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "bitflags 2.13.2",
  "glassmere-scene",
@@ -1831,7 +1831,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-derive"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "fluent-syntax",
  "glassmere-core",
@@ -1842,7 +1842,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-designer"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "glassmere",
  "glassmere-testing",
@@ -1850,11 +1850,11 @@ dependencies = [
 
 [[package]]
 name = "glassmere-dev"
-version = "0.2.1"
+version = "0.2.2"
 
 [[package]]
 name = "glassmere-devtools"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "glassmere-core",
  "glassmere-scene",
@@ -1863,7 +1863,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-embedded"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "glassmere-core",
  "glassmere-render-cpu",
@@ -1874,7 +1874,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-examples"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "embedded-firmware",
  "glassmere",
@@ -1883,7 +1883,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-fluent"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "fluent-bundle",
  "glassmere-core",
@@ -1893,7 +1893,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-icu"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "glassmere-core",
  "glassmere-scene",
@@ -1902,7 +1902,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-image"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "glassmere-scene",
  "image",
@@ -1913,7 +1913,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-markup"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "glassmere-core",
  "glassmere-scene",
@@ -1923,7 +1923,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-perf-frames"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "glassmere",
  "glassmere-bench",
@@ -1932,14 +1932,14 @@ dependencies = [
 
 [[package]]
 name = "glassmere-perf-minimal"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "glassmere",
 ]
 
 [[package]]
 name = "glassmere-render-cpu"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "glassmere-core",
  "glassmere-render-wgpu",
@@ -1954,7 +1954,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-render-wgpu"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "bytemuck",
  "glassmere-scene",
@@ -1967,7 +1967,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-scene"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "libm",
  "unicode-segmentation",
@@ -1975,7 +1975,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-syntax"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "glassmere-core",
  "glassmere-scene",
@@ -1984,7 +1984,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-testing"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "glassmere-core",
  "glassmere-scene",
@@ -1993,7 +1993,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-text"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "cosmic-text",
  "glassmere-scene",
@@ -2002,7 +2002,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-widgets"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "glassmere-core",
  "glassmere-scene",
@@ -2011,7 +2011,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-win32"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "muda",
  "windows-sys 0.101.0",
@@ -2019,7 +2019,7 @@ dependencies = [
 
 [[package]]
 name = "glassmere-winit"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "accesskit",
  "accesskit_winit",
