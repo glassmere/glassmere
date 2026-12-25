@@ -41,12 +41,13 @@ use glassmere_scene::{Image, ImageFrame, Size, VectorImage};
 use image::{DynamicImage, ImageBuffer};
 use moxcms::{ColorProfile, DataColorSpace, Layout, TransformExecutor, TransformOptions};
 use resvg::{tiny_skia, usvg};
+use std::collections::HashMap;
 use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, LazyLock, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 use styles::Steps;
 
@@ -68,6 +69,10 @@ const MAX_SVG_BYTES: usize = 16 << 20;
 /// and 146 on the 2 MiB of the loader thread for the parser, and about 150 and
 /// 300 for the converter in a chain of patterns.
 const MAX_SVG_DEPTH: u32 = 32;
+/// The most fallback fonts that are remembered. A document can ask for a
+/// million characters, so the memory starts over when it is full, which is far
+/// more characters than honest documents look for.
+const MAX_FALLBACKS: usize = 4096;
 
 /// Why an image could not be loaded or decoded.
 #[derive(Debug)]
@@ -495,11 +500,74 @@ impl VectorImage for Svg {
     }
 }
 
+/// The answers to `select_fallback`: the character and the fonts already used,
+/// and the font found for it, if any.
+type Fallbacks = HashMap<(char, Vec<usvg::FontKey>), Option<usvg::FontKey>>;
+
+/// A font resolver that searches for the fallback of a character once. `usvg`
+/// asks for every text that needs one, and its resolver opens the font files
+/// one by one each time, which takes seconds for a few hundred texts.
+struct Remembered<R> {
+    fonts: R,
+    fallbacks: Mutex<Fallbacks>,
+}
+
+impl<R> Remembered<R> {
+    fn new(fonts: R) -> Self {
+        Self {
+            fonts,
+            fallbacks: Mutex::default(),
+        }
+    }
+
+    /// The map only ever holds whole answers, so it is good after a panic too.
+    fn fallbacks(&self) -> MutexGuard<'_, Fallbacks> {
+        self.fallbacks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl<R: usvg::FontResolver> usvg::FontResolver for Remembered<R> {
+    fn select_font(&self, font: &usvg::Font) -> Option<usvg::FontKey> {
+        self.fonts.select_font(font)
+    }
+
+    // `font` is not in the key: `usvg::FontdbResolver` takes the style to match
+    // from the first of `used`.
+    fn select_fallback(
+        &self,
+        c: char,
+        font: &usvg::Font,
+        used: &[usvg::FontKey],
+    ) -> Option<usvg::FontKey> {
+        let key = (c, used.to_vec());
+        if let Some(&answer) = self.fallbacks().get(&key) {
+            return answer;
+        }
+        // Not under the lock: a thread that asks at the same time searches too,
+        // and neither waits for the other.
+        let answer = self.fonts.select_fallback(c, font, used);
+        let mut fallbacks = self.fallbacks();
+        if fallbacks.len() >= MAX_FALLBACKS {
+            fallbacks.clear();
+        }
+        fallbacks.insert(key, answer);
+        answer
+    }
+
+    // `usvg` loads a face once for each document, so this is not remembered.
+    fn load(&self, key: usvg::FontKey) -> Option<usvg::FontData> {
+        self.fonts.load(key)
+    }
+}
+
 fn svg(bytes: &[u8]) -> Result<Image, ImageError> {
     // The system fonts are scanned once, when the first SVG text asks for a
     // font; icons never pay for it. Bundle a font database here if apps need
     // identical SVG text on every machine.
-    static FONTS: LazyLock<usvg::FontdbResolver> = LazyLock::new(usvg::FontdbResolver::system);
+    static FONTS: LazyLock<Remembered<usvg::FontdbResolver>> =
+        LazyLock::new(|| Remembered::new(usvg::FontdbResolver::system()));
     if bytes.len() > MAX_SVG_BYTES {
         return Err(ImageError::TooLarge(format!(
             "not a supported image: an SVG file is at most {} MiB",

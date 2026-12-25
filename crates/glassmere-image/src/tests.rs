@@ -233,3 +233,74 @@ fn a_style_sheet_makes_the_picture_that_usvg_makes_of_it() {
     check("<style type='text/less'>rect{fill:red}</style>", false);
     check("<style/>", false);
 }
+
+/// Fonts where `a` falls back to face 1 and nothing else is found, and that
+/// count the searches.
+struct Searched(AtomicU32);
+
+impl usvg::FontResolver for Searched {
+    fn select_font(&self, _: &usvg::Font) -> Option<usvg::FontKey> {
+        None
+    }
+
+    fn select_fallback(
+        &self,
+        c: char,
+        _: &usvg::Font,
+        _: &[usvg::FontKey],
+    ) -> Option<usvg::FontKey> {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        (c == 'a').then_some(usvg::FontKey(1))
+    }
+
+    fn load(&self, _: usvg::FontKey) -> Option<usvg::FontData> {
+        None
+    }
+}
+
+#[test]
+fn a_fallback_font_is_searched_for_once() {
+    use usvg::{FontKey, FontResolver};
+
+    // Only `usvg` can make a `Font`.
+    struct Spec(OnceLock<usvg::Font>);
+    impl FontResolver for Spec {
+        fn select_font(&self, font: &usvg::Font) -> Option<FontKey> {
+            self.0.get_or_init(|| font.clone());
+            None
+        }
+        fn select_fallback(&self, _: char, _: &usvg::Font, _: &[FontKey]) -> Option<FontKey> {
+            None
+        }
+        fn load(&self, _: FontKey) -> Option<usvg::FontData> {
+            None
+        }
+    }
+    let spec = Spec(OnceLock::new());
+    let resolvers = usvg::Resolvers {
+        font: &spec,
+        ..usvg::Resolvers::default()
+    };
+    let text =
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><text>a</text></svg>"#;
+    usvg::Tree::from_str(text, &usvg::Options::default(), &resolvers).unwrap();
+    let font = spec.0.get().unwrap();
+
+    let fonts = Remembered::new(Searched(AtomicU32::new(0)));
+    let searches = || fonts.fonts.0.load(Ordering::Relaxed);
+    let (first, second) = (FontKey(0), FontKey(2));
+    for _ in 0..3 {
+        assert_eq!(fonts.select_fallback('a', font, &[first]), Some(FontKey(1)));
+        assert_eq!(fonts.select_fallback('b', font, &[first]), None);
+    }
+    assert_eq!(searches(), 2);
+    // Other fonts in use can have another answer.
+    fonts.select_fallback('a', font, &[second]);
+    fonts.select_fallback('a', font, &[first, second]);
+    assert_eq!(searches(), 4);
+    // A document cannot make the memory grow without end.
+    for c in ('\u{4E00}'..).take(MAX_FALLBACKS + 1) {
+        fonts.select_fallback(c, font, &[first]);
+    }
+    assert!(fonts.fallbacks().len() <= MAX_FALLBACKS);
+}
