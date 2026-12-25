@@ -54,6 +54,13 @@ impl Context {
         self.popup_levels().find(|popup| popup.owner == owner)
     }
 
+    /// The style of plain text inside `id`, on one line, or `None` once it is
+    /// gone.
+    pub(crate) fn text_inside(&self, id: NodeId) -> Option<TextStyle> {
+        let node = self.nodes.get(&id)?;
+        Some(node.resolved.text_style(glassmere_scene::TextWrap::None))
+    }
+
     /// The headings of the menu bar `owner` is one of, less those with
     /// nothing to open. Empty for any other menu.
     fn menu_headings(&self, owner: NodeId) -> Vec<NodeId> {

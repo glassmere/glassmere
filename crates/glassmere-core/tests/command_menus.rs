@@ -1070,3 +1070,96 @@ fn a_pointer_that_leaves_the_window_opens_no_submenu() {
     rest(&mut driven, 500);
     assert!(found(&driven.context, &recent(&BUTTON)).is_none());
 }
+
+/// A menu whose longest item is in its submenu.
+fn long_menu() -> Menu {
+    let long = Command::with_id("a", "Remember this for the next time", None);
+    Menu::new([MenuEntry::submenu(
+        "Recent",
+        [MenuEntry::Command(Command {
+            shortcut: Some(Shortcut::primary('r')),
+            ..long
+        })],
+    )])
+}
+
+/// How wide the menu at `base` and the submenu of its first row are, once both
+/// are open.
+fn widths(driven: &mut Driven<Page>, base: &[&str]) -> (f32, f32) {
+    let row = node(&driven.context, &at(base, &["$popup", "0"])).bounds;
+    driven.context.event(Event::pointer_moved(point(row)));
+    press(&mut driven.context, Key::ArrowDown);
+    press(&mut driven.context, Key::ArrowRight);
+    driven.frame();
+    let width = |tail: &[&str]| node(&driven.context, &at(base, tail)).bounds.width;
+    (width(&["$popup"]), width(&["$popup", "0", "$popup"]))
+}
+
+#[test]
+fn a_submenu_is_as_wide_as_its_longest_item_unless_the_application_chose_a_width() {
+    let mut area = Driven::new(
+        WIDE,
+        Page::default(),
+        |_, ui: &mut Ui<'_, Handler<Page>>| {
+            let place = Style::default()
+                .width(Length::Percent(1.0))
+                .height(Length::Px(200.0));
+            ui.keyed("area", |ui| {
+                ui.command_context_menu(&long_menu(), place, |ui| ui.label("Right-click me"));
+            });
+            commands(ui);
+        },
+    );
+    open_area(&mut area, Point { x: 40.0, y: 40.0 });
+    let (menu, submenu) = widths(&mut area, &AREA);
+    assert_eq!(menu, 220.0);
+    assert!(submenu > 260.0, "{submenu}");
+
+    let mut button = Driven::new(
+        WIDE,
+        Page::default(),
+        |_, ui: &mut Ui<'_, Handler<Page>>| {
+            ui.keyed("file", |ui| {
+                let look = MenuButton::new("File").popup_width(Length::Px(150.0));
+                ui.command_menu_with(look, &long_menu());
+            });
+            commands(ui);
+        },
+    );
+    open_button(&mut button);
+    assert_eq!(widths(&mut button, &BUTTON), (150.0, 150.0));
+}
+
+#[test]
+fn a_menu_of_the_menu_bar_is_as_wide_as_its_longest_item() {
+    let width = |items: Menu| {
+        let bar = Menu::new([MenuEntry::submenu("File", items.entries)]);
+        let mut driven = Driven::new(
+            WIDE,
+            Page::default(),
+            move |_, ui: &mut Ui<'_, Handler<Page>>| {
+                ui.menu_bar(&bar);
+                commands(ui);
+            },
+        );
+        let nodes = driven.context.snapshots();
+        let heading = nodes.iter().find(|node| node.semantics.label == "File");
+        assert!(
+            driven
+                .context
+                .action(heading.expect("a heading").id, Action::Expand)
+        );
+        driven.frame();
+        let nodes = driven.context.snapshots();
+        let popup = nodes.iter().find(|node| node.is_popup);
+        popup.expect("an open menu").bounds.width
+    };
+    let short = Command::with_id("save", "Save", Some(Shortcut::primary('s')));
+    assert_eq!(width(Menu::new([MenuEntry::Command(short)])), 260.0);
+    let long = Command::with_id(
+        "save",
+        "Save a copy under another name",
+        Some(Shortcut::primary('s')),
+    );
+    assert!(width(Menu::new([MenuEntry::Command(long)])) > 300.0);
+}

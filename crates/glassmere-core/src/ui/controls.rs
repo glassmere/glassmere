@@ -4,6 +4,13 @@
 //! the popup rows of a combo box or menu while it is open.
 
 use super::*;
+// Needed where `core` lacks the method (the MSRV); unused where `core` has it.
+#[cfg(not(feature = "std"))]
+#[allow(
+    unused_imports,
+    reason = "newer compilers have these float methods in `core`; older ones, down to the MSRV, need the trait"
+)]
+use crate::float::FloatExt as _;
 use crate::{
     Align, Length, MenuItem,
     app::Handler,
@@ -16,6 +23,7 @@ use alloc::string::String;
 use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::cmp::Reverse;
 use core::ops::Range;
 
 /// What makes a text field a number or autocomplete field.
@@ -412,7 +420,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             format!("{}  ▾", button.label),
             &menu.entries,
             button.style.unwrap_or_else(Self::menu_style),
-            button.popup_width.unwrap_or(Length::Percent(1.0)),
+            super::window::MenuWidth::Set(button.popup_width.unwrap_or(Length::Percent(1.0))),
         );
         if let Some(id) = chosen {
             self.host.commands.push(id);
@@ -453,6 +461,41 @@ impl<'a, M: 'static> Ui<'a, M> {
             },
             ..Element::new(key, Kind::MenuButton)
         })
+    }
+
+    /// How wide the menu of `items` that `owner` has open has to be for no
+    /// label to lie under what is at the other end of its row, such as a
+    /// shortcut: `least` or more, and no wider than the window. Nothing is
+    /// measured while the menu is closed.
+    pub(super) fn menu_width(&self, owner: Option<NodeId>, items: &[MenuItem], least: f32) -> f32 {
+        let Some(style) = owner
+            .filter(|owner| self.enabled && self.context.popup_of(*owner).is_some())
+            .and_then(|owner| self.context.text_inside(owner))
+        else {
+            return least;
+        };
+        let row = |item: &MenuItem| {
+            let hint = if item.hint.is_empty() {
+                0.0
+            } else {
+                HINT_GAP + self.measure_text(&item.hint, &style).width
+            };
+            self.measure_text(&item.label, &style).width + hint
+        };
+        // Of a long menu only the items with the most characters: shaping
+        // thousands of them would hold every frame up.
+        let mut longest: Vec<&MenuItem> = items.iter().collect();
+        if self.context.shows_part_of(items) {
+            let characters =
+                |item: &&MenuItem| Reverse(item.label.chars().count() + item.hint.chars().count());
+            longest.select_nth_unstable_by_key(MEASURED, characters);
+            longest.truncate(MEASURED);
+        }
+        let widest = longest.into_iter().map(row).fold(0.0, f32::max);
+        // The padding of the panel and of a row, on both sides.
+        let around = 2.0 * (4.0 + 5.0) + crate::MenuItem::lead(items);
+        let window = self.window_size().width;
+        (widest + around).ceil().min(window).max(least)
     }
 
     /// The popup of the combo box or menu declared under `key`: a panel
@@ -639,6 +682,12 @@ pub(super) fn separator_row(key: WidgetKey, text: Color) -> Element {
         ..Element::new(key, Kind::Container)
     }
 }
+
+/// How many items of a long menu are measured for its width.
+const MEASURED: usize = 50;
+
+/// The least room between the label of a menu item and its hint.
+const HINT_GAP: f32 = 24.0;
 
 /// The row of one choice of a popup.
 pub(super) fn item_style(highlighted: bool, selection: Color) -> Style {

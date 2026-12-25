@@ -397,3 +397,37 @@ fn a_row_a_finger_rests_on_closes_the_submenu_of_another() {
         assert!(!is_open(&driven, &submenu), "{items} items");
     }
 }
+
+/// Labels of 5000 items, of which the longest is far below what is in view.
+fn uneven(_: &(), ui: &mut Ui<'_, Message<()>>) {
+    let items: Vec<MenuItem> = (0..ITEMS)
+        .map(|index| match index {
+            4000 => MenuItem::new("A much longer label than any other item here has"),
+            _ => MenuItem::new(label(index)),
+        })
+        .collect();
+    ui.keyed("area", |ui| {
+        ui.context_menu(
+            &items,
+            Style::default(),
+            |_| act(|(): &mut ()| ()),
+            |ui| {
+                ui.label("Area");
+            },
+        );
+    });
+}
+
+#[test]
+fn a_long_menu_finds_its_widest_item_without_measuring_them_all() {
+    let mut driven = Driven::new(WINDOW, (), uneven);
+    let at = center(&driven.context, &["area"]);
+    let before = driven.styled_measurements();
+    driven.context.event(Event::ContextMenu(at));
+    driven.frame();
+    let measured = driven.styled_measurements() - before;
+    assert!(measured < 300, "{measured} texts for a menu of {ITEMS}");
+    let panel = driven.context.find(&["area", "$popup"]).unwrap();
+    let width = driven.context.node(panel).unwrap().bounds.width;
+    assert!(width > 300.0, "as wide as item 4000 needs: {width}");
+}
