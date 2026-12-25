@@ -929,7 +929,7 @@ impl Context {
         let Some(position) = self.pointer.position else {
             return false;
         };
-        let Some(area) = self.gesture_area_at(position, self.hit_test(position)) else {
+        let Some(area) = self.gesture_area_at(position, self.under_the_edges(position)) else {
             return false;
         };
         if !factor.is_finite() || factor <= 0.0 || !radians.is_finite() {
@@ -942,13 +942,25 @@ impl Context {
         })
     }
 
+    /// What the wheel or a pinch at `position` is for. The edges that resize a
+    /// window take presses only.
+    fn under_the_edges(&self, position: Point) -> Option<NodeId> {
+        let hit = self.hit_test(position)?;
+        if !self.nodes[&hit].resize_grip() {
+            return Some(hit);
+        }
+        self.topmost_at(position, |node| {
+            !node.resize_grip() && (node.takes_pointer() || self.covers(node))
+        })
+    }
+
     /// What the mouse does to a gesture area that it pans: the primary button
     /// pans while it is held, and the wheel pans. Whether the area heard of it,
     /// which makes the view stale.
     pub(super) fn mouse_pan(&mut self, event: &Event) -> bool {
-        let under = |context: &Self| {
+        let under = |context: &Self, target: fn(&Self, Point) -> Option<NodeId>| {
             let at = context.pointer.position?;
-            let area = context.gesture_area_at(at, context.hit_test(at))?;
+            let area = context.gesture_area_at(at, target(context, at))?;
             let pans = context.nodes[&area].control == Control::GestureArea { mouse_pans: true };
             pans.then_some((area, at))
         };
@@ -957,7 +969,7 @@ impl Context {
                 button: PointerButton::Primary,
                 ..
             } => {
-                let Some((area, at)) = under(self) else {
+                let Some((area, at)) = under(self, Self::hit_test) else {
                     return false;
                 };
                 self.touch.mouse_pan = Some(MousePan { area, last: at });
@@ -978,7 +990,7 @@ impl Context {
             Event::Scroll {
                 delta_x, delta_y, ..
             } if delta_x.is_finite() && delta_y.is_finite() && (delta_x, delta_y) != (0.0, 0.0) => {
-                let Some((area, at)) = under(self) else {
+                let Some((area, at)) = under(self, Self::under_the_edges) else {
                     return false;
                 };
                 // Content follows the wheel as a page does: down moves it up.
