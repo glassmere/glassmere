@@ -151,7 +151,6 @@ impl<M: 'static> Ui<'_, M> {
     /// The toolbar of [`Ui::rich_editor`]: each button sends its op.
     #[track_caller]
     fn rich_toolbar(&mut self, document: &RichDocument, on: &dyn Fn(RichOp) -> M) {
-        let theme = self.context.theme();
         let marks = document.marks();
         let kind = document.block_kind();
         self.row_at("$toolbar", toolbar_row(), |ui| {
@@ -161,27 +160,29 @@ impl<M: 'static> Ui<'_, M> {
                     shift,
                     ..Shortcut::primary(key)
                 };
-                ui.button_at(
-                    format!("$mark-{label}"),
-                    label,
-                    true,
-                    toolbar_style(theme, marks.has(mark)),
-                );
+                let tip = ui.tr_args(tip, &[("shortcut", shortcut.describe().into())]);
+                ui.toolbar_button(format!("$mark-{label}"), label, tip, marks.has(mark));
                 ui.set_handler(Handler::Refocus(on(RichOp::Toggle(mark))));
-                ui.tooltip(ui.tr_args(tip, &[("shortcut", shortcut.describe().into())]));
             }
             ui.spacer_at("$gap", Style::default().width(Length::Px(8.0)));
             for (label, tip, block) in BLOCKS {
-                ui.button_at(
-                    format!("$block-{tip}"),
-                    label,
-                    true,
-                    toolbar_style(theme, kind == block),
-                );
+                ui.toolbar_button(format!("$block-{tip}"), label, ui.tr(tip), kind == block);
                 ui.set_handler(Handler::Refocus(on(RichOp::SetBlock(block))));
-                ui.tooltip(ui.tr(tip));
             }
         });
+    }
+
+    /// A button that shows `text` and is named by its tooltip.
+    #[track_caller]
+    fn toolbar_button(&mut self, key: String, text: &str, name: String, on: bool) {
+        let style = toolbar_style(self.context.theme(), on);
+        self.button_at(key, text, true, style);
+        self.set_control(Control::Button {
+            label: name.clone(),
+            selected: Some(on),
+            content: false,
+        });
+        self.tooltip(name);
     }
 }
 

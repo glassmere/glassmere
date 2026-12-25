@@ -646,7 +646,7 @@ impl Node {
                     .label()
                     .map_or_else(|| self.text.clone(), ToOwned::to_owned),
                 Control::Dialog { title, .. } => title.clone(),
-                Control::Command { label, .. } | Control::Content { label } => label.clone(),
+                Control::Command { label, .. } | Control::Button { label, .. } => label.clone(),
                 Control::Toast { label, .. } => label.clone(),
                 Control::Sizer { label, .. } => label.clone(),
                 Control::Reveal { name, .. } => name.clone(),

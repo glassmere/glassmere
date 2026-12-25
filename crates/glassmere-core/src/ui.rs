@@ -1146,44 +1146,59 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// ```
     #[track_caller]
     pub fn button(&mut self, button: impl Into<Button<M>>) -> Response<'a> {
-        let button = button.into();
+        let mut button = button.into();
         let key = self.next_key();
-        let (text, enabled, command) =
-            self.button_command(button.text, button.enabled, button.command, false);
-        let response = self.leaf(
-            key,
-            Kind::Button,
-            text,
-            button.style.unwrap_or_else(Style::button),
-            enabled,
-        );
-        if let Some(command) = command {
-            self.set_control(command);
-        }
+        let style = self.button_style(&mut button);
+        let (text, enabled, control) = self.button_control(&mut button, false);
+        let response = self.leaf(key, Kind::Button, text, style, enabled);
+        self.set_control(control);
         if let Some(message) = button.on_click {
             self.set_handler(crate::app::Handler::Message(message));
         }
         response
     }
 
-    /// The text and enabled state of a button, and the control that makes it
-    /// a command's, once `command` is read as the user has bound it: the
-    /// command's label replaces `text`, and the button is enabled only when
-    /// the command is too. A button that holds `content` has no text: its
-    /// name is in the control.
-    fn button_command(
-        &self,
-        text: String,
-        enabled: bool,
-        command: Option<crate::Command>,
-        content: bool,
-    ) -> (String, bool, Option<Control>) {
-        let Some(command) = command else {
+    /// The style of a button: its own, or the default one, in the accent
+    /// while the button is on.
+    fn button_style(&self, button: &mut Button<M>) -> Style {
+        button.style.take().unwrap_or_else(|| {
+            let checked = button.command.as_ref().and_then(|command| command.checked);
+            if button.selected.or(checked) != Some(true) {
+                return Style::button();
+            }
+            let theme = self.context.theme();
+            Style::button()
+                .background(theme.accent)
+                .foreground(crate::contrast::on_accent(theme, theme.accent))
+                // The two colours of a disabled button, the other way round.
+                .on_disabled(crate::Paint {
+                    background: Some(theme.text_disabled),
+                    foreground: Some(theme.control_disabled),
+                    ..crate::Paint::default()
+                })
+        })
+    }
+
+    /// The text, enabled state and control of a button. The command is read as
+    /// the user has bound it: its label replaces the text, and the button is
+    /// enabled only when the command is too. A button that holds `content` has
+    /// no text: its name is in the control.
+    fn button_control(&self, button: &mut Button<M>, content: bool) -> (String, bool, Control) {
+        let text = core::mem::take(&mut button.text);
+        let (enabled, selected) = (button.enabled, button.selected);
+        let Some(command) = button.command.take() else {
+            if !content && selected.is_none() {
+                return (text, enabled, Control::None);
+            }
             let label = text.clone();
             return (
                 if content { String::new() } else { text },
                 enabled,
-                content.then_some(Control::Content { label }),
+                Control::Button {
+                    label,
+                    selected,
+                    content,
+                },
             );
         };
         let command = self.command(&command);
@@ -1194,17 +1209,18 @@ impl<'a, M: 'static> Ui<'a, M> {
                 command.label.clone()
             },
             enabled && command.enabled,
-            Some(Control::Command {
+            Control::Command {
                 id: command.id,
                 shortcut: command.shortcut,
                 while_editing: command.while_editing,
                 scoped: command.scoped,
                 label: command.label,
                 icon: None,
-                checked: None,
+                checked: command.checked,
+                selected,
                 lead: 0.0,
                 content,
-            }),
+            },
         )
     }
 
@@ -1241,18 +1257,17 @@ impl<'a, M: 'static> Ui<'a, M> {
         button: impl Into<Button<M>>,
         content: impl FnOnce(&mut Ui<'_, M>),
     ) -> Response<'a> {
-        let button = button.into();
+        let mut button = button.into();
         let key = self.next_key();
-        let (_, enabled, command) =
-            self.button_command(button.text.clone(), button.enabled, button.command, true);
         let mut element = Element::new(key, Kind::Button);
-        element.style = button.style.unwrap_or_else(Style::button);
+        element.style = self.button_style(&mut button);
+        let (_, enabled, control) = self.button_control(&mut button, true);
         // The label and the key cap differ in height.
         if element.style.align_items == crate::Align::Start {
             element.style.align_items = crate::Align::Center;
         }
         element.enabled = enabled;
-        element.control = command.unwrap_or(Control::Content { label: button.text });
+        element.control = control;
         let enabled_here = self.enabled;
         self.enabled &= enabled;
         let response = self.declare_with(element, content);
