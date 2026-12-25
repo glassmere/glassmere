@@ -340,6 +340,14 @@ fn pointer_places_drags_and_multi_clicks_across_blocks() {
     assert_eq!(app.state().document.selected_text(), "first paragraph");
 }
 
+/// The accessible name of the toolbar's "B" button.
+fn bold_name() -> String {
+    format!(
+        "Bold ({})",
+        glassmere_core::Shortcut::primary('b').describe()
+    )
+}
+
 #[test]
 fn the_toolbar_formats_shows_state_and_returns_focus_to_the_text() {
     let mut app = started(RichDocument::from_blocks(vec![Block::new(
@@ -373,11 +381,11 @@ fn the_toolbar_formats_shows_state_and_returns_focus_to_the_text() {
         app.frame();
         app.frame();
     };
-    press(&mut app, "B");
+    press(&mut app, &bold_name());
     assert!(app.state().document.blocks()[0].runs[0].marks.bold);
     // Focus came back, so typing continues without another click.
     assert_eq!(app.context.focused(), editor);
-    press(&mut app, "H2");
+    press(&mut app, "Heading 2");
     assert_eq!(app.state().document.block_kind(), BlockKind::Heading(2));
     assert_eq!(app.context.focused(), editor);
     // Active buttons take the accent colour.
@@ -390,7 +398,7 @@ fn the_toolbar_formats_shows_state_and_returns_focus_to_the_text() {
         .filter(|primitive| matches!(primitive, Primitive::Quad { color, .. } if *color == accent))
         .count();
     assert!(active >= 2, "{active}");
-    press(&mut app, "H2");
+    press(&mut app, "Heading 2");
     assert_eq!(app.state().document.block_kind(), BlockKind::Paragraph);
 }
 
@@ -487,7 +495,7 @@ fn a_toolbar_press_never_takes_the_focus_from_the_text() {
     app.frame();
     let editor = app.context.focused();
     assert!(editor.is_some());
-    let bold = labelled(&app.context, Role::Button, "B");
+    let bold = labelled(&app.context, Role::Button, &bold_name());
     let on_bold = Point {
         x: bold.x + bold.width / 2.0,
         y: bold.y + bold.height / 2.0,
@@ -520,7 +528,10 @@ fn a_toolbar_press_never_takes_the_focus_from_the_text() {
     key(&mut app.context, Key::Tab, false);
     app.frame();
     let focused = app.context.focused().unwrap();
-    assert_eq!(app.context.node(focused).unwrap().semantics.label, "B");
+    assert_eq!(
+        app.context.node(focused).unwrap().semantics.label,
+        bold_name()
+    );
     // Space on it formats and hands the focus back, as a click does.
     key(&mut app.context, Key::Space, false);
     app.frame();

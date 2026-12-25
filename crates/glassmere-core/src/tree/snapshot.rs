@@ -74,6 +74,7 @@ impl Context {
                     menu: false,
                     ..
                 } => Some(selected),
+                Control::Button { selected, .. } | Control::Command { selected, .. } => selected,
                 _ => node
                     .custom
                     .as_ref()

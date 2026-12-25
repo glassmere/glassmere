@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `Context::event_waits` tells a host that a key comes ahead of what the input before it leads to. The host runs the view first, and what has the keyboard then decides whether the key is text, a shortcut or a copy.
+- `Button::selected` makes a button that stays on or off, such as one of a few choices, a filter or a row that can be picked. A screen reader reads it as pressed or not pressed, and in the default style it is drawn in the theme's accent.
 
 ### Changed
 
@@ -34,6 +35,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A button of a command with `Command::checked` (`Ui::command_button`, `Button::command`) shows whether it is on and tells a screen reader. Only `Ui::tool_button` did. A custom widget with `Role::Button` tells its `Semantics::selected` on Windows, where it was left out.
+- The buttons of a rich editor's toolbar have names, such as "Bold (Ctrl+B)" and "Heading 1", and say whether they are on. A screen reader read "B" and "H1", and only the colour showed the state.
 - Decoding an SVG searches the system fonts for the fallback of a character once per process, not once for each text, and maps the font files instead of reading them. 500 labels with an emoji took 100 s on Windows.
 - An event area in a window with its own title bar (`Ui::title_bar`, `Ui::app_bar` or `Ui::resize_frame`) hears the pointer and the wheel again. The frame that holds the resize edges lies over the whole window, and everything was taken to have happened on it.
 - The GPU renderer draws a box with both round and square corners (`Style::radius_corners`) without a seam one pixel wide through its middle, which showed at some sizes.
@@ -48,6 +51,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A stroked curve that turns back on itself has a round tip in every renderer. The GPU and the embedded one put the stroke's join there: with a mitre, a spike or a tip cut short.
 - The GPU renderer ends a stroked curve, and each dash and dot along it, square to the curve and not to its last flattened piece. It draws the last side of an open path that ends where it began, which was missing, and leaves no hole where a stroke is wider than what it goes round.
 - The GPU renderer draws a path that crosses itself without holes in it, wedges beside it or missing pixels, and without the wait: 200 lines through one point took 15 s and take 0.2 s. A stroke wider than its tightest curve covers the whole tip.
+- The CPU renderer fills a stroke that is wider than a bend of its path. It left holes there, and in the middle of a small circle. It draws a curve that nearly stops to its end, which could be cut off, and a square cap no longer moves the edge of the curve beside it.
 - The end of a long curve is as smooth as the rest of it on the GPU, with `lyon_geom` 1.0.20. An application with a lock file gets it with `cargo update -p lyon_geom`.
 - A square corner next to a round one looks the same on every graphics API: the GPU renderer drew the pixel in it, or the one inside it, lighter or darker than the sides on some.
 - Text with a paragraph separator, such as U+2029, before text that runs the other way no longer panics when it is measured.
@@ -225,6 +229,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Assistive technology that first asks for a window while it is minimized gets its content. It found the window empty until it was shown again.
 - A screen reader is told the right place of a list row, a tab and a tree row. The first of three tabs was number 2 of 0, the first row of a list number 2, and the top of a tree level 2. The rows of a menu and of a drop-down list have a place as well.
 - On Windows a screen reader is told which day of a calendar is selected. A button named by its tooltip is no longer described by the same words again, and a place kept free with an empty label is no text to read.
+- The header of a property grid's group is named by the group alone and says whether it is open, and assistive technology can open and close it. It was a button called "▾  Layout".
 - A window opened and closed in one update stays closed, and closing a window closes the dialogs of its dialogs too.
 - A window behind a modal dialog takes no actions from assistive technology, no drops from other windows and no presses on its caption buttons.
 - A window maximized from its title bar goes back to the size and place it had. The maximized ones were saved in their stead.

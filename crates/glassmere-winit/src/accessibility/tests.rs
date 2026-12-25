@@ -5,7 +5,7 @@ use glassmere_core::{
     Block, BlockKind, Button, CodeEditorOptions, Date, EditorPoint, Event, ItemId, Key, Label,
     Length, Link, ListModel, ListState, Mark, MenuItem, Modifiers, MonospaceMeasurer, RichDocument,
     RichEditorOptions, RichOp, RichPosition, Style, Tab, TextDocument, TextEdit, TextInput,
-    TreeItem, TreeModel, VirtualListOptions,
+    TreeItem, TreeModel, VirtualListOptions, WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::Size;
 use glassmere_widgets::UiWidgets;
@@ -1022,6 +1022,48 @@ fn a_button_with_content_is_one_node_with_the_shortcut_and_no_children() {
             .filter(move |(_, node)| node.label() == Some(label))
     };
     assert_eq!((named("Save").count(), named("Ctrl+S").count()), (1, 0));
+}
+
+/// No platform knows a selected button: Windows leaves the state out, and
+/// screen readers say "pressed" of a button that is toggled.
+#[test]
+fn a_selected_button_is_told_as_pressed() {
+    for on in [false, true] {
+        let mut context = Context::new();
+        context.run(Size::new(400.0, 300.0), &mut MonospaceMeasurer, |ui| {
+            ui.keyed("grid", |ui| ui.button(Button::new("Grid").selected(on)));
+            ui.keyed("own", |ui| {
+                let semantics = glassmere_core::Semantics {
+                    role: glassmere_core::Role::Button,
+                    label: "Own".into(),
+                    selected: Some(on),
+                    ..glassmere_core::Semantics::default()
+                };
+                ui.widget(
+                    Style::default(),
+                    WidgetBuilder::new(move |_: &WidgetInput| glassmere_core::CustomWidget {
+                        size: Size::new(20.0, 20.0),
+                        semantics: semantics.clone(),
+                        ..glassmere_core::CustomWidget::default()
+                    }),
+                );
+            });
+            ui.keyed("other", |ui| ui.button("Other"));
+        });
+        let update = tree(&context, "Buttons", 1.0);
+        let node = |key: &str| node_in(&update, NodeId(context.find(&[key]).unwrap().0));
+        let toggled = if on {
+            accesskit::Toggled::True
+        } else {
+            accesskit::Toggled::False
+        };
+        for key in ["grid", "own"] {
+            assert_eq!(node(key).role(), Role::Button, "{key}");
+            assert_eq!(node(key).toggled(), Some(toggled), "{key}");
+            assert_eq!(node(key).is_selected(), None, "{key}");
+        }
+        assert_eq!(node("other").toggled(), None);
+    }
 }
 
 /// The platform library panics at a focus it has no node for.

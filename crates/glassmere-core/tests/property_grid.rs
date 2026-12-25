@@ -1332,6 +1332,29 @@ fn optional_before_a_group_is_a_programming_error() {
 }
 
 #[test]
+fn a_group_header_is_named_by_its_group_and_opens_and_closes_for_assistive_technology() {
+    let mut driven = Driven::new(ROOT, settings(), grouped_view);
+    let header = |driven: &Driven<Settings>| {
+        let path = ["grid", "$scroll", "$rows", "group:Group 0", "$header"];
+        let node = driven.context.node(driven.context.find(&path).unwrap());
+        node.unwrap()
+    };
+    driven.frame();
+    for (action, opens) in [
+        (Action::Collapse, false),
+        (Action::Collapse, false),
+        (Action::Expand, true),
+    ] {
+        driven.context.action(header(&driven).id, action);
+        driven.frame();
+        driven.frame();
+        let header = header(&driven);
+        assert_eq!(header.semantics.label, "Group 0");
+        assert_eq!(header.expanded, Some(opens));
+    }
+}
+
+#[test]
 fn a_collapsed_group_points_its_mark_toward_its_rows_in_both_directions() {
     for (direction, mark) in [
         (Direction::Ltr, "\u{25b8}  Group 0"),

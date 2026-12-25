@@ -553,7 +553,8 @@ fn set_state(node: &mut Node, snapshot: &NodeSnapshot, role: Role, context: &Con
         });
     }
     if let Some(selected) = snapshot.selected {
-        if role == Role::RadioButton {
+        // A button is pressed, not selected: no platform tells the latter.
+        if matches!(role, Role::RadioButton | Role::Button) {
             node.set_toggled(if selected {
                 accesskit::Toggled::True
             } else {
