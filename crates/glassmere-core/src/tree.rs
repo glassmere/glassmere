@@ -255,6 +255,9 @@ struct PaintState {
     painted_overlays: Vec<Rect>,
     /// The panels of the menus in the last scene.
     painted_panels: Vec<NodeId>,
+    /// Where the title bars and caption buttons are that the scrims of the
+    /// modal dialogs in the last scene keep off.
+    captions: Vec<Rect>,
     geometry_dirty: bool,
     /// A node was hidden or shown by the last bounds walk, so what the user
     /// was focused on or holding may no longer be there to be.
@@ -296,6 +299,7 @@ impl Default for PaintState {
             transformed: HashMap::default(),
             painted_overlays: Vec::new(),
             painted_panels: Vec::new(),
+            captions: Vec::new(),
             geometry_dirty: false,
             hidden_changed: false,
             has_unclipped: false,
@@ -475,7 +479,7 @@ struct Dispatch {
     /// then costs a lookup.
     areas: HashMap<NodeId, crate::EventArea>,
     /// A cell because `Ui` holds the context by a shared reference.
-    pending_area_events: core::cell::RefCell<HashMap<NodeId, Vec<crate::UiEvent>>>,
+    pending_area_events: core::cell::RefCell<HashMap<NodeId, VecDeque<crate::UiEvent>>>,
 }
 
 /// The popup menus, popovers and tooltips on show or about to be.
@@ -495,6 +499,10 @@ pub(crate) struct Overlays {
     tooltip: Option<(NodeId, overlay_input::Dwell)>,
     /// When a tooltip last went because its widget was left.
     tooltip_left: Option<Duration>,
+    /// Has a long popup declare every row, for the test that compares it with
+    /// one that does not.
+    #[cfg(test)]
+    whole_popups: bool,
 }
 
 /// What keys and presses leave between events, apart from the focus, the
@@ -507,11 +515,13 @@ struct InputState {
     /// The last press of the pointer, for counting a double and a triple
     /// click.
     last_press: Option<press_count::Press>,
-    /// Which press of a quick row the press being handled is (1, 2 or 3).
-    /// Set only while `Context::event` hands a press on, and 1 at every other
-    /// time, so that a press reaching `handle_event` another way (touch) is
-    /// always a single one.
+    /// Which press of a quick row the press or release being handled is (1, 2
+    /// or 3). Set only while `Context::event` hands one on and for the release
+    /// of a double tap, and 1 at every other time, so that a press reaching
+    /// `handle_event` another way (touch) is always a single one.
     press_count: u8,
+    /// The last press that event areas could hear, for `UiEvent::DoubleClick`.
+    heard_press: Option<press_count::HeardPress>,
     /// Source of a drag the host handed to the operating system.
     exported_drag: Option<NodeId>,
     /// The node whose scrollbar the pointer is on, drawn wider.
@@ -530,6 +540,7 @@ impl Default for InputState {
             keyboard_pressed: None,
             last_press: None,
             press_count: 1,
+            heard_press: None,
             exported_drag: None,
             bar_hovered: None,
             edge_scroll_at: None,
@@ -615,6 +626,9 @@ struct WindowState {
     /// than their rectangles, because they are found when the tree is
     /// reconciled and only laid out after.
     caption_buttons: [Option<NodeId>; 3],
+    /// Every title bar the view draws and every caption button, in the order
+    /// they were made: what a modal dialog leaves free.
+    captions: Vec<NodeId>,
     resizing: bool,
     /// How much bigger than the system's scale the host draws the window;
     /// see `Context::zoom`.
@@ -633,6 +647,7 @@ impl Default for WindowState {
             size: Size::default(),
             last_title_press: None,
             caption_buttons: [None; 3],
+            captions: Vec::new(),
             resizing: false,
             zoom: 1.0,
             zoom_applied: 0,

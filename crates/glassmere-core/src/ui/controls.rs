@@ -14,6 +14,7 @@ use crate::float::FloatExt as _;
 use crate::{
     Align, Length, MenuItem,
     app::Handler,
+    controls::PopupState,
     editor::{single_line, single_line_into},
 };
 use alloc::boxed::Box;
@@ -22,6 +23,8 @@ use alloc::string::String;
 use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::cmp::Reverse;
+use core::ops::Range;
 
 /// What makes a text field a number or autocomplete field.
 #[derive(Default)]
@@ -479,7 +482,16 @@ impl<'a, M: 'static> Ui<'a, M> {
             };
             self.measure_text(&item.label, &style).width + hint
         };
-        let widest = items.iter().map(row).fold(0.0, f32::max);
+        // Of a long menu only the items with the most characters: shaping
+        // thousands of them would hold every frame up.
+        let mut longest: Vec<&MenuItem> = items.iter().collect();
+        if self.context.shows_part_of(items) {
+            let characters =
+                |item: &&MenuItem| Reverse(item.label.chars().count() + item.hint.chars().count());
+            longest.select_nth_unstable_by_key(MEASURED, characters);
+            longest.truncate(MEASURED);
+        }
+        let widest = longest.into_iter().map(row).fold(0.0, f32::max);
         // The padding of the panel and of a row, on both sides.
         let around = 2.0 * (4.0 + 5.0) + crate::MenuItem::lead(items);
         let window = self.window_size().width;
@@ -506,10 +518,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         else {
             return Vec::new();
         };
-        let (selection, text) = {
-            let theme = self.context.theme();
-            (theme.selection, theme.text)
-        };
+        let selection = self.context.theme().selection;
         let rows = popup_rows_height(items);
         // A list is cut short and scrolls; a menu shows every row the window
         // has room for.
@@ -522,11 +531,8 @@ impl<'a, M: 'static> Ui<'a, M> {
             // Percent widths match the owner; compact owners pass pixels.
             popup_style(width, height),
             |ui| {
-                for (index, item) in items.iter().enumerate() {
-                    if item.is_separator() {
-                        ui.push(separator_row(WidgetKey::Named(index.to_string()), text));
-                        continue;
-                    }
+                ui.popup_rows(items, popup, height, |ui, index, key| {
+                    let item = &items[index];
                     ui.push(Element {
                         text: item.label.clone(),
                         style: item_style(index == popup.highlighted, selection),
@@ -540,17 +546,78 @@ impl<'a, M: 'static> Ui<'a, M> {
                             selected: selected == index,
                             menu,
                         },
-                        ..Element::new(WidgetKey::Named(index.to_string()), Kind::Choice)
+                        ..Element::new(key, Kind::Choice)
                     });
-                }
+                });
             },
         );
         child.elements[0].control = Control::Popup { menu };
         child.elements
     }
+
+    /// The rows of the open `popup` over `items`, inside its panel of
+    /// `height`: `row` declares the one of an item, and separators are
+    /// declared here. A long popup has only the rows in view, with the room
+    /// of the others left free, and always the highlighted one, which the
+    /// keyboard goes on from and which may have a menu of its own open.
+    #[track_caller]
+    pub(super) fn popup_rows(
+        &mut self,
+        items: &[MenuItem],
+        popup: PopupState,
+        height: f32,
+        mut row: impl FnMut(&mut Self, usize, WidgetKey),
+    ) {
+        // From where to where rows are declared, from the top of the first.
+        let mut shown = [0.0..f32::INFINITY, 0.0..0.0];
+        if self.context.shows_part_of(items) {
+            // The panel is as high as it is told, or as the window.
+            let height = height.min(self.context.size().height);
+            let scroll = self
+                .parent
+                .and_then(|panel| self.context.node(panel)?.scroll);
+            // The layout scrolls a list back that has become shorter.
+            let end = popup_rows_height(items) - ROW_GAP - height;
+            let offset = scroll.map_or(0.0, |scroll| scroll.offset.min(end.max(0.0)));
+            // With a row to spare at both ends.
+            shown[0] = offset - ROW..offset + height + ROW;
+            // The highlighted row is scrolled to after the layout, and comes
+            // into view with what is around it.
+            if popup.reveal_highlight && popup.highlighted < items.len() {
+                let top: f32 = items[..popup.highlighted].iter().map(row_room).sum();
+                shown[1] = top - height..top + height;
+            }
+        }
+        let text = self.context.theme().text;
+        let mut gaps = 0;
+        let mut leave_free = |ui: &mut Self, room: f32| {
+            if room > 0.0 {
+                let height = Length::Px(room - ROW_GAP);
+                ui.spacer_at(format!("$gap{gaps}"), Style::default().height(height));
+                gaps += 1;
+            }
+        };
+        let (mut bottom, mut free) = (0.0, 0.0);
+        for (index, item) in items.iter().enumerate() {
+            let top = bottom;
+            bottom += row_room(item);
+            let in_view = |shown: &Range<f32>| bottom > shown.start && top < shown.end;
+            if index != popup.highlighted && !shown.iter().any(in_view) {
+                free += row_room(item);
+                continue;
+            }
+            leave_free(self, core::mem::take(&mut free));
+            let key = WidgetKey::Named(index.to_string());
+            if item.is_separator() {
+                self.push(separator_row(key, text));
+            } else {
+                row(self, index, key);
+            }
+        }
+        leave_free(self, free);
+    }
 }
 
-/// The height of a popup that shows every one of `items`, with its padding.
 /// The mark of a collapsed row or of a submenu. It points toward what opens:
 /// right in a left-to-right window, left in a right-to-left one.
 pub(super) fn forward_mark(direction: crate::Direction) -> &'static str {
@@ -560,12 +627,21 @@ pub(super) fn forward_mark(direction: crate::Direction) -> &'static str {
     }
 }
 
+/// Room around the rows of a popup, and between two of them.
+const POPUP_PADDING: f32 = 4.0;
+const ROW_GAP: f32 = 2.0;
+/// The height of a popup's row and of a separator in it, with the gap after.
+const ROW: f32 = 34.0;
+const SEPARATOR: f32 = 11.0;
+
+/// The room the row of `item` takes, with the gap after it.
+fn row_room(item: &MenuItem) -> f32 {
+    if item.is_separator() { SEPARATOR } else { ROW }
+}
+
+/// The height of a popup that shows every one of `items`, with its padding.
 pub(super) fn popup_rows_height(items: &[MenuItem]) -> f32 {
-    items
-        .iter()
-        .map(|item| if item.is_separator() { 11.0 } else { 34.0 })
-        .sum::<f32>()
-        + 8.0
+    items.iter().map(row_room).sum::<f32>() + POPUP_PADDING * 2.0
 }
 
 /// The panel of a combo box or menu popup, `height` tall.
@@ -573,8 +649,8 @@ pub(super) fn popup_style(width: Length, height: f32) -> Style {
     Style {
         width,
         height: Length::Px(height),
-        gap: 2.0,
-        padding: 4.0,
+        gap: ROW_GAP,
+        padding: POPUP_PADDING,
         ..Style::default()
     }
 }
@@ -587,7 +663,7 @@ pub(super) fn separator_row(key: WidgetKey, text: Color) -> Element {
     Element {
         style: Style {
             width: Length::Percent(1.0),
-            height: Length::Px(9.0),
+            height: Length::Px(SEPARATOR - ROW_GAP),
             justify_content: crate::Justify::Center,
             ..Style::default()
         },
@@ -605,6 +681,9 @@ pub(super) fn separator_row(key: WidgetKey, text: Color) -> Element {
     }
 }
 
+/// How many items of a long menu are measured for its width.
+const MEASURED: usize = 50;
+
 /// The least room between the label of a menu item and its hint.
 const HINT_GAP: f32 = 24.0;
 
@@ -612,7 +691,7 @@ const HINT_GAP: f32 = 24.0;
 pub(super) fn item_style(highlighted: bool, selection: Color) -> Style {
     Style {
         width: Length::Percent(1.0),
-        height: Length::Px(32.0),
+        height: Length::Px(ROW - ROW_GAP),
         padding: 5.0,
         background: highlighted.then_some(selection),
         radius: 4.0,

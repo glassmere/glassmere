@@ -263,8 +263,9 @@ impl Context {
             return;
         };
         let count = node.children.len();
-        // A virtual collection drops and adds rows as it scrolls.
-        let virtualized = node.kind == Kind::Collection;
+        // A virtual collection drops and adds rows as it scrolls, and so does
+        // a long menu.
+        let virtualized = matches!(node.kind, Kind::Collection | Kind::Popup);
         let offset = node.scroll.offset;
         let scrolled = virtualized && core::mem::replace(&mut node.churn_at, offset) != offset;
         node.churn = if recreated && !scrolled && !pushed {

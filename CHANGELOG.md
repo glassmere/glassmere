@@ -8,10 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `UiEvent::DoubleClick`: event areas and custom widgets hear two quick clicks on one spot, and two quick taps of a finger. It follows the second release and the message of what was clicked.
 - `Context::event_waits` tells a host that a key comes ahead of what the input before it leads to. The host runs the view first, and what has the keyboard then decides whether the key is text, a shortcut or a copy.
+- `Button::selected` makes a button that stays on or off, such as one of a few choices, a filter or a row that can be picked. A screen reader reads it as pressed or not pressed, and in the default style it is drawn in the theme's accent.
 
 ### Changed
 
+- A double click or double tap on a row of a list, a tree or a data grid sends `GridMsg::Activate` after its `GridMsg::Select`. Only Enter sent it. A grid cell that can be edited opens its editor, as before.
 - An SVG image reads no file or address it names. An `image` element with a path was opened from disk, so a picture from someone else could show a local file, or make Windows reach for a network share. Pictures in `data:` URLs show as before, unless they are over the limits for raster images: such a picture was decoded whatever its size, and now draws nothing.
 - A `Ui::memo` declares its content again for more of what it reads: the hover, focus or press of something in it, a menu or list that is open, whether it is enabled, the theme, language and shortcuts, and what the host says about the window. Content that follows scrolling or layout (a virtual list, tree or grid, a property grid, a text area or code editor, `Ui::responsive`) and content that calls `Ui::request_redraw` is declared every frame. Inside a memo a drop-down never opened, `ui.enabled(false)` disabled nothing, a list showed no rows after a scroll and a new theme left old colours. The window's size is still for the state to name.
 - A signal or memo leaves its `Store` once its last handle is dropped. A store kept one entry for each value ever made, so an application that makes a signal for each row grew for as long as it ran. `Store::graph` lists the values that still have a handle, and the `inputs` of a `GraphNode` in the order the signals were made.
@@ -23,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Changing the kind of many selected blocks in a rich editor takes linear time: 100,000 code blocks took 11 s in a development build and take 0.3 s.
 - The header of a data grid with many columns is arranged in one pass: 6 µs a call for 1,000 columns, where it took 1.3 ms.
 - Editors in dock tabs that are not shown take no time in a frame. With 50 tabs of 500 paragraphs each a frame of the kernel took 11 ms and takes 2 ms.
+- An open menu or drop-down list with more than 100 items declares only the rows in view. With 8,000 items a frame took 20 ms, and the one that opens it 70 ms; both take 1 ms. A test or assistive technology finds those rows in the tree, each with its place among all of them (`NodeSnapshot::collection`).
 - The view is declared once, no longer twice, when only the height of a side-by-side split changes, or only the width of a stacked one or of a virtual list that fills its parent.
 - Input given to `EmbeddedUi::event` is handled by the next `update`, at the time of that update. It was timed by the one before, so two taps either side of a long sleep were a double click.
 - The CPU renderer keeps at most about 16,000 glyph images. It kept one for each size and position a glyph was ever drawn at, so animated text made it grow without end.
@@ -33,15 +37,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A button of a command with `Command::checked` (`Ui::command_button`, `Button::command`) shows whether it is on and tells a screen reader. Only `Ui::tool_button` did. A custom widget with `Role::Button` tells its `Semantics::selected` on Windows, where it was left out.
+- The buttons of a rich editor's toolbar have names, such as "Bold (Ctrl+B)" and "Heading 1", and say whether they are on. A screen reader read "B" and "H1", and only the colour showed the state.
+- Decoding an SVG searches the system fonts for the fallback of a character once per process, not once for each text, and maps the font files instead of reading them. 500 labels with an emoji took 100 s on Windows.
 - A context menu (`Ui::context_menu` or `Ui::command_context_menu`), a menu of `Ui::menu_bar` and their submenus are as wide as their longest item needs. They were 220 and 260 px wide whatever was in them, and the shortcut of a longer item was drawn over its label. A menu button keeps the width its application gives it.
 - An event area in a window with its own title bar (`Ui::title_bar`, `Ui::app_bar` or `Ui::resize_frame`) hears the pointer and the wheel again. The frame that holds the resize edges lies over the whole window, and everything was taken to have happened on it.
 - The GPU renderer draws a box with both round and square corners (`Style::radius_corners`) without a seam one pixel wide through its middle, which showed at some sizes.
+- A shadow or a gradient on a dark page fades without visible bands. Such a page has only a dozen 8-bit levels for the fade, each many pixels wide; the GPU and the CPU renderer now dither the steps between them. A fade can differ by one level from pixel to pixel, which a test that compares exact colours inside one may notice.
 - A custom widget in a title bar (`Ui::title_bar` or `Ui::app_bar`) stops hearing the pointer once a press on it moves the window. Where the platform sends no release after such a drag, the widget went on hearing every move until the next press.
 - An event area hears the pointer and the wheel beside a dialog that is not modal and between toasts. The layer that only places them was taken for what the pointer was on.
-- A window with its own title bar can be resized by its edges while a modal dialog is open, and a wheel turned on an edge reaches the event area there, not only the list in it.
+- A window with its own title bar can be resized by its edges while a modal dialog is open, and a wheel turned on an edge reaches the event area or the canvas (`Ui::gesture_area`) there, not only the list in it.
+- A title bar that the view draws (`Ui::title_bar`, `Ui::app_bar`) works while a modal dialog is open, as the system's does: it is not dimmed, it moves and maximizes the window, and its window buttons work. They did nothing, or closed the dialog.
+- A press on such a title bar, on its window buttons or on an edge of the window leaves the keyboard with the field that has it. Typing went nowhere until the field was pressed again.
 - A dialog, a title bar, a menu bar or a file (`Ui::image_file`, `Ui::watched_text`, `BackgroundImage::file`) declared in a `Ui::memo` stays. Each was dropped by the first frame that skipped the memo: the dialog closed, the system's title bar came back and an image was never loaded. The inspector lost a store observed in a memo (`Ui::observe`) the same way. Such a memo is now declared every frame.
 - Dialogs and toasts lie over a widget at the top level of the view that has a `Style::z_index`.
 - The GPU renderer draws a square gradient, and a square shadow without blur, with whole edges, as it does a square box. Two side by side had a line between them, a gradient that filled the window had a pale frame, and an inset shadow meant for one side showed faintly on the others.
+- A stroked curve that turns back on itself has a round tip in every renderer. The GPU and the embedded one put the stroke's join there: with a mitre, a spike or a tip cut short.
+- The GPU renderer ends a stroked curve, and each dash and dot along it, square to the curve and not to its last flattened piece. It draws the last side of an open path that ends where it began, which was missing, and leaves no hole where a stroke is wider than what it goes round.
+- The GPU renderer draws a path that crosses itself without holes in it, wedges beside it or missing pixels, and without the wait: 200 lines through one point took 15 s and take 0.2 s. A stroke wider than its tightest curve covers the whole tip.
+- The CPU renderer fills a stroke that is wider than a bend of its path. It left holes there, and in the middle of a small circle. It draws a curve that nearly stops to its end, which could be cut off, and a square cap no longer moves the edge of the curve beside it.
+- The end of a long curve is as smooth as the rest of it on the GPU, with `lyon_geom` 1.0.20. An application with a lock file gets it with `cargo update -p lyon_geom`.
 - A square corner next to a round one looks the same on every graphics API: the GPU renderer drew the pixel in it, or the one inside it, lighter or darker than the sides on some.
 - Text with a paragraph separator, such as U+2029, before text that runs the other way no longer panics when it is measured.
 - Rich text breaks into the lines plain text has. With a CRLF, text that is not all ASCII got an empty line too many, a lone CR did not break ASCII text, and a line break at the end added no line. In both, the carets after a line feed followed by a CRLF were a byte off.
@@ -52,6 +67,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A font family asked for in another case than the installed one (`inter` for Inter) is reported as missing. It was drawn in the default font without a word.
 - No two damaged regions of a frame overlap. With more than eight, a part could be painted twice.
 - A comment in the style sheet of an SVG no longer hides a chain of references from the depth limit, which could overflow the stack.
+- The style sheets of an SVG are applied in time that the size of the file bounds: 10,000 rules on one line took 3.3 s and take 8 ms, and a file of 1 KB could take minutes. An SVG whose styles would still take seconds is an error.
+- An SVG that would take more than about ten seconds to parse or to convert is an error. A few KB of `use`, masks, patterns or namespaces could keep the thread that loads images busy for hours.
 - Animated PNG and WebP images are turned by their EXIF orientation and converted by their colour profile, as still ones are.
 - `Ui::responsive` is told a new width without further input. It stayed at width 0, and after a resize at the width before, until the next event.
 - A list, grid, split, text area or `Ui::responsive` part whose size changes and changes back within two frames, as one inside another responsive part does, is built for the size it has. It kept the one in between until the next input.
@@ -86,6 +103,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A double tap or a long press on the first half of a word selects that word, not the one before it.
 - A gesture area hears that a contact or a pan taken away from it is over. Its response stayed active.
 - A submenu no longer opens or closes after the pointer has left the window, and a menu whose owner is outside the window opens inside it.
+- A submenu stays open when the wheel scrolls the menu beside it. The row that had been under the pointer took the menu 200 ms later, wherever it was by then.
 - Tab goes on from a radio button that is not the chosen one. It went back to the start of the window.
 - The buttons of a toast take it off the screen at once. It stayed there until the next input.
 - Escape closes a popover that holds nothing to focus. Inside a dialog it closed the dialog.
@@ -213,6 +231,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A screen reader is told which row of a context menu the arrow keys are on. For it the focus stayed on the widget that had it before the menu opened.
 - A focus that assistive technology is not told of, such as that of a widget inside a button, no longer ends the application while a screen reader is in use.
 - Assistive technology that first asks for a window while it is minimized gets its content. It found the window empty until it was shown again.
+- A screen reader is told the right place of a list row, a tab and a tree row. The first of three tabs was number 2 of 0, the first row of a list number 2, and the top of a tree level 2. The rows of a menu and of a drop-down list have a place as well.
+- On Windows a screen reader is told which day of a calendar is selected. A button named by its tooltip is no longer described by the same words again, and a place kept free with an empty label is no text to read.
+- The header of a property grid's group is named by the group alone and says whether it is open, and assistive technology can open and close it. It was a button called "▾  Layout".
 - A window opened and closed in one update stays closed, and closing a window closes the dialogs of its dialogs too.
 - A window behind a modal dialog takes no actions from assistive technology, no drops from other windows and no presses on its caption buttons.
 - A window maximized from its title bar goes back to the size and place it had. The maximized ones were saved in their stead.

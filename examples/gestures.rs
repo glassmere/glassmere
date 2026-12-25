@@ -2,12 +2,14 @@
 //! pinch and rotate about the point between them, and a pinch on a trackpad
 //! or Ctrl with the wheel zooms about the pointer. The mouse pans as well:
 //! drag with the primary button, or turn the wheel (with Shift, sideways).
+//! A double click or a double tap puts the photo back, as the button does.
 //! The two sliders above the photo can be dragged at the same time, one
 //! finger each.
 use glassmere::UiWidgets;
 use glassmere::{
-    Align, App, AppOptions, Button, Effects, GestureBuilder, GestureResponse, ImageFit,
-    ImageOptions, Justify, Label, Length, Size, Style, TextWrap, Transform, Ui, run,
+    Align, App, AppOptions, AreaBuilder, Button, Effects, EventArea, GestureBuilder,
+    GestureResponse, ImageFit, ImageOptions, Justify, Label, Length, Size, Style, TextWrap,
+    Transform, Ui, UiEvent, run,
 };
 
 const PHOTO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/dusk.png");
@@ -33,6 +35,12 @@ struct Gestures {
     taps: u32,
 }
 
+impl Gestures {
+    fn reset(&mut self) {
+        (self.x, self.y, self.zoom, self.turn) = (0.0, 0.0, 1.0, 0.0);
+    }
+}
+
 impl App for Gestures {
     type Message = Msg;
 
@@ -40,7 +48,7 @@ impl App for Gestures {
         match message {
             Msg::Corners(corners) => self.corners = corners,
             Msg::Opacity(opacity) => self.opacity = opacity,
-            Msg::Reset => (self.x, self.y, self.zoom, self.turn) = (0.0, 0.0, 1.0, 0.0),
+            Msg::Reset => self.reset(),
             Msg::Gesture(gesture) => {
                 if gesture.changed() {
                     // What was under the fingers stays under them: the photo's
@@ -61,6 +69,9 @@ impl App for Gestures {
                 }
                 if gesture.tapped.is_some() {
                     self.taps += 1;
+                }
+                if gesture.double_tapped.is_some() {
+                    self.reset();
                 }
             }
         }
@@ -118,12 +129,16 @@ impl App for Gestures {
                 justify_content: Justify::Center,
                 ..Style::default()
             };
-            ui.gesture_area(
-                canvas,
-                GestureBuilder::new()
-                    .mouse_pans(true)
-                    .on_gesture(Msg::Gesture),
-                |ui| {
+            // The gesture area keeps the fingers to itself and reports their
+            // double tap; the mouse's double click is heard around it.
+            let resets = AreaBuilder::new(EventArea::pointer()).on_event(|event| {
+                matches!(event, UiEvent::DoubleClick { .. }).then_some(Msg::Reset)
+            });
+            let pans = GestureBuilder::new()
+                .mouse_pans(true)
+                .on_gesture(Msg::Gesture);
+            ui.event_area(Style::default(), resets, |ui| {
+                ui.gesture_area(canvas, pans, |ui| {
                     let photo = Style {
                         width: Length::Px(320.0),
                         height: Length::Px(200.0),
@@ -143,8 +158,8 @@ impl App for Gestures {
                             .fit(ImageFit::Cover)
                             .style(photo),
                     );
-                },
-            );
+                });
+            });
         });
     }
 }
@@ -185,7 +200,7 @@ mod reachable;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glassmere::{Event, Point};
+    use glassmere::{Event, Point, TouchPhase};
     use glassmere_testing::Harness;
 
     fn gestures(size: Size) -> Harness<Gestures> {
@@ -239,8 +254,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_mouse_drag_moves_the_photo() {
+    fn dragged() -> Harness<Gestures> {
         let mut harness = gestures(Size::new(780.0, 640.0));
         let photo = harness.by_label("Hills at dusk");
         let start = harness.center(photo);
@@ -252,7 +266,40 @@ mod tests {
         }));
         harness.event(Event::pointer_up());
         harness.run();
+        harness
+    }
+
+    #[test]
+    fn a_mouse_drag_moves_the_photo() {
+        let harness = dragged();
         assert_eq!((harness.state().x, harness.state().y), (40.0, 30.0));
         assert_eq!(harness.state().taps, 0);
+    }
+
+    #[test]
+    fn a_double_click_and_a_double_tap_put_the_photo_back() {
+        let click = |_, _| [Event::pointer_down(), Event::pointer_up()];
+        let tap = |id, position| {
+            [TouchPhase::Started, TouchPhase::Ended].map(|phase| Event::Touch {
+                id,
+                phase,
+                position,
+                force: None,
+                pen: None,
+            })
+        };
+        let ways: [fn(u64, Point) -> [Event; 2]; 2] = [click, tap];
+        for events in ways {
+            let mut harness = dragged();
+            let at = harness.center(harness.by_label("Hills at dusk"));
+            harness.event(Event::pointer_moved(at));
+            for (time, x) in [(1, 40.0), (2, 0.0)] {
+                for event in events(time, at) {
+                    harness.event(event);
+                }
+                harness.run();
+                assert_eq!(harness.state().x, x);
+            }
+        }
     }
 }

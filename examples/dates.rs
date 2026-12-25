@@ -44,6 +44,7 @@ enum Msg {
 }
 
 struct Dates {
+    locale: &'static str,
     appointment: Option<Date>,
     departure: Option<Date>,
     back: Option<Date>,
@@ -121,12 +122,15 @@ impl App for Dates {
     // written as `2026-09-21`; starting in English makes the first frame
     // read as the English button does.
     fn init(&mut self, effects: &mut Effects<'_, Msg>) {
-        set_locale(effects, "en");
+        set_locale(effects, self.locale);
     }
 
     fn update(&mut self, message: Msg, effects: &mut Effects<'_, Msg>) {
         match message {
-            Msg::Locale(locale) => set_locale(effects, locale),
+            Msg::Locale(locale) => {
+                self.locale = locale;
+                set_locale(effects, locale);
+            }
             Msg::Light(light) => {
                 effects.set_theme(if light { Theme::light() } else { Theme::dark() });
             }
@@ -186,16 +190,14 @@ impl App for Dates {
             ui.row(wrapping(8.0), |ui| {
                 for (locale, label) in [("en", "English"), ("cs-CZ", "Čeština"), ("de", "Deutsch")]
                 {
-                    ui.keyed(locale, |ui| {
-                        ui.button(Button::new(label).on_click(Msg::Locale(locale)))
-                    });
+                    let button = Button::new(label).selected(locale == self.locale);
+                    ui.keyed(locale, |ui| ui.button(button.on_click(Msg::Locale(locale))));
                 }
-                ui.keyed("dark", |ui| {
-                    ui.button(Button::new("Dark").on_click(Msg::Light(false)))
-                });
-                ui.keyed("light", |ui| {
-                    ui.button(Button::new("Light").on_click(Msg::Light(true)))
-                });
+                let is_light = !ui.theme().is_dark();
+                for (label, light) in [("Dark", false), ("Light", true)] {
+                    let button = Button::new(label).selected(light == is_light);
+                    ui.keyed(label, |ui| ui.button(button.on_click(Msg::Light(light))));
+                }
             });
             ui.row(wrapping(40.0).row_gap(16.0), |ui| {
                 ui.column(Style::default().gap(8.0), |ui| {
@@ -276,6 +278,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..AppOptions::default()
         },
         Dates {
+            locale: "en",
             appointment: Date::new(2026, 9, 21),
             departure: Date::new(2026, 9, 21),
             back: None,
@@ -303,6 +306,7 @@ mod tests {
         Harness::app(
             size,
             Dates {
+                locale: "en",
                 appointment: Date::new(2026, 9, 21),
                 departure: Date::new(2026, 9, 21),
                 back: None,
@@ -349,6 +353,23 @@ mod tests {
         let button = harness.by_label("English");
         harness.click(button);
         assert_eq!(departure(&harness), at_start);
+    }
+
+    #[test]
+    fn the_buttons_say_which_language_and_theme_are_chosen() {
+        let mut harness = dates(SIZE);
+        let chosen = |harness: &Harness<Dates>| {
+            ["English", "Čeština", "Deutsch", "Dark", "Light"].map(|label| {
+                let button = harness.by_label(label);
+                harness.context().node(button).unwrap().selected.unwrap()
+            })
+        };
+        assert_eq!(chosen(&harness), [true, false, false, true, false]);
+        for label in ["Deutsch", "Light"] {
+            let button = harness.by_label(label);
+            harness.click(button);
+        }
+        assert_eq!(chosen(&harness), [false, false, true, false, true]);
     }
 
     /// The dates follow the language only where `icu` is built in; without it

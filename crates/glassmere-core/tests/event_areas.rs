@@ -850,10 +850,15 @@ fn a_double_click_on_a_label_in_an_area_selects_the_word_and_the_area_hears_both
     let (at, quick, word, clicks) = two_clicks(100);
     let (_, slow, caret, slow_clicks) = two_clicks(1000);
 
-    // The press ends at the label and the area still hears both presses.
+    // The press ends at the label and the area still hears both presses, and
+    // that they were a double click.
     let click = [heard_moved(at), heard_down(at), heard_up(at)];
-    assert_eq!(quick, [click.clone(), click].concat());
-    assert_eq!(quick, slow);
+    assert_eq!(slow, [click.clone(), click].concat());
+    let double = UiEvent::DoubleClick {
+        position: at,
+        modifiers: Modifiers::default(),
+    };
+    assert_eq!(quick, [slow, vec![double]].concat());
     assert_eq!(word.as_deref(), Some("4711"));
     assert_eq!(caret.as_deref(), Some(""));
     assert_eq!((clicks, slow_clicks), (0, 0));
@@ -1516,6 +1521,55 @@ fn a_modal_dialog_that_opens_ends_a_press_beneath_it() {
         assert_eq!(driven.state().heard, heard, "{path:?}, finger {finger}");
         assert_eq!(driven.state().clicks, 0);
     }
+}
+
+/// The dialog leaves the caption buttons to be pressed, and what is around
+/// them beneath it hears no more of that than of any other press.
+#[test]
+fn an_area_beneath_a_modal_dialog_hears_nothing_of_a_press_on_a_caption_button() {
+    let state = Seen {
+        outer_area: EventArea::pointer(),
+        ..Seen::default()
+    };
+    let mut driven = Driven::new(ROOT, state, |state, ui| {
+        ui.keyed("outer", |ui| {
+            ui.event_area(
+                Style::default(),
+                AreaBuilder::new(state.outer_area).on_event(outer_event),
+                |ui| {
+                    ui.keyed("bar", |ui| {
+                        ui.title_bar(Style::default(), |ui| {
+                            ui.window_buttons(|_| act(|s: &mut Seen| s.clicks += 1));
+                        });
+                    });
+                },
+            );
+        });
+        ui.dialog(
+            "ask",
+            true,
+            DialogOptions::default(),
+            |_| act(|_| {}),
+            |_| {},
+        );
+    });
+    let bar = driven.context.find(&["outer", "bar"]).unwrap();
+    let bar = driven.context.node(bar).unwrap().bounds;
+    let close = Point {
+        x: bar.x + bar.width - 10.0,
+        y: bar.y + bar.height / 2.0,
+    };
+    click(&mut driven.context, close);
+    // Nor of one that moves while it is held.
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_moved(Point {
+        x: close.x + 1.0,
+        ..close
+    }));
+    driven.context.event(Event::pointer_up());
+    driven.frame();
+    assert_eq!(driven.state().clicks, 2);
+    assert_eq!(driven.state().outer, []);
 }
 
 #[test]

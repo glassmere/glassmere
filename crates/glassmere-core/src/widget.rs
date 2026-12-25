@@ -131,7 +131,8 @@ impl WidgetInput {
     pub(crate) fn local(mut event: UiEvent, bounds: Rect) -> UiEvent {
         if let UiEvent::PointerDown { position, .. }
         | UiEvent::PointerUp { position, .. }
-        | UiEvent::PointerMoved { position, .. } = &mut event
+        | UiEvent::PointerMoved { position, .. }
+        | UiEvent::DoubleClick { position, .. } = &mut event
         {
             *position = Point {
                 x: position.x - bounds.x,
