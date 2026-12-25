@@ -4,6 +4,13 @@
 //! the popup rows of a combo box or menu while it is open.
 
 use super::*;
+// Needed where `core` lacks the method (the MSRV); unused where `core` has it.
+#[cfg(not(feature = "std"))]
+#[allow(
+    unused_imports,
+    reason = "newer compilers have these float methods in `core`; older ones, down to the MSRV, need the trait"
+)]
+use crate::float::FloatExt as _;
 use crate::{
     Align, Length, MenuItem,
     app::Handler,
