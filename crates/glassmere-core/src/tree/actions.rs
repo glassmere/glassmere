@@ -5,12 +5,13 @@ use super::*;
 impl Context {
     /// Asks `target` to do `action`, the way assistive technology or a test
     /// would. Returns whether the node took it: `false` for a node that is
-    /// gone, not attached to the tree or beneath a modal dialog, a disabled
-    /// one (which still scrolls, as it does with the wheel), an action the
-    /// node has no meaning for, or one that changes nothing, such as scrolling
-    /// past the end. What the action does is what the matching pointer or
-    /// keyboard input does: `Activate` on a button queues its click, for
-    /// example, so the widget's message is sent in the next batch.
+    /// gone, not attached to the tree or beneath a modal dialog (where only the
+    /// window buttons of a title bar can be activated), a disabled one (which
+    /// still scrolls, as it does with the wheel), an action the node has no
+    /// meaning for, or one that changes nothing, such as scrolling past the
+    /// end. What the action does is what the matching pointer or keyboard
+    /// input does: `Activate` on a button queues its click, for example, so
+    /// the widget's message is sent in the next batch.
     pub fn action(&mut self, target: NodeId, action: Action) -> bool {
         // Parked content is not there to act on, whatever the host was told,
         // and neither is what a modal dialog covers. It leaves the caption
