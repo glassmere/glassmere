@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Decoding an SVG searches the system fonts for the fallback of a character once per process, not once for each text, and maps the font files instead of reading them. 500 labels with an emoji took 100 s on Windows.
 - An event area in a window with its own title bar (`Ui::title_bar`, `Ui::app_bar` or `Ui::resize_frame`) hears the pointer and the wheel again. The frame that holds the resize edges lies over the whole window, and everything was taken to have happened on it.
 - The GPU renderer draws a box with both round and square corners (`Style::radius_corners`) without a seam one pixel wide through its middle, which showed at some sizes.
 - A custom widget in a title bar (`Ui::title_bar` or `Ui::app_bar`) stops hearing the pointer once a press on it moves the window. Where the platform sends no release after such a drag, the widget went on hearing every move until the next press.
