@@ -21,10 +21,10 @@
 //!   patterns that fill a shape with the next one are about 15 deep, and
 //!   masks on masks about 30. A cycle of references is cut where it closes,
 //!   and an `href` chain of patterns, gradients or filters is not counted,
-//!   since it takes no stack. The matching of a style sheet is approximate and
-//!   can only count too much. A vector image is rasterized at up to the same
-//!   side and byte limits; a larger request gets no pixels, and the renderers
-//!   draw nothing for it.
+//!   since it takes no stack. Style sheets that would take seconds to apply,
+//!   such as 50000 rules for each of 50000 elements, are an error as well. A
+//!   vector image is rasterized at up to the same side and byte limits; a
+//!   larger request gets no pixels, and the renderers draw nothing for it.
 //! - An animation is kept only while its frames add up to 32 MiB; past that
 //!   it is its first frame, as a still image.
 //! - An SVG shows only the images it holds as `data:` URLs. A file or an
@@ -35,6 +35,7 @@
 #![warn(missing_docs)]
 
 mod references;
+mod styles;
 
 use glassmere_scene::{Image, ImageFrame, Size, VectorImage};
 use image::{DynamicImage, ImageBuffer};
@@ -43,10 +44,11 @@ use resvg::{tiny_skia, usvg};
 use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::Duration;
+use styles::Steps;
 
 /// An animation keeps every frame decoded, premultiplied, so it is kept only
 /// while the frames add up to this many bytes (a 480 by 270 GIF keeps up to
@@ -512,28 +514,30 @@ fn svg(bytes: &[u8]) -> Result<Image, ImageError> {
     }
     let text = std::str::from_utf8(bytes)
         .map_err(|_| ImageError::Svg(Box::new(usvg::Error::NotAnUtf8Str)))?;
-    let (xml, levels) = parse_checked(text, MAX_SVG_DEPTH)?;
+    let steps = Steps::new();
+    let mut styled = None;
+    let (xml, levels) = parse_checked(text, &mut styled, &steps, MAX_SVG_DEPTH)?;
     // An SVG in an `<image>` is converted by `usvg` inside the conversion of the
     // one around it, so it gets the same checks, and the levels of the SVGs
     // around it count against it.
     let held = AtomicU32::new(levels);
-    let refused = AtomicBool::new(false);
+    let refused = OnceLock::new();
     let default = usvg::ImageHrefResolver::default_data_resolver();
     let image_href = usvg::ImageHrefResolver {
         resolve_data: Box::new(|mime, data, options, resolvers| {
             if let Ok(text) = std::str::from_utf8(&data) {
-                match parse_checked(
-                    text,
-                    MAX_SVG_DEPTH.saturating_sub(held.load(Ordering::Relaxed)),
-                ) {
-                    Ok((_, own)) => {
+                let left = MAX_SVG_DEPTH.saturating_sub(held.load(Ordering::Relaxed));
+                let mut styled = None;
+                match parse_checked(text, &mut styled, &steps, left).map(|(_, own)| own) {
+                    Ok(own) => {
                         held.fetch_add(own, Ordering::Relaxed);
+                        let data = styled.map_or(data, |text| Arc::new(text.into_bytes()));
                         let image = default(mime, data, options, resolvers);
                         held.fetch_sub(own, Ordering::Relaxed);
                         return image;
                     }
-                    Err(ImageError::TooLarge(_)) => {
-                        refused.store(true, Ordering::Relaxed);
+                    Err(error @ ImageError::TooLarge(_)) => {
+                        refused.get_or_init(|| error);
                         return None;
                     }
                     // Not an SVG, or not one `usvg` takes: it decides.
@@ -565,10 +569,11 @@ fn svg(bytes: &[u8]) -> Result<Image, ImageError> {
     };
     let tree = usvg::Tree::from_xmltree(&xml, &options, &resolvers)
         .map_err(|error| ImageError::Svg(Box::new(error)))?;
-    if refused.load(Ordering::Relaxed) {
-        return Err(too_deep());
+    drop(resolvers);
+    match refused.into_inner() {
+        Some(error) => Err(error),
+        None => Ok(Image::from_vector(Svg(tree))),
     }
-    Ok(Image::from_vector(Svg(tree)))
 }
 
 /// Whether a raster image inside an SVG is within the limits of one in a file.
@@ -591,17 +596,30 @@ fn too_deep() -> ImageError {
 /// Parses an SVG the way `usvg` does, after the checks that keep the parser and
 /// the converter under the stack limit: the nesting over the bytes, since the
 /// parser recurses, then the depth of what the elements refer to, which is at
-/// most `limit`. Returns the document and that depth.
-fn parse_checked(text: &str, limit: u32) -> Result<(roxmltree::Document<'_>, u32), ImageError> {
+/// most `limit`. Returns the document and that depth. Style sheets are applied
+/// before, and the text with what they say in the elements is left in `styled`.
+fn parse_checked<'a>(
+    text: &'a str,
+    styled: &'a mut Option<String>,
+    steps: &Steps,
+    limit: u32,
+) -> Result<(roxmltree::Document<'a>, u32), ImageError> {
     if nests_too_deep(text.as_bytes()) {
         return Err(too_deep());
     }
-    let options = roxmltree::ParsingOptions {
-        allow_dtd: true,
-        ..roxmltree::ParsingOptions::default()
+    let parse = |text| {
+        let options = roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..roxmltree::ParsingOptions::default()
+        };
+        roxmltree::Document::parse_with_options(text, options)
+            .map_err(|error| ImageError::Svg(Box::new(usvg::Error::ParsingFailed(error))))
     };
-    let xml = roxmltree::Document::parse_with_options(text, options)
-        .map_err(|error| ImageError::Svg(Box::new(usvg::Error::ParsingFailed(error))))?;
+    let mut xml = parse(text)?;
+    *styled = styles::applied(text, &xml, steps)?;
+    if let Some(text) = styled {
+        xml = parse(text)?;
+    }
     let levels = references::levels(&xml);
     if levels > limit {
         return Err(too_deep());
