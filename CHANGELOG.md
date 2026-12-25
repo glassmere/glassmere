@@ -47,6 +47,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The GPU renderer draws a square gradient, and a square shadow without blur, with whole edges, as it does a square box. Two side by side had a line between them, a gradient that filled the window had a pale frame, and an inset shadow meant for one side showed faintly on the others.
 - A stroked curve that turns back on itself has a round tip in every renderer. The GPU and the embedded one put the stroke's join there: with a mitre, a spike or a tip cut short.
 - The GPU renderer ends a stroked curve, and each dash and dot along it, square to the curve and not to its last flattened piece. It draws the last side of an open path that ends where it began, which was missing, and leaves no hole where a stroke is wider than what it goes round.
+- The GPU renderer draws a path that crosses itself without holes in it, wedges beside it or missing pixels, and without the wait: 200 lines through one point took 15 s and take 0.2 s. A stroke wider than its tightest curve covers the whole tip.
 - The end of a long curve is as smooth as the rest of it on the GPU, with `lyon_geom` 1.0.20. An application with a lock file gets it with `cargo update -p lyon_geom`.
 - A square corner next to a round one looks the same on every graphics API: the GPU renderer drew the pixel in it, or the one inside it, lighter or darker than the sides on some.
 - Text with a paragraph separator, such as U+2029, before text that runs the other way no longer panics when it is measured.
