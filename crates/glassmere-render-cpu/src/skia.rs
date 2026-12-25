@@ -65,30 +65,6 @@ pub(crate) fn rounded_corners(rect: Rect, corners: Corners) -> Option<tiny_skia:
     path.finish()
 }
 
-pub(crate) fn skia_stroke(stroke: &Stroke) -> tiny_skia::Stroke {
-    use glassmere_scene::{Cap, Join};
-    tiny_skia::Stroke {
-        width: stroke.width,
-        // A limit that is not a number bevels every corner.
-        miter_limit: if stroke.miter_limit.is_finite() {
-            stroke.miter_limit
-        } else {
-            0.0
-        },
-        line_cap: match stroke.cap {
-            Cap::Round => tiny_skia::LineCap::Round,
-            Cap::Square => tiny_skia::LineCap::Square,
-            _ => tiny_skia::LineCap::Butt,
-        },
-        line_join: match stroke.join {
-            Join::Round => tiny_skia::LineJoin::Round,
-            Join::Bevel => tiny_skia::LineJoin::Bevel,
-            _ => tiny_skia::LineJoin::Miter,
-        },
-        dash: None,
-    }
-}
-
 /// The stroke's dashes, if it has a pattern that draws any and the path is
 /// not cut into more of them than `Dash::MAX_COUNT`. A path without length is
 /// a dot, which tiny-skia would leave out.
