@@ -4,9 +4,8 @@
 //! CPU renderer's coverage does. Strokes become outlines filled the same way.
 
 use glassmere_scene::{Cap, Dash, FillRule, Join, Path, Point, Rect, Segment, Stroke};
+use lyon_tessellation::geom::{CubicBezierSegment, QuadraticBezierSegment, Segment as Curve};
 use lyon_tessellation::path::Path as LyonPath;
-use lyon_tessellation::path::PathEvent;
-use lyon_tessellation::path::iterator::PathIterator;
 use lyon_tessellation::{
     BuffersBuilder, FillOptions, FillTessellator, FillVertex, VertexBuffers, math,
 };
@@ -14,6 +13,15 @@ use lyon_tessellation::{
 /// A corner of a triangle in logical coordinates, and how much of a pixel
 /// there the shape covers.
 pub(crate) type Corner = (Point, f32);
+
+/// A point of a flattened path, and the unit normals on the left of the path
+/// itself where it comes to the point and where it leaves it: two at a corner,
+/// the same one twice along a curve.
+#[derive(Clone, Copy, Debug)]
+struct Stop {
+    at: Point,
+    normals: [Point; 2],
+}
 
 /// How far a flattened curve may stray from the real one, in device pixels.
 const TOLERANCE: f32 = 0.2;
@@ -23,10 +31,17 @@ const MAX_ARC_PIECES: usize = 1024;
 /// Triangles covering `path` filled by `rule`, where a device pixel is
 /// `pixel` logical units wide.
 pub(crate) fn fill(path: &Path, rule: FillRule, pixel: f32, out: &mut Vec<Corner>) {
-    let rings: Vec<Vec<Point>> = polylines(path, pixel)
-        .into_iter()
-        .map(|(points, _)| points)
-        .filter(|points| points.len() >= 3)
+    let rings: Vec<Vec<Point>> = polylines(path, 0.0, pixel)
+        .iter()
+        .map(|(stops, _)| {
+            let mut ring: Vec<Point> = stops.iter().map(|stop| stop.at).collect();
+            // An open line may end where it began.
+            if ring.len() > 1 && ring.first() == ring.last() {
+                ring.pop();
+            }
+            ring
+        })
+        .filter(|ring| ring.len() >= 3)
         .collect();
     fill_rings(&rings, rule, pixel, out);
 }
@@ -56,13 +71,13 @@ pub(crate) fn stroke(
 ) -> f32 {
     let faint = (stroke.width / pixel).min(1.0);
     let half = stroke.width.max(pixel) / 2.0;
-    let mut lines = polylines(path, pixel);
+    let mut lines = polylines(path, half, pixel);
     if let Some(dash) = &stroke.dash
         && let Some(pattern) = dash.pattern()
     {
         lines = dashed(lines, &pattern, dash.offset, stroke.cap, pixel);
         let margin = reach(stroke, pixel) + pixel;
-        lines.retain(|(points, _)| near(points, margin, visible));
+        lines.retain(|(stops, _)| near(stops, margin, visible));
     }
     // A limit that is not a number bevels every corner.
     let joining = Joining {
@@ -74,84 +89,79 @@ pub(crate) fn stroke(
         },
         pixel,
     };
-    let open_ring = |points: &[Point]| {
-        let mut ring = offset(points, false, half, &joining);
-        let end = points.len() - 1;
-        cap(
-            &mut ring,
-            points[end],
-            points[end - 1],
-            half,
-            stroke.cap,
-            pixel,
-        );
-        let mut back = points.to_vec();
-        back.reverse();
-        ring.extend(offset(&back, false, half, &joining));
-        cap(
-            &mut ring,
-            back[back.len() - 1],
-            back[back.len() - 2],
-            half,
-            stroke.cap,
-            pixel,
-        );
+    let open_ring = |stops: &[Stop], rings: &mut Vec<Vec<Point>>| {
+        let mut ring = Vec::new();
+        for line in [stops, &reversed(stops)] {
+            ring.extend(offset(line, false, half, &joining, rings));
+            cap(&mut ring, line[line.len() - 1], half, stroke.cap, pixel);
+        }
         ring
     };
     let mut rings = Vec::new();
-    for (points, closed) in lines {
-        if points.len() < 2 {
+    for (stops, closed) in lines {
+        if stops.len() < 2 {
             continue;
         }
-        if points.iter().all(|point| *point == points[0]) {
-            if let Some(dot) = dot(points[0], half, stroke.cap, pixel) {
+        if stops.iter().all(|stop| stop.at == stops[0].at) {
+            if let Some(dot) = dot(stops[0].at, half, stroke.cap, pixel) {
                 rings.push(dot);
             }
-        } else if closed && points.len() >= 3 {
-            rings.push(offset(&points, true, half, &joining));
-            let mut back = points;
-            back.reverse();
-            rings.push(offset(&back, true, half, &joining));
+        } else if closed && stops.len() >= 3 {
+            for line in [&stops, &reversed(&stops)] {
+                let ring = offset(line, true, half, &joining, &mut rings);
+                rings.push(ring);
+            }
         } else if closed {
             // Two points, joined at both ends: one outline round the line.
-            rings.push(offset(&points, true, half, &joining));
+            let ring = offset(&stops, true, half, &joining, &mut rings);
+            rings.push(ring);
         } else {
-            let length: f32 = points
+            let long: f32 = stops
                 .windows(2)
-                .map(|pair| sub(pair[1], pair[0]).x.hypot(sub(pair[1], pair[0]).y))
+                .map(|pair| length(pair[0].at, pair[1].at))
                 .sum();
-            let reached = if stroke.cap == Cap::Butt {
-                length
-            } else {
-                length + 2.0 * half
-            };
-            if reached >= pixel {
-                rings.push(open_ring(&points));
+            // A cap other than a butt one is a pixel long by itself.
+            if stroke.cap != Cap::Butt || long >= pixel {
+                let ring = open_ring(&stops, &mut rings);
+                rings.push(ring);
                 continue;
             }
             // Shorter than the pixel it is drawn in, which a half-pixel
             // inset at each end would turn inside out: stretch it to one
             // pixel and take the difference from its coverage instead.
-            let (first, last) = (points[0], points[points.len() - 1]);
-            let middle = Point {
-                x: (first.x + last.x) / 2.0,
-                y: (first.y + last.y) / 2.0,
+            let mut stretched = |middle: Point, normal: Point, covered: f32| {
+                let ends = [-0.5, 0.5].map(|by| Stop {
+                    at: along(middle, ahead(normal), by * pixel),
+                    normals: [normal; 2],
+                });
+                let from = out.len();
+                let ring = open_ring(&ends, &mut Vec::new());
+                fill_rings(&[ring], FillRule::NonZero, pixel, out);
+                for corner in &mut out[from..] {
+                    corner.1 *= covered;
+                }
             };
-            let direction = left(first, last);
-            let along_line = Point {
-                x: direction.y,
-                y: -direction.x,
-            };
-            let stretch = (pixel - (reached - length)) / 2.0;
-            let ring = open_ring(&[
-                along(middle, along_line, -stretch),
-                along(middle, along_line, stretch),
-            ]);
-            let from = out.len();
-            fill_rings(&[ring], FillRule::NonZero, pixel, out);
-            for corner in &mut out[from..] {
-                corner.1 *= reached / pixel;
+            let (first, last) = (stops[0], stops[stops.len() - 1]);
+            let normals: Vec<Point> = stops.iter().flat_map(|stop| stop.normals).collect();
+            let normals = &normals[1..normals.len() - 1];
+            let (from, to) = (normals[0], normals[normals.len() - 1]);
+            if half * length(from, to) < pixel {
+                let middle = Point {
+                    x: (first.at.x + last.at.x) / 2.0,
+                    y: (first.at.y + last.at.y) / 2.0,
+                };
+                stretched(middle, left(first.at, last.at), long / pixel);
+                continue;
             }
+            // The outside of a turn in it is as wide as that of any other.
+            for (stop, normal) in [(first, from), (last, to)] {
+                stretched(stop.at, normal, long / pixel / 2.0);
+            }
+            let turn: f32 = normals.windows(2).map(|pair| cross(pair[0], pair[1])).sum();
+            let outside = if turn > 0.0 { reversed(&stops) } else { stops };
+            let mut wedge = offset(&outside, false, half, &joining, &mut rings);
+            wedge.push(first.at);
+            rings.push(wedge);
         }
     }
     fill_rings(&rings, FillRule::NonZero, pixel, out);
@@ -159,9 +169,9 @@ pub(crate) fn stroke(
 }
 
 /// Whether the points come within `margin` of `visible`.
-fn near(points: &[Point], margin: f32, visible: Rect) -> bool {
-    let (mut low, mut high) = (points[0], points[0]);
-    for point in points {
+fn near(stops: &[Stop], margin: f32, visible: Rect) -> bool {
+    let (mut low, mut high) = (stops[0].at, stops[0].at);
+    for Stop { at: point, .. } in stops {
         low = Point {
             x: low.x.min(point.x),
             y: low.y.min(point.y),
@@ -214,9 +224,10 @@ fn dot(at: Point, half: f32, cap: Cap, pixel: f32) -> Option<Vec<Point>> {
     }
 }
 
-/// Each subpath flattened, without repeated points, and whether it was closed.
-/// One that was drawn but never left its point has that point twice.
-fn polylines(path: &Path, pixel: f32) -> Vec<(Vec<Point>, bool)> {
+/// Each subpath flattened, and whether it was closed. One that was drawn but
+/// never left its point has that point twice. The points of a curve are close
+/// enough for the edges of a stroke that reaches `half` to each side of it.
+fn polylines(path: &Path, half: f32, pixel: f32) -> Vec<(Vec<Stop>, bool)> {
     // A shape with a point that is not a number has nowhere to be drawn, and
     // so has one with a point so far out that its outline overflows.
     let finite = |point: &Point| point.x.abs() <= 1.0e18 && point.y.abs() <= 1.0e18;
@@ -230,103 +241,152 @@ fn polylines(path: &Path, pixel: f32) -> Vec<(Vec<Point>, bool)> {
         return Vec::new();
     }
     let point = |point: Point| math::point(point.x, point.y);
-    let mut builder = LyonPath::builder();
-    let mut open = false;
-    let mut start = Point::default();
-    let mut last = Point::default();
-    for segment in path.segments() {
-        let to = match *segment {
-            Segment::Move(to) => {
-                if open {
-                    builder.end(false);
-                }
-                builder.begin(point(to));
-                (open, start) = (true, to);
-                last = to;
-                continue;
-            }
-            Segment::Close => {
-                if open {
-                    builder.end(true);
-                    open = false;
-                }
-                last = start;
-                continue;
-            }
-            Segment::Line(to) | Segment::Quad(_, to) | Segment::Cubic(_, _, to) => to,
-            _ => {
-                debug_assert!(false, "unhandled path segment {segment:?}");
-                continue;
-            }
-        };
-        // A segment with nothing before it starts where the last one ended.
-        if !open {
-            builder.begin(point(last));
-            (open, start) = (true, last);
-        }
-        match *segment {
-            Segment::Line(to) => builder.line_to(point(to)),
-            Segment::Quad(control, to) => builder.quadratic_bezier_to(point(control), point(to)),
-            Segment::Cubic(first, second, to) => {
-                builder.cubic_bezier_to(point(first), point(second), point(to))
-            }
-            _ => unreachable!(),
-        };
-        last = to;
-    }
-    if open {
-        builder.end(false);
-    }
+    let begin = |at: Point| {
+        vec![Stop {
+            at,
+            normals: [Point::default(); 2],
+        }]
+    };
     let mut lines = Vec::new();
+    // The subpath under way, and whether anything of it was drawn.
     let mut current = Vec::new();
     let mut drawn = false;
-    for event in builder.build().iter().flattened(TOLERANCE * pixel) {
-        let push = |points: &mut Vec<Point>, at: math::Point| {
-            let at = Point { x: at.x, y: at.y };
-            if points.last() != Some(&at) {
-                points.push(at);
+    let mut start = Point::default();
+    for segment in path.segments() {
+        if let Segment::Move(to) = *segment {
+            if drawn {
+                lines.push((current, false));
             }
-        };
-        match event {
-            PathEvent::Begin { at } => {
-                current.clear();
+            (current, drawn, start) = (begin(to), false, to);
+            continue;
+        }
+        if current.is_empty() {
+            if *segment == Segment::Close {
+                continue;
+            }
+            // One that begins without a move does so where the last one did.
+            current = begin(start);
+        }
+        drawn = true;
+        let from = point(current[current.len() - 1].at);
+        match *segment {
+            Segment::Line(to) => line_to(&mut current, to),
+            Segment::Quad(ctrl, to) => {
+                let (ctrl, to) = (point(ctrl), point(to));
+                let curve = QuadraticBezierSegment { from, ctrl, to };
+                curve_to(&mut current, &curve, half, pixel);
+            }
+            Segment::Cubic(ctrl1, ctrl2, to) => {
+                let curve = CubicBezierSegment {
+                    from,
+                    ctrl1: point(ctrl1),
+                    ctrl2: point(ctrl2),
+                    to: point(to),
+                };
+                curve_to(&mut current, &curve, half, pixel);
+            }
+            Segment::Close => {
+                line_to(&mut current, start);
+                // It ends with the point it began with, which is one.
+                if current.len() > 1
+                    && let Some(last) = current.pop()
+                {
+                    current[0].normals[0] = last.normals[0];
+                }
+                lines.push((std::mem::take(&mut current), true));
                 drawn = false;
-                push(&mut current, at);
             }
-            PathEvent::Line { to, .. } => {
-                drawn = true;
-                push(&mut current, to);
-            }
-            PathEvent::End { close, .. } => {
-                if current.len() > 1 && current.first() == current.last() {
-                    current.pop();
-                }
-                // A subpath that went nowhere is a point twice over, which
-                // strokes draw as a dot where the caps make one.
-                if current.len() == 1 && (drawn || close) {
-                    current.push(current[0]);
-                }
-                lines.push((std::mem::take(&mut current), close));
-            }
-            PathEvent::Quadratic { .. } | PathEvent::Cubic { .. } => {}
+            _ => debug_assert!(false, "unhandled path segment {segment:?}"),
+        }
+    }
+    if drawn {
+        lines.push((current, false));
+    }
+    for (stops, _) in &mut lines {
+        // One that went nowhere is its point twice over, which strokes draw as
+        // a dot where the caps make one.
+        if let [only] = stops[..] {
+            stops.push(only);
         }
     }
     lines
 }
 
+/// Adds a straight piece to a polyline, unless it goes nowhere.
+fn line_to(stops: &mut Vec<Stop>, to: Point) {
+    if let Some(last) = stops.last_mut()
+        && last.at != to
+    {
+        let normal = left(last.at, to);
+        last.normals[1] = normal;
+        stops.push(Stop {
+            at: to,
+            normals: [normal; 2],
+        });
+    }
+}
+
+/// Adds the pieces of a curve to a polyline. None of them turns further than a
+/// piece of an arc `half` away from it may: at a tip there are several with no
+/// length.
+fn curve_to(stops: &mut Vec<Stop>, curve: &impl Curve<Scalar = f32>, half: f32, pixel: f32) {
+    // A curve has no direction at a cusp, nor at an end that is a control point
+    // as well: it has that of the points beside it.
+    let normal = |t: f32| {
+        let beside = if t < 0.5 { t + 1.0e-3 } else { t - 1.0e-3 };
+        [t, beside]
+            .map(|t| {
+                let direction = curve.derivative(t);
+                left(
+                    Point::default(),
+                    Point {
+                        x: direction.x,
+                        y: direction.y,
+                    },
+                )
+            })
+            .into_iter()
+            .find(|normal| *normal != Point::default())
+    };
+    // One that never leaves its point has none anywhere.
+    let (Some(mut from), Some(last)) = (normal(0.0), stops.last_mut()) else {
+        return;
+    };
+    last.normals[1] = from;
+    curve.for_each_flattened_with_t(TOLERANCE * pixel, &mut |line, t| {
+        let to = normal(t.end).unwrap_or(from);
+        let turn = cross(from, to).atan2(from.x * to.x + from.y * to.y);
+        let pieces = arc_pieces(half, turn, pixel);
+        for piece in 1..=pieces {
+            let part = piece as f32 / pieces as f32;
+            let at = line.sample(part);
+            let normal = if piece == pieces {
+                to
+            } else {
+                turned(from, turn * part)
+            };
+            stops.push(Stop {
+                at: Point { x: at.x, y: at.y },
+                normals: [normal; 2],
+            });
+        }
+        from = to;
+    });
+}
+
 /// The length of all the polylines, a closed one with the side that closes it.
-fn total_length(lines: &[(Vec<Point>, bool)]) -> f32 {
+fn total_length(lines: &[(Vec<Stop>, bool)]) -> f32 {
     lines
         .iter()
-        .map(|(points, closed)| {
+        .map(|(stops, closed)| {
             let ring = if *closed {
-                length(points[points.len() - 1], points[0])
+                length(stops[stops.len() - 1].at, stops[0].at)
             } else {
                 0.0
             };
-            points
+            stops
                 .windows(2)
-                .map(|pair| length(pair[0], pair[1]))
+                .map(|pair| length(pair[0].at, pair[1].at))
                 .sum::<f32>()
                 + ring
         })
@@ -340,12 +400,12 @@ fn total_length(lines: &[(Vec<Point>, bool)]) -> f32 {
 /// cap. A stroke that would be cut into more than `Dash::MAX_COUNT` dashes, or
 /// whose length is not a number, is left whole.
 fn dashed(
-    lines: Vec<(Vec<Point>, bool)>,
+    lines: Vec<(Vec<Stop>, bool)>,
     pattern: &[f32],
     offset: f32,
     cap: Cap,
     pixel: f32,
-) -> Vec<(Vec<Point>, bool)> {
+) -> Vec<(Vec<Stop>, bool)> {
     let total = total_length(&lines);
     let cycle: f32 = pattern.iter().sum();
     let count = total / cycle * pattern.len() as f32 / 2.0;
@@ -365,7 +425,7 @@ fn dashed(
         let mut remaining = pattern[index] - into;
         let started_on = index % 2 == 0;
         // A dot shows where the pattern starts drawn.
-        if points.iter().all(|point| *point == points[0]) {
+        if points.iter().all(|stop| stop.at == points[0].at) {
             if started_on {
                 out.push((points, closed));
             }
@@ -380,9 +440,14 @@ fn dashed(
         let mut toggled = false;
         for (number, pair) in stops.windows(2).enumerate() {
             let last = number + 2 == stops.len();
-            let (a, b) = (pair[0], pair[1]);
+            let (a, b) = (pair[0].at, pair[1].at);
+            let (from, to) = (pair[0].normals[1], pair[1].normals[0]);
             let span = length(a, b);
             if span == 0.0 {
+                // The path turns where it is.
+                if let Some(dash) = current.as_mut() {
+                    dash.push(pair[1]);
+                }
                 continue;
             }
             let direction = Point {
@@ -391,38 +456,42 @@ fn dashed(
             };
             let mut at = 0.0;
             loop {
-                let step = remaining.min(span - at);
+                let rest = span - at;
+                let ends = remaining >= rest;
+                let step = if ends { rest } else { remaining };
                 at += step;
                 remaining -= step;
-                let here = if at >= span {
-                    b
+                let here = if ends {
+                    pair[1]
                 } else {
-                    along(a, direction, at)
+                    let normal = unit(along(from, sub(to, from), at / span));
+                    Stop {
+                        at: along(a, direction, at),
+                        normals: [normal; 2],
+                    }
+                };
+                let add = |dash: &mut Vec<Stop>| match dash.last_mut() {
+                    Some(last) if last.at == here.at => last.normals[1] = here.normals[1],
+                    _ => dash.push(here),
                 };
                 if remaining > 0.0 {
                     // The segment ends inside this stretch of the pattern.
-                    if let Some(dash) = current.as_mut()
-                        && dash.last() != Some(&here)
-                    {
-                        dash.push(here);
+                    if let Some(dash) = current.as_mut() {
+                        add(dash);
                     }
                     break;
                 }
                 toggled = true;
                 if index % 2 == 0 {
                     if let Some(mut dash) = current.take() {
-                        let nothing = dash.len() == 1 && dash.last() == Some(&here);
-                        if dash.last() != Some(&here) {
-                            dash.push(here);
-                        } else if nothing && cap != Cap::Butt {
-                            // A dash of no length is a dot where the caps say.
-                            dash.push(along(here, direction, pixel * 0.01));
-                        }
-                        if !nothing || cap != Cap::Butt {
+                        if dash.len() > 1 || dash[0].at != here.at {
+                            add(&mut dash);
                             out.push((dash, false));
+                        } else if cap != Cap::Butt {
+                            out.push((speck(here, pixel), false));
                         }
                     }
-                } else if at < span || !last {
+                } else if !(ends && last) {
                     current = Some(vec![here]);
                 }
                 index = (index + 1) % pattern.len();
@@ -440,6 +509,14 @@ fn dashed(
         }
     }
     out
+}
+
+/// A dash of no length, which is a dot where the caps draw one: a line too
+/// short to see that goes the way the path does.
+fn speck(here: Stop, pixel: f32) -> Vec<Stop> {
+    let normals = [here.normals[0]; 2];
+    let end = along(here.at, ahead(normals[0]), pixel * 0.01);
+    [here.at, end].map(|at| Stop { at, normals }).to_vec()
 }
 
 fn length(a: Point, b: Point) -> f32 {
@@ -460,18 +537,57 @@ fn along(a: Point, direction: Point, by: f32) -> Point {
     }
 }
 
-/// The unit normal on the left of travelling from `a` to `b`, the side a
-/// ring of positive area holds its inside on.
-fn left(a: Point, b: Point) -> Point {
-    let d = sub(b, a);
-    let length = d.x.hypot(d.y);
+/// The vector `v` with a length of 1, or of 0 if it has none.
+fn unit(v: Point) -> Point {
+    let length = v.x.hypot(v.y);
     if length == 0.0 {
         return Point::default();
     }
     Point {
-        x: -d.y / length,
-        y: d.x / length,
+        x: v.x / length,
+        y: v.y / length,
     }
+}
+
+/// How far `b` is to the left of `a`: for unit vectors, the sine of the turn.
+fn cross(a: Point, b: Point) -> f32 {
+    a.x * b.y - a.y * b.x
+}
+
+/// The unit normal on the left of travelling from `a` to `b`, the side a
+/// ring of positive area holds its inside on.
+fn left(a: Point, b: Point) -> Point {
+    let d = unit(sub(b, a));
+    Point { x: -d.y, y: d.x }
+}
+
+/// The direction of travel that has `normal` on its left.
+fn ahead(normal: Point) -> Point {
+    Point {
+        x: normal.y,
+        y: -normal.x,
+    }
+}
+
+/// The polyline the other way round.
+fn reversed(stops: &[Stop]) -> Vec<Stop> {
+    let other = |normal: Point| Point {
+        x: -normal.x,
+        y: -normal.y,
+    };
+    stops
+        .iter()
+        .rev()
+        .map(
+            |&Stop {
+                 at,
+                 normals: [a, b],
+             }| Stop {
+                at,
+                normals: [other(b), other(a)],
+            },
+        )
+        .collect()
 }
 
 /// How the corners of a stroke are turned.
@@ -502,18 +618,14 @@ fn arc_pieces(radius: f32, angle: f32, pixel: f32) -> usize {
     ((angle.abs() / step).ceil() as usize).clamp(1, MAX_ARC_PIECES)
 }
 
-/// The end of a polyline at `at`, reached from `prev`, whose ring has just run
-/// along its left side and is about to run back along its right.
-fn cap(ring: &mut Vec<Point>, at: Point, prev: Point, half: f32, cap: Cap, pixel: f32) {
-    let normal = left(prev, at);
-    let ahead = Point {
-        x: normal.y,
-        y: -normal.x,
-    };
+/// The end of a polyline, whose ring has just run along its left side and is
+/// about to run back along its right.
+fn cap(ring: &mut Vec<Point>, end: Stop, half: f32, cap: Cap, pixel: f32) {
+    let (at, normal) = (end.at, end.normals[0]);
     match cap {
         Cap::Square => {
             for side in [half, -half] {
-                ring.push(along(along(at, normal, side), ahead, half));
+                ring.push(along(along(at, normal, side), ahead(normal), half));
             }
         }
         Cap::Round => {
@@ -527,63 +639,97 @@ fn cap(ring: &mut Vec<Point>, at: Point, prev: Point, half: f32, cap: Cap, pixel
     }
 }
 
-/// The line `half` to the left of a polyline, joined as `joining` says, and
-/// through the corner itself on the inside of a turn.
-fn offset(points: &[Point], closed: bool, half: f32, joining: &Joining) -> Vec<Point> {
-    let count = points.len();
+/// A straight piece of a polyline and the line `half` to the left of it.
+struct Piece {
+    /// Whether the normals at its ends differ.
+    bends: bool,
+    /// Where they meet, if they do before they are at the line.
+    meet: Option<Point>,
+    /// How much of its part of the line no corner has taken.
+    free: f32,
+}
+
+impl Piece {
+    fn new(a: Stop, b: Stop, half: f32) -> Self {
+        let (from, to) = (a.normals[1], b.normals[0]);
+        let (step, turn) = (sub(b.at, a.at), cross(from, to));
+        let away = cross(step, to) / turn;
+        let meets = turn > 0.0 && away.max(cross(step, from) / turn) < half;
+        Self {
+            bends: from != to,
+            meet: meets.then(|| along(a.at, from, away)),
+            free: if meets {
+                0.0
+            } else {
+                length(along(a.at, from, half), along(b.at, to, half))
+            },
+        }
+    }
+}
+
+/// The line `half` to the left of a polyline, joined as `joining` says. Where
+/// a curve turns left in less room than `half`, its normals meet before that:
+/// the line goes through where they do, and what they pass over beyond is a
+/// triangle of its own in `rings`. So nothing the stroke covers is wound the
+/// other way, which would be a hole where it lies on something else.
+fn offset(
+    stops: &[Stop],
+    closed: bool,
+    half: f32,
+    joining: &Joining,
+    rings: &mut Vec<Vec<Point>>,
+) -> Vec<Point> {
+    let count = stops.len();
+    let pieces = if closed { count } else { count - 1 };
+    let mut line: Vec<Piece> = (0..pieces)
+        .map(|piece| Piece::new(stops[piece], stops[(piece + 1) % count], half))
+        .collect();
     let mut out = Vec::with_capacity(count * 2);
-    for index in 0..count {
-        let at = points[index];
-        let before = (index > 0 || closed).then(|| points[(index + count - 1) % count]);
-        let after = (index + 1 < count || closed).then(|| points[(index + 1) % count]);
-        let (incoming, outgoing) = match (before, after) {
-            (Some(before), Some(after)) => (left(before, at), left(at, after)),
-            (None, Some(after)) => {
-                let normal = left(at, after);
-                (normal, normal)
-            }
-            (Some(before), None) => {
-                let normal = left(before, at);
-                (normal, normal)
-            }
-            (None, None) => continue,
+    for (index, stop) in stops.iter().enumerate() {
+        let at = stop.at;
+        let before = index.checked_sub(1).or(closed.then_some(count - 1));
+        let after = (index < pieces).then_some(index);
+        let [incoming, outgoing] = match (before, after) {
+            (None, _) => [stop.normals[1]; 2],
+            (_, None) => [stop.normals[0]; 2],
+            _ => stop.normals,
         };
-        let turn = sub(at, before.unwrap_or(at)).x * sub(after.unwrap_or(at), at).y
-            - sub(at, before.unwrap_or(at)).y * sub(after.unwrap_or(at), at).x;
+        let (first, last) = (along(at, incoming, half), along(at, outgoing, half));
+        let turn = cross(incoming, outgoing);
         let cosine = incoming.x * outgoing.x + incoming.y * outgoing.y;
+        let sum = Point {
+            x: incoming.x + outgoing.x,
+            y: incoming.y + outgoing.y,
+        };
         if incoming == outgoing || cosine > 0.9999 {
-            out.push(along(at, incoming, half));
+            out.push(first);
         } else if turn > 0.0 {
             // Turning left: this side is the inside of the corner. Where the
-            // two offset edges meet is the corner, unless that is further
-            // back than the segments are long; then it goes through the
-            // point itself, and the other side covers what that leaves.
-            let back = half * ((1.0 - cosine) / (1.0 + cosine)).sqrt();
-            let length = |a: Point, b: Point| sub(b, a).x.hypot(sub(b, a).y);
-            let shortest = length(before.unwrap_or(at), at).min(length(at, after.unwrap_or(at)));
-            if back <= shortest {
-                let sum = Point {
-                    x: incoming.x + outgoing.x,
-                    y: incoming.y + outgoing.y,
-                };
-                out.push(along(at, sum, half / (1.0 + cosine)));
-            } else {
-                out.push(along(at, incoming, half));
-                out.push(at);
-                out.push(along(at, outgoing, half));
+            // two offset edges meet, tan(θ / 2) half widths back along both,
+            // is the corner, unless one of them is too short for that, or to
+            // cover the end of the other; then it goes through the point
+            // itself, and both edges are there in full.
+            let back = half * turn.max((1.0 - cosine) / turn);
+            match (before, after) {
+                (Some(before), Some(after)) if back <= line[before].free.min(line[after].free) => {
+                    line[before].free -= back;
+                    line[after].free -= back;
+                    out.push(along(at, sum, half / (1.0 + cosine)));
+                }
+                _ => out.extend([first, at, last]),
             }
         } else {
             // The miter is 1 / cos(θ / 2) half widths long.
-            let sum = Point {
-                x: incoming.x + outgoing.x,
-                y: incoming.y + outgoing.y,
-            };
             let squared = (1.0 + cosine) / 2.0;
             if joining.join == Join::Miter && squared > 0.0 && 1.0 / squared.sqrt() <= joining.limit
             {
+                // The edge of a straight piece goes on to the tip.
+                let bends = |piece: Option<usize>| piece.is_some_and(|piece| line[piece].bends);
+                out.extend(bends(before).then_some(first));
                 out.push(along(at, sum, half / (1.0 + cosine)));
+                out.extend(bends(after).then_some(last));
             } else {
-                out.push(along(at, incoming, half));
+                out.push(first);
                 if joining.join == Join::Round {
                     let angle = -cosine.clamp(-1.0, 1.0).acos();
                     let pieces = arc_pieces(half, angle, joining.pixel);
@@ -592,8 +738,13 @@ fn offset(points: &[Point], closed: bool, half: f32, joining: &Joining) -> Vec<P
                         out.push(along(at, turned(incoming, by), half));
                     }
                 }
-                out.push(along(at, outgoing, half));
+                out.push(last);
             }
+        }
+        if let Some(meet) = after.and_then(|piece| line[piece].meet) {
+            let next = stops[(index + 1) % count];
+            out.push(meet);
+            rings.push(vec![along(next.at, next.normals[0], half), last, meet]);
         }
     }
     out
