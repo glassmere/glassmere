@@ -20,8 +20,9 @@ use std::fmt::Write as _;
 use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// What may still be done for the styles of a file, in steps of about a
-/// nanosecond. The SVGs inside an SVG share those of the file.
+/// What may still be done for a file, in steps of a few nanoseconds: one for
+/// its styles, up to three for parsing it and eight for converting it. The SVGs
+/// inside an SVG share those of the file.
 pub(crate) struct Steps(AtomicUsize);
 
 impl Steps {
@@ -30,7 +31,7 @@ impl Steps {
     }
 
     /// Takes `count` steps. False once there are none left.
-    fn take(&self, count: usize) -> bool {
+    pub(crate) fn take(&self, count: usize) -> bool {
         let left = self.0.load(Ordering::Relaxed).saturating_sub(count);
         self.0.store(left, Ordering::Relaxed);
         left > 0

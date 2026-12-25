@@ -22,9 +22,13 @@
 //!   masks on masks about 30. A cycle of references is cut where it closes,
 //!   and an `href` chain of patterns, gradients or filters is not counted,
 //!   since it takes no stack. Style sheets that would take seconds to apply,
-//!   such as 50000 rules for each of 50000 elements, are an error as well. A
-//!   vector image is rasterized at up to the same side and byte limits; a
-//!   larger request gets no pixels, and the renderers draw nothing for it.
+//!   such as 50000 rules for each of 50000 elements, are an error as well,
+//!   and so is an SVG that would take more than about ten seconds to parse or
+//!   to convert, going by an estimate that leaves out the search for missing
+//!   characters in other fonts: one that uses a long path tens of thousands of
+//!   times, say. A vector image is rasterized at up to the same side and byte
+//!   limits; a larger request gets no pixels, and the renderers draw nothing
+//!   for it.
 //! - An animation is kept only while its frames add up to 32 MiB; past that
 //!   it is its first frame, as a still image.
 //! - An SVG shows only the images it holds as `data:` URLs. A file or an
@@ -661,19 +665,27 @@ fn too_deep() -> ImageError {
     ))
 }
 
+fn too_long() -> ImageError {
+    ImageError::TooLarge(
+        "not a supported image: the SVG takes too long to parse or to convert".into(),
+    )
+}
+
 /// Parses an SVG the way `usvg` does, after the checks that keep the parser and
 /// the converter under the stack limit: the nesting over the bytes, since the
 /// parser recurses, then the depth of what the elements refer to, which is at
 /// most `limit`. Returns the document and that depth. Style sheets are applied
 /// before, and the text with what they say in the elements is left in `styled`.
+/// What that takes, and what the converter will, comes out of `steps`.
 fn parse_checked<'a>(
     text: &'a str,
     styled: &'a mut Option<String>,
     steps: &Steps,
     limit: u32,
 ) -> Result<(roxmltree::Document<'a>, u32), ImageError> {
-    if nests_too_deep(text.as_bytes()) {
-        return Err(too_deep());
+    let parsing = parser_steps(text.as_bytes()).ok_or_else(too_deep)?;
+    if !steps.take(usize::try_from(parsing).unwrap_or(usize::MAX)) {
+        return Err(too_long());
     }
     let parse = |text| {
         let options = roxmltree::ParsingOptions {
@@ -688,24 +700,36 @@ fn parse_checked<'a>(
     if let Some(text) = styled {
         xml = parse(text)?;
     }
-    let levels = references::levels(&xml);
+    let (levels, time) = references::levels_and_time(&xml);
     if levels > limit {
         return Err(too_deep());
+    }
+    // `min` for a sum that is too big for a number.
+    if !steps.take((time / 8.0).min(f64::MAX) as usize) {
+        return Err(too_long());
     }
     Ok((xml, levels))
 }
 
-/// Whether the elements of an SVG nest deeper than `MAX_SVG_DEPTH`.
+/// What the XML parser will do for an SVG, in steps of up to 3 nanoseconds, or
+/// `None` when its elements nest deeper than `MAX_SVG_DEPTH`. It compares each
+/// attribute of an element with those before it, copies and searches the
+/// namespaces in scope, and copies the entities.
 ///
 /// `roxmltree` recurses once per level and has no depth option, so this runs
 /// before it, over the bytes. Comments, CDATA and processing instructions are
 /// skipped, and so are quoted attribute values, which may hold `>`. An entity
 /// that holds markup counts as too deep: `roxmltree` expands it in place, and
 /// the depth it adds cannot be counted here.
-fn nests_too_deep(bytes: &[u8]) -> bool {
+fn parser_steps(bytes: &[u8]) -> Option<u64> {
     const SKIPPED: [(&[u8], &[u8]); 3] =
         [(b"<!--", b"-->"), (b"<![CDATA[", b"]]>"), (b"<?", b"?>")];
-    let mut depth = 0_u32;
+    let mut depth = 0_usize;
+    // The namespaces in scope at each depth.
+    let mut namespaces = [0_u64; MAX_SVG_DEPTH as usize + 1];
+    let mut steps = 0_u64;
+    // The bytes of the entities, and whether one of them has a reference.
+    let (mut entities, mut nested) = (0, false);
     let mut rest = bytes;
     while let Some(at) = rest.iter().position(|&byte| byte == b'<') {
         rest = &rest[at..];
@@ -714,7 +738,7 @@ fn nests_too_deep(bytes: &[u8]) -> bool {
                 .windows(end.len())
                 .position(|window| window == *end)
             else {
-                return false;
+                break;
             };
             rest = &rest[start.len() + len + end.len()..];
             continue;
@@ -726,7 +750,8 @@ fn nests_too_deep(bytes: &[u8]) -> bool {
         }
         // A tag or an entity declaration ends at the first `>` outside quotes.
         let mut quote = None;
-        let Some(end) = rest.iter().position(|&byte| match quote {
+        let (mut attributes, mut declared, mut word) = (0_u64, 0_u64, false);
+        let Some(end) = rest.iter().enumerate().position(|(at, &byte)| match quote {
             Some(open) => {
                 if byte == open {
                     quote = None;
@@ -737,10 +762,13 @@ fn nests_too_deep(bytes: &[u8]) -> bool {
                 if byte == b'"' || byte == b'\'' {
                     quote = Some(byte);
                 }
+                attributes += u64::from(byte == b'=');
+                declared += u64::from(word && rest[at..].starts_with(b"xmlns"));
+                word = byte.is_ascii_whitespace();
                 byte == b'>'
             }
         }) else {
-            return false;
+            break;
         };
         let tag = &rest[..=end];
         rest = &rest[end + 1..];
@@ -748,19 +776,29 @@ fn nests_too_deep(bytes: &[u8]) -> bool {
             depth = depth.saturating_sub(1);
         } else if tag.starts_with(b"<!") {
             if tag[1..].contains(&b'<') {
-                return true;
+                return None;
             }
+            entities += tag.len() as u64;
+            nested |= tag.contains(&b'&');
         } else {
             depth += 1;
-            if depth > MAX_SVG_DEPTH {
-                return true;
+            if depth > MAX_SVG_DEPTH as usize {
+                return None;
             }
+            let in_scope = namespaces[depth - 1] + declared;
+            namespaces[depth] = in_scope;
+            let copied = if declared > 0 { in_scope } else { 0 };
+            // All of it fits in the number, for a file of `MAX_SVG_BYTES`.
+            steps += attributes * attributes + in_scope * (attributes + 1) + copied * copied;
             if tag.ends_with(b"/>") {
                 depth -= 1;
             }
         }
     }
-    false
+    // Each reference is looked up among the entities, and copied. The parser
+    // follows at most 255 of them for one that is not in an entity itself.
+    let references = bytes.iter().filter(|&&byte| byte == b'&').count() as u64;
+    Some(steps + references * entities * if nested { 255 } else { 1 })
 }
 
 /// Loads image files on one background thread. `done` runs on that thread
