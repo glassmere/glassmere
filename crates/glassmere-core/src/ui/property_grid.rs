@@ -327,6 +327,12 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
                         .style(header)
                         .on_click(toggle),
                 );
+                grid.ui.set_control(Control::Button {
+                    label: name.to_owned(),
+                    selected: None,
+                    expanded: Some(!collapsed),
+                    content: false,
+                });
                 let key = if collapsed {
                     "glassmere-property-expand"
                 } else {

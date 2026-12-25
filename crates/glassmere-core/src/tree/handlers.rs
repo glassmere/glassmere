@@ -247,18 +247,18 @@ impl Context {
                     let bounds = node.bounds;
                     // Taken even when disabled, so that nothing waits for a
                     // declaration that will not come.
-                    for event in self.take_area_events(id) {
-                        if enabled {
-                            out.extend(map(crate::WidgetInput::local(event, bounds)));
-                        }
+                    if let Some(event) = self.take_area_event(id)
+                        && enabled
+                    {
+                        out.extend(map(crate::WidgetInput::local(event, bounds)));
                     }
                 }
                 (Queued::Area, Handler::Widget { event, .. }) => {
                     let bounds = node.bounds;
-                    for event_in in self.take_area_events(id) {
-                        if let (true, Some(map)) = (enabled, event) {
-                            out.extend(map(crate::WidgetInput::local(event_in, bounds)));
-                        }
+                    if let (Some(event_in), true, Some(map)) =
+                        (self.take_area_event(id), enabled, event)
+                    {
+                        out.extend(map(crate::WidgetInput::local(event_in, bounds)));
                     }
                 }
                 _ => {}

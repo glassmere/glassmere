@@ -2,7 +2,8 @@
 //! display list with its clip and layer stacks, and the composite of a layer
 //! onto its parent. The draws the walk hands out to are in other modules.
 use crate::photo;
-use crate::skia::{affine, drawn_bounds, rounded, skia_dash, skia_path, skia_stroke, toward};
+use crate::skia::{affine, drawn_bounds, rounded, skia_dash, skia_path, toward};
+use crate::stroke::{miter_limit, outline};
 use crate::surface::Surface;
 use crate::text_memo::{TextMemo, ensure_text, text_bytes};
 use crate::{CpuRenderer, GLYPH_IMAGES, MAX_SIDE};
@@ -500,7 +501,7 @@ impl CpuRenderer {
         // as at least 2.
         let bounds = drawn_bounds(path);
         let reach = stroke.as_ref().map_or(0.0, |stroke| {
-            stroke.width * skia_stroke(stroke).miter_limit.max(2.0) / 2.0 + 1.0
+            stroke.width * miter_limit(stroke).max(2.0) / 2.0 + 1.0
         });
         let touched = surface.pixels(clip.intersect(Rect {
             x: bounds.x - reach,
@@ -538,12 +539,11 @@ impl CpuRenderer {
             }
         }
         if let Some(stroke) = stroke
-            // tiny-skia cuts the dashes in the painter, not the stroker.
             && let Some(along) = match skia_dash(stroke, path, surface.scale) {
                 Some(dash) => shape.dash(&dash, surface.scale),
                 None => Some(shape),
             }
-            && let Some(outline) = along.stroke(&skia_stroke(stroke), surface.scale)
+            && let Some(outline) = outline(&along, stroke, surface.scale)
         {
             let bounds = outline.bounds();
             let visible = surface.pixels(clip.intersect(Rect {

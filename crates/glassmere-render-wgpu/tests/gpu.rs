@@ -2221,6 +2221,64 @@ fn shadow_blurs_around_its_rectangle_and_ends_three_deviations_out() {
     assert!(grey(&round, 64, 64) < 20, "{}", grey(&round, 64, 64));
 }
 
+/// On a dark page a shadow has a dozen levels to fade through. The steps between
+/// them are dithered: no level fills a band of its own, and the fade itself is
+/// as even as it was.
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn slow_fades_on_a_dark_page_have_no_bands() {
+    let mut gpu = Gpu::new();
+    let page = Primitive::Quad {
+        rect: rect(0.0, 0.0, 128.0, 128.0),
+        color: Color::rgb(27, 27, 27),
+        radius: 0.0,
+    };
+    let shadow = Primitive::Shadow {
+        rect: rect(-100.0, -100.0, 120.0, 400.0),
+        radius: 0.0,
+        color: Color(0, 0, 0, 140),
+        blur: 32.0,
+        spread: 0.0,
+        offset: point(0.0, 0.0),
+        inset: false,
+    };
+    let ramp = Primitive::Gradient {
+        rect: rect(0.0, 0.0, 128.0, 128.0),
+        radius: 0.0,
+        from: point(0.0, 0.0),
+        to: point(1.0, 0.0),
+        stops: vec![stop(0.0, Color(0, 0, 0, 140)), stop(1.0, Color(0, 0, 0, 0))],
+        radial: false,
+    };
+    for (what, fade) in [("shadow", shadow), ("gradient", ramp)] {
+        let pixels = gpu.render(1.0, &[page.clone(), fade], true);
+        let shown = &pixels;
+        let column = |x: usize| (16..112).map(move |y| shown[(y * SIDE + x) * 4]);
+        // The part of the fade that is neither whole nor spent.
+        let mean = |x: usize| column(x).map(f32::from).sum::<f32>() / 96.0;
+        let fading = (0..128)
+            .filter(|&x| mean(x) > 20.0 && mean(x) < 26.4)
+            .collect::<Vec<_>>();
+        assert!(fading.len() > 30, "{what}: {}", fading.len());
+        let flat = |x: usize| column(x).min() == column(x).max();
+        let widest = fading
+            .chunk_by(|&left, &right| flat(left) == flat(right))
+            .filter(|run| flat(run[0]))
+            .map(<[usize]>::len)
+            .max()
+            .unwrap_or(0);
+        assert!(widest <= 2, "{what}: a band {widest} px wide");
+        for pair in fading.windows(2) {
+            let (left, right) = (mean(pair[0]), mean(pair[1]));
+            assert!(right > left - 0.2, "{what} at {}: {left} {right}", pair[0]);
+        }
+        for &x in &fading {
+            let (low, high) = (column(x).min().unwrap(), column(x).max().unwrap());
+            assert!(high - low <= 2, "{what} at {x}: {low} to {high}");
+        }
+    }
+}
+
 /// An inset shadow is the same blur inverted: the inside edge darkens, the
 /// middle stays clear and nothing leaves the rectangle.
 #[test]

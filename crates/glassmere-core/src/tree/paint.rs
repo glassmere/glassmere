@@ -178,6 +178,23 @@ impl Context {
         self.drop_paint_caches(id, cached, parent);
     }
 
+    /// Notes where the title bar and the caption buttons a view draws are, and
+    /// paints the dialogs again when that is not where their scrims were
+    /// painted around.
+    pub(super) fn follow_captions(&mut self) {
+        let places = self.window.captions.iter();
+        let places = places.filter_map(|id| self.nodes.get(id).map(|node| node.clip));
+        if places.clone().eq(self.paint.captions.iter().copied()) {
+            return;
+        }
+        self.paint.captions = places.collect();
+        for layer in self.nodes[&self.root].children.clone() {
+            if self.nodes[&layer].kind == Kind::Dialog {
+                self.invalidate_paint(layer);
+            }
+        }
+    }
+
     /// Drops the paint of everything inside the node `id`.
     fn drop_content_paint(&mut self, id: NodeId) {
         let mut inside = self.nodes[&id].children.clone();
@@ -549,9 +566,21 @@ impl Context {
         if let Some(background) = background
             && background.3 > 0
         {
-            scene
-                .primitives
-                .push(corner_quad(node.bounds, background, radius));
+            let quad = |rect| corner_quad(rect, background, radius);
+            if node.kind == Kind::Dialog {
+                // The scrim keeps off a title bar, as it would off the
+                // system's. Square quads that abut leave no seam.
+                let mut parts = vec![node.bounds];
+                for caption in &self.paint.captions {
+                    parts = parts
+                        .iter()
+                        .flat_map(|part| without(*part, *caption))
+                        .collect();
+                }
+                scene.primitives.extend(parts.into_iter().map(quad));
+            } else {
+                scene.primitives.push(quad(node.bounds));
+            }
         }
         // A ramp fills the node over whatever flat colour it has.
         if let Some(gradient) = &node.style.gradient
@@ -1481,6 +1510,32 @@ pub(super) fn shadow_reach(shadow: &crate::Shadow) -> f32 {
     3.0 * shadow.blur.max(0.0)
         + shadow.spread.max(0.0)
         + shadow.offset.0.abs().max(shadow.offset.1.abs())
+}
+
+/// `rect` without `hole`: the band above the hole, what is beside it, and the
+/// band below it, as far as there is any.
+fn without(rect: Rect, hole: Rect) -> impl Iterator<Item = Rect> {
+    let hole = rect.intersect(hole);
+    let (right, bottom) = (rect.x + rect.width, rect.y + rect.height);
+    let (hole_right, hole_bottom) = (hole.x + hole.width, hole.y + hole.height);
+    let part = |x: f32, y: f32, right: f32, bottom: f32| Rect {
+        x,
+        y,
+        width: right - x,
+        height: bottom - y,
+    };
+    let parts = if hole.width > 0.0 && hole.height > 0.0 {
+        [
+            part(rect.x, rect.y, right, hole.y),
+            part(rect.x, hole.y, hole.x, hole_bottom),
+            part(hole_right, hole.y, right, hole_bottom),
+            part(rect.x, hole_bottom, right, bottom),
+        ]
+    } else {
+        [rect, Rect::default(), Rect::default(), Rect::default()]
+    };
+    let some = |part: &Rect| part.width > 0.0 && part.height > 0.0;
+    parts.into_iter().filter(some)
 }
 
 /// `rect` grown by `by` on every side.

@@ -21,10 +21,14 @@
 //!   patterns that fill a shape with the next one are about 15 deep, and
 //!   masks on masks about 30. A cycle of references is cut where it closes,
 //!   and an `href` chain of patterns, gradients or filters is not counted,
-//!   since it takes no stack. The matching of a style sheet is approximate and
-//!   can only count too much. A vector image is rasterized at up to the same
-//!   side and byte limits; a larger request gets no pixels, and the renderers
-//!   draw nothing for it.
+//!   since it takes no stack. Style sheets that would take seconds to apply,
+//!   such as 50000 rules for each of 50000 elements, are an error as well,
+//!   and so is an SVG that would take more than about ten seconds to parse or
+//!   to convert, going by an estimate that leaves out the search for missing
+//!   characters in other fonts: one that uses a long path tens of thousands of
+//!   times, say. A vector image is rasterized at up to the same side and byte
+//!   limits; a larger request gets no pixels, and the renderers draw nothing
+//!   for it.
 //! - An animation is kept only while its frames add up to 32 MiB; past that
 //!   it is its first frame, as a still image.
 //! - An SVG shows only the images it holds as `data:` URLs. A file or an
@@ -35,18 +39,21 @@
 #![warn(missing_docs)]
 
 mod references;
+mod styles;
 
 use glassmere_scene::{Image, ImageFrame, Size, VectorImage};
 use image::{DynamicImage, ImageBuffer};
 use moxcms::{ColorProfile, DataColorSpace, Layout, TransformExecutor, TransformOptions};
 use resvg::{tiny_skia, usvg};
+use std::collections::HashMap;
 use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
+use styles::Steps;
 
 /// An animation keeps every frame decoded, premultiplied, so it is kept only
 /// while the frames add up to this many bytes (a 480 by 270 GIF keeps up to
@@ -66,6 +73,10 @@ const MAX_SVG_BYTES: usize = 16 << 20;
 /// and 146 on the 2 MiB of the loader thread for the parser, and about 150 and
 /// 300 for the converter in a chain of patterns.
 const MAX_SVG_DEPTH: u32 = 32;
+/// The most fallback fonts that are remembered. A document can ask for a
+/// million characters, so the memory starts over when it is full, which is far
+/// more characters than honest documents look for.
+const MAX_FALLBACKS: usize = 4096;
 
 /// Why an image could not be loaded or decoded.
 #[derive(Debug)]
@@ -493,11 +504,74 @@ impl VectorImage for Svg {
     }
 }
 
+/// The answers to `select_fallback`: the character and the fonts already used,
+/// and the font found for it, if any.
+type Fallbacks = HashMap<(char, Vec<usvg::FontKey>), Option<usvg::FontKey>>;
+
+/// A font resolver that searches for the fallback of a character once. `usvg`
+/// asks for every text that needs one, and its resolver opens the font files
+/// one by one each time, which takes seconds for a few hundred texts.
+struct Remembered<R> {
+    fonts: R,
+    fallbacks: Mutex<Fallbacks>,
+}
+
+impl<R> Remembered<R> {
+    fn new(fonts: R) -> Self {
+        Self {
+            fonts,
+            fallbacks: Mutex::default(),
+        }
+    }
+
+    /// The map only ever holds whole answers, so it is good after a panic too.
+    fn fallbacks(&self) -> MutexGuard<'_, Fallbacks> {
+        self.fallbacks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl<R: usvg::FontResolver> usvg::FontResolver for Remembered<R> {
+    fn select_font(&self, font: &usvg::Font) -> Option<usvg::FontKey> {
+        self.fonts.select_font(font)
+    }
+
+    // `font` is not in the key: `usvg::FontdbResolver` takes the style to match
+    // from the first of `used`.
+    fn select_fallback(
+        &self,
+        c: char,
+        font: &usvg::Font,
+        used: &[usvg::FontKey],
+    ) -> Option<usvg::FontKey> {
+        let key = (c, used.to_vec());
+        if let Some(&answer) = self.fallbacks().get(&key) {
+            return answer;
+        }
+        // Not under the lock: a thread that asks at the same time searches too,
+        // and neither waits for the other.
+        let answer = self.fonts.select_fallback(c, font, used);
+        let mut fallbacks = self.fallbacks();
+        if fallbacks.len() >= MAX_FALLBACKS {
+            fallbacks.clear();
+        }
+        fallbacks.insert(key, answer);
+        answer
+    }
+
+    // `usvg` loads a face once for each document, so this is not remembered.
+    fn load(&self, key: usvg::FontKey) -> Option<usvg::FontData> {
+        self.fonts.load(key)
+    }
+}
+
 fn svg(bytes: &[u8]) -> Result<Image, ImageError> {
     // The system fonts are scanned once, when the first SVG text asks for a
     // font; icons never pay for it. Bundle a font database here if apps need
     // identical SVG text on every machine.
-    static FONTS: LazyLock<usvg::FontdbResolver> = LazyLock::new(usvg::FontdbResolver::system);
+    static FONTS: LazyLock<Remembered<usvg::FontdbResolver>> =
+        LazyLock::new(|| Remembered::new(usvg::FontdbResolver::system()));
     if bytes.len() > MAX_SVG_BYTES {
         return Err(ImageError::TooLarge(format!(
             "not a supported image: an SVG file is at most {} MiB",
@@ -512,28 +586,30 @@ fn svg(bytes: &[u8]) -> Result<Image, ImageError> {
     }
     let text = std::str::from_utf8(bytes)
         .map_err(|_| ImageError::Svg(Box::new(usvg::Error::NotAnUtf8Str)))?;
-    let (xml, levels) = parse_checked(text, MAX_SVG_DEPTH)?;
+    let steps = Steps::new();
+    let mut styled = None;
+    let (xml, levels) = parse_checked(text, &mut styled, &steps, MAX_SVG_DEPTH)?;
     // An SVG in an `<image>` is converted by `usvg` inside the conversion of the
     // one around it, so it gets the same checks, and the levels of the SVGs
     // around it count against it.
     let held = AtomicU32::new(levels);
-    let refused = AtomicBool::new(false);
+    let refused = OnceLock::new();
     let default = usvg::ImageHrefResolver::default_data_resolver();
     let image_href = usvg::ImageHrefResolver {
         resolve_data: Box::new(|mime, data, options, resolvers| {
             if let Ok(text) = std::str::from_utf8(&data) {
-                match parse_checked(
-                    text,
-                    MAX_SVG_DEPTH.saturating_sub(held.load(Ordering::Relaxed)),
-                ) {
-                    Ok((_, own)) => {
+                let left = MAX_SVG_DEPTH.saturating_sub(held.load(Ordering::Relaxed));
+                let mut styled = None;
+                match parse_checked(text, &mut styled, &steps, left).map(|(_, own)| own) {
+                    Ok(own) => {
                         held.fetch_add(own, Ordering::Relaxed);
+                        let data = styled.map_or(data, |text| Arc::new(text.into_bytes()));
                         let image = default(mime, data, options, resolvers);
                         held.fetch_sub(own, Ordering::Relaxed);
                         return image;
                     }
-                    Err(ImageError::TooLarge(_)) => {
-                        refused.store(true, Ordering::Relaxed);
+                    Err(error @ ImageError::TooLarge(_)) => {
+                        refused.get_or_init(|| error);
                         return None;
                     }
                     // Not an SVG, or not one `usvg` takes: it decides.
@@ -565,10 +641,11 @@ fn svg(bytes: &[u8]) -> Result<Image, ImageError> {
     };
     let tree = usvg::Tree::from_xmltree(&xml, &options, &resolvers)
         .map_err(|error| ImageError::Svg(Box::new(error)))?;
-    if refused.load(Ordering::Relaxed) {
-        return Err(too_deep());
+    drop(resolvers);
+    match refused.into_inner() {
+        Some(error) => Err(error),
+        None => Ok(Image::from_vector(Svg(tree))),
     }
-    Ok(Image::from_vector(Svg(tree)))
 }
 
 /// Whether a raster image inside an SVG is within the limits of one in a file.
@@ -588,38 +665,71 @@ fn too_deep() -> ImageError {
     ))
 }
 
+fn too_long() -> ImageError {
+    ImageError::TooLarge(
+        "not a supported image: the SVG takes too long to parse or to convert".into(),
+    )
+}
+
 /// Parses an SVG the way `usvg` does, after the checks that keep the parser and
 /// the converter under the stack limit: the nesting over the bytes, since the
 /// parser recurses, then the depth of what the elements refer to, which is at
-/// most `limit`. Returns the document and that depth.
-fn parse_checked(text: &str, limit: u32) -> Result<(roxmltree::Document<'_>, u32), ImageError> {
-    if nests_too_deep(text.as_bytes()) {
-        return Err(too_deep());
+/// most `limit`. Returns the document and that depth. Style sheets are applied
+/// before, and the text with what they say in the elements is left in `styled`.
+/// What that takes, and what the converter will, comes out of `steps`.
+fn parse_checked<'a>(
+    text: &'a str,
+    styled: &'a mut Option<String>,
+    steps: &Steps,
+    limit: u32,
+) -> Result<(roxmltree::Document<'a>, u32), ImageError> {
+    let parsing = parser_steps(text.as_bytes()).ok_or_else(too_deep)?;
+    if !steps.take(usize::try_from(parsing).unwrap_or(usize::MAX)) {
+        return Err(too_long());
     }
-    let options = roxmltree::ParsingOptions {
-        allow_dtd: true,
-        ..roxmltree::ParsingOptions::default()
+    let parse = |text| {
+        let options = roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..roxmltree::ParsingOptions::default()
+        };
+        roxmltree::Document::parse_with_options(text, options)
+            .map_err(|error| ImageError::Svg(Box::new(usvg::Error::ParsingFailed(error))))
     };
-    let xml = roxmltree::Document::parse_with_options(text, options)
-        .map_err(|error| ImageError::Svg(Box::new(usvg::Error::ParsingFailed(error))))?;
-    let levels = references::levels(&xml);
+    let mut xml = parse(text)?;
+    *styled = styles::applied(text, &xml, steps)?;
+    if let Some(text) = styled {
+        xml = parse(text)?;
+    }
+    let (levels, time) = references::levels_and_time(&xml);
     if levels > limit {
         return Err(too_deep());
+    }
+    // `min` for a sum that is too big for a number.
+    if !steps.take((time / 8.0).min(f64::MAX) as usize) {
+        return Err(too_long());
     }
     Ok((xml, levels))
 }
 
-/// Whether the elements of an SVG nest deeper than `MAX_SVG_DEPTH`.
+/// What the XML parser will do for an SVG, in steps of up to 3 nanoseconds, or
+/// `None` when its elements nest deeper than `MAX_SVG_DEPTH`. It compares each
+/// attribute of an element with those before it, copies and searches the
+/// namespaces in scope, and copies the entities.
 ///
 /// `roxmltree` recurses once per level and has no depth option, so this runs
 /// before it, over the bytes. Comments, CDATA and processing instructions are
 /// skipped, and so are quoted attribute values, which may hold `>`. An entity
 /// that holds markup counts as too deep: `roxmltree` expands it in place, and
 /// the depth it adds cannot be counted here.
-fn nests_too_deep(bytes: &[u8]) -> bool {
+fn parser_steps(bytes: &[u8]) -> Option<u64> {
     const SKIPPED: [(&[u8], &[u8]); 3] =
         [(b"<!--", b"-->"), (b"<![CDATA[", b"]]>"), (b"<?", b"?>")];
-    let mut depth = 0_u32;
+    let mut depth = 0_usize;
+    // The namespaces in scope at each depth.
+    let mut namespaces = [0_u64; MAX_SVG_DEPTH as usize + 1];
+    let mut steps = 0_u64;
+    // The bytes of the entities, and whether one of them has a reference.
+    let (mut entities, mut nested) = (0, false);
     let mut rest = bytes;
     while let Some(at) = rest.iter().position(|&byte| byte == b'<') {
         rest = &rest[at..];
@@ -628,7 +738,7 @@ fn nests_too_deep(bytes: &[u8]) -> bool {
                 .windows(end.len())
                 .position(|window| window == *end)
             else {
-                return false;
+                break;
             };
             rest = &rest[start.len() + len + end.len()..];
             continue;
@@ -640,7 +750,8 @@ fn nests_too_deep(bytes: &[u8]) -> bool {
         }
         // A tag or an entity declaration ends at the first `>` outside quotes.
         let mut quote = None;
-        let Some(end) = rest.iter().position(|&byte| match quote {
+        let (mut attributes, mut declared, mut word) = (0_u64, 0_u64, false);
+        let Some(end) = rest.iter().enumerate().position(|(at, &byte)| match quote {
             Some(open) => {
                 if byte == open {
                     quote = None;
@@ -651,10 +762,13 @@ fn nests_too_deep(bytes: &[u8]) -> bool {
                 if byte == b'"' || byte == b'\'' {
                     quote = Some(byte);
                 }
+                attributes += u64::from(byte == b'=');
+                declared += u64::from(word && rest[at..].starts_with(b"xmlns"));
+                word = byte.is_ascii_whitespace();
                 byte == b'>'
             }
         }) else {
-            return false;
+            break;
         };
         let tag = &rest[..=end];
         rest = &rest[end + 1..];
@@ -662,19 +776,29 @@ fn nests_too_deep(bytes: &[u8]) -> bool {
             depth = depth.saturating_sub(1);
         } else if tag.starts_with(b"<!") {
             if tag[1..].contains(&b'<') {
-                return true;
+                return None;
             }
+            entities += tag.len() as u64;
+            nested |= tag.contains(&b'&');
         } else {
             depth += 1;
-            if depth > MAX_SVG_DEPTH {
-                return true;
+            if depth > MAX_SVG_DEPTH as usize {
+                return None;
             }
+            let in_scope = namespaces[depth - 1] + declared;
+            namespaces[depth] = in_scope;
+            let copied = if declared > 0 { in_scope } else { 0 };
+            // All of it fits in the number, for a file of `MAX_SVG_BYTES`.
+            steps += attributes * attributes + in_scope * (attributes + 1) + copied * copied;
             if tag.ends_with(b"/>") {
                 depth -= 1;
             }
         }
     }
-    false
+    // Each reference is looked up among the entities, and copied. The parser
+    // follows at most 255 of them for one that is not in an entity itself.
+    let references = bytes.iter().filter(|&&byte| byte == b'&').count() as u64;
+    Some(steps + references * entities * if nested { 255 } else { 1 })
 }
 
 /// Loads image files on one background thread. `done` runs on that thread

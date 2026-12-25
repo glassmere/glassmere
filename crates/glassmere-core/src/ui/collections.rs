@@ -35,8 +35,8 @@ use navigation::*;
 pub(crate) use rows::realized_rows;
 
 impl<Msg: 'static> Ui<'_, Msg> {
-    /// A list whose selection is sent as [`GridMsg::Select`], Enter on a row
-    /// as [`GridMsg::Activate`], and a selection the model lost as
+    /// A list whose selection is sent as [`GridMsg::Select`], Enter or a double
+    /// click on a row as [`GridMsg::Activate`], and a selection the model lost as
     /// [`GridMsg::Deselect`]. The list keeps no state of its own that its view
     /// changes.
     ///

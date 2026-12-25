@@ -34,6 +34,7 @@ mod image;
 mod photo;
 mod shadow;
 mod skia;
+mod stroke;
 mod surface;
 mod text_memo;
 

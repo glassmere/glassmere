@@ -346,7 +346,7 @@ pub(crate) fn tree(context: &Context, title: &str, scale: f64) -> TreeUpdate {
                 node.set_label(std::mem::take(&mut snapshot.semantics.label));
             }
             set_flags(&mut node, &snapshot);
-            set_collection(&mut node, &snapshot, role);
+            set_collection(&mut node, &snapshot, role, context);
             set_state(&mut node, &snapshot, role, context);
             set_actions(&mut node, &snapshot, role, root);
             set_scroll(&mut node, &snapshot, scale);
@@ -368,6 +368,8 @@ fn platform_role(snapshot: &NodeSnapshot, root: CoreNodeId) -> Role {
     } else {
         match snapshot.semantics.role {
             CoreRole::Group => Role::GenericContainer,
+            // An empty text is a place kept free, not something to read.
+            CoreRole::Label if snapshot.semantics.label.is_empty() => Role::GenericContainer,
             CoreRole::Label => Role::Label,
             CoreRole::Button | CoreRole::MenuButton => Role::Button,
             CoreRole::Link => Role::Link,
@@ -391,6 +393,8 @@ fn platform_role(snapshot: &NodeSnapshot, root: CoreNodeId) -> Role {
             CoreRole::Grid => Role::Grid,
             CoreRole::Row => Role::Row,
             CoreRole::RowGroup => Role::RowGroup,
+            // UI Automation tells that a cell is selected only of a grid's.
+            CoreRole::Cell if snapshot.selected.is_some() => Role::GridCell,
             CoreRole::Cell => Role::Cell,
             CoreRole::ColumnHeader => Role::ColumnHeader,
             CoreRole::Dialog => Role::Dialog,
@@ -449,7 +453,11 @@ fn set_flags(node: &mut Node, snapshot: &NodeSnapshot) {
     if snapshot.modal {
         node.set_modal();
     }
-    if let Some(description) = &snapshot.description {
+    // A button that shows an icon is often named by its tooltip, which is not
+    // to be read twice.
+    if let Some(description) = &snapshot.description
+        && node.label() != Some(description.as_str())
+    {
         node.set_description(description.clone());
     }
     if snapshot.invalid {
@@ -468,21 +476,27 @@ fn set_flags(node: &mut Node, snapshot: &NodeSnapshot) {
     }
 }
 
-/// The position of a node in the list, tree or grid it belongs to.
-fn set_collection(node: &mut Node, snapshot: &NodeSnapshot, role: Role) {
-    if let Some(info) = snapshot.collection {
-        if matches!(role, Role::ListBox | Role::ListBoxOption) {
+/// The position of a node in the list, menu, tree or grid it belongs to.
+/// AccessKit counts positions and levels from zero, and reads the number of
+/// items from the node that holds them.
+fn set_collection(node: &mut Node, snapshot: &NodeSnapshot, role: Role, context: &Context) {
+    if matches!(role, Role::ListBox | Role::Menu | Role::TabList) {
+        // A menu and a strip of tabs do not know it themselves.
+        let of_item = |id: &CoreNodeId| context.node(*id)?.collection;
+        let info = snapshot.collection;
+        if let Some(info) = info.or_else(|| snapshot.children.iter().find_map(of_item)) {
             node.set_size_of_set(info.total);
-            if info.item.is_some() {
-                node.set_position_in_set(info.index + 1);
-            }
         }
-        if role == Role::Tab {
-            node.set_size_of_set(info.total);
-            node.set_position_in_set(info.index + 1);
+    }
+    if let Some(info) = snapshot.collection {
+        if matches!(
+            role,
+            Role::ListBoxOption | Role::MenuItem | Role::MenuItemCheckBox | Role::Tab
+        ) {
+            node.set_position_in_set(info.index);
         }
         if role == Role::TreeItem {
-            node.set_level(info.level);
+            node.set_level(info.level.saturating_sub(1));
         }
         if let Some(columns) = info.columns {
             node.set_column_count(columns);
@@ -490,7 +504,7 @@ fn set_collection(node: &mut Node, snapshot: &NodeSnapshot, role: Role) {
         }
         if let Some(column) = info.column {
             node.set_column_index(column);
-            if role == Role::Cell {
+            if matches!(role, Role::Cell | Role::GridCell) {
                 node.set_row_index(info.index);
             }
         }
@@ -539,7 +553,8 @@ fn set_state(node: &mut Node, snapshot: &NodeSnapshot, role: Role, context: &Con
         });
     }
     if let Some(selected) = snapshot.selected {
-        if role == Role::RadioButton {
+        // A button is pressed, not selected: no platform tells the latter.
+        if matches!(role, Role::RadioButton | Role::Button) {
             node.set_toggled(if selected {
                 accesskit::Toggled::True
             } else {
@@ -614,8 +629,8 @@ fn set_actions(node: &mut Node, snapshot: &NodeSnapshot, role: Role, root: CoreN
                 | Role::Row
                 | Role::ColumnHeader
                 | Role::Tab
-        ) || (role == Role::Cell && snapshot.selected.is_some())
-        {
+                | Role::GridCell
+        ) {
             node.add_action(Action::Click);
         }
         if matches!(

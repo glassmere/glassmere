@@ -197,7 +197,11 @@ impl Context {
         }
         // What only a grid understands goes to its kernel state, which its
         // next declaration reads, when it keeps one.
-        if (input.for_grid() || matches!(input, CollectionInput::Activate))
+        if (input.for_grid()
+            || matches!(
+                input,
+                CollectionInput::Activate | CollectionInput::DoubleClick(_)
+            ))
             && let Some(grid) = self.collections.grid_nodes.get_mut().get_mut(&owner)
         {
             grid.inbox.push(input);
@@ -402,7 +406,11 @@ impl Context {
                 if self.focus.current != Some(owner) || matches!(action, Action::Focus) {
                     self.focus_control(owner);
                 }
-                Some(self.collection_queue(owner, CollectionInput::Select(item)))
+                let selected = self.collection_queue(owner, CollectionInput::Select(item));
+                if self.input.press_count == 2 {
+                    self.collection_queue(owner, CollectionInput::DoubleClick(item));
+                }
+                Some(selected)
             }
             // The row says which it is: it can be far from the selection,
             // where the list's handler does not know the rows.

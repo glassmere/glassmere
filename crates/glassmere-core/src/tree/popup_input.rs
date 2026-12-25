@@ -2,11 +2,26 @@
 //! fields: which are open, opening and closing them, their keys and what a pick does.
 
 use super::*;
+use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
 
+/// How many items a popup can have and still declare a row for every one.
+const WHOLE_POPUP: usize = 100;
+
 impl Context {
-    fn popup_items(&self, owner: NodeId) -> Option<&[crate::MenuItem]> {
+    /// Whether only the rows in view of the popup over `items` are declared.
+    /// A short one has them all, so that whatever reads the tree finds each.
+    pub(crate) fn shows_part_of(&self, items: &[crate::MenuItem]) -> bool {
+        #[cfg(test)]
+        if self.overlays.whole_popups {
+            return false;
+        }
+        items.len() > WHOLE_POPUP
+    }
+
+    /// The items of the popup that `owner` opens.
+    pub(super) fn popup_items(&self, owner: NodeId) -> Option<&[crate::MenuItem]> {
         match &self.nodes.get(&owner)?.control {
             Control::Combo { items, .. }
             | Control::Menu { items }
@@ -96,10 +111,11 @@ impl Context {
 
     /// Whether `key` is for what the innermost open popup holds once it is
     /// declared, and it was opened since the last declaration: a row of a
-    /// menu, which may open one of its own, or a date picker's calendar. The
-    /// items of a list are known without its rows. A calendar that was closed
-    /// is there until the next declaration, and one that a key opened before
-    /// then would go on from the day that one was on.
+    /// menu, which may open one of its own, or a date picker's calendar. So is
+    /// a row that a key went to outside what was in view. The items of a list
+    /// are known without its rows. A calendar that was closed is there until
+    /// the next declaration, and one that a key opened before then would go on
+    /// from the day that one was on.
     pub(super) fn ahead_of_popup(&self, key: Key) -> bool {
         let calendar = |id| {
             let mut children = self.nodes[&id].children.iter();
@@ -110,7 +126,9 @@ impl Context {
             return true;
         }
         self.overlays.popup.is_some_and(|popup| {
-            !self.declaration.popup_owners.contains(&popup.owner)
+            let items = self.popup_items(popup.owner).map_or(0, <[_]>::len);
+            let missing = popup.highlighted < items && self.highlighted_row(popup).is_none();
+            (missing || !self.declaration.popup_owners.contains(&popup.owner))
                 && self.nodes.get(&popup.owner).is_some_and(|owner| {
                     if owner.free_popup() {
                         return !matches!(key, Key::Escape | Key::Tab);
@@ -150,17 +168,16 @@ impl Context {
             && self.declaration.interaction.focused != Some(id)
     }
 
-    /// The owner of the popup `row` is a row of, and its place among the rows.
+    /// The owner of the popup `row` is a row of, and the index of its item.
     pub(super) fn row_place(&self, row: NodeId) -> Option<(NodeId, usize)> {
         let node = self.nodes.get(&row)?;
-        if node.kind != Kind::Choice {
+        let (Control::Choice { index, .. } | Control::Submenu { index, .. }) = node.control else {
             return None;
-        }
+        };
         let panel = self.nodes.get(&node.parent?)?;
         if panel.kind != Kind::Popup {
             return None;
         }
-        let index = panel.children.iter().position(|child| *child == row)?;
         Some((panel.parent?, index))
     }
 
@@ -181,14 +198,15 @@ impl Context {
     }
 
     /// The row a popup has highlighted.
-    fn highlighted_row(&self, popup: PopupState) -> Option<NodeId> {
+    pub(super) fn highlighted_row(&self, popup: PopupState) -> Option<NodeId> {
         let panel = self
             .nodes
             .get(&popup.owner)?
             .children
             .iter()
             .find(|child| self.nodes[*child].kind == Kind::Popup)?;
-        self.nodes[panel].children.get(popup.highlighted).copied()
+        let key = WidgetKey::Named(popup.highlighted.to_string());
+        self.nodes[panel].child_by_key(&self.nodes, &key).copied()
     }
 
     /// Has the keyboard go on from row `index` of the open menu `owner` owns.
@@ -578,3 +596,6 @@ impl Context {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -2,12 +2,11 @@
 //! and the parts of a window that draws its own frame (title bar, caption
 //! buttons, resize grips, menu bar and the ready-made `AppBar`).
 
-use super::controls::{forward_mark, item_style, popup_rows_height, separator_row};
+use super::controls::{forward_mark, item_style, popup_rows_height};
 use super::*;
 use alloc::borrow::ToOwned;
 use alloc::format;
 use alloc::string::String;
-use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -96,6 +95,11 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// the style gives a height, it is 30 logical pixels tall.
     /// Whatever is declared inside it keeps working, because a press that
     /// lands on a control there is that control's.
+    ///
+    /// A modal dialog leaves the bar clear, as it would the system's: it is
+    /// not dimmed, it moves the window, and the
+    /// [`window_buttons`](Self::window_buttons) work. What else is in it waits
+    /// until the dialog closes.
     ///
     /// ```
     /// use glassmere_core::{Style, WindowCommand};
@@ -499,26 +503,20 @@ impl<'a, M: 'static> Ui<'a, M> {
         else {
             return Vec::new();
         };
-        let (selection, text) = {
-            let theme = self.context.theme();
-            (theme.selection, theme.text)
-        };
+        let selection = self.context.theme().selection;
         let lead = crate::MenuItem::lead(items);
+        let height = popup_rows_height(items);
         let mut child = self.scope(owner);
         child.group(
             WidgetKey::named("$popup"),
             Kind::Popup,
             // As tall as its rows: the window is what cuts it short.
-            child.popup_style(width, popup_rows_height(items)),
+            child.popup_style(width, height),
             |ui| {
-                for (index, (entry, item)) in entries.iter().zip(items).enumerate() {
-                    let key = WidgetKey::Named(index.to_string());
-                    if item.is_separator() {
-                        ui.push(separator_row(key, text));
-                        continue;
-                    }
+                ui.popup_rows(items, popup, height, |ui, index, key| {
+                    let item = &items[index];
                     let style = item_style(index == popup.highlighted, selection);
-                    let (children, control) = match entry {
+                    let (children, control) = match &entries[index] {
                         crate::MenuEntry::Submenu { entries, .. } => {
                             let row = ui.context.child(ui.parent, &key, Kind::Choice);
                             let inner = crate::platform::level_items(entries);
@@ -527,6 +525,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                                 items: inner,
                                 hint: forward_mark(ui.context.direction()).into(),
                                 lead,
+                                index,
                             };
                             (children, control)
                         }
@@ -551,7 +550,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                         control,
                         ..Element::new(key, Kind::Choice)
                     });
-                }
+                });
             },
         );
         child.elements[0].control = Control::Popup { menu: true };

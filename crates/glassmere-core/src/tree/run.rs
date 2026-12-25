@@ -353,7 +353,8 @@ impl Context {
         // are: a long table has hundreds that are none of them.
         let mut commands = Vec::new();
         let mut contents = Vec::new();
-        let mut captions = [None; 3];
+        let mut caption_buttons = [None; 3];
+        let mut captions = Vec::new();
         let mut areas = HashMap::default();
         for (id, node) in &self.nodes {
             if node.control.holds_content() {
@@ -366,10 +367,13 @@ impl Context {
                 } if node.enabled && self.attached(*id) => {
                     commands.push((*id, shortcut.clone()));
                 }
-                Control::MinimizeButton => _ = captions[0].get_or_insert(*id),
-                Control::MaximizeButton => _ = captions[1].get_or_insert(*id),
-                Control::CloseButton => _ = captions[2].get_or_insert(*id),
+                Control::MinimizeButton => _ = caption_buttons[0].get_or_insert(*id),
+                Control::MaximizeButton => _ = caption_buttons[1].get_or_insert(*id),
+                Control::CloseButton => _ = caption_buttons[2].get_or_insert(*id),
                 _ => {}
+            }
+            if node.caption() && self.attached(*id) {
+                captions.push(*id);
             }
             let area = match node.control {
                 Control::EventArea(area) => Some(area),
@@ -406,7 +410,9 @@ impl Context {
                 );
             }
         }
-        self.window.caption_buttons = captions;
+        captions.sort_unstable_by_key(|id| id.0);
+        self.window.caption_buttons = caption_buttons;
+        self.window.captions = captions;
         self.dispatch.areas = areas;
         self.prune_side_tables();
         self.repair_interaction();
@@ -619,6 +625,7 @@ impl Context {
     fn paint_pass(&mut self, size: Size, measurer: &mut Timed<'_, impl TextMeasurer>) {
         let paint_started = Instant::now();
         let _paint_span = tracing::trace_span!("glassmere.paint").entered();
+        self.follow_captions();
         // The application's measurer is called while the overlays are drawn,
         // and it can unwind. So all the painting is done before the last scene
         // is written over, and a pass that unwinds leaves it as it was. What
@@ -1812,7 +1819,7 @@ impl Context {
         if self.pointer.captured.is_some_and(|id| {
             !self.attached(id)
                 || !self.nodes.get(&id).is_some_and(Node::takes_pointer)
-                || self.under_dialog(id)
+                || self.under_dialog(id) && !self.nodes[&id].caption()
         }) {
             self.pointer.captured = None;
             self.input.taken_range = None;

@@ -97,5 +97,6 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         // Inverted, and kept inside the rectangle it darkens.
         alpha = (1.0 - alpha) * rounded(input.inner.xy, half_inner, inner);
     }
-    return vec4<f32>(input.color.rgb, input.color.a * clamp(alpha, 0.0, 1.0));
+    alpha = input.color.a * clamp(alpha, 0.0, 1.0);
+    return vec4<f32>(dither(input.position.xy, input.color.rgb, alpha), alpha);
 }

@@ -11,13 +11,16 @@ const KEY_SCROLL_STEP: f32 = 40.0;
 pub(super) const PAGE_FRACTION: f32 = 0.9;
 
 impl Context {
-    /// What has reached an event area since its last declaration.
-    pub(crate) fn take_area_events(&self, id: NodeId) -> Vec<crate::UiEvent> {
-        self.dispatch
-            .pending_area_events
-            .borrow_mut()
-            .remove(&id)
-            .unwrap_or_default()
+    /// The first of what has reached an event area and is not answered yet.
+    /// Each has an entry of its own in the queue.
+    pub(super) fn take_area_event(&self, id: NodeId) -> Option<crate::UiEvent> {
+        let mut pending = self.dispatch.pending_area_events.borrow_mut();
+        let events = pending.get_mut(&id)?;
+        let event = events.pop_front();
+        if events.is_empty() {
+            pending.remove(&id);
+        }
+        event
     }
 
     /// Whether the area on this node may keep pointer events from what is
@@ -66,12 +69,12 @@ impl Context {
     }
 
     /// Offers an event to the areas along a path, first going down to the
-    /// node it concerns and then coming back up. True when one consumed it,
-    /// and the widgets under it must not see it.
-    pub(super) fn travel(&mut self, event: crate::UiEvent, path: &[NodeId]) -> bool {
-        let mut arrived: Vec<(NodeId, bool)> = Vec::new();
+    /// node it concerns and then coming back up. Which ones heard it, and
+    /// whether one consumed it, so that the widgets under it must not see it.
+    fn travel(&mut self, event: &crate::UiEvent, path: &[NodeId]) -> (Vec<NodeId>, bool) {
+        let mut arrived = Vec::new();
         let mut consumed = false;
-        let consumable = |context: &Self, id: NodeId| match &event {
+        let consumable = |context: &Self, id: NodeId| match event {
             // The frame keeps these two, so nothing can trap the keyboard.
             crate::UiEvent::Key {
                 key: Key::Tab | Key::Escape,
@@ -86,10 +89,9 @@ impl Context {
             let Some(area) = self.dispatch.areas.get(id).copied() else {
                 continue;
             };
-            if area.capture && area.watches(&event) {
-                let consuming = area.consume && consumable(self, *id);
-                arrived.push((*id, consuming));
-                if consuming {
+            if area.capture && area.watches(event) {
+                arrived.push(*id);
+                if area.consume && consumable(self, *id) {
                     consumed = true;
                     break;
                 }
@@ -103,21 +105,18 @@ impl Context {
                 };
                 // Consuming here keeps the event from the areas further out,
                 // not from the widgets: they have not acted yet.
-                if !area.capture && area.watches(&event) {
-                    arrived.push((*id, area.consume));
+                if !area.capture && area.watches(event) {
+                    arrived.push(*id);
                     if area.consume {
                         break;
                     }
                 }
             }
         }
-        if arrived.is_empty() {
-            return false;
-        }
-        for (id, _) in &arrived {
+        for id in &arrived {
             self.send_to_area(*id, event.clone());
         }
-        consumed
+        (arrived, consumed)
     }
 
     /// Hands `event` to the area or widget `id`, to be answered by its
@@ -128,10 +127,8 @@ impl Context {
             .borrow_mut()
             .entry(id)
             .or_default()
-            .push(event);
-        if !self.dispatch.queued.contains(&(id, Queued::Area)) {
-            self.dispatch.queued.push_back((id, Queued::Area));
-        }
+            .push_back(event);
+        self.dispatch.queued.push_back((id, Queued::Area));
         self.stale_unless_handled(id);
     }
 
@@ -187,6 +184,9 @@ impl Context {
                     }
                 }
         });
+        // A modal dialog leaves a caption button beneath it to be pressed, of
+        // which nothing else down there hears.
+        let captured = self.pointer.captured.filter(|id| !self.under_dialog(*id));
         let (carried, target) = match event {
             // Only the primary button holds anything: another one goes to
             // what is under the pointer and leaves the held press alone.
@@ -207,7 +207,7 @@ impl Context {
             Event::PointerUp { button, modifiers } => {
                 let held = if primary {
                     self.pointer.pressed_on = None;
-                    started.or(self.pointer.captured)
+                    started.or(captured)
                 } else {
                     None
                 };
@@ -228,9 +228,7 @@ impl Context {
                     position: *position,
                     modifiers: *modifiers,
                 }),
-                started
-                    .or(self.pointer.captured)
-                    .or_else(|| self.deepest_at(*position)),
+                started.or(captured).or_else(|| self.deepest_at(*position)),
             ),
             Event::Scroll {
                 delta_x,
@@ -265,7 +263,8 @@ impl Context {
         };
         // Without a node under it, an event still belongs to the window.
         let path = target.map_or_else(|| vec![self.root], |id| self.path_to(id));
-        let consumed = self.travel(carried, &path);
+        let (heard, consumed) = self.travel(&carried, &path);
+        self.press_heard(event, heard);
         // Where the pointer is remains the window's business: an area may
         // keep a move from the widgets, but not from the context.
         if consumed && let Event::PointerMoved { position: at, .. } = event {
@@ -278,7 +277,8 @@ impl Context {
     /// pixels, or `None` if nothing there takes it. The search follows reverse
     /// paint order and the clips of the ancestors: open popup panels and
     /// popovers come first, then the rest of the tree. A modal dialog is hit
-    /// itself instead of what lies behind it, and nothing inside a capturing
+    /// itself instead of what lies behind it, but for a title bar that the
+    /// view draws and its caption buttons, and nothing inside a capturing
     /// area that consumes pointer events is hit at all, unless the area is on
     /// a widget of the application's own.
     pub fn hit_test(&self, position: Point) -> Option<NodeId> {
@@ -294,7 +294,26 @@ impl Context {
         {
             return None;
         }
-        self.topmost_at(position, |node| node.takes_pointer() || self.covers(node))
+        let hit = self.topmost_at(position, |node| node.takes_pointer() || self.covers(node))?;
+        Some(self.caption_under(hit, position).unwrap_or(hit))
+    }
+
+    /// The title bar, or the button of it, that lies at `point` under `scrim`,
+    /// the layer of a modal dialog: a dialog leaves the one a view draws as
+    /// usable as the system's. What else the bar holds is blocked, so there
+    /// it is the bar that is pressed.
+    fn caption_under(&self, scrim: NodeId, point: Point) -> Option<NodeId> {
+        let modal = |node: &Node| matches!(node.control, Control::Dialog { modal: true, .. });
+        if self.window.captions.is_empty() || !modal(&self.nodes[&scrim]) {
+            return None;
+        }
+        let under = self.topmost_at(point, |node| {
+            !modal(node) && (node.takes_pointer() || self.covers(node))
+        })?;
+        // What a widget of the bar opened, such as a popover, is in the bar
+        // only by its place in the tree.
+        let at = |id: &NodeId| self.nodes[id].caption() && self.nodes[id].clip.contains(point);
+        self.path_to(under).into_iter().rev().find(at)
     }
 
     /// The last node, in painting order, whose clip holds `point` and that
@@ -571,12 +590,14 @@ impl Context {
     /// acts on it but event areas and widgets of the application's own, which
     /// are handed it at the next declaration.
     fn other_button_event(&mut self, event: &Event) -> bool {
-        let waiting = |context: &Self| {
-            let pending = context.dispatch.pending_area_events.borrow();
-            pending.values().map(Vec::len).sum::<usize>()
-        };
-        let waited = waiting(self);
-        self.travelled(event) || waiting(self) > waited
+        let waited = self.areas_waiting();
+        self.travelled(event) || self.areas_waiting() > waited
+    }
+
+    /// How many events wait for an area or a widget to answer them.
+    fn areas_waiting(&self) -> usize {
+        let pending = self.dispatch.pending_area_events.borrow();
+        pending.values().map(VecDeque::len).sum()
     }
 
     /// Repaints the focused widget when the ring it shows changes with it.
@@ -596,6 +617,7 @@ impl Context {
             self.travelled(&Event::pointer_up());
             self.pointer.pressed_on = None;
         }
+        self.input.heard_press = None;
     }
 
     pub(super) fn deliver_event(&mut self, event: Event) -> bool {
@@ -604,13 +626,10 @@ impl Context {
         }
         // Areas see an event before and after the widgets, and may keep it
         // from them.
-        let waiting = |context: &Self| -> usize {
-            let pending = context.dispatch.pending_area_events.borrow();
-            pending.values().map(Vec::len).sum()
-        };
-        let waited = waiting(self);
+        let waited = self.areas_waiting();
         if self.travelled(&event) {
             self.kept_by_area(&event);
+            self.double_clicked(&event);
             return true;
         }
         match event {
@@ -626,7 +645,7 @@ impl Context {
                 let lifted_pan = phase == TouchPhase::Ended && self.panning(id);
                 self.take_plain_scroll();
                 let handled = self.touch_event(id, phase, position, force, pen);
-                let arrived = waiting(self) > waited;
+                let arrived = self.areas_waiting() > waited;
                 let plain = self.take_plain_scroll();
                 self.note_focus();
                 // As for the mouse, a press that only takes hold of a button
@@ -678,12 +697,16 @@ impl Context {
                     self.input.press_count = count;
                 }
             }
+            // And its release, for a row.
+            Event::PointerUp { .. } => {
+                self.input.press_count = self.input.last_press.map_or(1, |press| press.count);
+            }
             Event::Scroll { .. } => self.touch.fling = None,
             _ => {}
         }
         // What reached an area is handed over at the next declaration, so
         // there has to be one even when no widget made anything of the event.
-        let arrived = waiting(self) > waited;
+        let arrived = self.areas_waiting() > waited;
         // A gesture area that the mouse pans takes the wheel from the page.
         let panned = self.mouse_pan(&event);
         if panned && matches!(event, Event::Scroll { .. }) {
@@ -699,6 +722,7 @@ impl Context {
         let mut handled = self.handle_event(event.clone()) || followed || panned;
         // Only a press from here is counted: touch calls `handle_event` itself.
         self.input.press_count = 1;
+        self.double_clicked(&event);
         // The range goes with the press that took it, however that ends.
         if let Some((id, _)) = &self.input.taken_range
             && self.pointer.captured != Some(*id)
@@ -909,10 +933,14 @@ impl Context {
     }
 
     /// A press captures and focuses what is under the pointer. One in an open
-    /// menu leaves the focus where it is: the menu has the keyboard.
+    /// menu leaves the focus where it is: the menu has the keyboard. So does
+    /// one on the frame of the window, as on the system's.
     fn press_at_pointer(&mut self) {
         self.pointer.captured = self.pointer.hovered;
-        if !self.pointer.hovered.is_some_and(|id| self.in_menu(id)) {
+        if !self.pointer.hovered.is_some_and(|id| {
+            let node = &self.nodes[&id];
+            node.caption() || node.resize_grip() || self.in_menu(id)
+        }) {
             self.focus.current = self
                 .pointer
                 .hovered

@@ -864,6 +864,71 @@ fn path_edges_look_the_same_on_both_renderers() {
     }
 }
 
+/// Strokes of curves: tips where one turns back on itself, ends and dots that
+/// lie at an angle, a corner between two, and a loop left open.
+fn curve_strokes() -> Scene {
+    let at = |x: f32, y: f32| Point { x, y };
+    let curve = |from: Point, points: &[Point]| {
+        let mut path = Path::new();
+        path.move_to(from);
+        match *points {
+            [control, to] => path.quad_to(control, to),
+            [first, second, to] => path.cubic_to(first, second, to),
+            _ => unreachable!(),
+        };
+        path
+    };
+    let cusp = curve(
+        at(10.0, 10.0),
+        &[at(90.0, 90.0), at(10.0, 90.0), at(90.0, 10.0)],
+    );
+    let hairpin = curve(at(118.0, 10.0), &[at(120.0, 130.0), at(122.0, 10.0)]);
+    let back = curve(at(160.0, 10.0), &[at(160.0, 130.0), at(160.0, 10.0)]);
+    let arch = curve(at(20.0, 160.0), &[at(20.0, 110.0), at(110.0, 120.0)]);
+    let dots = curve(at(130.0, 170.0), &[at(130.0, 100.0), at(240.0, 100.0)]);
+    let mut corner = Path::new();
+    corner
+        .move_to(at(20.0, 240.0))
+        .quad_to(at(20.0, 190.0), at(70.0, 190.0))
+        .quad_to(at(70.0, 230.0), at(110.0, 240.0));
+    let knot = curve(
+        at(180.0, 240.0),
+        &[at(100.0, 160.0), at(260.0, 160.0), at(180.0, 240.0)],
+    );
+    let styled = |path: Path, width: f32, cap, dash: Option<Dash>| Primitive::Path {
+        path,
+        fill: None,
+        stroke: Some(Stroke {
+            width,
+            color: Color::rgb(255, 255, 255),
+            cap,
+            dash,
+            ..Stroke::default()
+        }),
+    };
+    Scene {
+        size: Size::new(SIDE as f32, SIDE as f32),
+        primitives: vec![
+            styled(cusp, 16.0, Cap::Butt, None),
+            styled(hairpin, 20.0, Cap::Butt, None),
+            styled(back, 20.0, Cap::Butt, None),
+            styled(arch, 24.0, Cap::Square, None),
+            styled(dots, 12.0, Cap::Square, Some(Dash::new([0.0, 24.0]))),
+            styled(corner, 16.0, Cap::Butt, None),
+            styled(knot, 12.0, Cap::Butt, None),
+        ],
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn curve_strokes_look_the_same_on_both_renderers() {
+    let scene = curve_strokes();
+    for scale in [1.0, 1.25, 2.0] {
+        compare("curves-", &scene, scale, &mut CpuRenderer::new(), USUAL);
+    }
+}
+
 /// A large image with detail one pixel wide and a translucent half, drawn
 /// well below its size, squashed and cropped.
 fn shrunken() -> Scene {
