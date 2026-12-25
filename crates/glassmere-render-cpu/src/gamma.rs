@@ -62,15 +62,12 @@ impl Gamma {
         for (channel, own) in source.iter().enumerate() {
             let under = u32::from(self.linear[usize::from(pixel[channel])]);
             let mixed = *own as f32 + (under * keep) as f32 / 255.0;
-            let near = self.back[(mixed.round() as usize).min(4095)];
+            let near = self.back[((mixed + 0.5) as usize).min(4095)];
             let light = |level: u8| f32::from(self.linear[usize::from(level)]);
-            let (low, high) = if light(near) > mixed {
-                (near.saturating_sub(1), near)
-            } else {
-                (near, near.saturating_add(1))
-            };
-            let between = (mixed - light(low)) / (light(high) - light(low)).max(1.0);
-            pixel[channel] = if between > noise { high } else { low };
+            let low = near - u8::from(light(near) > mixed);
+            let high = low.saturating_add(1);
+            let up = mixed - light(low) > noise * (light(high) - light(low)).max(1.0);
+            pixel[channel] = if up { high } else { low };
         }
         pixel[3] = (alpha + (u32::from(pixel[3]) * keep + 127) / 255).min(255) as u8;
     }
