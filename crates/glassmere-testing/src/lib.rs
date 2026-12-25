@@ -926,12 +926,16 @@ pub fn assert_snapshot(dir: impl AsRef<Path>, name: &str, actual: &str) {
     if updating {
         return write();
     }
-    let Ok(expected) = std::fs::read_to_string(&path) else {
-        write();
-        panic!(
-            "snapshot {name} created at {}; review it and rerun",
-            path.display()
-        );
+    let expected = match std::fs::read_to_string(&path) {
+        Ok(expected) => expected,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            write();
+            panic!(
+                "snapshot {name} created at {}; review it and rerun",
+                path.display()
+            );
+        }
+        Err(error) => panic!("{}: {error}", path.display()),
     };
     let expected = expected.replace("\r\n", "\n");
     if expected == actual {

@@ -71,11 +71,60 @@ pub(crate) fn template_areas(
     })
 }
 
+/// The largest length or offset layout takes, in logical pixels, and the
+/// largest percentage. Larger ones add up to infinity.
+pub(super) const MOST_PIXELS: f32 = 1e9;
+const MOST_SHARE: f32 = 1e6;
+/// The largest weight of a flexible size. Only the proportion of weights
+/// counts, so they may be a number of bytes or of nanoseconds.
+const MOST_WEIGHT: f32 = 1e15;
+
+/// A number of a style as layout takes it: one that is not finite, as a
+/// division by zero gives, counts as not set, and a huge one is held to
+/// [`MOST_PIXELS`].
+pub(super) trait Finite {
+    fn finite(self) -> f32;
+}
+
+impl Finite for f32 {
+    fn finite(self) -> f32 {
+        if self.is_finite() {
+            self.clamp(-MOST_PIXELS, MOST_PIXELS)
+        } else {
+            0.0
+        }
+    }
+}
+
+/// The weight of a flexible size as layout takes it, zero for one that is not
+/// finite.
+fn weight(value: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(0.0, MOST_WEIGHT)
+    } else {
+        0.0
+    }
+}
+
+impl Length {
+    /// `Auto` in place of a length that is not finite, and a huge one held.
+    fn usable(self) -> Self {
+        match self {
+            Self::Px(value) | Self::Percent(value) if !value.is_finite() => Self::Auto,
+            Self::Px(value) => Self::Px(value.min(MOST_PIXELS)),
+            Self::Percent(value) => Self::Percent(value.min(MOST_SHARE)),
+            Self::Auto => Self::Auto,
+        }
+    }
+}
+
 impl Style {
     pub(crate) fn layout(&self, flow: Flow) -> taffy::Style {
         use taffy::prelude::*;
         use taffy::style::{AlignContent, GridAutoFlow};
-        let gap = |value: Option<f32>| LengthPercentage::length(value.unwrap_or(self.gap).max(0.0));
+        let gap = |value: Option<f32>| {
+            LengthPercentage::length(value.unwrap_or(self.gap).max(0.0).finite())
+        };
         let dimension = |value| match value {
             Length::Auto => Dimension::auto(),
             Length::Px(value) => Dimension::length(value.max(0.0)),
@@ -98,20 +147,21 @@ impl Style {
                 Flow::Row | Flow::Column => Display::Flex,
             },
             size: Size {
-                width: dimension(bounded(self.width, self.min_width, self.max_width)),
-                height: dimension(bounded(self.height, self.min_height, self.max_height)),
+                width: dimension(bounded(self.width, self.min_width, self.max_width).usable()),
+                height: dimension(bounded(self.height, self.min_height, self.max_height).usable()),
             },
             min_size: Size {
-                width: minimum(self.min_width),
-                height: minimum(self.min_height),
+                width: minimum(self.min_width.usable()),
+                height: minimum(self.min_height.usable()),
             },
             max_size: Size {
-                width: bound(self.max_width),
-                height: bound(self.max_height),
+                width: bound(self.max_width.usable()),
+                height: bound(self.max_height.usable()),
             },
             aspect_ratio: self
                 .aspect_ratio
-                .filter(|ratio| ratio.is_finite() && *ratio > 0.0),
+                .filter(|ratio| ratio.is_finite() && *ratio > 0.0)
+                .map(|ratio| ratio.clamp(MOST_SHARE.recip(), MOST_SHARE)),
             padding: self.layout_padding(),
             margin: self.layout_margin(),
             gap: Size {
@@ -139,9 +189,9 @@ impl Style {
             } else {
                 FlexWrap::NoWrap
             },
-            flex_grow: self.grow.max(0.0),
-            flex_basis: dimension(self.basis),
-            flex_shrink: self.shrink.max(0.0),
+            flex_grow: weight(self.grow),
+            flex_basis: dimension(self.basis.usable()),
+            flex_shrink: weight(self.shrink),
             grid_template_columns: template(&self.columns),
             grid_template_rows: template(&self.rows),
             grid_auto_columns: self.auto_columns.iter().map(sizing).collect(),
@@ -182,7 +232,7 @@ impl Style {
             let padding = self.padding_sides.unwrap_or(Edges::all(self.padding));
             let border = self.border_sides.unwrap_or(Edges::all(self.border));
             let side = |padding: f32, border: f32| {
-                LengthPercentage::length(padding.max(0.0) + border.max(0.0))
+                LengthPercentage::length(padding.finite().max(0.0) + border.finite().max(0.0))
             };
             Rect {
                 left: side(padding.left, border.left),
@@ -202,7 +252,7 @@ impl Style {
             if auto {
                 LengthPercentageAuto::auto()
             } else {
-                LengthPercentageAuto::length(length)
+                LengthPercentageAuto::length(length.finite())
             }
         };
         Rect {
@@ -223,7 +273,9 @@ impl Style {
             .offset_end
             .map_or((None, None), |(x, y)| (Some(x), Some(y)));
         let side = |value: Option<f32>| {
-            value.map_or_else(LengthPercentageAuto::auto, LengthPercentageAuto::length)
+            value.map_or_else(LengthPercentageAuto::auto, |value| {
+                LengthPercentageAuto::length(value.finite())
+            })
         };
         Rect {
             left: side(left),
@@ -268,8 +320,8 @@ fn justify(value: Justify) -> taffy::style::AlignContent {
 fn min_track(size: TrackSize) -> taffy::style::MinTrackSizingFunction {
     use taffy::prelude::*;
     match size {
-        TrackSize::Px(value) => length(value.max(0.0)),
-        TrackSize::Percent(value) => percent(value.max(0.0)),
+        TrackSize::Px(value) => length(value.finite().max(0.0)),
+        TrackSize::Percent(value) => percent(value.finite().clamp(0.0, MOST_SHARE)),
         TrackSize::Fr(_) | TrackSize::Auto => auto(),
     }
 }
@@ -277,9 +329,9 @@ fn min_track(size: TrackSize) -> taffy::style::MinTrackSizingFunction {
 fn max_track(size: TrackSize) -> taffy::style::MaxTrackSizingFunction {
     use taffy::prelude::*;
     match size {
-        TrackSize::Px(value) => length(value.max(0.0)),
-        TrackSize::Percent(value) => percent(value.max(0.0)),
-        TrackSize::Fr(value) => fr(value.max(0.0)),
+        TrackSize::Px(value) => length(value.finite().max(0.0)),
+        TrackSize::Percent(value) => percent(value.finite().clamp(0.0, MOST_SHARE)),
+        TrackSize::Fr(value) => fr(weight(value)),
         TrackSize::Auto => auto(),
     }
 }

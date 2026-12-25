@@ -12,6 +12,9 @@ use glassmere_scene::{Cap, FillRule, Join, Path, Point, Segment, Stroke};
 
 type Pt = [f32; 2];
 
+/// A point of a polyline, and whether it lies inside a curve.
+type Node = (Pt, bool);
+
 /// A line from its top down to its bottom, and which way the path went.
 #[derive(Clone, Copy)]
 struct Edge {
@@ -29,7 +32,7 @@ struct Edge {
 /// Only the small fan of a round join or cap is allocated for each use.
 #[derive(Default)]
 pub(crate) struct PathScratch {
-    points: Vec<Pt>,
+    points: Vec<Node>,
     edges: Vec<Edge>,
     crossings: Vec<(f32, i32)>,
     sums: Vec<u16>,
@@ -44,6 +47,8 @@ pub(crate) struct PathScratch {
 /// most pieces a curve is split into.
 const SEGMENT: f32 = 2.0;
 const MAX_SPLITS: f32 = 32.0;
+/// How far one straight piece of a round join or cap turns.
+const ARC_STEP: f32 = core::f32::consts::PI / 8.0;
 /// Scanlines per pixel row, and how much each is worth: four 64s fill a pixel.
 const SUBROWS: usize = 4;
 const SUBROW_WEIGHT: f32 = 64.0;
@@ -60,78 +65,80 @@ fn splits(length: f32) -> usize {
     (length / SEGMENT).ceilf().clamp(2.0, MAX_SPLITS) as usize
 }
 
-/// Appends `point` unless the polyline is already there.
-fn add(points: &mut Vec<Pt>, point: Pt) {
-    if points.last() != Some(&point) {
-        points.push(point);
+/// Appends a point unless the polyline is already there.
+fn add(points: &mut Vec<Node>, node: Node) {
+    if points.last().is_none_or(|last| last.0 != node.0) {
+        points.push(node);
     }
 }
 
-/// The point a segment starts from. A polyline that has been closed starts
-/// again at the subpath's `start`.
-fn current(points: &mut Vec<Pt>, start: Option<Pt>) -> Option<Pt> {
+/// The point a segment starts from. A polyline that is empty, at the beginning
+/// or once closed, starts at the subpath's `start`.
+fn current(points: &mut Vec<Node>, start: Pt) -> Pt {
     if points.is_empty() {
-        points.push(start?);
+        points.push((start, false));
     }
-    points.last().copied()
+    points[points.len() - 1].0
 }
 
 /// Turns `path`, moved by `offset`, into polylines and hands each to `emit`
-/// with whether the subpath was closed. `false` when a coordinate is not a
+/// with whether the subpath was closed. A subpath that draws to nowhere but its
+/// start is handed over as that one point. `false` when a coordinate is not a
 /// number.
 fn flatten(
     path: &Path,
     offset: Pt,
-    points: &mut Vec<Pt>,
-    emit: &mut impl FnMut(&[Pt], bool),
+    points: &mut Vec<Node>,
+    emit: &mut impl FnMut(&[Node], bool),
 ) -> bool {
     let place = |p: Point| [p.x + offset[0], p.y + offset[1]];
-    let mut start: Option<Pt> = None;
+    // A path that begins without a `Move` starts at its origin, as it does in
+    // the other renderers.
+    let mut start: Pt = offset;
+    // Whether something was drawn since the last `Move`: a `Move` alone is not
+    // a subpath to emit.
+    let mut drawn = false;
     points.clear();
     for segment in path.segments() {
         match *segment {
             Segment::Move(to) => {
-                if points.len() > 1 {
+                if points.len() > usize::from(!drawn) {
                     emit(points, false);
                 }
+                drawn = false;
                 let to = place(to);
                 if !finite(to) {
                     return false;
                 }
-                start = Some(to);
+                start = to;
                 points.clear();
-                points.push(to);
+                points.push((to, false));
             }
             Segment::Line(to) => {
                 let to = place(to);
                 if !finite(to) {
                     return false;
                 }
-                if current(points, start).is_none() {
-                    // A line with nothing before it begins the path.
-                    start = Some(to);
-                }
-                add(points, to);
+                current(points, start);
+                add(points, (to, false));
+                drawn = true;
             }
             Segment::Quad(control, to) => {
                 let (control, to) = (place(control), place(to));
                 if !(finite(control) && finite(to)) {
                     return false;
                 }
-                let Some(from) = current(points, start) else {
-                    continue;
-                };
+                let from = current(points, start);
+                drawn = true;
                 let count = splits(distance(from, control) + distance(control, to));
                 for step in 1..=count {
                     let t = step as f32 / count as f32;
                     let u = 1.0 - t;
-                    add(
-                        points,
-                        [
-                            u * u * from[0] + 2.0 * u * t * control[0] + t * t * to[0],
-                            u * u * from[1] + 2.0 * u * t * control[1] + t * t * to[1],
-                        ],
-                    );
+                    let at = [
+                        u * u * from[0] + 2.0 * u * t * control[0] + t * t * to[0],
+                        u * u * from[1] + 2.0 * u * t * control[1] + t * t * to[1],
+                    ];
+                    add(points, (at, step < count));
                 }
             }
             Segment::Cubic(first, second, to) => {
@@ -139,28 +146,26 @@ fn flatten(
                 if !(finite(first) && finite(second) && finite(to)) {
                     return false;
                 }
-                let Some(from) = current(points, start) else {
-                    continue;
-                };
+                let from = current(points, start);
+                drawn = true;
                 let count =
                     splits(distance(from, first) + distance(first, second) + distance(second, to));
                 for step in 1..=count {
                     let t = step as f32 / count as f32;
                     let u = 1.0 - t;
                     let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
-                    add(
-                        points,
-                        [
-                            a * from[0] + b * first[0] + c * second[0] + d * to[0],
-                            a * from[1] + b * first[1] + c * second[1] + d * to[1],
-                        ],
-                    );
+                    let at = [
+                        a * from[0] + b * first[0] + c * second[0] + d * to[0],
+                        a * from[1] + b * first[1] + c * second[1] + d * to[1],
+                    ];
+                    add(points, (at, step < count));
                 }
             }
             Segment::Close => {
-                if points.len() > 1 {
+                if !points.is_empty() {
                     emit(points, true);
                 }
+                drawn = false;
                 // What follows starts again where this subpath did.
                 points.clear();
             }
@@ -168,7 +173,7 @@ fn flatten(
             _ => {}
         }
     }
-    if points.len() > 1 {
+    if points.len() > usize::from(!drawn) {
         emit(points, false);
     }
     points.clear();
@@ -254,7 +259,9 @@ impl PathScratch {
         let mut points = core::mem::take(&mut self.points);
         let valid = flatten(path, offset, &mut points, &mut |points, _| {
             if points.len() >= 3 {
-                self.polygon(points);
+                for (at, &(point, _)) in points.iter().enumerate() {
+                    self.edge(point, points[(at + 1) % points.len()].0);
+                }
             }
         });
         self.points = points;
@@ -291,10 +298,11 @@ impl PathScratch {
 
     /// A rectangle along each segment and a join at each corner. `half` is
     /// half the line's width, and a mitred corner is cut to a bevel when its
-    /// tip would be more than `miter` widths from the inside of the corner.
+    /// tip would be more than `miter` widths from the inside of the corner. A
+    /// curve has no corners: where it turns back it is round.
     fn outline(
         &mut self,
-        points: &[Pt],
+        points: &[Node],
         closed: bool,
         half: f32,
         cap: Cap,
@@ -303,27 +311,33 @@ impl PathScratch {
     ) {
         // A closed line that comes back to its first point has no segment there.
         let line = match points {
-            [first, .., last] if closed && first == last => &points[..points.len() - 1],
+            [first, .., last] if closed && first.0 == last.0 => &points[..points.len() - 1],
             _ => points,
         };
         let count = line.len();
         if count < 2 {
+            // A line of no length is its two caps, back to back.
+            if let &[(at, _)] = line {
+                self.cap(at, [1.0, 0.0], half, cap);
+                self.cap(at, [-1.0, 0.0], half, cap);
+            }
             return;
         }
         let segments = if closed { count } else { count - 1 };
         // The unit direction of segment `at`.
         let direction = |at: usize| {
-            let (a, b) = (line[at], line[(at + 1) % count]);
+            let (a, b) = (line[at].0, line[(at + 1) % count].0);
             let long = distance(a, b);
             [(b[0] - a[0]) / long, (b[1] - a[1]) / long]
         };
+        let sharp = libm::cosf(ARC_STEP);
         for at in 0..segments {
-            let (a, b, d) = (line[at], line[(at + 1) % count], direction(at));
+            let (a, (v, inside), d) = (line[at].0, line[(at + 1) % count], direction(at));
             let n = [-d[1] * half, d[0] * half];
             self.solid_polygon(&[
                 [a[0] + n[0], a[1] + n[1]],
-                [b[0] + n[0], b[1] + n[1]],
-                [b[0] - n[0], b[1] - n[1]],
+                [v[0] + n[0], v[1] + n[1]],
+                [v[0] - n[0], v[1] - n[1]],
                 [a[0] - n[0], a[1] - n[1]],
             ]);
             // The corner at the end of this segment, where the line goes on.
@@ -331,12 +345,17 @@ impl PathScratch {
             if next == segments && !closed {
                 continue;
             }
-            let (v, e) = (line[next % count], direction(next % count));
+            let e = direction(next % count);
             let cosine = d[0] * e[0] + d[1] * e[1];
             let turn = d[0] * e[1] - d[1] * e[0];
             if turn == 0.0 && cosine > 0.0 {
                 continue;
             }
+            let join = if inside && cosine < sharp {
+                Join::Round
+            } else {
+                join
+            };
             // The outer side of a corner is away from where the line turns.
             let side = if turn > 0.0 { -half } else { half };
             let o0 = [-d[1] * side, d[0] * side];
@@ -353,8 +372,13 @@ impl PathScratch {
                 self.solid_polygon(&[v, p0, tip, p1]);
             } else if join == Join::Round {
                 // A fan from the corner along the arc between the two edges.
-                let turned =
-                    libm::atan2f(o0[0] * o1[1] - o0[1] * o1[0], o0[0] * o1[0] + o0[1] * o1[1]);
+                // A line that turns right back has no outer side: the arc goes
+                // past the turn, where the sign of a zero would send it either way.
+                let turned = if turn == 0.0 {
+                    -core::f32::consts::PI
+                } else {
+                    libm::atan2f(o0[0] * o1[1] - o0[1] * o1[0], o0[0] * o1[0] + o0[1] * o1[1])
+                };
                 let mut fan = alloc::vec![v];
                 arc(&mut fan, v, o0, turned);
                 self.solid_polygon(&fan);
@@ -367,8 +391,8 @@ impl PathScratch {
         if !closed && cap != Cap::Butt {
             let (first, last) = (direction(0), direction(segments - 1));
             let reversed = [-first[0], -first[1]];
-            self.cap(line[0], reversed, half, cap);
-            self.cap(line[count - 1], last, half, cap);
+            self.cap(line[0].0, reversed, half, cap);
+            self.cap(line[count - 1].0, last, half, cap);
         }
     }
 
@@ -450,9 +474,7 @@ impl PathScratch {
 fn arc(points: &mut Vec<Pt>, centre: Pt, from: Pt, sweep: f32) {
     // Eight steps to a half turn is within a pixel of a circle for anything a
     // small display draws, and costs nothing on a big one.
-    let pieces = (libm::fabsf(sweep) / (core::f32::consts::PI / 8.0))
-        .ceilf()
-        .max(1.0) as usize;
+    let pieces = (libm::fabsf(sweep) / ARC_STEP).ceilf().max(1.0) as usize;
     for piece in 0..=pieces {
         let angle = sweep * piece as f32 / pieces as f32;
         let (sin, cos) = (libm::sinf(angle), libm::cosf(angle));
@@ -861,6 +883,143 @@ mod tests {
         assert_eq!(rows[9][9], 255, "corner");
         assert_eq!(rows[0][5], 255, "edge");
         assert_eq!(rows[5][5], 0, "inside");
+    }
+
+    #[test]
+    fn a_line_that_turns_back_has_its_round_join_past_the_turn() {
+        for (from, to, past) in [(10.0, 30.0, 32), (30.0, 10.0, 7)] {
+            let mut path = Path::new();
+            path.move_to(point(from, 10.0))
+                .line_to(point(to, 10.0))
+                .line_to(point(20.0, 10.0));
+            let mut scratch = PathScratch::default();
+            scratch.stroke(
+                &path,
+                [0.0, 0.0],
+                &Stroke {
+                    join: Join::Round,
+                    ..plain(8.0)
+                },
+            );
+            let (bounds, rows) = coverage(&mut scratch);
+            let column = past - bounds.x0;
+            assert!(column >= 0 && column < bounds.x1 - bounds.x0, "{bounds:?}");
+            assert_eq!(rows[(9 - bounds.y0) as usize][column as usize], 255, "{to}");
+        }
+    }
+
+    #[test]
+    fn a_curve_that_turns_back_has_a_round_tip_whatever_the_joins() {
+        // A cusp, a hairpin and a curve along a line, with their tips at
+        // (50, 75) and pointing down.
+        let mut curves = [Path::new(), Path::new(), Path::new()];
+        curves[0].move_to(point(0.0, 0.0)).cubic_to(
+            point(100.0, 100.0),
+            point(0.0, 100.0),
+            point(100.0, 0.0),
+        );
+        curves[1]
+            .move_to(point(48.0, 0.0))
+            .quad_to(point(50.0, 150.0), point(52.0, 0.0));
+        curves[2]
+            .move_to(point(50.0, 0.0))
+            .quad_to(point(50.0, 150.0), point(50.0, 0.0));
+        for (number, path) in curves.iter().enumerate() {
+            for join in [Join::Miter, Join::Round, Join::Bevel] {
+                let mut scratch = PathScratch::default();
+                let stroke = Stroke {
+                    join,
+                    miter_limit: 100.0,
+                    ..plain(20.0)
+                };
+                scratch.stroke(path, [0.0, 0.0], &stroke);
+                let (bounds, rows) = coverage(&mut scratch);
+                let cover = |x: i32, y: i32| {
+                    let row = rows.get((y - bounds.y0) as usize);
+                    row.and_then(|row| row.get((x - bounds.x0) as usize).copied())
+                };
+                // Around the tip, inside the circle and outside it.
+                for (x, y) in [(49, 83), (55, 81), (43, 81), (57, 77), (41, 77)] {
+                    assert_eq!(cover(x, y), Some(255), "curve {number}, {join:?}: {x}, {y}");
+                }
+                for (x, y) in [(49, 86), (58, 82), (40, 82)] {
+                    let cover = cover(x, y).unwrap_or(0);
+                    assert_eq!(cover, 0, "curve {number}, {join:?}: {x}, {y}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_tight_bend_in_a_curve_is_round_whatever_the_joins() {
+        let mut path = Path::new();
+        path.move_to(point(0.0, 0.0))
+            .quad_to(point(4.0, 0.0), point(4.0, 4.0));
+        let area = |join| {
+            styled_area(
+                &path,
+                &Stroke {
+                    join,
+                    ..plain(40.0)
+                },
+            )
+        };
+        assert_eq!(area(Join::Bevel), area(Join::Round));
+    }
+
+    #[test]
+    fn a_corner_between_two_curves_has_the_join_of_the_stroke() {
+        let mut path = Path::new();
+        path.move_to(point(2.0, 22.0))
+            .quad_to(point(12.0, 22.0), point(22.0, 22.0))
+            .quad_to(point(22.0, 12.0), point(22.0, 2.0));
+        let area = |join| styled_area(&path, &Stroke { join, ..plain(8.0) });
+        // The corner outside is 4 by 4: whole, a quarter circle, half.
+        let (miter, bevel) = (area(Join::Miter), area(Join::Bevel));
+        assert!((miter - bevel - 8.0).abs() < 0.5, "{miter} {bevel}");
+        let round = area(Join::Round) - bevel;
+        let expected = 16.0 * core::f32::consts::FRAC_PI_4 - 8.0;
+        assert!((round - expected).abs() < 0.5, "{round}");
+    }
+
+    #[test]
+    fn a_subpath_of_no_length_is_a_dot_of_its_caps() {
+        let (mut line, mut closed, mut lone) = (Path::new(), Path::new(), Path::new());
+        line.move_to(point(10.0, 10.0)).line_to(point(10.0, 10.0));
+        closed.move_to(point(10.0, 10.0)).close();
+        lone.move_to(point(10.0, 10.0));
+        let cap = |cap| Stroke { cap, ..plain(6.0) };
+        for path in [line, closed] {
+            let round = styled_area(&path, &cap(Cap::Round));
+            assert!((round - core::f32::consts::PI * 9.0).abs() < 1.5, "{round}");
+            assert!((styled_area(&path, &cap(Cap::Square)) - 36.0).abs() < 0.5);
+            assert!(styled_area(&path, &cap(Cap::Butt)) < 0.5);
+        }
+        assert!(styled_area(&lone, &cap(Cap::Round)) < 0.5);
+    }
+
+    #[test]
+    fn a_path_that_begins_without_a_move_starts_at_the_origin() {
+        let (corner, end) = (point(12.0, 2.0), point(12.0, 12.0));
+        let (mut lines, mut curve) = (Path::new(), Path::new());
+        lines.line_to(corner).line_to(end);
+        curve.quad_to(corner, end);
+        for path in [lines, curve] {
+            let mut moved = Path::new();
+            moved.move_to(point(0.0, 0.0));
+            let mut scratch = PathScratch::default();
+            scratch.fill(&path, [3.0, 4.0], FillRule::NonZero);
+            let ours = coverage(&mut scratch);
+            for segment in path.segments() {
+                match *segment {
+                    Segment::Line(to) => moved.line_to(to),
+                    Segment::Quad(control, to) => moved.quad_to(control, to),
+                    _ => unreachable!(),
+                };
+            }
+            scratch.fill(&moved, [3.0, 4.0], FillRule::NonZero);
+            assert_eq!(ours, coverage(&mut scratch));
+        }
     }
 
     #[test]

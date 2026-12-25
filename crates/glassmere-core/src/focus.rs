@@ -2,6 +2,7 @@
 //! focus between frames.
 use crate::{Length, NodeId, Style};
 use alloc::string::String;
+use alloc::vec::Vec;
 
 /// Focus behavior of a `Ui::focus_scope` group.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,16 +32,17 @@ pub struct DialogOptions {
     /// 20 logical pixels. An empty title shows no heading.
     pub title: String,
     /// Whether the dialog is modal: it paints a scrim, shields the content
-    /// behind it from the pointer and wheel, traps Tab, and keeps the commands
-    /// beneath it from running: while it is the topmost modal dialog, a
-    /// shortcut or a menu pick (`Event::Command`) reaches only a command
-    /// declared inside it or in a layer stacked above it, such as a menu or
-    /// popover opened from it or a dialog declared inside it or after it, so a
-    /// command meant to work in the dialog is declared there. A menu already
-    /// open behind it takes none, and accessibility actions are not held back.
-    /// `false` paints no scrim and leaves the content outside the panel to the
-    /// pointer, the wheel, Tab and the commands; the panel still takes the
-    /// pointer over what it covers.
+    /// behind it from the pointer, the wheel and assistive technology, traps
+    /// Tab, and keeps the commands beneath it from running: while it is the
+    /// topmost modal dialog, a shortcut or a menu pick (`Event::Command`)
+    /// reaches only a command declared inside it or in a layer stacked above
+    /// it, such as a menu or popover opened from it or a dialog declared
+    /// inside it or after it, so a command meant to work in the dialog is
+    /// declared there. A menu already open behind it takes none. A title bar
+    /// that the view draws goes on moving, minimizing, maximizing and closing
+    /// the window, as the system's does. `false` paints no scrim and leaves the
+    /// content outside the panel to the pointer, the wheel, Tab and the
+    /// commands; the panel still takes the pointer over what it covers.
     pub modal: bool,
     /// Whether Escape and, for a modal dialog, a click on the scrim ask for the
     /// dialog to be closed: `Ui::dialog` sends `on_open(false)`. Escape reaches
@@ -102,9 +104,16 @@ impl DialogOptions {
     }
 }
 
+/// How many places a scope keeps to give the focus back to: as many dialogs
+/// can close at once, each with what had the focus in it.
+pub(crate) const RESTORE_TARGETS: usize = 16;
+
 /// Retained per-scope focus memory.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct ScopeState {
     pub last_focused: Option<NodeId>,
-    pub restore_to: Option<NodeId>,
+    /// What had the focus before the scope, the latest first and no more than
+    /// [`RESTORE_TARGETS`]. Once the scope is gone, the first of them that is
+    /// still there has it again.
+    pub restore_to: Vec<NodeId>,
 }

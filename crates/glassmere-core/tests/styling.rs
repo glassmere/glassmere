@@ -1224,3 +1224,74 @@ fn is_property_knows_the_names_set_property_accepts_whatever_the_value() {
         assert!(Style::default().set_property(name, "1").is_err(), "{name}");
     }
 }
+
+#[test]
+fn a_comment_marker_inside_quotes_or_parentheses_is_part_of_the_value() {
+    let sheet = StyleSheet::parse("class a { font-family: \"A // B\" } // a comment\n").unwrap();
+    assert_eq!(
+        sheet.class("a").unwrap().font_family,
+        Some(FontFamily::Named("A // B".into()))
+    );
+    // A build without std has no files to read an image from.
+    #[cfg(feature = "std")]
+    {
+        let sheet = "class b {\n background-image: url(art//panel.png) // another\n}\n";
+        let sheet = StyleSheet::parse(sheet).unwrap();
+        assert!(sheet.class("b").unwrap().background_image.is_some());
+    }
+}
+
+#[test]
+fn a_class_brace_needs_no_space_before_it() {
+    let sheet = StyleSheet::parse(concat!(
+        "class a{padding: 4}\n",
+        "class b extends a{ gap: 2\n}\n",
+        "class c{ gap: 1\n padding: 2\n}\n",
+    ))
+    .unwrap();
+    assert_eq!(sheet.class("a").unwrap().padding, 4.0);
+    assert_eq!(sheet.class("b").unwrap().gap, 2.0);
+    assert_eq!(sheet.class("c").unwrap().gap, 1.0);
+}
+
+/// Sheets that 0.2.1 loaded, which a patch release must still load.
+#[test]
+fn a_header_or_a_comment_that_loaded_before_still_loads() {
+    for text in [
+        "class a\n padding: 4\n}\n",
+        "class a padding: 4 }",
+        "class a {\n padding: 4 // (see docs\n}\n",
+        "class a {\n area: side\" // main\n padding: 4\n}\n",
+    ] {
+        let sheet = StyleSheet::parse(text).unwrap();
+        assert_eq!(sheet.class("a").unwrap().padding, 4.0, "{text}");
+    }
+    // A glued header whose body does not read was a class of that odd name.
+    for text in [
+        "class a{padding: }",
+        "class a{padding:4px }",
+        "class a{padding: radius: 4}\nclass b { gap: 1 }",
+        "class a{width:wide\n}",
+    ] {
+        assert!(StyleSheet::parse(text).is_ok(), "{text}");
+    }
+    assert!(
+        StyleSheet::parse("theme dark /* default */\ntoken accent #112233 /* brand */").is_ok()
+    );
+}
+
+/// An extending class puts back the default the way it does for `max-width`.
+#[test]
+fn a_value_an_extending_class_inherits_can_be_put_back() {
+    for (name, value, reset) in [
+        ("align-self", "center", "auto"),
+        ("aspect-ratio", "2", "auto"),
+        ("transition", "200ms ease-out", "none"),
+    ] {
+        let mut style = Style::default();
+        style.set_property(name, value).unwrap();
+        assert_ne!(style, Style::default(), "{name}");
+        style.set_property(name, reset).unwrap();
+        assert_eq!(style, Style::default(), "{name}: {reset}");
+    }
+}

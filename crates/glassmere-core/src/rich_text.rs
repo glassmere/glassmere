@@ -26,6 +26,7 @@ pub struct RichRun {
     /// a subtle one.
     pub background: Option<Color>,
     /// Makes the run a link; the target is reported when it is activated.
+    /// Runs that touch and have one target are one link.
     pub link: Option<String>,
 }
 
@@ -78,6 +79,19 @@ impl RichRun {
         self.link = Some(target.into());
         self
     }
+}
+
+/// The link each run is part of, counted from zero. Runs that touch and have
+/// one target are one link, such as a link with a bold word in it.
+pub(crate) fn link_numbers(runs: &[RichRun]) -> impl Iterator<Item = Option<usize>> + '_ {
+    let mut count = 0;
+    let mut previous = None;
+    runs.iter().map(move |run| {
+        let target = run.link.as_deref();
+        count += usize::from(target.is_some() && target != previous);
+        previous = target;
+        target.map(|_| count - 1)
+    })
 }
 
 /// A block of runs, built fluently:

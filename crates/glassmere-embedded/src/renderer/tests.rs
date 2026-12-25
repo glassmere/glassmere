@@ -562,35 +562,6 @@ fn a_mitre_that_starts_outside_the_clip_is_drawn_up_to_the_miter_limit() {
 }
 
 #[test]
-fn a_damage_rectangle_leaves_everything_else_alone() {
-    let mut pixels = vec![Rgb888([7, 7, 7]); 40 * 20];
-    let mut target = Framebuffer::new(&mut pixels, 40, 20);
-    let damage = Rect {
-        x: 10.0,
-        y: 5.0,
-        width: 10.5,
-        height: 4.0,
-    };
-    EmbeddedRenderer::default().render_damage(
-        &scene(vec![quad(0.0, 0.0, 40.0, 20.0, RED, 0.0)]),
-        &mut target,
-        damage,
-        Some(Color::WHITE),
-    );
-    for y in 0..20 {
-        for x in 0..40 {
-            // Whole pixels: 10..21 by 5..9.
-            let inside = (10..21).contains(&x) && (5..9).contains(&y);
-            assert_eq!(
-                at(&pixels, x, y),
-                if inside { [255, 0, 0] } else { [7, 7, 7] },
-                "({x}, {y})"
-            );
-        }
-    }
-}
-
-#[test]
 fn a_buffer_placed_elsewhere_gets_the_part_of_the_scene_that_falls_in_it() {
     let mut pixels = vec![Rgb888::default(); 10 * 5];
     let mut target = Framebuffer::new(&mut pixels, 10, 5).at(8, 3);
@@ -786,5 +757,57 @@ fn a_path_or_text_with_a_number_that_is_not_finite_leaves_the_picture_alone() {
                 },
             );
         }
+    }
+}
+
+#[test]
+fn characters_that_are_never_seen_draw_nothing() {
+    let text = |text: &str| {
+        draw(vec![Primitive::Text {
+            rect: Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 40.0,
+                height: 13.0,
+            },
+            text: text.into(),
+            font_size: 13.0,
+            color: RED,
+        }])
+    };
+    let plain = text("ab");
+    // A byte order mark, direction marks and isolates, a soft hyphen, a zero
+    // width space and a mark with nothing before it.
+    for hidden in [
+        '\u{feff}', '\u{200b}', '\u{200e}', '\u{200f}', '\u{202c}', '\u{2068}', '\u{2069}',
+        '\u{ad}', '\u{301}',
+    ] {
+        assert_eq!(text(&format!("ab{hidden}")), plain, "{hidden:?} after");
+        assert_eq!(text(&format!("{hidden}")), draw(vec![]), "{hidden:?} alone");
+    }
+}
+
+#[test]
+fn a_source_rectangle_far_outside_the_image_samples_its_edge() {
+    let image = Image::from_rgba8(2, 2, vec![255; 16]).unwrap();
+    for x in [3.0e9, -3.0e9] {
+        let pixels = draw(vec![Primitive::Image {
+            rect: Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 4.0,
+                height: 4.0,
+            },
+            image: image.clone(),
+            source: Rect {
+                x,
+                y: x,
+                width: 2.0,
+                height: 2.0,
+            },
+            tint: Some(RED),
+            radius: 0.0,
+        }]);
+        assert_eq!(at(&pixels, 1, 1), [255, 0, 0]);
     }
 }

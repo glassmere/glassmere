@@ -13,12 +13,13 @@ pub(crate) use enabled::*;
 
 #[cfg(feature = "platform")]
 mod enabled {
+    use crate::wakeup::WakeHandle;
     use glassmere_core::{
         Command, FileKind, FileRequest, Menu, MenuEntry, Notification, Theme, Tray,
     };
     use glassmere_scene::Image;
     use std::{
-        path::PathBuf,
+        path::{Path, PathBuf},
         sync::{
             OnceLock,
             mpsc::{self, TrySendError},
@@ -27,11 +28,25 @@ mod enabled {
     };
     use winit::window::Window;
 
-    /// Puts up a file dialog and waits for it, which is what a modal dialog
-    /// is. Call it between frames: it runs a message loop of its own, so
-    /// anything borrowed across it would still be borrowed when a window
-    /// repaints inside it.
-    pub(crate) fn choose_files(window: &Window, request: FileRequest) -> Vec<PathBuf> {
+    /// Puts up a file dialog. The paths chosen come through the channel, an
+    /// empty list when it was cancelled; one that closes without them could
+    /// not show the dialog.
+    ///
+    /// On Windows the dialog runs on a thread of its own, which wakes the loop
+    /// when it is done. Here, inside winit's event handler, winit would put off
+    /// a repaint of the window by asking for another one, over and over. The
+    /// messages of a timer come after those of a repaint, so the dialog, which
+    /// fills its list by timers, would stay empty and a core would be busy.
+    ///
+    /// Elsewhere it is waited for, and the answer is there on return. Call it
+    /// between frames: the dialog runs a message loop of its own, so anything
+    /// borrowed across it would still be borrowed when a window repaints
+    /// inside it.
+    pub(crate) fn choose_files(
+        window: &Window,
+        request: FileRequest,
+        wake: WakeHandle,
+    ) -> mpsc::Receiver<Vec<PathBuf>> {
         let mut dialog = rfd::FileDialog::new()
             .set_title(&request.title)
             .set_parent(window);
@@ -40,12 +55,32 @@ mod enabled {
             dialog = dialog.add_filter(name, &extensions);
         }
         if let Some(directory) = &request.directory {
-            dialog = dialog.set_directory(directory);
+            dialog = dialog.set_directory(starting_directory(directory));
         }
         if let Some(name) = &request.file_name {
             dialog = dialog.set_file_name(name);
         }
-        match request.kind {
+        let (send, chosen) = mpsc::channel();
+        let show = move || {
+            // The window may be gone when the dialog closes.
+            send.send(show_dialog(dialog, request.kind)).ok();
+            wake.wake();
+        };
+        #[cfg(windows)]
+        if let Err(error) = thread::Builder::new()
+            .name("glassmere-file-dialog".to_owned())
+            .spawn(show)
+        {
+            tracing::error!("the file dialog's thread not started: {error}");
+        }
+        #[cfg(not(windows))]
+        show();
+        chosen
+    }
+
+    /// Shows the dialog and waits until it closes.
+    fn show_dialog(dialog: rfd::FileDialog, kind: FileKind) -> Vec<PathBuf> {
+        match kind {
             FileKind::Open => dialog.pick_file().into_iter().collect(),
             FileKind::OpenMany => dialog.pick_files().unwrap_or_default(),
             FileKind::Save => dialog.save_file().into_iter().collect(),
@@ -55,6 +90,13 @@ mod enabled {
                 Vec::new()
             }
         }
+    }
+
+    /// Where the dialog opens. The Windows one ignores a folder that is
+    /// relative or written with forward slashes, and the Linux portal needs
+    /// an absolute one.
+    fn starting_directory(directory: &Path) -> PathBuf {
+        std::path::absolute(directory).unwrap_or_else(|_| directory.to_path_buf())
     }
 
     /// Hands a notification to the thread that posts them, which returns at
@@ -229,6 +271,9 @@ mod enabled {
 
     impl NativeTray {
         pub(crate) fn install(tray: &Tray, app_title: &str) -> Option<Self> {
+            // Nothing here reads the icon's mouse events, and without a
+            // handler tray-icon keeps every one in a queue with no bound.
+            tray_icon::TrayIconEvent::set_event_handler(Some(|_| {}));
             let mut builder = tray_icon::TrayIconBuilder::new()
                 .with_title(tray_title(app_title, tray))
                 .with_tooltip(&tray.tooltip);
@@ -356,6 +401,7 @@ mod enabled {
                         let borrowed: Vec<&dyn muda::IsMenuItem> =
                             inside.iter().map(AsRef::as_ref).collect();
                         let enabled = any_enabled(entries);
+                        let label = literal(label);
                         Box::new(muda::Submenu::with_items(label, enabled, &borrowed).ok()?)
                     }
                     other => {
@@ -388,12 +434,18 @@ mod enabled {
     /// is no column for it, so the shortcut is left out there: it does not
     /// work from a tray menu anyway.
     fn label(command: &Command) -> String {
-        match &command.shortcut {
+        literal(&match &command.shortcut {
             Some(shortcut) if !cfg!(unix) || cfg!(target_os = "macos") => {
                 format!("{}\t{}", command.label, shortcut.describe())
             }
             _ => command.label.clone(),
-        }
+        })
+    }
+
+    /// muda reads a lone `&` as the mark of a mnemonic, and `&&` as the
+    /// character, which the drawn menu shows.
+    fn literal(text: &str) -> String {
+        text.replace('&', "&&")
     }
 
     /// Commands chosen in a platform menu and not yet taken.
@@ -403,7 +455,7 @@ mod enabled {
     /// menu is served over D-Bus from a thread of its own, so nothing else
     /// would wake the loop and a chosen command would wait for unrelated
     /// input. Once a handler is set, muda's own channel stays empty.
-    pub(crate) fn wake_on_menu_events(wake: crate::wakeup::WakeHandle) {
+    pub(crate) fn wake_on_menu_events(wake: WakeHandle) {
         muda::MenuEvent::set_event_handler(Some(std::sync::Arc::new(
             move |event: muda::MenuEvent| {
                 if let Ok(mut chosen) = CHOSEN.lock() {
@@ -427,9 +479,8 @@ mod enabled {
         use super::{Post, Poster, WAITING, tray_title};
         use glassmere_core::{Notification, Tray};
         use std::{
-            sync::mpsc,
-            thread,
-            time::{Duration, Instant},
+            sync::mpsc::{self, RecvTimeoutError},
+            time::Duration,
         };
 
         const PATIENCE: Duration = Duration::from_secs(10);
@@ -464,6 +515,48 @@ mod enabled {
             );
         }
 
+        #[cfg(not(target_os = "macos"))]
+        #[test]
+        fn an_ampersand_in_a_label_is_shown_and_not_read_as_a_mnemonic() {
+            use super::items;
+            use glassmere_core::{Command, MenuEntry};
+            let find = || Command::with_id("find", "Find & Replace", None);
+            let entries = [
+                MenuEntry::Command(find()),
+                MenuEntry::Command(find().checked(true)),
+                MenuEntry::submenu("Cut & Paste", [MenuEntry::Command(find())]),
+            ];
+            let built: Vec<String> = items(&entries)
+                .iter()
+                .map(|item| match item.kind() {
+                    muda::MenuItemKind::MenuItem(item) => item.text(),
+                    muda::MenuItemKind::Check(item) => item.text(),
+                    muda::MenuItemKind::Submenu(item) => item.text(),
+                    _ => panic!("unexpected kind"),
+                })
+                .collect();
+            assert_eq!(
+                built,
+                ["Find && Replace", "Find && Replace", "Cut && Paste"]
+            );
+        }
+
+        /// The Windows dialog ignores a folder written any other way.
+        #[cfg(windows)]
+        #[test]
+        fn a_dialog_folder_is_handed_over_absolute_and_with_backslashes() {
+            use super::starting_directory;
+            use std::path::Path;
+            let written = |folder: &str| {
+                let folder = starting_directory(Path::new(folder));
+                folder.to_string_lossy().into_owned()
+            };
+            assert_eq!(written("C:/Users/Public"), r"C:\Users\Public");
+            assert_eq!(written(r"C:\Users\Public\..\Public"), r"C:\Users\Public");
+            let here = std::env::current_dir().unwrap().join("src");
+            assert_eq!(written("src"), here.to_string_lossy());
+        }
+
         #[test]
         fn a_tray_is_titled_after_the_app() {
             let tray = Tray::new("2 files waiting");
@@ -486,23 +579,22 @@ mod enabled {
 
         #[test]
         fn a_desktop_slow_to_answer_does_not_hold_up_the_caller() {
+            let (release_tx, release_rx) = mpsc::channel::<()>();
             let (shown_tx, shown_rx) = mpsc::channel();
             let poster = Poster::start(move |post| {
-                thread::sleep(Duration::from_millis(300));
-                shown_tx.send(post.notification.title).ok();
+                // A desktop that answers only once the caller is back, so a
+                // busy machine cannot be mistaken for a caller that waited.
+                let returned = release_rx.recv_timeout(PATIENCE) != Err(RecvTimeoutError::Timeout);
+                shown_tx.send((post.notification.title, returned)).ok();
             });
-            let begin = Instant::now();
             poster.post(post("first"));
             poster.post(post("second"));
-            assert!(
-                begin.elapsed() < Duration::from_millis(150),
-                "posting waited for the desktop: {:?}",
-                begin.elapsed()
-            );
-            let shown: Vec<String> = (0..2)
-                .map(|_| shown_rx.recv_timeout(PATIENCE).unwrap())
+            drop(release_tx);
+            let shown: Vec<_> = (0..2)
+                .map(|_| shown_rx.recv_timeout(PATIENCE * 2).unwrap())
                 .collect();
-            assert_eq!(shown, ["first", "second"], "posted in the order asked for");
+            let expected = [("first".to_owned(), true), ("second".to_owned(), true)];
+            assert_eq!(shown, expected, "in the order asked for, without waiting");
         }
 
         #[test]
@@ -534,12 +626,16 @@ mod enabled {
 #[cfg(not(feature = "platform"))]
 mod disabled {
     use glassmere_core::{FileRequest, Menu, Notification, Theme, Tray};
-    use std::path::PathBuf;
+    use std::{path::PathBuf, sync::mpsc};
     use winit::window::Window;
 
-    pub(crate) fn choose_files(_: &Window, _: FileRequest) -> Vec<PathBuf> {
+    pub(crate) fn choose_files(
+        _: &Window,
+        _: FileRequest,
+        _: crate::wakeup::WakeHandle,
+    ) -> mpsc::Receiver<Vec<PathBuf>> {
         tracing::warn!("a file dialog was asked for without the `platform` feature");
-        Vec::new()
+        mpsc::channel().1
     }
 
     pub(crate) fn notify(_: Notification, _: &str, _: Option<&str>) {

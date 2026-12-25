@@ -34,6 +34,7 @@ mod image;
 mod photo;
 mod shadow;
 mod skia;
+mod stroke;
 mod surface;
 mod text_memo;
 
@@ -50,6 +51,10 @@ use tiny_skia::Pixmap;
 
 /// The longest side a vector image or a layer is rasterized at.
 const MAX_SIDE: u32 = 8192;
+
+/// Glyph images kept before all of them are dropped. A screen of text needs a
+/// few thousand; a size or position that animates makes new ones every frame.
+const GLYPH_IMAGES: usize = 16_384;
 
 /// Counters from the CPU renderer, for an inspector or a test.
 #[derive(Clone, Copy, Debug, Default)]

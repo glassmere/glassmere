@@ -69,21 +69,21 @@ def main():
     parser.add_argument("--copies", type=int, default=10,
                         help="copies of each executable, used in turn; 0 runs the given files")
     options = parser.parse_args()
-    if options.rounds < 2 or options.samples < 1 or options.warmup < 0:
-        parser.error("use at least 2 rounds, 1 sample and a nonnegative warm-up")
+    if options.rounds < 2 or options.samples < 1 or options.warmup < 0 or options.copies < 0:
+        parser.error("use at least 2 rounds, 1 sample and a nonnegative warm-up and copy count")
 
     # Windows does not search a relative path written with forward slashes.
     options.exe = os.path.abspath(options.exe)
     names = [name for name in scenarios(options.exe)
              if not options.filter or any(name.startswith(prefix) for prefix in options.filter)]
-    if not names:
-        parser.error("no scenario matches")
     builds = {"candidate": options.exe}
     if options.baseline_exe:
         options.baseline_exe = os.path.abspath(options.baseline_exe)
         builds["baseline"] = options.baseline_exe
         if scenarios(options.baseline_exe) != scenarios(options.exe):
             names = [name for name in names if name in scenarios(options.baseline_exe)]
+    if not names:
+        parser.error("no scenario matches")
 
     os.makedirs(options.out, exist_ok=True)
     copies = tempfile.mkdtemp(prefix="glassmere-headless-") if options.copies else None

@@ -13,11 +13,14 @@ keywords = ["gui", "ui", "widgets"]
 categories = ["gui"]
 # These tests include the core's `tests/support`, which a package does not have.
 exclude = [
+    "tests/calendar_month.rs",
     "tests/calendar_widget.rs",
     "tests/color_picker.rs",
     "tests/date_picker.rs",
     "tests/key_cap.rs",
     "tests/radio_reselect.rs",
+    "tests/range_calendar.rs",
+    "tests/slider.rs",
     "tests/typed_dates.rs",
     "tests/widget_styles.rs",
 ]

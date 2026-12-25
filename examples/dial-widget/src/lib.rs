@@ -48,10 +48,9 @@ impl Dial {
     /// A dial at `value`, clamped to `0.0..=1.0`.
     #[must_use]
     pub fn new(value: f64) -> Self {
-        Self {
-            value: value.clamp(0.0, 1.0),
-            drag: None,
-        }
+        let mut dial = Self::default();
+        dial.set_value(value);
+        dial
     }
 
     /// The number the dial holds, from zero to one.
@@ -60,9 +59,12 @@ impl Dial {
         self.value
     }
 
-    /// Turns the dial to `value`, clamped to `0.0..=1.0`.
+    /// Turns the dial to `value`, clamped to `0.0..=1.0`. A value that is not
+    /// a number changes nothing.
     pub fn set_value(&mut self, value: f64) {
-        self.value = value.clamp(0.0, 1.0);
+        if !value.is_nan() {
+            self.value = value.clamp(0.0, 1.0);
+        }
     }
 
     /// Applies what the dial heard. Returns whether the value turned.
@@ -86,8 +88,9 @@ impl Dial {
         wrap: impl Fn(DialMsg) -> M + 'static,
     ) {
         let theme = ui.theme();
-        let (face, ring, mark, dim, focus) = (
+        let (face, track, ring, mark, dim, focus) = (
             theme.control,
+            theme.track,
             theme.accent,
             theme.text,
             theme.text_muted,
@@ -95,7 +98,7 @@ impl Dial {
         );
         let label = label.to_owned();
         let widget = WidgetBuilder::new(|input: &WidgetInput| {
-            self.paint(input, size, face, ring, mark, dim, focus, label)
+            self.paint(input, size, face, track, ring, mark, dim, focus, label)
         })
         .on_event(move |event| Some(wrap(DialMsg::Heard(event))));
         ui.keyed(key, |ui| ui.widget(Style::default(), widget));
@@ -127,7 +130,8 @@ impl Dial {
                 ..
             } => self.drag = None,
             UiEvent::Scroll { delta_y, .. } => {
-                self.set_value(self.value + f64::from(*delta_y) / TRAVEL);
+                // Rolled up, away from the user, is a negative delta.
+                self.set_value(self.value - f64::from(*delta_y) / TRAVEL);
             }
             // Assistive technology sets the number, or steps it, in the
             // scale the semantics declare: percent.
@@ -157,6 +161,7 @@ impl Dial {
         input: &WidgetInput,
         size: f32,
         face: Color,
+        track: Color,
         ring: Color,
         mark: Color,
         dim: Color,
@@ -192,7 +197,7 @@ impl Dial {
             let color = match (input.enabled, lit) {
                 (false, _) => dim,
                 (true, true) => ring,
-                (true, false) => face,
+                (true, false) => track,
             };
             primitives.push(dot(
                 around(START + SWEEP * along, centre * 0.78),
@@ -246,7 +251,8 @@ impl Dial {
             input: EventArea {
                 pointer: true,
                 keyboard: true,
-                scroll: true,
+                // The wheel only once focused: a page scrolls past it until then.
+                scroll: input.focused,
                 capture: true,
                 consume: true,
             },

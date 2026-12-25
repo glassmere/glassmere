@@ -125,11 +125,11 @@ pub(super) fn rows_handler<M: 'static>(
                 }
                 CollectionInput::First if nav.len > 0 => select(0, &mut current, out),
                 CollectionInput::Last if nav.len > 0 => select(nav.len - 1, &mut current, out),
-                CollectionInput::Toggle(row) => {
-                    if let Some(index) = nav.position(row)
-                        && let Some(open) = nav.entry(index).and_then(|entry| entry.expanded)
+                CollectionInput::Toggle => {
+                    if let Some(entry) = current.and_then(|index| nav.entry(index))
+                        && let Some(open) = entry.expanded
                     {
-                        current = Some(index);
+                        let row = entry.id;
                         out.push(on(GridMsg::Select(row)));
                         out.push(on(GridMsg::Expand { row, open: !open }));
                     }
@@ -170,7 +170,9 @@ pub(super) fn rows_handler<M: 'static>(
                         out.push(on(GridMsg::Activate(entry.id)));
                     }
                 }
-                CollectionInput::Activated(row) => out.push(on(GridMsg::Activate(row))),
+                CollectionInput::Activated(row) | CollectionInput::DoubleClick(row) => {
+                    out.push(on(GridMsg::Activate(row)));
+                }
                 CollectionInput::Deselect => out.push(on(GridMsg::Deselect)),
                 CollectionInput::FiltersDue => out.push(on(GridMsg::FiltersApplied)),
                 CollectionInput::EditValue {

@@ -12,7 +12,7 @@
     reason = "a send fails only when the receiver is gone, and the sender has nothing left to do then"
 )]
 use glassmere::{
-    App, AppOptions, Button, Effects, Label, Memo, Signal, Size, Store, Style, Ui, run,
+    App, AppOptions, Button, Effects, Label, Length, Memo, Signal, Size, Store, Style, Ui, run,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -83,7 +83,13 @@ impl App for Tally {
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         self.views.set(self.views.get() + 1);
-        ui.column(Style::default().padding(24.0).gap(12.0), |ui| {
+        // A scroll view, so that rows past the window's end can be reached.
+        let page = Style::default()
+            .width(Length::Percent(1.0))
+            .height(Length::Percent(1.0))
+            .padding(24.0)
+            .gap(12.0);
+        ui.scroll(page, |ui| {
             ui.keyed("total", |ui| ui.bound_label(&self.total));
             ui.row(Style::default().gap(8.0), |ui| {
                 ui.keyed("add", |ui| ui.button(Button::new("Add").on_click(Msg::Add)));
@@ -97,7 +103,11 @@ impl App for Tally {
                     ui.button(Button::new("More rows").on_click(Msg::MoreRows))
                 });
                 ui.keyed("fewer", |ui| {
-                    ui.button(Button::new("Fewer rows").on_click(Msg::FewerRows))
+                    ui.button(
+                        Button::new("Fewer rows")
+                            .enabled(self.rows > 0)
+                            .on_click(Msg::FewerRows),
+                    )
                 });
             });
             for row in 0..self.rows {
@@ -128,4 +138,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Tally::new(smoke),
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+#[path = "tests/reachable/mod.rs"]
+#[allow(dead_code, reason = "not every helper is used here")]
+mod reachable;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere_testing::Harness;
+
+    fn tally() -> Harness<Tally> {
+        Harness::app(Size::new(420.0, 360.0), Tally::new(false))
+    }
+
+    #[test]
+    fn rows_added_past_the_window_are_scrolled_to() {
+        let mut harness = tally();
+        for _ in 0..20 {
+            harness.send(Msg::MoreRows);
+        }
+        assert_eq!(
+            reachable::out_of_reach(harness.context()),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn there_are_no_fewer_rows_than_none() {
+        let mut harness = tally();
+        for _ in 0..3 {
+            harness.click(harness.by_label("Fewer rows"));
+        }
+        let fewer = harness.by_label("Fewer rows");
+        assert!(harness.context().node(fewer).unwrap().semantics.disabled);
+    }
 }

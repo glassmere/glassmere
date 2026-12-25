@@ -48,6 +48,20 @@ fn a_view_declared_from_a_store_shows_its_graph_to_the_inspector() {
     }));
 }
 
+#[test]
+fn a_store_observed_in_a_memo_stays_in_the_inspector() {
+    let _turn = turn();
+    let store = Store::new();
+    let _items = store.signal("items", 1u32);
+    let mut context = Context::new();
+    for _ in 0..2 {
+        context.run(ROOT, &mut MonospaceMeasurer, |ui: &mut Ui<'_>| {
+            ui.memo(&(), Style::default(), |ui| ui.observe(&store));
+        });
+        assert_eq!(context.state_graph().len(), 1);
+    }
+}
+
 /// The store's version is hashable state, so a subtree can be declared again
 /// only when something it was declared from has moved.
 #[test]

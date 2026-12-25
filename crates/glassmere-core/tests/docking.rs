@@ -2,12 +2,14 @@ mod support;
 
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
-    Axis, Context, DockArea, DockLayout, DockNode, DockOptions, DockPanel, DockPlace, DockTarget,
-    DockWindowId, DockZone, Event, Key, Modifiers, NodeId, Role, TOOLTIP_DELAY, Ui,
+    Axis, Button, Context, CustomWidget, DialogOptions, DockArea, DockFloat, DockLayout, DockNode,
+    DockOptions, DockPanel, DockPlace, DockTabs, DockTarget, DockWindowId, DockZone, Event,
+    ImageOptions, Key, Length, Modifiers, NodeId, NodeSnapshot, Role, Style, TOOLTIP_DELAY,
+    TouchPhase, Ui, WidgetBuilder, WidgetInput,
 };
-use glassmere_scene::{Point, Primitive, Rect, Size};
+use glassmere_scene::{Image, ImageFrame, Point, Primitive, Rect, Size};
 use std::time::Duration;
-use support::{Driven, act, key, labelled, shows};
+use support::{Driven, act, key, labelled, on, shows};
 
 const ROOT: Size = Size::new(800.0, 600.0);
 /// For the tests of what a panel keeps: tall enough that its text area stays in
@@ -1093,6 +1095,21 @@ fn one_escape_closes_the_panel_menu_a_right_click_opened_on_a_tab() {
     assert_eq!(app.context().focused(), Some(tab));
     wait(&mut app, TOOLTIP_DELAY * 2);
     assert!(!shows(app.context(), "Panel options"));
+}
+
+#[test]
+fn escape_gives_the_focus_to_the_tab_that_was_right_clicked_last() {
+    let mut app = App::start(true);
+    for label in ["Preview", "Editor"] {
+        let point = center(labelled(app.context(), Role::Tab, label));
+        app.context().event(Event::ContextMenu(point));
+        app.frame();
+        assert!(shows(app.context(), "Move to new window"));
+    }
+    key(app.context(), Key::Escape);
+    app.frame();
+    let tab = node_labelled(app.context(), Role::Tab, "Editor");
+    assert_eq!(app.context().focused(), Some(tab));
 }
 
 mod detached {
@@ -2275,4 +2292,582 @@ fn the_panel_menu_arrow_is_drawn_larger_than_text_on_a_line_as_tall_as_the_tabs(
         (menu.height - close.height).abs() < 0.5,
         "{menu:?} {close:?}"
     );
+}
+
+#[test]
+fn removing_panels_before_the_selected_tab_keeps_it_selected() {
+    let selected = |layout: &DockLayout| {
+        let Some(DockNode::Tabs(tabs)) = &layout.root else {
+            panic!("one group");
+        };
+        tabs.panels[tabs.active].clone()
+    };
+    let group = |panels: &[&str], active| {
+        DockLayout::new(DockNode::Tabs(DockTabs {
+            panels: panels.iter().map(ToString::to_string).collect(),
+            active,
+        }))
+    };
+    let mut layout = group(&["a", "b", "c", "d"], 2);
+    layout.retain_panels(|id| id != "a");
+    assert_eq!(selected(&layout), "c");
+    // A removed selection passes to the tab after it, as `close` does.
+    layout.retain_panels(|id| id != "c");
+    assert_eq!(selected(&layout), "d");
+    let mut layout = group(&["a", "a", "b", "c"], 2);
+    layout.normalize();
+    assert_eq!(selected(&layout), "b");
+}
+
+#[test]
+fn moves_never_nest_splits_deeper_than_the_text_form_reads() {
+    let ids: Vec<String> = (0..70).map(|index| format!("p{index}")).collect();
+    let mut layout = DockLayout::new(DockNode::tabs(ids.iter().cloned()));
+    let moved = ids
+        .windows(2)
+        .take_while(|pair| {
+            let target = DockTarget::Group {
+                anchor: pair[0].clone(),
+                zone: DockZone::Right,
+            };
+            layout.move_panel(&pair[1], target)
+        })
+        .count();
+    assert_eq!(moved, 64, "one split level each, up to the limit");
+    assert_eq!(DockLayout::parse(&layout.to_text()), Ok(layout));
+}
+
+#[test]
+fn a_comment_may_follow_a_word_without_a_space() {
+    let text = "dock v1// saved by hand\nmain { split vertical 0.5{ tabs 0//one\n \"a//b\" tabs 0 \"c\" } }";
+    let layout = DockLayout::parse(text).unwrap();
+    assert_eq!(layout.panels(), ["a//b", "c"]);
+    assert_eq!(
+        DockLayout::parse("dock v1 main { tabs 0/ }")
+            .unwrap_err()
+            .line,
+        1
+    );
+}
+
+#[test]
+fn the_only_panel_of_a_detached_window_is_not_moved_to_a_new_one() {
+    let mut layout = DockLayout::new(DockNode::tabs(["files", "console"]));
+    let window = || DockTarget::Window {
+        width: 640.0,
+        height: 480.0,
+    };
+    assert!(layout.move_panel("console", window()));
+    // As the panel menu says: it has nowhere to go.
+    let before = layout.clone();
+    assert!(!layout.move_panel("console", window()));
+    assert_eq!(layout, before);
+}
+
+fn release_on(layout: DockLayout, tab: &str, over: &str, to: Point) -> App {
+    let mut app = App::start(false);
+    app.driven.state_mut().layout = layout;
+    app.frame();
+    let from = center(labelled(app.context(), Role::Tab, tab));
+    let over = center(group_bounds(app.context(), over));
+    press(app.context(), from);
+    app.context().event(Event::pointer_moved(over));
+    app.context().event(Event::pointer_moved(to));
+    app.context().event(Event::pointer_up());
+    app.frame();
+    app
+}
+
+#[test]
+fn a_compass_indicator_wins_over_the_strip_and_the_edge_indicator_under_it() {
+    // The top group is so short that its "top" indicator covers its own strip.
+    let short = DockLayout::new(DockNode::row(
+        0.5,
+        DockNode::column(0.2, DockNode::tabs(["files"]), DockNode::tabs(["output"])),
+        DockNode::tabs(["editor"]),
+    ));
+    let mut probe = App::start(false);
+    probe.driven.state_mut().layout = short.clone();
+    probe.frame();
+    let files = group_bounds(probe.context(), "files");
+    let top = Point {
+        x: files.x + files.width / 2.0,
+        y: files.y + files.height / 2.0 - 36.0,
+    };
+    let app = release_on(short, "Editor", "files", top);
+    let group = group_bounds(&app.driven.context, "editor");
+    // Above the files group alone: not a tab of it, nor a quarter of the dock.
+    assert_eq!(
+        app.layout().group_of("editor").map(<[String]>::len),
+        Some(1)
+    );
+    assert!(group.y < 1.0 && group.height < 100.0, "{group:?}");
+
+    // A narrow group at the start: its "center" indicator covers part of the
+    // dock's left edge indicator.
+    let narrow = DockLayout::new(DockNode::row(
+        0.12,
+        DockNode::tabs(["files"]),
+        DockNode::tabs(["editor"]),
+    ));
+    let mut probe = App::start(false);
+    probe.driven.state_mut().layout = narrow.clone();
+    probe.frame();
+    let files = group_bounds(probe.context(), "files");
+    let on_both = Point {
+        x: files.x + files.width / 2.0 - 12.0,
+        y: files.y + files.height / 2.0,
+    };
+    assert!(on_both.x < 40.0, "{on_both:?}");
+    let app = release_on(narrow, "Editor", "files", on_both);
+    assert_eq!(
+        app.layout().group_of("editor").map(<[String]>::len),
+        Some(2)
+    );
+}
+
+#[test]
+fn a_tab_released_on_a_float_frame_does_not_dock_into_the_group_behind() {
+    let mut layout = workspace();
+    layout.move_panel(
+        "output",
+        DockTarget::Float {
+            x: 420.0,
+            y: 0.0,
+            width: 300.0,
+            height: 200.0,
+        },
+    );
+    let mut probe = App::start(false);
+    probe.driven.state_mut().layout = layout.clone();
+    probe.frame();
+    let grip = center(labelled(
+        probe.context(),
+        Role::Group,
+        "Move floating panel",
+    ));
+    let app = release_on(layout, "Files", "editor", grip);
+    assert!(
+        matches!(app.layout().place_of("files"), Some(DockPlace::Float(_))),
+        "{:?}",
+        app.layout()
+    );
+}
+
+#[test]
+fn a_tab_released_on_a_divider_floats() {
+    let mut probe = App::start(false);
+    let files = group_bounds(probe.context(), "files");
+    let divider = Point {
+        x: files.x + files.width + 3.0,
+        y: 120.0,
+    };
+    let app = release_on(workspace(), "Editor", "files", divider);
+    assert_eq!(app.layout().place_of("editor"), Some(DockPlace::Float(0)));
+}
+
+#[test]
+fn closing_the_dragged_panel_ends_the_drag() {
+    let mut app = App::start(false);
+    let preview = center(labelled(app.context(), Role::Tab, "Preview"));
+    press(app.context(), preview);
+    app.context().event(Event::pointer_moved(Point {
+        x: preview.x + 40.0,
+        y: preview.y + 60.0,
+    }));
+    assert!(app.context().dock_dragging());
+    app.driven.state_mut().layout.close("preview");
+    app.frame();
+    assert!(!app.context().dock_dragging());
+}
+
+/// The release beneath the dialog docked the tab.
+#[test]
+fn a_modal_dialog_that_opens_ends_the_drag_of_a_tab_beneath_it() {
+    let mut driven = Driven::new(ROOT, (workspace(), false), |state, ui| {
+        ui.dock(
+            &state.0,
+            &panels(),
+            DockOptions::default(),
+            |_| act(|_| {}),
+            |ui, id| ui.label(id),
+        );
+        ui.dialog(
+            "ask",
+            state.1,
+            DialogOptions::default(),
+            |_| act(|_| {}),
+            |ui| ui.label("Really?"),
+        );
+    });
+    let preview = center(labelled(&driven.context, Role::Tab, "Preview"));
+    press(&mut driven.context, preview);
+    driven.context.event(Event::pointer_moved(Point {
+        x: preview.x + 40.0,
+        y: preview.y + 60.0,
+    }));
+    assert!(driven.context.dock_dragging());
+    driven.state_mut().1 = true;
+    driven.frame();
+    assert!(!driven.context.dock_dragging());
+}
+
+#[test]
+fn a_float_of_undeclared_panels_is_not_shown() {
+    let mut app = App::start(false);
+    app.driven.state_mut().layout.floating.push(DockFloat {
+        x: 10.0,
+        y: 10.0,
+        width: 300.0,
+        height: 200.0,
+        tabs: DockTabs {
+            panels: vec!["removed-in-this-version".into()],
+            active: 0,
+        },
+    });
+    app.frame();
+    let context = app.context();
+    let mut stack = vec![context.root()];
+    while let Some(id) = stack.pop() {
+        let node = context.node(id).unwrap();
+        assert_ne!(node.semantics.label, "Floating panel");
+        stack.extend(node.children.iter());
+    }
+}
+
+/// A floating group near the right edge of a dock as wide as the state says,
+/// in a memo or not: 60 pixels of it stay in the dock without any input.
+fn float_in_reach(memoized: bool) {
+    let mut layout = DockLayout::new(DockNode::tabs(["editor", "output"]));
+    layout.move_panel(
+        "output",
+        DockTarget::Float {
+            x: 600.0,
+            y: 100.0,
+            width: 300.0,
+            height: 200.0,
+        },
+    );
+    let dock = move |ui: &mut Ui<'_, Message<f32>>| {
+        let options = DockOptions::default();
+        ui.dock(&layout, &panels(), options, |_| act(|_| {}), |_, _| {});
+    };
+    let mut driven = Driven::new(ROOT, 500.0, move |width: &f32, ui| {
+        let style = Style::default().width(Length::Px(*width));
+        ui.column(style.height(Length::Px(400.0)), |ui| {
+            if memoized {
+                let style = Style::default().width(Length::Percent(1.0));
+                ui.memo(&(), style.grow(1.0), &dock);
+            } else {
+                dock(ui);
+            }
+        });
+    });
+    driven.frame();
+    let float = |driven: &Driven<f32>| labelled(&driven.context, Role::Group, "Floating panel").x;
+    assert_eq!(float(&driven), 440.0, "memoized: {memoized}, at the start");
+    for (width, x) in [(300.0, 240.0), (800.0, 600.0)] {
+        *driven.state_mut() = width;
+        driven.frame();
+        driven.frame();
+        assert_eq!(float(&driven), x, "memoized: {memoized}, {width} wide");
+    }
+    for width in [300.0, 800.0] {
+        *driven.state_mut() = width;
+        driven.frame();
+    }
+    driven.frame();
+    assert_eq!(
+        float(&driven),
+        600.0,
+        "memoized: {memoized}, there and back"
+    );
+    assert!(!driven.frame().declared, "and it is settled");
+}
+
+#[test]
+fn a_float_stays_in_reach_when_layout_resizes_the_dock() {
+    float_in_reach(false);
+    float_in_reach(true);
+}
+
+/// But for the first that differs, with which it is noticed.
+#[test]
+fn a_dock_whose_float_is_docked_again_is_not_declared_for_its_size() {
+    let docked = DockLayout::new(DockNode::tabs(["editor", "output"]));
+    let mut floating = docked.clone();
+    floating.move_panel(
+        "output",
+        DockTarget::Float {
+            x: 100.0,
+            y: 100.0,
+            width: 200.0,
+            height: 200.0,
+        },
+    );
+    let mut driven = Driven::new(ROOT, (floating, 500.0), |(layout, width), ui| {
+        let style = Style::default().width(Length::Px(*width));
+        ui.column(style.height(Length::Px(400.0)), |ui| {
+            let options = DockOptions::default();
+            ui.dock(layout, &panels(), options, |_| act(|_| {}), |_, _| {});
+        });
+    });
+    while driven.frame().declared {}
+    driven.state_mut().0 = docked;
+    while driven.frame().declared {}
+    for (width, at_most) in [(300.0, 2), (420.0, 1), (640.0, 1)] {
+        driven.state_mut().1 = width;
+        let declared = (0..5).filter(|_| driven.frame().declared).count();
+        assert!(declared <= at_most, "{width} wide: {declared}");
+    }
+}
+
+/// Its tab goes before the widget has learned the size layout has just given
+/// it, which it does once it is back.
+#[test]
+fn a_widget_in_a_hidden_tab_does_not_ask_for_declarations() {
+    let layout = DockLayout::new(DockNode::tabs(["editor", "output"]));
+    let mut driven = Driven::new(ROOT, layout, |layout: &DockLayout, ui| {
+        let options = DockOptions::default();
+        ui.dock(
+            layout,
+            &panels(),
+            options,
+            |_| act(|_| {}),
+            |ui, panel| {
+                if panel == "editor" {
+                    let full = Style::default().width(Length::Percent(1.0));
+                    let build = |input: &WidgetInput| CustomWidget {
+                        size: input.size,
+                        ..CustomWidget::default()
+                    };
+                    ui.widget(full, WidgetBuilder::new(build));
+                }
+            },
+        );
+    });
+    while driven.frame().declared {}
+    driven.size.width = 700.0;
+    driven.frame();
+    driven.state_mut().activate("output");
+    for width in [700.0, 600.0, 500.0] {
+        driven.size.width = width;
+        let declared = (0..5).filter(|_| driven.frame().declared).count();
+        assert_eq!(declared, 1, "{width} wide");
+    }
+}
+
+#[test]
+fn every_repeat_of_an_arrow_in_one_batch_moves_a_float() {
+    let mut app = App::start(false);
+    app.driven.state_mut().layout.move_panel(
+        "output",
+        DockTarget::Float {
+            x: 100.0,
+            y: 100.0,
+            width: 300.0,
+            height: 200.0,
+        },
+    );
+    app.frame();
+    let grip = center(labelled(app.context(), Role::Group, "Move floating panel"));
+    press(app.context(), grip);
+    app.context().event(Event::pointer_up());
+    app.frame();
+    key(app.context(), Key::ArrowRight);
+    key(app.context(), Key::ArrowRight);
+    key(app.context(), Key::ArrowDown);
+    app.frame();
+    let float = app.layout().floating.last().unwrap();
+    assert_eq!((float.x, float.y), (120.0, 110.0));
+}
+
+#[test]
+fn the_dragged_label_is_not_drawn_in_the_corner_once_the_pointer_left() {
+    let mut app = App::start(false);
+    let preview = center(labelled(app.context(), Role::Tab, "Preview"));
+    press(app.context(), preview);
+    app.context().event(Event::pointer_moved(Point {
+        x: preview.x + 40.0,
+        y: preview.y + 60.0,
+    }));
+    app.context().event(Event::PointerLeft);
+    app.frame();
+    let ghost = app.context().scene().primitives.iter().any(|primitive| {
+        matches!(primitive, Primitive::StyledText { rect, text, .. }
+            if text == "Preview" && rect.x < 40.0 && rect.y < 40.0)
+    });
+    assert!(!ghost);
+}
+
+#[test]
+fn escape_during_a_press_on_a_tab_keeps_it_from_being_dragged() {
+    let mut app = App::start(false);
+    let preview = center(labelled(app.context(), Role::Tab, "Preview"));
+    press(app.context(), preview);
+    key(app.context(), Key::Escape);
+    app.context().event(Event::pointer_moved(Point {
+        x: preview.x + 40.0,
+        y: preview.y + 60.0,
+    }));
+    assert!(!app.context().dock_dragging());
+}
+
+/// Two tabs of one group, and which buttons in them were pressed.
+struct Tabs {
+    layout: DockLayout,
+    film: Image,
+    pressed: Vec<String>,
+}
+
+/// Each tab holds a button and a list in the same places.
+fn tabs(state: &Tabs, ui: &mut Ui<'_, Message<Tabs>>) {
+    ui.dock(
+        &state.layout,
+        &[DockPanel::new("a", "A"), DockPanel::new("b", "B")],
+        DockOptions::default(),
+        on(|state: &mut Tabs, action| {
+            state.layout.apply(action);
+        }),
+        |ui, id| {
+            let id = id.to_owned();
+            if id == "a" {
+                ui.image(&state.film, ImageOptions::new("Film"));
+            } else {
+                ui.label("No film");
+            }
+            ui.button(
+                Button::new(format!("Press {id}"))
+                    .on_click(act(move |state: &mut Tabs| state.pressed.push(id.clone()))),
+            );
+            ui.scroll(Style::default().height(Length::Px(300.0)), |ui| {
+                for row in 0..100 {
+                    ui.keyed(row.to_string(), |ui| ui.label(format!("Row {row}")));
+                }
+            });
+        },
+    );
+}
+
+/// The tab `a` on show, after a first frame.
+fn first_of_two_tabs() -> Driven<Tabs> {
+    let frames = [10, 20].map(|shade| ImageFrame {
+        image: Image::from_premultiplied(4, 4, vec![shade; 64]).unwrap(),
+        delay: Duration::from_millis(100),
+    });
+    let state = Tabs {
+        layout: DockLayout::new(DockNode::tabs(["a", "b"])),
+        film: Image::animated(frames.to_vec(), None).unwrap(),
+        pressed: Vec::new(),
+    };
+    Driven::new(ROOT, state, tabs)
+}
+
+/// The application shows another tab, while the pointer or a finger is down.
+fn show_tab(driven: &mut Driven<Tabs>, id: &str) {
+    driven.state_mut().layout.activate(id);
+    driven.frame();
+}
+
+fn touch(context: &mut Context, phase: TouchPhase, position: Point) {
+    context.event(Event::Touch {
+        id: 1,
+        phase,
+        position,
+        force: None,
+        pen: None,
+    });
+}
+
+/// The list in the tab that is shown.
+fn list(context: &Context) -> NodeSnapshot {
+    let mut nodes = context.snapshots().into_iter();
+    nodes
+        .find(|node| node.scroll.is_some_and(|scroll| scroll.maximum > 100.0))
+        .unwrap()
+}
+
+fn offset(context: &Context, list: NodeId) -> f32 {
+    context.node(list).unwrap().scroll.unwrap().offset
+}
+
+#[test]
+fn a_finger_that_lifts_from_a_hidden_tab_leaves_nothing_there() {
+    let mut driven = first_of_two_tabs();
+    let button = center(labelled(&driven.context, Role::Button, "Press a"));
+    touch(&mut driven.context, TouchPhase::Started, button);
+    show_tab(&mut driven, "b");
+    touch(&mut driven.context, TouchPhase::Ended, button);
+    assert_eq!(driven.context.focused(), None);
+    driven.frame();
+    assert!(driven.state().pressed.is_empty());
+}
+
+#[test]
+fn a_scrollbar_held_in_a_tab_is_let_go_of_when_the_tab_is_hidden() {
+    // On the thumb, and on the track beneath it, which goes on by itself.
+    for below in [5.0, 200.0] {
+        let mut driven = first_of_two_tabs();
+        let before = list(&driven.context);
+        let bar = Point {
+            x: before.bounds.x + before.bounds.width - 3.0,
+            y: before.bounds.y + below,
+        };
+        press(&mut driven.context, bar);
+        show_tab(&mut driven, "b");
+        let held = offset(&driven.context, before.id);
+        for step in 1..=5u8 {
+            driven.context.event(Event::pointer_moved(Point {
+                x: bar.x,
+                y: bar.y + 10.0 * f32::from(step),
+            }));
+            driven.context.set_now(Duration::from_secs(step.into()));
+            driven.frame();
+        }
+        assert_eq!(offset(&driven.context, before.id), held, "{below}");
+        assert_eq!(offset(&driven.context, list(&driven.context).id), 0.0);
+        assert_eq!(driven.context.next_wake(), None, "{below}");
+    }
+}
+
+#[test]
+fn a_flick_ends_with_the_tab_it_was_made_in() {
+    let mut driven = first_of_two_tabs();
+    let start = center(list(&driven.context).bounds);
+    let up = |step: u8| Point {
+        x: start.x,
+        y: start.y - 20.0 * f32::from(step),
+    };
+    touch(&mut driven.context, TouchPhase::Started, start);
+    for step in 1..=5 {
+        let now = Duration::from_millis(u64::from(step) * 10);
+        driven.context.set_now(now);
+        touch(&mut driven.context, TouchPhase::Moved, up(step));
+        driven.frame();
+    }
+    touch(&mut driven.context, TouchPhase::Ended, up(5));
+    show_tab(&mut driven, "b");
+    for frame in 1..=20 {
+        let now = Duration::from_millis(50 + frame * 16);
+        driven.context.set_now(now);
+        driven.frame();
+    }
+    assert_eq!(offset(&driven.context, list(&driven.context).id), 0.0);
+    assert!(!driven.context.animating());
+}
+
+/// The clock went past its next picture, which only painting it moves on: a
+/// host slept no more.
+#[test]
+fn an_animated_image_in_a_hidden_tab_asks_for_no_frame() {
+    let mut driven = first_of_two_tabs();
+    let next = Duration::from_millis(100);
+    assert_eq!(driven.context.next_wake(), Some(next));
+    show_tab(&mut driven, "b");
+    assert_eq!(driven.context.next_wake(), None);
+    // Shown again it plays on, from the frame after.
+    driven.context.set_now(next * 5);
+    show_tab(&mut driven, "a");
+    driven.frame();
+    assert_eq!(driven.context.next_wake(), Some(next * 6));
 }

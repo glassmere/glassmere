@@ -35,8 +35,8 @@ use navigation::*;
 pub(crate) use rows::realized_rows;
 
 impl<Msg: 'static> Ui<'_, Msg> {
-    /// A list whose selection is sent as [`GridMsg::Select`], Enter on a row
-    /// as [`GridMsg::Activate`], and a selection the model lost as
+    /// A list whose selection is sent as [`GridMsg::Select`], Enter or a double
+    /// click on a row as [`GridMsg::Activate`], and a selection the model lost as
     /// [`GridMsg::Deselect`]. The list keeps no state of its own that its view
     /// changes.
     ///
@@ -154,6 +154,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
             &state,
             options,
             CollectionKind::List,
+            None,
             |_, _| None,
             |ui, model, index, highlighted| row(ui, model.0[index], highlighted),
         );
@@ -174,7 +175,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
         row: impl FnMut(&mut Ui<'_, Msg>, &M, usize, bool),
     ) {
         let on: Rc<dyn Fn(GridMsg) -> Msg> = Rc::new(on);
-        let nav = self.rows(key, model, state, options, kind, |_, _| seen, row);
+        let nav = self.rows(key, model, state, options, kind, None, |_, _| seen, row);
         self.set_handler(rows_handler(on, nav));
     }
 

@@ -34,3 +34,8 @@ required-features = ["ui"]
 
 [lints]
 workspace = true
+
+# The converter is a tool with tests of its own.
+[[example]]
+name = "bdf_convert"
+test = true

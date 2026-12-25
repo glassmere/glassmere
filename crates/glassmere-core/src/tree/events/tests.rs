@@ -144,12 +144,15 @@ enum Dialog {
 }
 
 /// A flat list of the whole tree, which is searched from the back: the root,
-/// then the popovers, then the panels.
+/// then the popovers, then the panels. The popovers open from the page, so a
+/// modal dialog lies over them and they stay where they are in the tree.
 fn flat(context: &Context) -> Vec<NodeId> {
     let mut order = Vec::new();
     context.order(context.root, &mut order);
-    for popover in context.popovers() {
-        context.order(popover, &mut order);
+    if context.top_modal().is_none() {
+        for popover in context.popovers() {
+            context.order(popover, &mut order);
+        }
     }
     for panel in context.popup_panels() {
         context.order(panel, &mut order);
@@ -194,6 +197,17 @@ fn layer_reference(context: &Context, position: Point) -> NodeId {
             covering(context, node) && node.clip.contains(position)
         })
         .unwrap_or(context.root)
+}
+
+/// The innermost node at a point, found the same way. The stack of toasts and
+/// a dialog that is not modal are not something to be over.
+fn deepest_reference(context: &Context, position: Point) -> Option<NodeId> {
+    flat(context).into_iter().rev().find(|id| {
+        let node = &context.nodes[id];
+        let places =
+            node.kind == Kind::Toasts || node.kind == Kind::Dialog && !covering(context, node);
+        !places && node.clip.contains(position)
+    })
 }
 
 fn grid() -> Vec<Point> {
@@ -252,9 +266,9 @@ fn probes(context: &Context) -> Vec<Point> {
     points
 }
 
-/// Hit tests the probes and finds their layers against the flat search, and
-/// returns how many different nodes were found and whether one of each of
-/// `kinds` was.
+/// Hit tests the probes and finds their layers and innermost nodes against the
+/// flat search, and returns how many different nodes were found and whether
+/// one of each of `kinds` was.
 fn agrees(context: &Context, kinds: &[Kind]) -> usize {
     let mut found = BTreeSet::new();
     for position in probes(context) {
@@ -264,6 +278,11 @@ fn agrees(context: &Context, kinds: &[Kind]) -> usize {
             context.layer_at(position),
             layer_reference(context, position),
             "layer at {position:?}"
+        );
+        assert_eq!(
+            context.deepest_at(position),
+            deepest_reference(context, position),
+            "innermost at {position:?}"
         );
         found.insert(hit.map(|id| id.0));
     }
@@ -1270,6 +1289,9 @@ fn what_reached_an_area_waits_for_the_next_declaration_only_while_the_area_is_th
     }
     assert_eq!(waiting(&context), [gone, kept]);
     // What reached an area that is gone has nobody to be answered by.
-    context.run(WINDOW, &mut MonospaceMeasurer, |ui| area(ui, "kept"));
+    // Declared as an app declares: `run` keeps nothing for an area.
+    context.declare::<()>(WINDOW, &mut MonospaceMeasurer, &mut Vec::new(), |ui| {
+        area(ui, "kept");
+    });
     assert_eq!(waiting(&context), [kept]);
 }

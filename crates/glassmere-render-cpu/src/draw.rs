@@ -1,12 +1,16 @@
 //! The draws that fill pixels with colour: quads, covered shapes, gradients
 //! and glyphs. Each takes a surface and the pixels of it that the clip leaves.
-use crate::skia::{rounded, rounded_corners, toward};
+use crate::skia::{rounded, rounded_corners};
 use crate::surface::Surface;
 use crate::{CpuRenderer, MAX_GRADIENT_STOPS};
 use glassmere_scene::{Color, Corners, GradientStop, Point, Rect};
 use glassmere_text::TextKey;
 use glassmere_text::cosmic_text::SwashContent;
-use tiny_skia::{FillRule, Mask};
+use tiny_skia::FillRule;
+
+/// The highest glyph that is rasterized, in physical pixels: the image of one
+/// grows with the square of its height.
+const MOST_GLYPH_PIXELS: f32 = 4096.0;
 
 impl CpuRenderer {
     /// Fills `rect` over the surface's `visible` pixels, which are already clipped.
@@ -105,7 +109,7 @@ impl CpuRenderer {
         let corners = corners.limited(rect.width, rect.height);
         if corners == Corners::all(corners.top_left) {
             self.quad(surface, visible, rect, color, corners.top_left);
-        } else if let Some(path) = rounded_corners(rect, corners) {
+        } else if let Some(path) = rounded_corners(tiled(surface, rect, corners), corners) {
             self.cover(surface, visible, &path, FillRule::Winding, color);
         }
     }
@@ -125,14 +129,13 @@ impl CpuRenderer {
         if color.3 == 0 {
             return;
         }
-        let Some(mut mask) = Mask::new(visible[2], visible[3]) else {
+        let Some(mask) = surface.mask(visible, path, rule, true) else {
             return;
         };
         let stride = surface.pixmap.width() as usize * 4;
         let start = |row: u32| (visible[1] + row) as usize * stride + visible[0] as usize * 4;
         let opaque = [color.0, color.1, color.2, 255];
         let rgb = [color.0, color.1, color.2];
-        mask.fill_path(path, rule, true, toward(surface.transform(), visible));
         let coverage = mask.data();
         let data = surface.pixmap.data_mut();
         for (row, coverage) in coverage.chunks_exact(visible[2] as usize).enumerate() {
@@ -165,6 +168,7 @@ impl CpuRenderer {
         to: Point,
         stops: &[GradientStop],
         radial: bool,
+        anti_alias: bool,
     ) {
         if rect.width <= 0.0 || rect.height <= 0.0 {
             return;
@@ -173,10 +177,9 @@ impl CpuRenderer {
         // of range pushed into place so that the walk below is monotone.
         let mut ramp: Vec<(f32, [f32; 3], f32)> = Vec::with_capacity(stops.len());
         for stop in stops.iter().take(MAX_GRADIENT_STOPS) {
-            let at = stop.at.clamp(0.0, 1.0);
-            let at = ramp
-                .last()
-                .map_or(at, |(last, _, _): &(f32, _, _)| at.max(*last));
+            // `max` also turns a position that is not a number into one.
+            let last = ramp.last().map_or(0.0, |(last, _, _): &(f32, _, _)| *last);
+            let at = stop.at.clamp(0.0, 1.0).max(last);
             ramp.push((
                 at,
                 [stop.color.0, stop.color.1, stop.color.2]
@@ -184,10 +187,10 @@ impl CpuRenderer {
                 f32::from(stop.color.3),
             ));
         }
-        let Some(mut mask) = Mask::new(visible[2], visible[3]) else {
+        // A gradient that fills a square rectangle tiles, as a square quad.
+        let Some(mask) = surface.mask(visible, shape, rule, anti_alias) else {
             return;
         };
-        mask.fill_path(shape, rule, true, toward(surface.transform(), visible));
         let (axis_x, axis_y) = (to.x - from.x, to.y - from.y);
         let length = axis_x * axis_x + axis_y * axis_y;
         let stride = surface.pixmap.width() as usize * 4;
@@ -245,7 +248,8 @@ impl CpuRenderer {
                 let pixel = &mut data[start + column * 4..][..4];
                 let premultiplied = light
                     .map(|channel| (channel * alpha / 255.0).round().clamp(0.0, 4095.0) as u32);
-                self.gamma.over(pixel, premultiplied, scaled);
+                let at = [visible[0] + column as u32, visible[1] + row];
+                self.gamma.over_dithered(pixel, premultiplied, scaled, at);
             }
         }
     }
@@ -272,6 +276,15 @@ impl CpuRenderer {
         for run in buffer.layout_runs() {
             let line_y = (run.line_y * scale).round() as i32;
             for glyph in run.glyphs {
+                // Further off than any surface reaches, the integers a glyph is
+                // placed with overflow.
+                let near = |place: f32| (-1e9..=1e9).contains(&place);
+                if !near(left + glyph.x * scale)
+                    || !near(top + (run.line_y + glyph.y) * scale)
+                    || !(0.0..=MOST_GLYPH_PIXELS).contains(&(glyph.font_size * scale))
+                {
+                    continue;
+                }
                 let physical = glyph.physical((left, top), scale);
                 let Some(image) = self
                     .swash
@@ -316,6 +329,40 @@ impl CpuRenderer {
                 }
             }
         }
+    }
+}
+
+/// `rect` with each edge that has a square corner at both ends moved to where
+/// a square quad's edge is, so that the two meet without a seam.
+fn tiled(surface: &Surface, rect: Rect, corners: Corners) -> Rect {
+    let along = |origin: f32, from: f32, length: f32, near: bool, far: bool| {
+        let low = (from - origin) * surface.scale;
+        let (tiled_low, tiled_high) = tile(low, low + length * surface.scale);
+        let at = |pixel: f32| origin + pixel / surface.scale;
+        let start = if near { at(tiled_low) } else { from };
+        let end = if far { at(tiled_high) } else { from + length };
+        (start, end - start)
+    };
+    let square = |a: f32, b: f32| a <= 0.0 && b <= 0.0;
+    let (x, width) = along(
+        surface.origin[0],
+        rect.x,
+        rect.width,
+        square(corners.top_left, corners.bottom_left),
+        square(corners.top_right, corners.bottom_right),
+    );
+    let (y, height) = along(
+        surface.origin[1],
+        rect.y,
+        rect.height,
+        square(corners.top_left, corners.top_right),
+        square(corners.bottom_left, corners.bottom_right),
+    );
+    Rect {
+        x,
+        y,
+        width,
+        height,
     }
 }
 

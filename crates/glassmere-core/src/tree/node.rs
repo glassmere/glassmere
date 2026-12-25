@@ -66,6 +66,8 @@ pub(super) struct Node {
     /// declared it, and whether the declaration running now has. A change in
     /// an observed state declares again; in any other it only repaints.
     pub(super) observed: core::cell::Cell<bool>,
+    /// The scroll offset at the last look for unstable keys.
+    pub(super) churn_at: f32,
     pub(super) observing: core::cell::Cell<bool>,
     /// The text this label follows, and the version of it last shown. Set
     /// only by a declaration; `Context::refresh_bound` is what reads it.
@@ -117,6 +119,7 @@ impl Node {
             placed: false,
             handler: None,
             observed: core::cell::Cell::new(false),
+            churn_at: 0.0,
             observing: core::cell::Cell::new(false),
             bound: None,
             spare: core::cell::Cell::default(),
@@ -329,11 +332,12 @@ impl Node {
         Some((widget.numeric()?.value, widget.track_span()?))
     }
 
-    /// Whether a widget that opens something, such as a section header, has
-    /// it open; `None` for one that opens nothing.
+    /// Whether a widget or button that opens something, such as a section
+    /// header, has it open; `None` for one that opens nothing.
     pub(super) fn expanded(&self) -> Option<bool> {
         match &self.control {
             Control::Widget(widget) => widget.expanded(),
+            Control::Button { expanded, .. } => *expanded,
             _ => None,
         }
     }
@@ -490,6 +494,22 @@ impl Node {
                     )))
     }
 
+    /// Whether this is the title bar a view draws, or a button of it.
+    pub(super) fn caption(&self) -> bool {
+        matches!(
+            self.control,
+            Control::TitleBar
+                | Control::MinimizeButton
+                | Control::MaximizeButton
+                | Control::CloseButton
+        )
+    }
+
+    /// Whether this is an edge or corner of the window, to resize it by.
+    pub(super) fn resize_grip(&self) -> bool {
+        matches!(self.control, Control::ResizeGrip(_))
+    }
+
     pub(super) fn activatable(&self) -> bool {
         self.enabled
             && (matches!(
@@ -627,7 +647,7 @@ impl Node {
                     .label()
                     .map_or_else(|| self.text.clone(), ToOwned::to_owned),
                 Control::Dialog { title, .. } => title.clone(),
-                Control::Command { label, .. } | Control::Content { label } => label.clone(),
+                Control::Command { label, .. } | Control::Button { label, .. } => label.clone(),
                 Control::Toast { label, .. } => label.clone(),
                 Control::Sizer { label, .. } => label.clone(),
                 Control::Reveal { name, .. } => name.clone(),

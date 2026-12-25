@@ -2,11 +2,13 @@ mod support;
 
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
-    Action, Command, Context, DragOutcome, DragPayload, DragSourceBuilder, DropKind,
-    DropTargetBuilder, Event, Key, Length, Modifiers, Shortcut, Style, Ui, WindowId, WindowRequest,
+    Action, Command, Context, CustomWidget, DragOutcome, DragPayload, DragSourceBuilder, DropKind,
+    DropTargetBuilder, Event, EventArea, Key, Length, Modifiers, Shortcut, Style, Ui,
+    WidgetBuilder, WidgetInput, WindowId, WindowRequest,
 };
 use glassmere_scene::{Point, Size};
-use support::{Driven, act, center, misuse_reported};
+use glassmere_widgets::UiWidgets;
+use support::{Driven, act, center};
 
 const ROOT: Size = Size::new(500.0, 500.0);
 
@@ -331,25 +333,6 @@ fn shortcuts_fire_enabled_commands_once_and_respect_text_editing() {
     assert_eq!(app.state().find_count, 1);
 }
 
-fn duplicate_view(_: &(), ui: &mut Ui<'_, Message<()>>) {
-    let command = Command::new("Save", Some(Shortcut::primary('s')));
-    ui.keyed("a", |ui| ui.command_button(&command, act(|_: &mut ()| {})));
-    ui.keyed("b", |ui| ui.command_button(&command, act(|_: &mut ()| {})));
-}
-
-#[test]
-#[cfg_attr(
-    debug_assertions,
-    should_panic(expected = "duplicate enabled command shortcut")
-)]
-fn duplicate_enabled_shortcuts_are_rejected_at_declaration() {
-    let driven = Driven::new(ROOT, (), duplicate_view);
-    assert!(misuse_reported(
-        &driven.context,
-        "duplicate enabled command shortcut"
-    ));
-}
-
 /// A bin that takes text, for a drag the host carries in and out of it.
 fn bin_view(_: &Dropped, ui: &mut Ui<'_, Message<Dropped>>) {
     ui.keyed("bin", |ui| {
@@ -470,4 +453,88 @@ fn a_drag_crosses_to_another_window_and_the_source_hears_how_it_ended() {
     assert_eq!(app.state().outcomes, [DragOutcome::Dropped]);
     app.frame();
     assert_eq!(app.state().outcomes.len(), 1);
+}
+
+#[test]
+fn a_drop_goes_to_what_is_under_the_pointer_when_it_is_let_go() {
+    let mut app = board(hello());
+    drag_to(&mut app.context, "text");
+    let over = center(&app.context, &["text"]);
+    // The application takes the target away from under the pointer.
+    app.state_mut().target_enabled = false;
+    app.frame();
+    app.context.event(Event::pointer_up());
+    app.state_mut().target_enabled = true;
+    app.frame();
+    assert!(app.state().text.is_empty());
+    // Outside the window there is nothing to drop on.
+    drag_to(&mut app.context, "text");
+    app.context.event(Event::pointer_moved(over));
+    app.context.event(Event::PointerLeft);
+    app.context.event(Event::pointer_up());
+    app.frame();
+    assert!(app.state().text.is_empty());
+}
+
+#[test]
+fn a_slider_in_a_drag_source_is_dragged_and_not_the_source() {
+    fn view(state: &f64, ui: &mut Ui<'_, Message<f64>>) {
+        ui.keyed("source", |ui| {
+            ui.drag_source(boxed(), DragSourceBuilder::new("Card", hello()), |ui| {
+                ui.keyed("volume", |ui| {
+                    ui.slider("Volume", *state, 0.0..=100.0, 1.0, |value| {
+                        act(move |s: &mut f64| *s = value)
+                    });
+                });
+            });
+        });
+    }
+    let mut app = Driven::new(ROOT, 0.0, view);
+    let slider = app.context.find(&["source", "volume"]).unwrap();
+    let bounds = app.context.node(slider).unwrap().bounds;
+    let at = |share: f32| Point {
+        x: bounds.x + bounds.width * share,
+        y: bounds.y + bounds.height / 2.0,
+    };
+    app.context.event(Event::pointer_moved(at(0.2)));
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_moved(at(0.9)));
+    assert_eq!(app.context.dragging(), None);
+    app.context.event(Event::pointer_up());
+    app.frame();
+    assert!(*app.state() > 80.0, "{}", app.state());
+}
+
+#[test]
+fn a_widget_that_holds_the_pointer_in_a_drag_source_is_not_dragged_away() {
+    fn view(_: &(), ui: &mut Ui<'_, Message<()>>) {
+        ui.keyed("source", |ui| {
+            ui.drag_source(boxed(), DragSourceBuilder::new("Card", hello()), |ui| {
+                ui.keyed("dial", |ui| {
+                    ui.widget(
+                        Style::default(),
+                        WidgetBuilder::new(|_: &WidgetInput| CustomWidget {
+                            size: Size::new(100.0, 40.0),
+                            input: EventArea {
+                                pointer: true,
+                                capture: true,
+                                consume: true,
+                                ..EventArea::default()
+                            },
+                            ..CustomWidget::default()
+                        }),
+                    );
+                });
+            });
+        });
+    }
+    let mut app = Driven::new(ROOT, (), view);
+    let at = center(&app.context, &["source", "dial"]);
+    app.context.event(Event::pointer_moved(at));
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_moved(Point {
+        x: at.x + 40.0,
+        y: at.y,
+    }));
+    assert_eq!(app.context.dragging(), None);
 }

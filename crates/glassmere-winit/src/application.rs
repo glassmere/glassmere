@@ -22,7 +22,7 @@ use glassmere_core::{Context, Theme};
 use glassmere_devtools::Recorder;
 use glassmere_scene::{Point, Primitive, Size};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     path::{Path, PathBuf},
     rc::Rc,
     time::{Duration, Instant},
@@ -52,6 +52,8 @@ pub(crate) struct Application {
     /// uses it to ask every window for a frame.
     wake: WakeHandle,
     pub(crate) modifiers: ModifiersState,
+    /// The key whose press a command took, while its repeats are dropped.
+    pub(crate) shortcut_held: Option<winit::keyboard::PhysicalKey>,
     pub(crate) error: Option<RunError>,
     frames: u64,
     accessibility_requested: bool,
@@ -87,10 +89,16 @@ pub(crate) struct Application {
     /// When a window whose presentation does not wait for the display
     /// draws its next animation frame.
     frame_due: Option<Instant>,
+    /// The view is to declare without a redraw; see `undrawn_turn`.
+    turn_due: Cell<bool>,
+    /// Since when a redraw has been asked for and not given.
+    redraw_asked: Cell<Option<Instant>>,
     /// Framework diagnostics already printed.
     diagnostics_seen: usize,
     /// A drag that was handed to the operating system and has not ended.
     os_drag: Option<std::sync::mpsc::Receiver<glassmere_core::DragOutcome>>,
+    /// Where the paths chosen in an open file dialog arrive.
+    file_dialog: Option<std::sync::mpsc::Receiver<Vec<std::path::PathBuf>>>,
     /// An in-app drag has left this window and the platform would not carry
     /// it. The desktop decides whether another of its windows is under the
     /// pointer.
@@ -122,7 +130,22 @@ pub(crate) struct Application {
     pub(crate) profile_gpu: bool,
     /// An inspector is looking at this window.
     pub(crate) inspected: bool,
+    /// Whether a native modal dialog is open over the window.
+    #[cfg(windows)]
+    pub(crate) blocked: bool,
     started: Instant,
+}
+
+/// How long a redraw is waited for before the view declares without one.
+/// Wayland gives none to a surface that is not shown.
+pub(crate) const UNDRAWN_AFTER: Duration = Duration::from_millis(100);
+
+/// When a window next has to run for its timers or for a redraw it asked
+/// for at `asked` and was not given.
+pub(crate) fn wake_deadline(wake: Option<Instant>, asked: Option<Instant>) -> Option<Instant> {
+    // A timer stays due until a frame runs, so while one is awaited only the
+    // end of the wait for it counts.
+    asked.map_or(wake, |at| Some(at + UNDRAWN_AFTER))
 }
 
 impl Application {
@@ -162,6 +185,7 @@ impl Application {
             state: Some(state),
             wake: wake.clone(),
             modifiers: ModifiersState::empty(),
+            shortcut_held: None,
             error: None,
             frames: 0,
             accessibility_requested: false,
@@ -184,8 +208,11 @@ impl Application {
             hot_stopping: false,
             retry_pending: false,
             frame_due: None,
+            turn_due: Cell::new(false),
+            redraw_asked: Cell::new(None),
             diagnostics_seen: 0,
             os_drag: None,
+            file_dialog: None,
             drag_escaped: false,
             families_seen: std::collections::HashSet::new(),
             motion_seen,
@@ -199,6 +226,8 @@ impl Application {
             caption: None,
             profile_gpu: false,
             inspected: false,
+            #[cfg(windows)]
+            blocked: false,
             started: Instant::now(),
         };
         application.text_follows = application.options.follow_system_text_size
@@ -252,7 +281,9 @@ impl Application {
         });
         let rest = rest.then(|| self.schedule.rest_next());
         let retry = self.retry_pending.then(|| now + Duration::from_millis(100));
-        [wake, files, rest, retry, self.frame_due]
+        let turn = self.turn_due.get().then_some(now);
+        let wake = wake_deadline(wake, self.redraw_asked.get());
+        [wake, files, rest, retry, self.frame_due, turn]
             .into_iter()
             .flatten()
             .min()
@@ -335,7 +366,7 @@ impl Application {
     }
 
     /// Notes where the window is while it is neither maximized nor
-    /// minimized, as it moves and is resized, so that a window closed while
+    /// minimized, between events, so that a window closed while
     /// maximized or minimized saves the size and place it returns to.
     pub(crate) fn track_window(&mut self) {
         if self.options.window_state.is_none() {

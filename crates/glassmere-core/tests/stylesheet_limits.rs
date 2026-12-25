@@ -152,3 +152,17 @@ fn a_variable_declared_again_replaces_its_old_value_in_the_count() {
     }
     assert!(parse(text).is_ok());
 }
+
+#[test]
+#[cfg(feature = "std")]
+fn a_line_full_of_slashes_is_read_in_linear_time() {
+    let slashes = "/".repeat(400_000);
+    let started = std::time::Instant::now();
+    for text in [
+        format!("class a {{ font-family: \"{slashes}\" }}"),
+        format!("class a {{ area: ({slashes})"),
+    ] {
+        let _sheet = StyleSheet::parse(&text);
+    }
+    assert!(started.elapsed().as_secs() < 3);
+}

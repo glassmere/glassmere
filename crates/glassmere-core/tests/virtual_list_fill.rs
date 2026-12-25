@@ -120,7 +120,9 @@ fn it_declares_rows_for_the_window_and_no_more() {
 fn revealing_the_last_row_puts_it_inside_the_viewport_that_was_laid_out() {
     let mut state = ListState::default();
     let mut context = Context::new();
-    let window = Size::new(500.0, 400.0);
+    // The list is 210 high, less than the 320 it assumes before layout: a row
+    // revealed by the assumed height ends below the view.
+    let window = Size::new(500.0, 250.0);
     let declare_few = |context: &mut Context, state: &ListState| {
         context.run(window, &mut MonospaceMeasurer, |ui: &mut Ui<'_, ()>| {
             ui.keyed("page", |ui| {

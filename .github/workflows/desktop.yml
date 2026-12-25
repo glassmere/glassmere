@@ -99,3 +99,10 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: ./scripts/test-touch.ps1 -Executable target/debug/examples/controls.exe -Gestures target/debug/examples/gestures.exe
+      # Last, as the `platform` feature builds the host a second time.
+      - name: File dialog
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          cargo build -p glassmere-examples --example platform --features platform --locked
+          ./scripts/test-file-dialog.ps1 -Executable target/debug/examples/platform.exe

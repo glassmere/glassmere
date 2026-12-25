@@ -3,6 +3,7 @@
 use super::*;
 use alloc::string::ToString;
 use alloc::vec;
+use alloc::vec::Vec;
 use glassmere_scene::MonospaceMeasurer;
 
 #[test]
@@ -466,7 +467,7 @@ fn a_blank_line_is_visited() {
 
 #[test]
 fn a_blank_line_that_starts_inside_a_crlf_is_not_moved_to() {
-    // glassmere-text starts the blank line of "a\n\r\nb" between the CR
+    // A measurer may start the blank line of "a\n\r\nb" between the CR
     // and the LF.
     let mut editor = shaped_block("a\n\r\nb");
     assert_eq!(editor.geometry.lines.len(), 3);
@@ -496,7 +497,7 @@ fn a_blank_line_that_starts_inside_a_crlf_is_not_moved_to() {
 
 #[test]
 fn a_line_without_clusters_that_is_not_blank_is_not_moved_to() {
-    // glassmere-text reports a line with no bytes and no clusters for an
+    // A measurer may report a line with no bytes and no clusters for an
     // overlong word in right-to-left text; the hit would land on another
     // line and the selection would jump to the start.
     let mut editor = shaped_block(PHRASE);
@@ -520,7 +521,7 @@ fn a_line_without_clusters_that_is_not_blank_is_not_moved_to() {
 
 #[test]
 fn a_selection_end_that_has_no_place_in_the_geometry_moves_nothing() {
-    // The shaper leaves out the spaces that end a line too narrow to show
+    // A measurer may leave out the spaces that end a line too narrow to show
     // them, so a byte among them has no caret stop and no cluster edge.
     // The place `caret_at` gives such a byte is the last caret stop: the
     // stops are in both orders, to put it on the last line and on the
@@ -1028,4 +1029,81 @@ fn a_text_without_control_characters_is_single_line_and_copied_whole() {
     let mut line = String::new();
     single_line_into("", &mut line);
     assert_eq!(line.capacity(), 0);
+}
+
+#[test]
+fn the_caret_stays_behind_typed_text_that_joins_what_follows() {
+    // A regional indicator typed before another makes one flag of the two.
+    let mut editor = Editor::new("\u{1f1f8}");
+    editor.apply(TextEdit::Select {
+        anchor: 0,
+        cursor: 0,
+    });
+    editor.apply(TextEdit::Insert("\u{1f1ff}".into()));
+    assert_eq!(editor.selection.cursor, editor.text.len());
+}
+
+#[test]
+fn a_paste_of_one_character_is_an_undo_step_of_its_own() {
+    let mut editor = Editor::new("");
+    editor.apply(TextEdit::Insert("a".into()));
+    editor.apply(TextEdit::Paste("b".into()));
+    editor.apply(TextEdit::Insert("c".into()));
+    editor.apply(TextEdit::Undo);
+    assert_eq!(editor.text, "ab");
+    editor.apply(TextEdit::Undo);
+    assert_eq!(editor.text, "a");
+}
+
+#[test]
+fn text_declared_frames_late_keeps_the_caret_behind_what_was_typed() {
+    for (at, accepted) in [(1, "aXb"), (2, "abX")] {
+        for frames in [1, 3] {
+            let mut editor = Editor::new("ab");
+            editor.apply(TextEdit::Select {
+                anchor: at,
+                cursor: at,
+            });
+            editor.apply(TextEdit::Insert("X".into()));
+            for _ in 0..frames {
+                editor.synchronize("ab");
+                assert_eq!(editor.selection.cursor, at);
+            }
+            editor.synchronize(accepted);
+            assert_eq!(editor.selection.cursor, at + 1, "{accepted} {frames}");
+        }
+    }
+}
+
+#[test]
+fn a_caret_moved_after_a_refusal_is_not_taken_back_by_late_text() {
+    let mut editor = Editor::new("ab");
+    editor.apply(TextEdit::Insert("X".into()));
+    editor.synchronize("ab");
+    editor.apply(TextEdit::Select {
+        anchor: 0,
+        cursor: 0,
+    });
+    editor.synchronize("abX");
+    assert_eq!(editor.selection.cursor, 0);
+}
+
+#[test]
+fn words_keep_a_grapheme_whole_where_word_rules_split_it() {
+    // Thai sara am is one grapheme with its consonant and a word of its own.
+    let text = "\u{e01}\u{e33}";
+    let mut editor = Editor::new(text);
+    let mut moved = |direction| {
+        editor.apply(TextEdit::Move {
+            direction,
+            select: false,
+            word: true,
+        });
+        editor.selection.cursor
+    };
+    assert_eq!(moved(TextMove::Left), 0);
+    assert_eq!(moved(TextMove::Right), text.len());
+    for byte in [0, text.len()] {
+        assert_eq!(word_around(text, byte, false), 0..text.len());
+    }
 }

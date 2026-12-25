@@ -8,7 +8,7 @@ token focus #1a9c8f
 --radius: 8
 
 class title { font-size: 26; font-weight: 700 }
-class muted { font-size: 13; foreground: #8a97a8 }
+class muted { font-size: 13; foreground: #6b7789 }
 
 class primary {
     background: #1a9c8f

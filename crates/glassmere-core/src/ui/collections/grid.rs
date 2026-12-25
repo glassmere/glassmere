@@ -14,7 +14,7 @@ use crate::{CollectionInfo, Role};
 )]
 use crate::float::FloatExt as _;
 use crate::{
-    CellStyle, GridModel, GridMsg, GridState, Length, SortDirection, VirtualListOptions,
+    Axis, CellStyle, GridModel, GridMsg, GridState, Length, SortDirection, VirtualListOptions,
     collection::{After, CollectionInput, CollectionKind, FilterNote},
 };
 use alloc::borrow::ToOwned;
@@ -36,7 +36,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
     /// filter field sends `Filter`, which the grid turns into
     /// `FiltersApplied` once typing pauses; filter text the application set
     /// itself applies at once. Committing a cell edit sends `Edit`, and Enter
-    /// on a cell that cannot be edited sends `Activate`. The model's
+    /// or a double click on a cell that cannot be edited sends `Activate`. The model's
     /// [`footer`](GridModel::footer) rows are pinned under the body. A
     /// column's text is aligned by [`column_align`](GridModel::column_align)
     /// in its header, body and footer alike, and a body cell is coloured, or
@@ -142,6 +142,9 @@ impl<Msg: 'static> Ui<'_, Msg> {
             .iter()
             .map(|column| state.columns.width(*column, columns[*column].width))
             .collect();
+        // What it declares follows its scroll and cursor, which no `Ui::memo`
+        // state names.
+        self.host.outside += 1;
         let rtl = self.context.direction() == crate::Direction::Rtl;
         let invalid_number = self.context.tr("glassmere-number-invalid", &[]);
         let domain = format!("grid-column:{}", key.describe());
@@ -177,7 +180,21 @@ impl<Msg: 'static> Ui<'_, Msg> {
             .is_some_and(|column| column.editor.is_some());
         let cursor_before = grid.cursor;
         // Where the keyboard goes once this declaration is reconciled.
-        let (mut focus_editor, mut focus_rows) = (false, false);
+        let (mut focus_editor, mut focus_rows) = (core::mem::take(&mut grid.focus_editor), false);
+        grid.closing = false;
+        // There is no editor to go back to without the row or the column. An
+        // edit that was sent ends below, with what follows it.
+        if let Some(edit) = &grid.edit
+            && edit.waiting.is_none()
+            && (model.index_of(edit.item).is_none() || !visible.contains(&edit.column))
+        {
+            grid.edit = None;
+            focus_rows = rows
+                .zip(self.context.focused())
+                .is_some_and(|(rows, focused)| self.context.within(focused, rows));
+        }
+        // Whether typed text has just opened the editor.
+        let mut typing = false;
         for input in inputs {
             let mut start = None;
             match input {
@@ -187,6 +204,13 @@ impl<Msg: 'static> Ui<'_, Msg> {
                     if let Some(item) = selected
                         && grid.edit.is_none()
                     {
+                        sends.push(CollectionInput::Activated(item));
+                    }
+                }
+                // The second press of it has opened an editable cell already,
+                // and may have moved the cursor in this very batch.
+                CollectionInput::DoubleClick(item) => {
+                    if columns[grid.cursor].editor.is_none() && grid.edit.is_none() {
                         sends.push(CollectionInput::Activated(item));
                     }
                 }
@@ -211,7 +235,10 @@ impl<Msg: 'static> Ui<'_, Msg> {
                     grid.scroll_x += if rtl { -delta } else { delta };
                 }
                 CollectionInput::Edit => start = Some(None),
-                CollectionInput::Type(text) => start = Some(Some(text)),
+                CollectionInput::Type(text) => match &mut grid.edit {
+                    Some(edit) if typing => edit.text.push_str(&text),
+                    _ => start = Some(Some(text)),
+                },
                 CollectionInput::EditKey { key, shift } => {
                     let step = if shift { -1 } else { 1 };
                     if key == crate::Key::Escape {
@@ -240,18 +267,22 @@ impl<Msg: 'static> Ui<'_, Msg> {
                 }
                 _ => {}
             }
-            if let Some(typed) = start
-                && grid.edit.is_none()
-            {
-                focus_editor |= begin_edit(
-                    self.context,
-                    model,
-                    &mut grid,
-                    &columns,
-                    selected,
-                    typed,
-                    &mut sends,
-                );
+            if let Some(typed) = start {
+                focus_editor |= if grid.edit.is_none() {
+                    typing = typed.is_some();
+                    begin_edit(
+                        self.context,
+                        model,
+                        &mut grid,
+                        &columns,
+                        selected,
+                        typed,
+                        &mut sends,
+                    )
+                } else {
+                    // One edit at a time: go back to the one that is open.
+                    true
+                };
             }
         }
         // A refusal the application reported answers the edit that waits for
@@ -285,11 +316,27 @@ impl<Msg: 'static> Ui<'_, Msg> {
         let mut typed_filter = false;
         // Which columns exist this frame. The first declaration does not know
         // its width yet and shows everything; the next one knows.
-        let viewport = rows
-            .and_then(|rows| self.context.read_viewport(rows))
-            .map(|bounds| bounds.width);
+        let viewport = rows.and_then(|rows| self.context.read_viewport(rows, Axis::Horizontal));
         if viewport.is_none() {
-            self.request_redraw();
+            self.await_layout();
+        }
+        // An editor that is to take the keyboard is brought into view, as is
+        // the cell the cursor moved to.
+        let editor = grid.edit.as_ref().filter(|_| focus_editor);
+        let (reveal_row, reveal_column) = match editor {
+            Some(edit) => (Some(edit.item), Some(edit.column)),
+            None => (None, (grid.cursor != cursor_before).then_some(grid.cursor)),
+        };
+        // Focus can only be asked for inside a row that exists already.
+        if let (Some(item), Some(rows)) = (reveal_row, rows) {
+            let row = WidgetKey::named(self.context.name_of(format_args!("item-{}", item.0)));
+            if (self.context)
+                .child(Some(rows), &row, Kind::CollectionRow)
+                .is_none()
+            {
+                grid.focus_editor = core::mem::take(&mut focus_editor);
+                self.request_redraw();
+            }
         }
         let plan = ColumnPlan::new(
             &visible,
@@ -302,10 +349,12 @@ impl<Msg: 'static> Ui<'_, Msg> {
                 .filter(|width| *width > 0.0)
                 .unwrap_or(f32::INFINITY),
             &mut grid.scroll_x,
-            (grid.cursor != cursor_before).then_some(grid.cursor),
+            reveal_column,
             rtl,
         );
-        let rows_focused = rows.is_some_and(|rows| self.context.focused() == Some(rows));
+        // Rows whose editor has just closed get the keyboard below.
+        let rows_focused =
+            rows.is_some_and(|rows| focus_rows || self.context.focused() == Some(rows));
         let theme = self.context.theme();
         // The text of a refused edit is read on `danger` in the colour the
         // contrast checker pairs with it, and the caret follows the text. No
@@ -327,6 +376,10 @@ impl<Msg: 'static> Ui<'_, Msg> {
         // Set by the editor in its cell, applied after the rows are declared:
         // a choice was picked, or the keyboard left the cell.
         let (mut picked, mut left) = (false, false);
+        // An editor scrolled out of view is not declared to say it was left.
+        if rows_focused && let Some(edit) = &mut grid.edit {
+            left = core::mem::take(&mut edit.focused);
+        }
         // What a row is declared from besides the model: the columns and the
         // row height for every row, the cell cursor for the selected one. The
         // row being edited is declared every frame.
@@ -418,6 +471,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
                         ..options.clone()
                     },
                     CollectionKind::Grid,
+                    reveal_row,
                     seen,
                     |ui, model, index, is_selected| {
                         let item = model.item_id(index);
@@ -459,15 +513,18 @@ impl<Msg: 'static> Ui<'_, Msg> {
                                         } else {
                                             1.0
                                         };
-                                        if let Some(steps) =
-                                            ui.take_steps(&WidgetKey::Named("$edit".into()))
+                                        if let Some((text, steps)) =
+                                            ui.take_number(&WidgetKey::Named("$edit".into()))
                                         {
-                                            let base = options
-                                                .parse_in(ui.context, &edit.text)
-                                                .unwrap_or(from);
-                                            let next = options.constrain(base + steps * step);
-                                            edit.text = options.bare_in(ui.context, next);
-                                            edit.error = None;
+                                            edit.text = text;
+                                            if let Some(steps) = steps {
+                                                let base = options
+                                                    .parse_in(ui.context, &edit.text)
+                                                    .unwrap_or(from);
+                                                let next = options.constrain(base + steps * step);
+                                                edit.text = options.bare_in(ui.context, next);
+                                                edit.error = None;
+                                            }
                                         }
                                         Some(crate::NumericValue {
                                             value: options
@@ -525,8 +582,13 @@ impl<Msg: 'static> Ui<'_, Msg> {
                                         ui.request_focus("$edit");
                                     }
                                     // Leaving the cell any other way sends the value too.
-                                    left |= edit.focused && !response.focused;
-                                    edit.focused |= response.focused;
+                                    // Asking has the view declared again when the
+                                    // keyboard comes or goes.
+                                    let focused = response.focused();
+                                    left |= edit.focused && !focused;
+                                    // Once: a refused draft is not sent again
+                                    // until the editor has had the keyboard.
+                                    edit.focused = focused || focus_editor;
                                     return;
                                 }
                                 let current = is_selected && column == cursor && rows_focused;
@@ -576,7 +638,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
             } else {
                 After::Nothing
             };
-            if commit_edit(
+            grid.closing = commit_edit(
                 model,
                 &mut grid,
                 &columns,
@@ -584,19 +646,21 @@ impl<Msg: 'static> Ui<'_, Msg> {
                 after,
                 &mut sends,
                 self.context,
-            ) {
+            );
+            if grid.closing {
                 // The combo box that had the keyboard is gone with the editor:
                 // the next declaration hands the keyboard back to the rows.
                 finish_edit(after, &mut grid, &visible, &mut sends, &mut focus_rows);
-                if picked {
-                    self.request_redraw();
-                }
             }
+            // The cell is declared already, with the editor and without the
+            // reason of a refusal.
+            self.request_redraw();
         }
         let queued = !sends.is_empty();
         // Filters this grid already sent and the application has not applied
-        // are not sent again, and do not keep frames coming.
-        let mut waiting = pending;
+        // are not sent again, and do not keep frames coming. Those of a new
+        // grid wait for its rows, which the next declaration has.
+        let mut waiting = pending && rows.is_some();
         if let Some(rows) = rows {
             if pending {
                 if typed_filter || self.context.grid_filters_waiting(rows) {
@@ -620,6 +684,10 @@ impl<Msg: 'static> Ui<'_, Msg> {
                 self.context.queue_grid_input(rows, input);
             }
             grid.shown = selected;
+            grid.takes_text = matches!(
+                columns.get(grid.cursor).and_then(|it| it.editor.as_ref()),
+                Some(crate::CellEditor::Text | crate::CellEditor::Number(_))
+            );
             self.context.put_grid(rows, grid);
         }
         // Frames until what was queued has been sent, and until the delay of

@@ -29,7 +29,7 @@ fn aimed_at_two_windows() -> AppDriver<u32> {
 #[test]
 fn a_window_that_closed_takes_its_dialog_toasts_and_their_actions_with_it() {
     let mut driver = aimed_at_two_windows();
-    driver.forget_window(GONE);
+    driver.forget_windows(|window| window == GONE);
     let effects = &driver.effects;
     #[cfg(feature = "std")]
     assert_eq!(
@@ -48,4 +48,23 @@ fn a_window_that_closed_takes_its_dialog_toasts_and_their_actions_with_it() {
     assert_eq!(numbers, [2], "what their actions would send");
     let raised: Vec<_> = effects.toast_messages.keys().copied().collect();
     assert_eq!(raised, [(KEPT, ToastId(2))], "what the raised ones send");
+}
+
+#[cfg(feature = "std")]
+#[test]
+fn a_channel_whose_senders_are_gone_is_let_go_once_empty() {
+    let mut driver = AppDriver::<u32>::new(|| true);
+    let sender = Effects::new(&mut driver.effects).channel(8, |value| value);
+    sender.try_send(5).unwrap();
+    let kept = Effects::new(&mut driver.effects).channel(8, |value| value);
+    drop(sender);
+    let mut out = Vec::new();
+    driver.deliver(WindowId::MAIN, &mut Context::new(), &mut out);
+    assert_eq!(out, [5]);
+    assert_eq!(
+        driver.effects.channels.len(),
+        1,
+        "the closed channel stayed"
+    );
+    drop(kept);
 }

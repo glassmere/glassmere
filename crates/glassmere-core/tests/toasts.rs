@@ -229,6 +229,34 @@ fn actions_are_reported_once_with_their_tag_and_close_dismisses_silently() {
     assert!(texts(&h.context).is_empty() && h.app.actions.len() == 1);
 }
 
+/// The declaration sees the click once it has declared the toast.
+#[test]
+fn a_toast_closed_by_its_button_leaves_the_screen_without_more_input() {
+    for pointer_leaves in [false, true] {
+        let mut h = Host::new(Toasts::default(), ROOT);
+        h.send(Msg::Raise(Toast::new("Draft kept").sticky()));
+        h.at(0);
+        h.at(1_000);
+        let stack = h.context.find(&["$toasts"]).unwrap();
+        let panel = h.context.node(stack).unwrap().children[0];
+        let close = *h.context.node(panel).unwrap().children.last().unwrap();
+        click(&mut h.context, close);
+        if pointer_leaves {
+            h.context.event(Event::PointerLeft);
+        }
+        let mut now = 1_016;
+        h.at(now);
+        while h.context.animating() && now < 5_000 {
+            now += 16;
+            h.at(now);
+        }
+        assert!(
+            h.context.find(&["$toasts"]).is_none(),
+            "pointer leaves: {pointer_leaves}"
+        );
+    }
+}
+
 #[test]
 fn equal_toasts_restart_instead_of_stacking_and_only_four_show_at_once() {
     let mut h = Host::new(Toasts::default(), ROOT);

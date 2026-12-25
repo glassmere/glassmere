@@ -7,6 +7,18 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+/// How many declarations in a row layout alone brings. One that settles does
+/// so in a few; a split with labels in a window too small for it took 27.
+const ROUNDS: u8 = 64;
+
+fn side(bounds: Rect, vertical: bool) -> f32 {
+    if vertical {
+        bounds.height
+    } else {
+        bounds.width
+    }
+}
+
 impl Context {
     /// Declare once after an event or application update. An unchanged declaration
     /// reuses nodes and skips both layout and scene generation.
@@ -19,9 +31,13 @@ impl Context {
         // A view declared without an `App` has no `update` to send to, so
         // no handler is kept.
         let mut handlers = Vec::new();
+        self.deliver_early();
         self.declare(size, measurer, &mut handlers, view);
         self.dispatch.handler_moves.clear();
         self.dispatch.freed_handlers.clear();
+        // Only a handler takes what reached an event area; kept without one it
+        // would grow with every pointer move.
+        self.dispatch.pending_area_events.get_mut().clear();
         self.note_batch(true, 0)
     }
 
@@ -54,7 +70,11 @@ impl Context {
         let mut host = crate::ui::HostOutbox::default();
         let mut layers = Vec::new();
         self.begin_declaration();
-        self.mark_awaiting(clicks.iter().chain(updates.keys()).copied().collect());
+        let mut waiting: Vec<NodeId> = clicks.iter().chain(updates.keys()).copied().collect();
+        self.await_popups(&mut waiting);
+        let before = self.await_interaction(&mut waiting);
+        self.await_sizes(&mut waiting);
+        self.mark_awaiting(waiting);
         self.declaration.skipped.set(0);
         self.declaration.declared.set(0);
         self.declaration.declared_bytes.set(0);
@@ -86,6 +106,7 @@ impl Context {
             layers: &mut layers,
             enabled: true,
             text: self.inherited_at_root(),
+            popup_effects: None,
             handlers,
             handler_base: 0,
         };
@@ -110,33 +131,41 @@ impl Context {
             .as_ref()
             .map(crate::Store::graph)
             .unwrap_or_default();
-        self.host.redraw_requested = redraw;
+        self.host.redraw_requested = false;
+        self.redeclare.view_stale |= redraw;
+        self.redeclare.awaits_layout = host.awaits_layout;
         self.redeclare.view_reads_scroll = self.redeclare.reading_scroll.get();
         self.apply_outbox(host);
         let size = Size::new(size.width.max(0.0), size.height.max(0.0));
         self.resize_root(size);
         self.declaration.drop_spares();
         self.reconcile(self.root, elements, measurer);
-        self.declaration.observed_new.borrow_mut().clear();
-        self.declaration.placed.get_mut().clear();
-        self.declaration.bound_new.borrow_mut().clear();
-        self.declaration.rows_new.borrow_mut().clear();
-        self.declaration.reveals_new.borrow_mut().clear();
+        self.clear_declared();
         self.refresh_bound(measurer);
         self.stats.skipped = self.declaration.skipped.get();
         self.after_reconcile(focus);
         drop(declare_span);
         self.stats.declare = declare_started.elapsed();
         self.layout_pass(size, measurer);
-        if core::mem::take(&mut self.paint.hidden_changed) {
-            self.repair_interaction();
-            self.note_focus();
-        }
+        self.repair_hidden();
         self.prepare_controls(measurer);
         self.update_hover();
+        self.follow_interaction(&before);
         self.stats.elements = self.declaration.declared.get();
         self.stats.element_bytes = self.declaration.declared_bytes.get();
         self.paint_and_finish(size, measurer);
+    }
+
+    /// Lets go of what layout has just found to be hidden, or a view that has
+    /// the focus to scroll no longer.
+    pub(super) fn repair_hidden(&mut self) {
+        let focusable = |id| self.nodes.get(&id).is_some_and(Node::focusable);
+        let lost = self.focus.current.is_some_and(|id| !focusable(id));
+        if core::mem::take(&mut self.paint.hidden_changed) || lost {
+            self.repair_interaction();
+            self.enforce_modal();
+            self.note_focus();
+        }
     }
 
     /// Forgets what the last declaration left in the maps the next one reads.
@@ -144,19 +173,19 @@ impl Context {
         // What reached the nodes is in the maps the declaration reads, or
         // was resolved into messages already.
         self.dispatch.queued.clear();
+        self.clear_declared();
+        self.redeclare.view_stale = false;
+        self.redeclare.view_stale_handled = false;
+        self.redeclare.reading_scroll.set(false);
+    }
+
+    /// Empties the maps a declaration fills for `reconcile` to take.
+    fn clear_declared(&mut self) {
         self.declaration.observed_new.borrow_mut().clear();
         self.declaration.placed.get_mut().clear();
         self.declaration.bound_new.borrow_mut().clear();
         self.declaration.rows_new.borrow_mut().clear();
         self.declaration.reveals_new.borrow_mut().clear();
-        self.redeclare.view_stale = false;
-        self.redeclare.view_stale_handled = false;
-        self.redeclare.reading_scroll.set(false);
-        core::mem::swap(
-            self.redeclare.viewports.get_mut(),
-            &mut self.redeclare.last_viewports,
-        );
-        self.redeclare.viewports.get_mut().clear();
     }
 
     /// Paints what is dirty and closes the frame's statistics.
@@ -183,10 +212,65 @@ impl Context {
         self.stats.frame = self.frame;
         self.paint.damage.clear();
         self.window.resizing = size != self.paint.scene.size;
+        // Whatever else has changed may give everything another size.
+        if !self.host.redraw_requested
+            || self.redeclare.view_stale
+            || self.redeclare.view_stale_handled
+            || self.window.resizing
+            || self.bound_moved()
+        {
+            self.redeclare.settling = Settling::default();
+        }
         self.begin_animation_frame();
         self.update_images();
         self.update_toasts();
         self.update_touches();
+    }
+
+    /// A view that read a hover, focus or press, and a widget that is built
+    /// from them, are declared again when they move. Returns what the last
+    /// declaration saw of them.
+    fn await_interaction(&mut self, waiting: &mut Vec<NodeId>) -> Interaction {
+        // Not every event that moves the pointer looks at what is there: a
+        // drag does not, and neither does a context menu asked for elsewhere.
+        self.update_hover();
+        let now = self.interaction();
+        let before = core::mem::replace(&mut self.declaration.interaction, now);
+        let now = &self.declaration.interaction;
+        for (was, is) in before.each().into_iter().zip(now.each()) {
+            waiting.extend(Interaction::moved(was, is).filter(|id| {
+                self.nodes
+                    .get(id)
+                    .is_some_and(|node| node.observed.get() || node.kind == Kind::Custom)
+            }));
+        }
+        before
+    }
+
+    /// A view declares a menu or list from what is open, so what holds its
+    /// owner is declared while it is open, and once after it has closed.
+    fn await_popups(&mut self, waiting: &mut Vec<NodeId>) {
+        waiting.append(&mut self.declaration.popup_owners);
+        let owners: Vec<NodeId> = self.popup_levels().map(|popup| popup.owner).collect();
+        waiting.extend_from_slice(&owners);
+        self.declaration.popup_owners = owners;
+    }
+
+    /// What layout has since given another size than it was built for is
+    /// declared again, in a memo too. So is a split in a window of another
+    /// size, which it goes by as well.
+    fn await_sizes(&mut self, waiting: &mut Vec<NodeId>) {
+        for (&(id, vertical), built) in self.redeclare.sizes.get_mut() {
+            built.before = built.size;
+            let stale = self.nodes.get(&id).is_some_and(|node| {
+                built.size != Some(side(node.bounds, vertical))
+                    || self.window.resizing && matches!(node.kind, Kind::Split | Kind::SplitRow)
+            });
+            if stale {
+                built.size = None;
+                waiting.push(id);
+            }
+        }
     }
 
     /// Ancestors of everything with input waiting, so that a memoized
@@ -208,8 +292,9 @@ impl Context {
         }
         for id in core::mem::take(&mut host.commands) {
             // The command's button reports this on the next declaration, and
-            // no input follows a menu pick to bring one.
-            if self.event(crate::Event::Command(id)) {
+            // no input follows a menu pick to bring one. What waits came after
+            // the pick.
+            if self.deliver_event(crate::Event::Command(id)) {
                 self.host.redraw_requested = true;
             }
         }
@@ -268,7 +353,8 @@ impl Context {
         // are: a long table has hundreds that are none of them.
         let mut commands = Vec::new();
         let mut contents = Vec::new();
-        let mut captions = [None; 3];
+        let mut caption_buttons = [None; 3];
+        let mut captions = Vec::new();
         let mut areas = HashMap::default();
         for (id, node) in &self.nodes {
             if node.control.holds_content() {
@@ -281,10 +367,13 @@ impl Context {
                 } if node.enabled && self.attached(*id) => {
                     commands.push((*id, shortcut.clone()));
                 }
-                Control::MinimizeButton => _ = captions[0].get_or_insert(*id),
-                Control::MaximizeButton => _ = captions[1].get_or_insert(*id),
-                Control::CloseButton => _ = captions[2].get_or_insert(*id),
+                Control::MinimizeButton => _ = caption_buttons[0].get_or_insert(*id),
+                Control::MaximizeButton => _ = caption_buttons[1].get_or_insert(*id),
+                Control::CloseButton => _ = caption_buttons[2].get_or_insert(*id),
                 _ => {}
+            }
+            if node.caption() && self.attached(*id) {
+                captions.push(*id);
             }
             let area = match node.control {
                 Control::EventArea(area) => Some(area),
@@ -321,11 +410,12 @@ impl Context {
                 );
             }
         }
-        self.window.caption_buttons = captions;
+        captions.sort_unstable_by_key(|id| id.0);
+        self.window.caption_buttons = caption_buttons;
+        self.window.captions = captions;
         self.dispatch.areas = areas;
         self.prune_side_tables();
         self.repair_interaction();
-        self.enforce_modal();
         self.focus_new_popovers();
         self.focus_find_query();
         if let Some((parent, key)) = focus
@@ -336,8 +426,10 @@ impl Context {
                 .copied()
             && self.nodes[&target].focusable()
         {
-            self.focus_control(target);
+            self.request_focus(target);
         }
+        // After whatever else moves the focus, which may be beneath a dialog.
+        self.enforce_modal();
         self.update_tooltip();
         self.note_focus();
     }
@@ -448,39 +540,70 @@ impl Context {
         {
             self.scroll_into_view(id);
         }
-        if layout_ran {
-            self.follow_viewports();
-        }
+        self.follow_layout(layout_ran);
         drop(layout_span);
         self.stats.layout = layout_started.elapsed();
         self.diagnose_layout(layout_ran);
     }
 
-    /// The bounds `id` was laid out at, for a declaration that builds a
-    /// virtual range from their size.
-    pub(crate) fn read_viewport(&self, id: NodeId) -> Option<Rect> {
-        let bounds = self.nodes.get(&id)?.bounds;
-        self.redeclare
-            .viewports
-            .borrow_mut()
-            .push((id, Size::new(bounds.width, bounds.height)));
-        Some(bounds)
+    /// The width or height `id` was laid out at, for a declaration that builds
+    /// something from it, a virtual range for one.
+    pub(crate) fn read_viewport(&self, id: NodeId, axis: Axis) -> Option<f32> {
+        let vertical = axis == Axis::Vertical;
+        let size = Some(side(self.nodes.get(&id)?.bounds, vertical));
+        let mut sizes = self.redeclare.sizes.borrow_mut();
+        sizes.entry((id, vertical)).or_default().size = size;
+        size
     }
 
-    /// A virtual range built from a size that layout has since changed is
-    /// stale and no input brings another declaration, so one is asked for.
-    /// Going back to the size of the declaration before is not followed,
-    /// which ends a layout that depends on its own range after one round; a
-    /// window resize always is.
-    fn follow_viewports(&mut self) {
-        let moved = self.redeclare.viewports.borrow().iter().any(|&(id, used)| {
-            self.nodes.get(&id).is_some_and(|node| {
-                let now = Size::new(node.bounds.width, node.bounds.height);
-                now != used
-                    && (self.window.resizing || !self.redeclare.last_viewports.contains(&(id, now)))
-            })
+    /// Both of them, as [`Self::read_viewport`] gives one.
+    pub(crate) fn read_size(&self, id: NodeId) -> Option<Size> {
+        let width = self.read_viewport(id, Axis::Horizontal)?;
+        Some(Size::new(width, self.read_viewport(id, Axis::Vertical)?))
+    }
+
+    /// What was built for a size that layout has since changed, or before
+    /// there was a layout, is stale, and no input brings another declaration,
+    /// so one is asked for. That has no end where what is built for one size
+    /// makes another. When every size is back at what it was before this
+    /// declaration, the next one brings this one again: it is asked for once
+    /// all the same, for what may have moved meanwhile, as the hover does.
+    /// What goes round a longer way is followed [`ROUNDS`] times.
+    fn follow_layout(&mut self, layout_ran: bool) {
+        let mut sizes = core::mem::take(self.redeclare.sizes.get_mut());
+        let (mut fits, mut went_back) = (true, true);
+        sizes.retain(|&(id, vertical), built| {
+            let Some(node) = self.nodes.get(&id) else {
+                return false;
+            };
+            let now = Some(side(node.bounds, vertical));
+            // What is hidden with its tab is of any size.
+            if [built.size, built.before] == [now; 2] || !self.attached(id) {
+                return true;
+            }
+            // It was declared again, and nothing went by its size any longer.
+            if built.size.is_none() {
+                return false;
+            }
+            fits &= built.size == now;
+            went_back &= built.before == now;
+            true
         });
-        self.host.redraw_requested |= moved;
+        let redeclare = &mut self.redeclare;
+        *redeclare.sizes.get_mut() = sizes;
+        let new = core::mem::take(&mut redeclare.awaits_layout);
+        fits |= !layout_ran;
+        if fits && !new {
+            redeclare.settling = Settling::default();
+            return;
+        }
+        went_back &= !fits;
+        let settling = &mut redeclare.settling;
+        if settling.rounds < ROUNDS && !(went_back && settling.went_back) {
+            settling.rounds += 1;
+            self.host.redraw_requested = true;
+        }
+        settling.went_back = went_back;
     }
 
     /// Follows the pointer to whatever is under it after layout moved things.
@@ -494,12 +617,15 @@ impl Context {
             self.pointer.hovered = hover;
             self.pending |= Dirty::PAINT;
         }
+        self.repair_bar_hover();
+        self.repair_tooltip();
     }
 
     /// Assembles the scene: the tree, then everything drawn over it.
     fn paint_pass(&mut self, size: Size, measurer: &mut Timed<'_, impl TextMeasurer>) {
         let paint_started = Instant::now();
         let _paint_span = tracing::trace_span!("glassmere.paint").entered();
+        self.follow_captions();
         // The application's measurer is called while the overlays are drawn,
         // and it can unwind. So all the painting is done before the last scene
         // is written over, and a pass that unwinds leaves it as it was. What
@@ -507,12 +633,25 @@ impl Context {
         // in.
         let root = self.paint(self.root);
         let mut above = Vec::new();
-        for popover in self.popovers() {
+        for popover in self.top_popovers() {
             above.push(self.paint(popover));
         }
-        for panel in self.popup_panels() {
-            above.push(self.paint(panel));
+        let panels = self.popup_panels();
+        for panel in &panels {
+            above.push(self.paint(*panel));
         }
+        // The panel of a menu that has closed since the view ran is still in
+        // the tree: it leaves the scene without being removed, and comes back
+        // without being made when the menu opens before the view runs again.
+        let before = core::mem::take(&mut self.paint.painted_panels);
+        for panel in before.iter().chain(&panels) {
+            if before.contains(panel) != panels.contains(panel)
+                && let Some(node) = self.nodes.get(panel)
+            {
+                self.add_damage(self.painted_area(node));
+            }
+        }
+        self.paint.painted_panels = panels;
         // The chunks that nothing was written over, a removed node's among
         // them, are let go.
         self.paint.spare_chunks.clear();
@@ -521,13 +660,13 @@ impl Context {
             size,
             primitives: Vec::new(),
         };
-        self.paint_ghosts(&mut over);
         // Whatever the overlays drew last time is repainted whether they
         // draw it again or not, because nothing else knows they were
         // there.
         for rect in core::mem::take(&mut self.paint.painted_overlays) {
             self.add_damage(rect);
         }
+        self.paint_ghosts(&mut over);
         self.paint_dock_drag(&mut over, measurer);
         self.paint_tooltip(&mut over, measurer);
         // Nothing from here on runs the application's code. The chunks are
@@ -733,7 +872,7 @@ impl Context {
             self.release_panels(parent);
             self.leave_dock(outer);
         }
-        self.diagnose_children(parent, created_here, removed_here);
+        self.diagnose_children(parent, &old_children, created_here, removed_here);
         self.give_ids(old_children);
     }
 
@@ -874,6 +1013,11 @@ impl Context {
     ) -> Vec<Element> {
         let (style_same, paint_changed) =
             self.compare_and_remeasure(id, element, &resolved, measurer);
+        // A shadow or a focus ring the new style shrinks or drops is gone
+        // from a place only the old one says.
+        if !style_same {
+            self.add_damage(self.painted_area(&self.nodes[&id]));
+        }
         let node = live_mut(&mut self.nodes, id);
         self.declaration.attach_bound(id, node, element.seq);
         let placed = self.declaration.place_of(element.seq, resolved.direction);
@@ -1506,23 +1650,7 @@ impl Context {
                 }
             }
         }
-        // Popovers fall back to their anchor when nothing was focused before them.
-        if let Some(state) = &node.scope
-            && let Some(target) = state.restore_to.or((node.kind == Kind::Popover)
-                .then_some(node.parent)
-                .flatten())
-            && matches!(
-                node.control,
-                Control::Dialog { .. }
-                    | Control::Popover
-                    | Control::FocusScope {
-                        scope: crate::FocusScope { restore: true, .. },
-                        ..
-                    }
-            )
-        {
-            self.focus.pending_restore.push(target);
-        }
+        self.leave_focus(id, &node);
         self.add_damage(self.painted_area(&node));
         self.forget_transformed(id);
         self.keep_spare(node.spare.take());
@@ -1565,15 +1693,62 @@ impl Context {
         self.pending |= Dirty::TREE | Dirty::LAYOUT | Dirty::PAINT | Dirty::ACCESSIBILITY;
     }
 
+    /// Notes where the focus goes when `node`, which was `id`, had it.
+    fn leave_focus(&mut self, id: NodeId, node: &Node) {
+        if let Some(state) = &node.scope
+            && matches!(
+                node.control,
+                Control::Dialog { .. }
+                    | Control::Popover
+                    | Control::FocusScope {
+                        scope: crate::FocusScope { restore: true, .. },
+                        ..
+                    }
+            )
+        {
+            // Popovers fall back to their anchor.
+            let anchor = node.parent.filter(|_| node.kind == Kind::Popover);
+            let targets = state.restore_to.iter().copied().chain(anchor);
+            // Of several that close at once, the one that had the focus says
+            // where it goes, or the topmost when none had.
+            let had = (self.focus.current).is_none_or(|focused| self.within(focused, id));
+            let restore = &mut self.focus.pending_restore;
+            let at = if had { 0 } else { restore.len() };
+            restore.splice(at..at, targets);
+        }
+        // A closed tab leaves the focus to the one that its strip shows.
+        if self.focus.current == Some(id) {
+            let strip = self.strip_of(node);
+            self.focus.pending_restore.splice(0..0, strip);
+        }
+    }
+
+    /// The tab strip that `node` is a tab or a button of.
+    fn strip_of(&self, node: &Node) -> Option<NodeId> {
+        node.parent.filter(|id| {
+            self.nodes
+                .get(id)
+                .is_some_and(|parent| parent.kind == Kind::TabList)
+        })
+    }
+
+    /// The tab that a strip with these `children` shows.
+    pub(super) fn shown_tab(&self, children: &[NodeId]) -> Option<NodeId> {
+        children
+            .iter()
+            .copied()
+            .find(|child| self.nodes[child].control.tab().is_some_and(|(_, on)| on))
+    }
+
     pub(super) fn repair_interaction(&mut self) {
-        // A menu whose owner went away or was disabled closes, and every
-        // submenu opened from it with it.
+        // A menu whose owner went away, was disabled or is hidden closes, and
+        // every submenu opened from it with it.
         let gone = self.popup_levels().position(|popup| {
             !self.attached(popup.owner)
                 || !self
                     .nodes
                     .get(&popup.owner)
-                    .is_some_and(|node| node.enabled)
+                    .is_some_and(|node| node.enabled && !node.hidden)
         });
         if let Some(depth) = gone {
             self.overlays.popup = (depth > 0).then(|| self.overlays.popup_parents[depth - 1]);
@@ -1581,28 +1756,38 @@ impl Context {
                 .popup_parents
                 .truncate(depth.saturating_sub(1));
         }
+        // So does one that a modal dialog has opened over, with or without
+        // something in the dialog that takes the focus.
+        let outermost = self.popup_levels().next().map(|popup| popup.owner);
+        if let Some(owner) = outermost.filter(|owner| self.under_dialog(*owner)) {
+            self.forget_popups(owner);
+        }
         let valid = |this: &Self, id: NodeId| {
             this.attached(id) && this.nodes.get(&id).is_some_and(Node::focusable)
         };
-        if self.focus.current.is_some_and(|id| !valid(self, id)) {
+        if let Some(old) = self.focus.current.filter(|id| !valid(self, *id)) {
             self.focus.current = None;
+            // So does one that the application was asked for and does not show.
+            let strip = self.nodes.get(&old).and_then(|node| self.strip_of(node));
+            self.focus.pending_restore.splice(0..0, strip);
+            // It may still be there to be seen, with a ring around it.
+            self.invalidate_paint(old);
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
         }
         // The first target still there: one popover may have been opened from
-        // inside another that went with it.
+        // inside another that went with it. A strip stands for the tab it shows.
         let restored = core::mem::take(&mut self.focus.pending_restore)
             .into_iter()
+            .filter_map(|target| match self.nodes.get(&target) {
+                Some(strip) if strip.kind == Kind::TabList => self.shown_tab(&strip.children),
+                _ => Some(target),
+            })
             .find(|target| self.focus.current.is_none() && valid(self, *target));
         if restored.is_some() {
             self.focus.current = restored;
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
-        }
-        if self.pointer.captured.is_some_and(|id| {
-            !self.attached(id) || !self.nodes.get(&id).is_some_and(Node::takes_pointer)
-        }) {
-            self.pointer.captured = None;
-            self.input.taken_range = None;
-            self.pending |= Dirty::PAINT;
+            // What opens in this very declaration takes the focus from it.
+            self.note_focus();
         }
         if self
             .input
@@ -1616,8 +1801,46 @@ impl Context {
             self.invalidate_paint(target);
         }
         self.cancel_compositions_except(self.focus.current);
+        self.end_presses_under_dialog();
+        self.repair_pointer();
+        // Each contact is a pointer of its own, and holds and drags as the
+        // mouse does.
+        let mut touches = core::mem::take(&mut self.touch.touches);
+        for touch in touches.values_mut() {
+            self.swap_touch(touch);
+            self.repair_pointer();
+            self.swap_touch(touch);
+        }
+        self.touch.touches = touches;
+    }
+
+    /// Lets go of what the pointer held or dragged and can no longer.
+    fn repair_pointer(&mut self) {
+        if self.pointer.captured.is_some_and(|id| {
+            !self.attached(id)
+                || !self.nodes.get(&id).is_some_and(Node::takes_pointer)
+                || self.under_dialog(id) && !self.nodes[&id].caption()
+        }) {
+            self.pointer.captured = None;
+            self.input.taken_range = None;
+            self.pending |= Dirty::PAINT;
+        }
+        if let Some(grab) = self.pointer.scrollbar_grab
+            && (!self.attached(grab.node) || self.under_dialog(grab.node))
+        {
+            self.pointer.scrollbar_grab = None;
+            self.invalidate_paint(grab.node);
+        }
+        if self
+            .pointer
+            .track_hold
+            .is_some_and(|hold| !self.attached(hold.node) || self.under_dialog(hold.node))
+        {
+            self.pointer.track_hold = None;
+        }
         if self.pointer.drag.as_ref().is_some_and(|drag| {
             !self.attached(drag.source)
+                || self.under_dialog(drag.source)
                 || !self
                     .nodes
                     .get(&drag.source)
@@ -1625,21 +1848,35 @@ impl Context {
         }) {
             self.cancel_drag();
         }
+        self.repair_dock_drag();
+    }
+
+    /// Whether a modal dialog lies over `id`. One that opened over a press or
+    /// a drag ends it.
+    pub(super) fn under_dialog(&self, id: NodeId) -> bool {
+        self.top_modal()
+            .is_some_and(|modal| self.attached(modal) && self.beneath(id, modal))
     }
 }
 
-/// Adds the dialogs the view declared to `elements`, one for each key; a key
-/// declared twice is reported as misuse.
+/// Adds the dialogs the view declared to `elements`, one for each key, and
+/// over them the resize frame and the toasts; a dialog whose key is taken is
+/// reported as misuse.
 fn append_layers(
     elements: &mut Vec<Element>,
-    layers: Vec<Element>,
+    mut layers: Vec<Element>,
     host: &mut crate::ui::HostOutbox,
 ) {
-    let mut dialog_keys = HashSet::new();
-    for layer in layers {
-        if dialog_keys.insert(layer.key.clone()) {
+    // The view may declare a dialog after the frame that goes over it.
+    layers.sort_by_key(|layer| layer.kind != Kind::Dialog);
+    // As high as whatever the view lifted beside them, so over it as well.
+    let lifted = elements.iter().map(|element| element.style.z_index).max();
+    let mut keys = HashSet::new();
+    for mut layer in layers {
+        layer.style.z_index = lifted.unwrap_or(0).max(0);
+        if keys.insert(layer.key.clone()) {
             elements.push(layer);
-        } else {
+        } else if layer.kind == Kind::Dialog {
             host.misuse
                 .push((None, format!("duplicate dialog key: {:?}", layer.key)));
         }

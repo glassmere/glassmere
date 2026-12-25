@@ -28,7 +28,7 @@ HERE = Path(__file__).resolve().parent
 args = sys.argv[1:]
 out_at = args.index("--out") if "--out" in args else -1
 OUT = Path(args[out_at + 1]) if out_at >= 0 else HERE.parent / "out" / "qt"
-ONLY = [a for i, a in enumerate(args) if not a.startswith("--") and i != out_at + 1]
+ONLY = [a for i, a in enumerate(args) if not a.startswith("--") and (out_at < 0 or i != out_at + 1)]
 OUT.mkdir(parents=True, exist_ok=True)
 
 app = QApplication(sys.argv[:1])

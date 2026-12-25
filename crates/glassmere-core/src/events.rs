@@ -31,7 +31,8 @@ pub enum UiEvent {
     /// pointer, so the release reaches an area around that control wherever
     /// the pointer has gone. A press on content that takes no pointer holds
     /// nothing, and neither does a press of another button: the release goes
-    /// to whatever is then under the pointer.
+    /// to whatever is then under the pointer. It is also sent, at the last
+    /// position, when the window loses the focus during a press.
     PointerUp {
         /// Where the pointer is.
         position: Point,
@@ -47,6 +48,22 @@ pub enum UiEvent {
         /// Where the pointer is.
         position: Point,
         /// The modifiers held.
+        modifiers: Modifiers,
+    },
+    /// Two quick clicks of the primary button on one spot, or two quick taps
+    /// of a finger: a second press within 400 milliseconds and 4 logical
+    /// pixels of the first (24 for a finger), let go where it was made. It
+    /// follows the second `PointerUp` and what that release clicked, so the
+    /// message of a button inside an area comes before it, and it reaches the
+    /// areas and widgets that heard both presses. A finger on a
+    /// [gesture area](crate::Ui::gesture_area) reaches no area around it:
+    /// its double tap is [`GestureResponse::double_tapped`](crate::GestureResponse::double_tapped).
+    /// The keyboard and assistive technology never send this, so what it does
+    /// needs another way too.
+    DoubleClick {
+        /// Where the pointer is, measured from the receiver's top left corner.
+        position: Point,
+        /// The modifiers held at the second release.
         modifiers: Modifiers,
     },
     /// A wheel or trackpad scroll over the area, in logical pixels. Positive
@@ -90,7 +107,10 @@ impl UiEvent {
     pub(crate) fn pointer(&self) -> bool {
         matches!(
             self,
-            Self::PointerDown { .. } | Self::PointerUp { .. } | Self::PointerMoved { .. }
+            Self::PointerDown { .. }
+                | Self::PointerUp { .. }
+                | Self::PointerMoved { .. }
+                | Self::DoubleClick { .. }
         )
     }
 
@@ -102,7 +122,8 @@ impl UiEvent {
 /// What an area watches, and whether it lets the event through.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EventArea {
-    /// Whether the area watches pointer presses, releases and moves.
+    /// Whether the area watches pointer presses, releases, moves and double
+    /// clicks.
     pub pointer: bool,
     /// Whether the area watches key presses and inserted text while the focus
     /// is inside it.

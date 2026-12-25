@@ -31,7 +31,7 @@ impl<M: Clone + 'static> AppDriver<M> {
                     zoom: (0, 1.0),
                     messages: (0, None),
                     format: (0, None),
-                    bindings: Vec::new(),
+                    bindings: (0, Vec::new()),
                     clip: None,
                     #[cfg(feature = "std")]
                     files: Vec::new(),
@@ -69,6 +69,7 @@ impl<M: Clone + 'static> AppDriver<M> {
             #[cfg(feature = "std")]
             task_tags: Vec::new(),
             started: false,
+            open: Vec::new(),
             view_state: None,
             own: Pacing::default(),
         }
@@ -113,11 +114,21 @@ impl<M: Clone + 'static> AppDriver<M> {
     /// for the host to carry out.
     pub fn take_windows(&mut self) -> (Vec<(WindowId, WindowRequest)>, Vec<WindowId>) {
         let requests = &mut self.effects.requests;
-        let opened = core::mem::take(&mut requests.open_windows);
+        let mut opened = core::mem::take(&mut requests.open_windows);
         let closed = core::mem::take(&mut requests.close_windows);
-        for window in &closed {
-            self.forget_window(*window);
-        }
+        // A host closes before it opens, so one closed already is not passed on.
+        opened.retain(|(window, _)| !closed.contains(window));
+        let mut open = core::mem::take(&mut self.open);
+        open.retain(|window| !closed.contains(window));
+        open.extend(opened.iter().map(|(window, _)| *window));
+        let given = self.effects.requests.next_window;
+        // A job may still aim at a window long after it closed: one whose id
+        // was given out and is not open.
+        self.forget_windows(|window| {
+            closed.contains(&window)
+                || (window != WindowId::MAIN && window.0 <= given && !open.contains(&window))
+        });
+        self.open = open;
         (opened, closed)
     }
 
@@ -125,7 +136,8 @@ impl<M: Clone + 'static> AppDriver<M> {
     /// is due, and the windows `update` asked for are in
     /// [`take_windows`](Self::take_windows).
     pub fn window_closed<A: App<Message = M>>(&mut self, app: &mut A, window: WindowId) {
-        self.forget_window(window);
+        self.open.retain(|open| *open != window);
+        self.forget_windows(|target| target == window);
         self.effects.requests.origin = WindowId::MAIN;
         app.window_closed(window, &mut Effects::new(&mut self.effects));
     }
@@ -162,40 +174,51 @@ impl<M: Clone + 'static> AppDriver<M> {
     /// [`take_windows`](Self::take_windows).
     #[cfg(feature = "std")]
     pub fn launched_again<A: App<Message = M>>(&mut self, app: &mut A, launch: crate::Launch) {
+        // A second start can arrive before the first frame.
+        self.start(app);
         self.effects.requests.origin = WindowId::MAIN;
         app.launched_again(launch, &mut Effects::new(&mut self.effects));
     }
 
-    /// Drops what was aimed at a window that is gone, and the messages that
+    /// Runs `App::init`, once.
+    fn start<A: App<Message = M>>(&mut self, app: &mut A) {
+        if !self.started {
+            self.started = true;
+            self.effects.requests.origin = WindowId::MAIN;
+            app.init(&mut Effects::new(&mut self.effects));
+        }
+    }
+
+    /// Drops what was aimed at windows that are gone, and the messages that
     /// were to answer it.
-    fn forget_window(&mut self, window: WindowId) {
+    fn forget_windows(&mut self, gone: impl Fn(WindowId) -> bool) {
         let effects = &mut self.effects;
         let requests = &mut effects.requests;
         #[cfg(feature = "std")]
         {
-            requests.files.retain(|(target, _)| *target != window);
-            requests.file_busy.retain(|target| *target != window);
+            requests.files.retain(|(target, _)| !gone(*target));
+            requests.file_busy.retain(|target| !gone(*target));
         }
-        requests.paste.retain(|target| *target != window);
-        requests.focus.retain(|(target, _)| *target != window);
+        requests.paste.retain(|target| !gone(*target));
+        requests.focus.retain(|(target, _)| !gone(*target));
         requests
             .window_commands
-            .retain(|(target, _)| *target != window);
-        requests.app_closes.retain(|target| *target != window);
+            .retain(|(target, _)| !gone(*target));
+        requests.app_closes.retain(|target| !gone(*target));
         let actions = &mut effects.toast_actions;
         requests.toasts.retain(|(target, number, _)| {
-            let keep = *target != window;
+            let keep = !gone(*target);
             if !keep {
                 actions.remove(number);
             }
             keep
         });
-        effects.paste.retain(|(target, _)| *target != window);
+        effects.paste.retain(|(target, _)| !gone(*target));
         #[cfg(feature = "std")]
-        effects.files.retain(|(target, _)| *target != window);
+        effects.files.retain(|(target, _)| !gone(*target));
         effects
             .toast_messages
-            .retain(|(target, _), _| *target != window);
+            .retain(|(target, _), _| !gone(*target));
     }
 
     /// The windows with something aimed at them that their next batch
@@ -254,15 +277,14 @@ impl<M: Clone + 'static> AppDriver<M> {
         app: &mut A,
         context: &mut Context,
     ) -> (usize, bool) {
-        if !self.started {
-            self.started = true;
-            self.effects.requests.origin = WindowId::MAIN;
-            app.init(&mut Effects::new(&mut self.effects));
-        }
+        self.start(app);
         let mut batch = core::mem::take(&mut self.batch);
         batch.append(&mut self.sent);
         let sent = batch.len();
+        // Before the queue is emptied: the declaration drops what comes later.
+        context.deliver_early();
         context.update_edge_scroll();
+        context.update_touches();
         context.resolve(&mut batch);
         let own = self.deliver(window, context, &mut batch);
         let messages = batch.len();
@@ -327,14 +349,14 @@ impl<M: Clone + 'static> AppDriver<M> {
         let covered = app
             .view_state()
             .is_some_and(|now| self.view_state == Some(now));
-        let declare =
-            !pacing.declared || forced || context.view_wanted(size, pacing.interaction, covered);
+        let asked = forced || context.interaction_moved(&pacing.interaction);
+        let declare = !pacing.declared || asked || context.view_wanted(size, covered);
         if declare {
             pacing.declared = true;
             self.view_state = app.view_state();
             match window {
-                None => context.run_app(size, measurer, |ui| app.view(ui)),
-                Some(id) => context.run_app(size, measurer, |ui| app.view_window(id, ui)),
+                None => context.run_app(size, measurer, asked, |ui| app.view(ui)),
+                Some(id) => context.run_app(size, measurer, asked, |ui| app.view_window(id, ui)),
             };
         } else {
             context.refresh(size, measurer);
@@ -445,9 +467,10 @@ impl<M: Clone + 'static> AppDriver<M> {
             }
         }
         #[cfg(feature = "std")]
-        for (mailbox, lift) in &mut effects.channels {
+        effects.channels.retain_mut(|(mailbox, lift)| {
             mailbox.deliver(DELIVERED_PER_BATCH, &mut |_, value| out.extend(lift(value)));
-        }
+            !mailbox.closed()
+        });
         own_end
     }
 }

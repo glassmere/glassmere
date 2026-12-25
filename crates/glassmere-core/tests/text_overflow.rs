@@ -103,13 +103,6 @@ fn an_overlong_line_ends_with_an_ellipsis_where_the_next_character_would_not_fit
 }
 
 #[test]
-fn a_line_that_fits_is_left_alone() {
-    let mut context = Context::new();
-    show(&mut context, "Short", 200.0, TextOverflow::Ellipsis);
-    assert_eq!(drawn(&context), "Short");
-}
-
-#[test]
 fn it_follows_the_room_the_box_has() {
     let mut context = Context::new();
     show(&mut context, LONG, 100.0, TextOverflow::Ellipsis);

@@ -132,3 +132,15 @@ fn a_dynamic_value_the_style_refuses_is_reported_with_its_line() {
         assert_eq!(harness.context().style_warnings(), [warning], "{property}");
     }
 }
+
+#[test]
+fn an_image_fit_that_names_nothing_is_reported() {
+    let harness = show("column { image \"logo\" { src: \"missing.png\"; fit: covr } }");
+    let warnings = harness.context().style_warnings();
+    assert!(
+        warnings.iter().any(|warning| warning.contains("`covr`")),
+        "{warnings:?}"
+    );
+    let harness = show("column { image \"logo\" { src: \"missing.png\"; fit: contain } }");
+    assert!(harness.context().style_warnings().is_empty());
+}

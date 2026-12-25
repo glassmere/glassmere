@@ -121,9 +121,6 @@ pub(super) fn build(
         } else {
             &geometry.lines[..]
         };
-        if shaped.last()?.bytes.end != paragraph.text.len() {
-            return None;
-        }
         let mut clusters: Vec<&TextCluster> = geometry
             .clusters
             .iter()
@@ -154,10 +151,16 @@ pub(super) fn build(
                 })
                 .collect();
             let mut text = text.to_string();
-            if paragraph.breaks && position + 1 == shaped.len() {
-                text.push('\n');
+            // What lies before the next line and is on none, the spaces a line
+            // wraps at or a line break, is read at the end of this one.
+            let next = shaped.get(position + 1);
+            let next = next.map_or(paragraph.text.len(), |next| next.bytes.start);
+            let rest = paragraph.text.get(line.bytes.end..next)?;
+            let ends = paragraph.breaks && position + 1 == shaped.len();
+            for grapheme in rest.graphemes(true).chain(ends.then_some("\n")) {
+                text.push_str(grapheme);
                 characters.push(EditorCharacter {
-                    len: 1,
+                    len: grapheme.len(),
                     position: right - left,
                     width: 0.0,
                 });

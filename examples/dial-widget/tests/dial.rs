@@ -2,7 +2,8 @@
 //! framework's own controls are tested with.
 use dial_widget::{Dial, DialMsg};
 use glassmere::{
-    Action, App, Effects, Event, Key, Length, Modifiers, Point, PointerButton, Size, Style, Ui,
+    Action, App, Effects, Event, Key, Length, Modifiers, Point, PointerButton, Primitive, Size,
+    Style, Ui,
 };
 use glassmere_testing::Harness;
 
@@ -249,4 +250,68 @@ fn assistive_technology_sets_it_and_steps_it() {
     assert!(ask(&mut harness, Action::SetNumber(500.0)));
     assert_eq!(harness.state().dial.value(), 1.0);
     assert_eq!(harness.state().changes, 5);
+}
+
+/// The wheel turned away from the user is up, as on the built-in slider.
+#[test]
+fn the_wheel_turns_it_up_when_rolled_up() {
+    let mut harness = app(0.5);
+    harness.run();
+    harness.focus(harness.find(&["page", "dial"]));
+    let at = centre(&harness);
+    harness.event(Event::pointer_moved(at));
+    harness.event(Event::Scroll {
+        delta_x: 0.0,
+        delta_y: -18.0,
+        modifiers: Modifiers::default(),
+    });
+    harness.run();
+    assert!((harness.state().dial.value() - 0.6).abs() < 1e-9);
+}
+
+#[test]
+fn a_value_that_is_no_number_leaves_it_where_it_was() {
+    assert_eq!(Dial::new(f64::NAN).value(), 0.0);
+    let mut dial = Dial::new(0.5);
+    dial.set_value(f64::NAN);
+    assert_eq!(dial.value(), 0.5);
+}
+
+/// The ticks past the value are drawn too: they show how far it can turn.
+#[test]
+fn the_unlit_ticks_show_on_the_face() {
+    let mut harness = app(0.0);
+    harness.run();
+    let face = harness.context().theme().control;
+    let small: Vec<_> = harness
+        .context()
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Quad { rect, color, .. } if rect.width == 5.0 => Some(*color),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(small.len(), 25);
+    assert!(small.iter().all(|color| *color != face), "{small:?}");
+}
+
+/// A wheel only passing over the dial scrolls the page, as it does past the
+/// built-in slider.
+#[test]
+fn the_wheel_scrolls_the_page_past_a_dial_without_the_focus() {
+    let mut harness = Harness::app(Size::new(320.0, 200.0), Scroller::default());
+    harness.run();
+    let dial = harness.find(&["page", "dial"]);
+    harness.event(Event::pointer_moved(harness.center(dial)));
+    harness.event(Event::Scroll {
+        delta_x: 0.0,
+        delta_y: 18.0,
+        modifiers: Modifiers::default(),
+    });
+    harness.run();
+    let page = harness.context().node(harness.find(&["page"])).unwrap();
+    assert!(page.scroll.unwrap().offset > 0.0);
+    assert_eq!(harness.state().dial.value(), 0.0);
 }

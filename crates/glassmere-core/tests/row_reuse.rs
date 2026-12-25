@@ -746,6 +746,10 @@ fn rows_a_list_declared_are_not_kept_for_a_tree() {
         Driven::new(ROOT, list, view),
         Driven::new(ROOT, table(true), view),
     );
+    // A model that moves is another model to its rows: declare once from
+    // where the two stay, or nothing is kept whatever the kind.
+    was_list.state_mut();
+    was_list.frame();
     was_list.state_mut().enabled = true;
     tree.state_mut();
     was_list.frame();
@@ -770,6 +774,9 @@ fn rows_declared_by_a_closure_are_never_kept() {
             );
         });
     });
+    // From where the model stays, as a model that moved keeps no row anyway.
+    driven.state_mut();
+    driven.frame();
     let rows = driven.context.find(&["list"]).unwrap();
     driven.context.action(rows, Action::ScrollTo(60.0));
     assert_eq!(driven.frame().skipped, 0);

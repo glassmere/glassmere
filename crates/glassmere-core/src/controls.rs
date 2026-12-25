@@ -171,7 +171,8 @@ impl NumberOptions {
     /// Sets the smallest and largest value. A `max` below `min` is raised to
     /// `min`.
     pub fn range(mut self, min: f64, max: f64) -> Self {
-        (self.min, self.max) = (min, max.max(min));
+        // Not `max.max(min)`, which closes a range whose `max` is NaN.
+        (self.min, self.max) = (min, if max < min { min } else { max });
         self
     }
 
@@ -252,7 +253,7 @@ impl NumberOptions {
         if !value.is_finite() {
             return origin.min(self.max);
         }
-        let snapped = if self.step > 0.0 {
+        let snapped = if self.step > 0.0 && self.step.is_finite() {
             origin + ((value - origin) / self.step).round() * self.step
         } else {
             value
@@ -394,6 +395,7 @@ pub enum Control {
         hint: String,
         /// Room at the start, as for the other items of its menu.
         lead: f32,
+        index: usize,
     },
     /// A button the keyboard skips because the field beside it has the keys.
     Stepper,
@@ -565,16 +567,24 @@ pub enum Control {
         icon: Option<crate::Icon>,
         /// A toggle's state, reported as the button's pressed state.
         checked: Option<bool>,
+        /// As `Control::Button`'s.
+        selected: Option<bool>,
         /// The room the icon takes before the text.
         lead: f32,
         /// The button holds the children its declaration gave it, not text
         /// of its own: see `Control::holds_content`.
         content: bool,
     },
-    /// A button that holds children, with no command: `label` is its
-    /// accessible name, and nothing of it is drawn as text.
-    Content {
+    /// A button with no command that is more than its text.
+    Button {
+        /// The accessible name.
         label: String,
+        /// The state of a button that stays on or off.
+        selected: Option<bool>,
+        /// Whether what the button shows and hides is shown.
+        expanded: Option<bool>,
+        /// As `Control::Command`'s.
+        content: bool,
     },
     DragSource {
         label: String,
@@ -597,7 +607,7 @@ impl Control {
     pub(crate) fn holds_content(&self) -> bool {
         matches!(
             self,
-            Self::Content { .. } | Self::Command { content: true, .. }
+            Self::Button { content: true, .. } | Self::Command { content: true, .. }
         )
     }
 
@@ -734,7 +744,8 @@ pub(crate) struct PopupState {
 }
 
 /// `value` clamped to `min..=max` and snapped to the nearest `step` from
-/// `min`; a value that is not finite is `min`.
+/// `min`; a value that is not finite is `min`, and a `step` that is not finite
+/// and positive snaps nothing.
 #[must_use]
 pub fn slider_value(value: f64, min: f64, max: f64, step: f64) -> f64 {
     let value = if value.is_finite() { value } else { min };
@@ -743,6 +754,9 @@ pub fn slider_value(value: f64, min: f64, max: f64, step: f64) -> f64 {
     }
     if value >= max {
         return max;
+    }
+    if !(step > 0.0 && step.is_finite()) {
+        return value;
     }
     (min + ((value - min) / step).round() * step).clamp(min, max)
 }
@@ -753,7 +767,12 @@ pub fn slider_value(value: f64, min: f64, max: f64, step: f64) -> f64 {
 pub fn step_decimals(step: f64) -> usize {
     let mut scaled = step;
     for decimals in 0..6 {
-        if (scaled - scaled.round()).abs() < 1e-6 * scaled.abs().max(1.0) {
+        // Loose enough for the rounding error of a sum or of an `f32`, and
+        // capped, so that a large value keeps its fraction. A number that
+        // still rounds to 0 needs more decimals, unless it is so small that
+        // it is nothing but such an error.
+        let whole = (scaled - scaled.round()).abs() < (1e-6 * scaled.abs().max(1.0)).min(0.1);
+        if whole && (scaled.round() != 0.0 || step.abs() < 1e-9) {
             return decimals;
         }
         scaled *= 10.0;

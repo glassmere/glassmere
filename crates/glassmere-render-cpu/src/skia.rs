@@ -65,39 +65,26 @@ pub(crate) fn rounded_corners(rect: Rect, corners: Corners) -> Option<tiny_skia:
     path.finish()
 }
 
-pub(crate) fn skia_stroke(stroke: &Stroke) -> tiny_skia::Stroke {
-    use glassmere_scene::{Cap, Join};
-    tiny_skia::Stroke {
-        width: stroke.width,
-        // A limit that is not a number bevels every corner.
-        miter_limit: if stroke.miter_limit.is_finite() {
-            stroke.miter_limit
-        } else {
-            0.0
-        },
-        line_cap: match stroke.cap {
-            Cap::Round => tiny_skia::LineCap::Round,
-            Cap::Square => tiny_skia::LineCap::Square,
-            _ => tiny_skia::LineCap::Butt,
-        },
-        line_join: match stroke.join {
-            Join::Round => tiny_skia::LineJoin::Round,
-            Join::Bevel => tiny_skia::LineJoin::Bevel,
-            _ => tiny_skia::LineJoin::Miter,
-        },
-        dash: None,
-    }
-}
-
 /// The stroke's dashes, if it has a pattern that draws any and the path is
-/// not cut into more of them than `Dash::MAX_COUNT`.
-pub(crate) fn skia_dash(stroke: &Stroke, path: &Path) -> Option<tiny_skia::StrokeDash> {
+/// not cut into more of them than `Dash::MAX_COUNT`. A path without length is
+/// a dot, which tiny-skia would leave out.
+pub(crate) fn skia_dash(stroke: &Stroke, path: &Path, scale: f32) -> Option<tiny_skia::StrokeDash> {
     let dash = stroke.dash.as_ref()?;
-    let pattern = dash.pattern()?;
+    let mut pattern = dash.pattern()?;
     let cycle: f32 = pattern.iter().sum();
     let count = length(path) / cycle * pattern.len() as f32 / 2.0;
-    if count.is_nan() || count > Dash::MAX_COUNT as f32 {
+    if count.is_nan() || count == 0.0 || count > Dash::MAX_COUNT as f32 {
         return None;
+    }
+    // tiny-skia draws a square upright where a line has no length. A hundredth
+    // of a pixel, taken from the gap, turns the dot along its line.
+    if stroke.cap == glassmere_scene::Cap::Square {
+        for [drawn, gap] in pattern.as_chunks_mut().0 {
+            if *drawn == 0.0 {
+                *drawn = (0.01 / scale).min(*gap);
+                *gap -= *drawn;
+            }
+        }
     }
     tiny_skia::StrokeDash::new(pattern, dash.offset)
 }
@@ -152,6 +139,24 @@ fn length(path: &Path) -> f32 {
         }
     }
     total
+}
+
+/// All that `path` can cover, not counting the width of a stroke.
+pub(crate) fn drawn_bounds(path: &Path) -> Rect {
+    let bounds = path.bounds();
+    // With no move to begin at, a path starts at the origin, which is none of
+    // its points.
+    if matches!(path.segments().first(), Some(Segment::Move(_))) {
+        return bounds;
+    }
+    let (right, bottom) = (bounds.x + bounds.width, bounds.y + bounds.height);
+    let (x, y) = (bounds.x.min(0.0), bounds.y.min(0.0));
+    Rect {
+        x,
+        y,
+        width: right.max(0.0) - x,
+        height: bottom.max(0.0) - y,
+    }
 }
 
 pub(crate) fn skia_path(path: &Path) -> Option<tiny_skia::Path> {

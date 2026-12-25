@@ -44,6 +44,8 @@ pub struct EmbeddedUi<A: App> {
     renderer: EmbeddedRenderer,
     measurer: EmbeddedMeasurer,
     size: Size,
+    /// Input that waits for the time of the next `update`.
+    input: Vec<Event>,
     /// What has changed on screen since `presented`.
     damage: Vec<Rect>,
 }
@@ -66,6 +68,7 @@ impl<A: App> EmbeddedUi<A> {
             measurer: renderer.measurer(),
             renderer,
             size,
+            input: Vec::new(),
             damage: alloc::vec![Rect {
                 x: 0.0,
                 y: 0.0,
@@ -100,27 +103,28 @@ impl<A: App> EmbeddedUi<A> {
     }
 
     /// Input from the device: keys of a keypad or an encoder, a scroll, a
-    /// touch.
+    /// touch. The next [`update`](Self::update) handles it, at the time that
+    /// call gives.
     pub fn event(&mut self, event: Event) {
-        self.context.event(event);
+        self.input.push(event);
     }
 
     /// A press of a single-touch panel, in pixels.
     pub fn press(&mut self, x: f32, y: f32) {
-        self.context.event(Event::pointer_moved(Point { x, y }));
-        self.context.event(Event::pointer_down());
+        self.event(Event::pointer_moved(Point { x, y }));
+        self.event(Event::pointer_down());
     }
 
     /// The pressed point moved.
     pub fn drag(&mut self, x: f32, y: f32) {
-        self.context.event(Event::pointer_moved(Point { x, y }));
+        self.event(Event::pointer_moved(Point { x, y }));
     }
 
     /// The panel is no longer pressed.
     pub fn release(&mut self) {
-        self.context.event(Event::pointer_up());
+        self.event(Event::pointer_up());
         // Nothing hovers once the finger is gone.
-        self.context.event(Event::PointerLeft);
+        self.event(Event::PointerLeft);
     }
 
     /// One turn of the loop. `now` is the time since start, from a timer or
@@ -128,6 +132,11 @@ impl<A: App> EmbeddedUi<A> {
     /// has to be painted: [`damage`](Self::damage) says where.
     pub fn update(&mut self, now: Duration) -> bool {
         self.context.set_now(now);
+        // Not before: the clock was still at the last turn, which may be a
+        // long sleep ago, and presses are told apart by it.
+        for event in self.input.drain(..) {
+            self.context.event(event);
+        }
         let stats = self.driver.frame(
             &mut self.app,
             &mut self.context,
@@ -135,15 +144,21 @@ impl<A: App> EmbeddedUi<A> {
             &mut self.measurer,
         );
         if stats.scene_rebuilt {
-            self.damage.extend_from_slice(self.context.damage_regions());
+            let screen = self.screen();
+            for region in self.context.damage_regions() {
+                // A shadow reaches past the screen, and a panel cannot.
+                let region = region.intersect(screen);
+                // The first frame's damage lies in the whole screen already.
+                if region.width > 0.0
+                    && region.height > 0.0
+                    && !self.damage.iter().any(|held| held.union(region) == *held)
+                {
+                    self.damage.push(region);
+                }
+            }
             if self.damage.len() > 8 {
                 self.damage.clear();
-                self.damage.push(Rect {
-                    x: 0.0,
-                    y: 0.0,
-                    width: self.size.width,
-                    height: self.size.height,
-                });
+                self.damage.push(screen);
             }
         }
         !self.damage.is_empty()
@@ -160,6 +175,15 @@ impl<A: App> EmbeddedUi<A> {
     /// processor can sleep.
     pub fn next_wake(&self) -> Option<Duration> {
         self.context.next_wake()
+    }
+
+    fn screen(&self) -> Rect {
+        Rect {
+            x: 0.0,
+            y: 0.0,
+            width: self.size.width,
+            height: self.size.height,
+        }
     }
 
     /// The rectangles that changed since [`presented`](Self::presented), in

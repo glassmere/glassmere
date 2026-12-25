@@ -35,7 +35,7 @@ pub(super) struct ScrollbarGrab {
 /// end, and when it pages next. For a grid's bar, the node is the track.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct TrackHold {
-    node: NodeId,
+    pub node: NodeId,
     vertical: bool,
     toward_end: bool,
     next: Duration,
@@ -204,6 +204,22 @@ impl Context {
         None
     }
 
+    /// The bar that the pointer was on is thin again once something covers it
+    /// or it has moved.
+    pub(super) fn repair_bar_hover(&mut self) {
+        let Some(bar) = self.input.bar_hovered else {
+            return;
+        };
+        let under = self
+            .pointer
+            .position
+            .and_then(|point| self.bar_over(self.pointer.hovered, point));
+        if under.is_none_or(|(id, _)| id != bar) {
+            self.input.bar_hovered = None;
+            self.invalidate_paint(bar);
+        }
+    }
+
     /// The rows of the grid whose scrollbar track `track` is.
     fn grid_of_track(&self, track: NodeId) -> Option<NodeId> {
         let bar = self.nodes.get(&track)?.parent?;
@@ -344,11 +360,30 @@ impl Context {
         self.pointer.track_hold.map(|hold| hold.next)
     }
 
+    /// Lets go of the thumb that is held. Returns whether one was.
+    pub(super) fn release_thumb(&mut self) -> bool {
+        let grab = self.pointer.scrollbar_grab.take();
+        if let Some(grab) = grab {
+            self.invalidate_paint(grab.node);
+        }
+        grab.is_some()
+    }
+
+    /// Ends a press whose release never came. What it holds would take the
+    /// release of the next one, or go on following the pointer after it.
+    fn end_lost_press(&mut self) {
+        self.release_thumb();
+        if let Some(id) = self.pointer.captured.take() {
+            self.invalidate_paint(id);
+        }
+    }
+
     /// Takes a press on a scrollbar, the moves while it is held, and its
     /// release. `None` leaves the event to everything else.
     pub(super) fn scrollbar_event(&mut self, event: &Event) -> Option<bool> {
         match event {
             Event::PointerDown { .. } => {
+                self.end_lost_press();
                 let point = self.pointer.position?;
                 let hit = self.hit_test(point);
                 // A tab strip's scroll buttons page like a track, and a
@@ -431,9 +466,7 @@ impl Context {
             }
             Event::PointerUp { .. } => {
                 self.pointer.track_hold = None;
-                let grab = self.pointer.scrollbar_grab.take()?;
-                self.invalidate_paint(grab.node);
-                Some(true)
+                self.release_thumb().then_some(true)
             }
             Event::PointerLeft | Event::FocusLost => {
                 self.pointer.track_hold = None;

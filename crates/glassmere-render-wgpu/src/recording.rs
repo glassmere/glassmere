@@ -5,7 +5,7 @@ use crate::{
     image, path,
     vertex::{GradientVertex, PathVertex, RoundedVertex, ShadowVertex, UNIT_QUAD, Vertex, ramp},
 };
-use glassmere_scene::{Brush, Color, Corners, Primitive, Rect, pixel_rect};
+use glassmere_scene::{Brush, Color, Corners, Primitive, Rect, Segment, pixel_rect};
 use std::collections::HashSet;
 
 pub(crate) enum Draw {
@@ -193,8 +193,21 @@ impl Recording {
             return;
         };
         let surface = &mut self.surfaces[self.current];
-        let reach = stroke.as_ref().map_or(0.0, path::reach) + 1.0 / surface.scale;
-        let bounds = path.bounds();
+        let pixel = 1.0 / surface.scale;
+        let reach = stroke.as_ref().map_or(0.0, |line| path::reach(line, pixel)) + pixel;
+        let mut bounds = path.bounds();
+        // With no move to begin at, a path starts at the origin, which is none
+        // of its points.
+        if !matches!(path.segments().first(), Some(Segment::Move(_))) {
+            let (right, bottom) = (bounds.x + bounds.width, bounds.y + bounds.height);
+            let (x, y) = (bounds.x.min(0.0), bounds.y.min(0.0));
+            bounds = Rect {
+                x,
+                y,
+                width: right.max(0.0) - x,
+                height: bottom.max(0.0) - y,
+            };
+        }
         let bounds = Rect {
             x: bounds.x - reach,
             y: bounds.y - reach,
@@ -206,7 +219,6 @@ impl Recording {
         if scissor[2] == 0 || scissor[3] == 0 {
             return;
         }
-        let pixel = 1.0 / surface.scale;
         if let Some(fill) = fill {
             match &fill.brush {
                 Brush::Solid(color) if color.3 > 0 => {
@@ -262,24 +274,33 @@ impl Recording {
     }
 
     pub(crate) fn gradient(&mut self, clip: Rect, primitive: &Primitive) {
-        let Primitive::Gradient {
-            rect,
-            radius,
+        let &Primitive::Gradient {
+            mut rect,
+            mut radius,
             from,
             to,
-            stops,
+            ref stops,
             radial,
         } = primitive
         else {
             unreachable!()
         };
         let surface = &mut self.surfaces[self.current];
-        let scissor = scissor(clip.intersect(*rect), surface);
+        let [x, y] = surface.origin;
+        let across = hairline(&mut rect.x, &mut rect.width, x, surface.scale);
+        let down = hairline(&mut rect.y, &mut rect.height, y, surface.scale);
+        if across < 1.0 || down < 1.0 {
+            radius = 0.0;
+        }
+        let scissor = scissor(clip.intersect(rect), surface);
         // A ramp needs two ends; one colour is a quad.
         if scissor[2] == 0 || scissor[3] == 0 || stops.len() < 2 {
             return;
         }
-        let (offsets, colors) = ramp(stops);
+        let (offsets, mut colors) = ramp(stops);
+        for color in &mut colors {
+            color[3] *= across * down;
+        }
         let (origin, scale, size) = (surface.origin, surface.scale, surface.size);
         let start = self.gradient_vertices.len() as u32;
         for [x, y] in UNIT_QUAD {
@@ -291,7 +312,7 @@ impl Recording {
                 local: [x * rect.width, y * rect.height, rect.width, rect.height],
                 ends: [from.x, from.y, to.x, to.y],
                 offsets,
-                shape: [*radius, f32::from(u8::from(*radial)), 0.0, 1.0],
+                shape: [radius, f32::from(u8::from(radial)), 0.0, 1.0],
                 colors,
             });
         }
@@ -412,9 +433,9 @@ impl Recording {
     }
 }
 
-/// A side of a quad thinner than a device pixel can fall between pixel
-/// centres and draw nothing: it takes the whole pixel its middle is in instead.
-/// Returns the part of that pixel it covers, for the alpha.
+/// A side of a quad or gradient thinner than a device pixel can fall between
+/// pixel centres and draw nothing: it takes the whole pixel its middle is in
+/// instead. Returns the part of that pixel it covers, for the alpha.
 fn hairline(from: &mut f32, extent: &mut f32, origin: f32, scale: f32) -> f32 {
     let device = *extent * scale;
     if !(device > 0.0 && device < 1.0) {

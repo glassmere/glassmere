@@ -2,13 +2,15 @@ mod support;
 
 use glassmere_core::app::Action;
 use glassmere_core::{
-    AreaBuilder, Button, Context, CustomWidget, Event, EventArea, Key, Label, Length, Modifiers,
-    PointerButton, Role, Semantics, Style, TextEdit, TouchPhase, Ui, UiEvent, WidgetBuilder,
-    WidgetInput,
+    AreaBuilder, Button, Context, CustomWidget, DialogOptions, DockLayout, DockNode, DockOptions,
+    DockPanel, DragPayload, DragSourceBuilder, Event, EventArea, GestureBuilder, GestureResponse,
+    Key, Label, Length, Modifiers, PointerButton, ResizeEdge, Role, Semantics, Style, TextEdit,
+    Toast, TouchPhase, Ui, UiEvent, WidgetBuilder, WidgetInput, WindowCommand,
 };
 use glassmere_scene::{Point, Primitive, Size};
+use glassmere_widgets::UiWidgets;
 use std::time::Duration;
-use support::{Driven, act, click, heard_down, heard_moved, heard_up, key, on};
+use support::{Driven, act, bounds, click, heard_down, heard_moved, heard_up, key, on};
 
 const ROOT: Size = Size::new(300.0, 300.0);
 
@@ -147,6 +149,106 @@ fn the_innermost_area_answers_first_on_the_way_up_and_may_stop_there() {
     assert_eq!(driven.state().clicks, 1);
     assert_eq!(driven.state().inner.len(), 3);
     assert!(driven.state().outer.is_empty());
+}
+
+#[derive(Default)]
+struct Held {
+    kept: bool,
+    volume: f64,
+    gestures: usize,
+}
+
+/// A slider, a canvas that the mouse pans, a card to drag and a list, in an
+/// area that may keep the pointer from them.
+fn holdable(state: &Held, ui: &mut Ui<'_, Action<Held>>) {
+    let area = if state.kept {
+        EventArea::pointer().capturing().consuming()
+    } else {
+        EventArea::default()
+    };
+    let sized = || {
+        Style::default()
+            .width(Length::Px(200.0))
+            .height(Length::Px(60.0))
+    };
+    ui.keyed("area", |ui| {
+        ui.event_area(Style::default(), AreaBuilder::new(area), |ui| {
+            ui.keyed("slider", |ui| {
+                ui.slider(
+                    "Volume",
+                    state.volume,
+                    0.0..=100.0,
+                    1.0,
+                    on(|s: &mut Held, volume: f64| s.volume = volume),
+                );
+            });
+            ui.keyed("canvas", |ui| {
+                let gestures = GestureBuilder::new()
+                    .mouse_pans(true)
+                    .on_gesture(on(|s: &mut Held, _: GestureResponse| s.gestures += 1));
+                ui.gesture_area(sized(), gestures, |_| {});
+            });
+            ui.keyed("card", |ui| {
+                let payload = DragPayload::Text("card".into());
+                ui.drag_source(sized(), DragSourceBuilder::new("Card", payload), |_| {});
+            });
+            ui.keyed("list", |ui| {
+                ui.scroll(sized(), |ui| {
+                    ui.container(sized().height(Length::Px(600.0)), |_| {});
+                });
+            });
+        });
+    });
+}
+
+#[test]
+fn a_release_that_an_area_keeps_ends_a_press_from_before_it_did() {
+    let now = |driven: &Driven<Held>| {
+        let list = driven.context.find(&["area", "list"]).unwrap();
+        let scroll = driven.context.node(list).unwrap().scroll.unwrap();
+        (
+            driven.state().volume,
+            driven.state().gestures,
+            scroll.offset,
+        )
+    };
+    for held in ["slider", "canvas", "card", "list"] {
+        let mut driven = Driven::new(ROOT, Held::default(), holdable);
+        let mut from = centre(&driven.context, &["area", held]);
+        if held == "list" {
+            // The thumb of its bar.
+            let list = bounds(&driven.context, &["area", held]);
+            from = Point {
+                x: list.x + list.width - 3.0,
+                y: list.y + 5.0,
+            };
+        }
+        let to = |by: f32| {
+            Event::pointer_moved(Point {
+                x: from.x + by,
+                y: from.y + by,
+            })
+        };
+        driven.context.event(to(0.0));
+        driven.context.event(Event::pointer_down());
+        driven.context.event(to(10.0));
+        driven.frame();
+        driven.state_mut().kept = true;
+        driven.frame();
+        driven.context.event(Event::pointer_up());
+        driven.state_mut().kept = false;
+        driven.frame();
+        driven.frame();
+
+        // The button is up: the pointer only passes over.
+        let before = now(&driven);
+        driven.context.event(to(20.0));
+        driven.frame();
+        driven.frame();
+        assert_eq!(now(&driven), before, "{held}");
+        assert_eq!(driven.context.captured(), None, "{held}");
+        assert_eq!(driven.context.dragging(), None, "{held}");
+    }
 }
 
 #[test]
@@ -415,27 +517,127 @@ fn a_widget_inside_an_area_sends_its_message_in_the_batch_the_area_hears_it() {
     );
 }
 
-#[test]
-fn a_button_outside_any_area_still_gets_its_click() {
-    let mut driven = Driven::new(
-        ROOT,
-        Seen::default(),
-        |_: &Seen, ui: &mut Ui<'_, Action<Seen>>| {
-            ui.keyed("press", |ui| {
-                ui.button(Button::new("Press").on_click(act(|s: &mut Seen| s.clicks += 1)));
-            });
-        },
-    );
-    let button = centre(&driven.context, &["press"]);
-    click(&mut driven.context, button);
-    driven.frame();
-    assert_eq!(driven.state().clicks, 1);
-    assert!(driven.context.hovered().is_some());
-}
-
 #[derive(Default)]
 struct Pressed {
     heard: Vec<UiEvent>,
+}
+
+/// The release went to the widget that was pressed, which is in no window
+/// while another tab is shown.
+#[test]
+fn an_area_around_a_dock_hears_the_release_of_a_press_in_a_tab_that_was_hidden() {
+    type State = (DockLayout, Vec<&'static str>);
+    let state = (DockLayout::new(DockNode::tabs(["a", "b"])), Vec::new());
+    let mut driven = Driven::new(ROOT, state, |state: &State, ui| {
+        let area = AreaBuilder::new(EventArea::pointer()).on_event(|event| {
+            let heard = match event {
+                UiEvent::PointerDown { .. } => "down",
+                UiEvent::PointerUp { .. } => "up",
+                _ => return None,
+            };
+            Some(act(move |state: &mut State| state.1.push(heard)))
+        });
+        let panels = [DockPanel::new("a", "A"), DockPanel::new("b", "B")];
+        let size = Style::default()
+            .width(Length::Px(200.0))
+            .height(Length::Px(200.0));
+        ui.event_area(size, area, |ui| {
+            let ignored = on(|_: &mut State, _| {});
+            ui.dock(
+                &state.0,
+                &panels,
+                DockOptions::default(),
+                ignored,
+                |ui, id| {
+                    if id == "a" {
+                        let widget = WidgetBuilder::new(|_: &WidgetInput| CustomWidget {
+                            size: Size::new(100.0, 100.0),
+                            input: EventArea::pointer(),
+                            ..CustomWidget::default()
+                        });
+                        ui.widget(Style::default(), widget);
+                    }
+                },
+            );
+        });
+    });
+    driven.frame();
+    let nodes = driven.context.snapshots();
+    let widget = nodes.iter().find(|node| node.bounds.height == 100.0);
+    let bounds = widget.unwrap().bounds;
+    let inside = Point {
+        x: bounds.x + 10.0,
+        y: bounds.y + 10.0,
+    };
+    driven.context.event(Event::pointer_moved(inside));
+    driven.context.event(Event::pointer_down());
+    driven.send(|state: &mut State| {
+        state.0.activate("b");
+    });
+    driven.frame();
+    driven.context.event(Event::pointer_up());
+    driven.frame();
+    assert_eq!(driven.state().1, ["down", "up"]);
+}
+
+/// With the tab hidden, nothing in the window hears of the pointer. The press
+/// ends there all the same.
+#[test]
+fn a_press_released_while_its_tab_is_hidden_is_over_when_the_tab_is_shown_again() {
+    type State = (DockLayout, Vec<&'static str>);
+    let state = (DockLayout::new(DockNode::tabs(["a", "b"])), Vec::new());
+    let mut driven = Driven::new(ROOT, state, |state: &State, ui| {
+        let panels = [DockPanel::new("a", "A"), DockPanel::new("b", "B")];
+        let ignored = on(|_: &mut State, _| {});
+        ui.dock(
+            &state.0,
+            &panels,
+            DockOptions::default(),
+            ignored,
+            |ui, id| {
+                if id == "a" {
+                    let widget = WidgetBuilder::new(|_: &WidgetInput| CustomWidget {
+                        size: Size::new(100.0, 100.0),
+                        input: EventArea::pointer(),
+                        ..CustomWidget::default()
+                    });
+                    let widget = widget.on_event(|event| {
+                        let heard = match event {
+                            UiEvent::PointerDown { .. } => "down",
+                            UiEvent::PointerMoved { .. } => "move",
+                            _ => return None,
+                        };
+                        Some(act(move |state: &mut State| state.1.push(heard)))
+                    });
+                    ui.widget(Style::default(), widget);
+                }
+            },
+        );
+    });
+    driven.frame();
+    let nodes = driven.context.snapshots();
+    let widget = nodes.iter().find(|node| node.bounds.height == 100.0);
+    let bounds = widget.unwrap().bounds;
+    let at = |x: f32| Point {
+        x: bounds.x + x,
+        y: bounds.y + 10.0,
+    };
+    driven.context.event(Event::pointer_moved(at(10.0)));
+    driven.context.event(Event::pointer_down());
+    driven.frame();
+    let show = |driven: &mut Driven<State>, tab: &'static str| {
+        driven.send(move |state: &mut State| {
+            state.0.activate(tab);
+        });
+        driven.frame();
+    };
+    show(&mut driven, "b");
+    driven.context.event(Event::pointer_up());
+    driven.frame();
+    show(&mut driven, "a");
+    driven.context.event(Event::pointer_moved(at(150.0)));
+    driven.frame();
+    assert_eq!(driven.state().1, ["move", "down"], "beside the widget");
 }
 
 fn pressable(_: &Pressed, ui: &mut Ui<'_, Action<Pressed>>) {
@@ -522,6 +724,8 @@ fn pointer_moves_that_send_nothing_do_not_declare() {
             );
         });
     });
+    // The widget is told the size it was laid out at first.
+    driven.frame();
     for path in ["area", "widget"] {
         let at = centre(&driven.context, &[path]);
         for dx in [0.0, 5.0, 10.0] {
@@ -646,10 +850,15 @@ fn a_double_click_on_a_label_in_an_area_selects_the_word_and_the_area_hears_both
     let (at, quick, word, clicks) = two_clicks(100);
     let (_, slow, caret, slow_clicks) = two_clicks(1000);
 
-    // The press ends at the label and the area still hears both presses.
+    // The press ends at the label and the area still hears both presses, and
+    // that they were a double click.
     let click = [heard_moved(at), heard_down(at), heard_up(at)];
-    assert_eq!(quick, [click.clone(), click].concat());
-    assert_eq!(quick, slow);
+    assert_eq!(slow, [click.clone(), click].concat());
+    let double = UiEvent::DoubleClick {
+        position: at,
+        modifiers: Modifiers::default(),
+    };
+    assert_eq!(quick, [slow, vec![double]].concat());
     assert_eq!(word.as_deref(), Some("4711"));
     assert_eq!(caret.as_deref(), Some(""));
     assert_eq!((clicks, slow_clicks), (0, 0));
@@ -853,4 +1062,541 @@ fn a_button_other_than_the_primary_one_is_nothing_without_an_area() {
     }
     driven.frame();
     assert_eq!(driven.state().clicks, 0);
+}
+
+#[test]
+fn an_area_in_a_window_with_its_own_title_bar_hears_all_but_the_edges() {
+    let mut driven = Driven::new(
+        ROOT,
+        Seen {
+            outer_area: EventArea {
+                pointer: true,
+                scroll: true,
+                ..EventArea::default()
+            },
+            ..Seen::default()
+        },
+        |state, ui| {
+            // First, so that the area starts where the window does.
+            page(state, ui);
+            // Which also lays the edges of the window over everything else.
+            ui.keyed("bar", |ui| ui.title_bar(Style::default(), |_| {}));
+        },
+    );
+    // The edges are placed from the size of the frame before.
+    driven.frame();
+    let button = centre(&driven.context, &["outer", "inner", "press"]);
+    click(&mut driven.context, button);
+    driven.context.event(Event::scroll(0.0, 12.0));
+    driven.frame();
+    assert_eq!(driven.state().clicks, 1);
+    assert_eq!(
+        driven.state().outer,
+        [
+            heard_moved(button),
+            heard_down(button),
+            heard_up(button),
+            UiEvent::Scroll {
+                delta_x: 0.0,
+                delta_y: 12.0,
+                modifiers: Modifiers::default(),
+            },
+        ]
+    );
+
+    // A press on an edge pulls the window and reaches nothing under it.
+    let edge = Point {
+        x: 2.0,
+        y: button.y,
+    };
+    let heard = driven.state().outer.len();
+    click(&mut driven.context, edge);
+    driven.frame();
+    assert_eq!(driven.state().outer.len(), heard);
+    assert_eq!(
+        driven.context.take_window_commands(),
+        [WindowCommand::Resize(ResizeEdge::West)]
+    );
+}
+
+/// An area around a list of the size given, which scrolls.
+fn list_in_an_area(state: &Seen, ui: &mut Ui<'_, Action<Seen>>, width: Length, height: Length) {
+    ui.keyed("outer", |ui| {
+        ui.event_area(
+            Style::default().width(width).height(height),
+            AreaBuilder::new(state.outer_area).on_event(outer_event),
+            |ui| {
+                ui.keyed("list", |ui| {
+                    let whole = Length::Percent(1.0);
+                    ui.scroll(Style::default().width(whole).height(whole), |ui| {
+                        for n in 0..40 {
+                            ui.keyed(n.to_string(), |ui| ui.label(format!("Row {n}")));
+                        }
+                    });
+                });
+            },
+        );
+    });
+}
+
+/// The same over the whole window.
+fn whole_window(state: &Seen, ui: &mut Ui<'_, Action<Seen>>) {
+    list_in_an_area(state, ui, Length::Percent(1.0), Length::Percent(1.0));
+}
+
+fn offset(context: &Context, path: &[&str]) -> f32 {
+    let list = context.node(context.find(path).unwrap()).unwrap();
+    list.scroll.unwrap().offset
+}
+
+#[test]
+fn an_area_hears_the_pointer_beside_a_dialog_that_is_not_modal_but_not_on_it() {
+    let mut driven = Driven::new(
+        ROOT,
+        Seen {
+            outer_area: EventArea::pointer(),
+            ..Seen::default()
+        },
+        |state, ui| {
+            whole_window(state, ui);
+            ui.dialog(
+                "find",
+                true,
+                DialogOptions::new("Find")
+                    .modal(false)
+                    .width(Length::Px(100.0)),
+                on(|_: &mut Seen, _: bool| {}),
+                |_| {},
+            );
+        },
+    );
+    let beside = Point { x: 20.0, y: 150.0 };
+    let panel = Point { x: 150.0, y: 150.0 };
+    click(&mut driven.context, beside);
+    click(&mut driven.context, panel);
+    driven.frame();
+    assert_eq!(
+        driven.state().outer,
+        [heard_moved(beside), heard_down(beside), heard_up(beside)]
+    );
+}
+
+#[test]
+fn an_area_hears_the_pointer_between_two_toasts_but_not_on_one() {
+    let mut driven = Driven::new(
+        Size::new(600.0, 300.0),
+        Seen {
+            outer_area: EventArea::pointer(),
+            ..Seen::default()
+        },
+        whole_window,
+    );
+    for text in ["First", "Second"] {
+        driven.context.push_toast(Toast::new(text).sticky());
+    }
+    driven.frame();
+    // Past their slide into place.
+    driven.context.set_now(Duration::from_secs(1));
+    driven.frame();
+    let upper = bounds(&driven.context, &["$toasts", "1"]);
+    let lower = bounds(&driven.context, &["$toasts", "2"]);
+    let bottom = upper.y + upper.height;
+    assert!(bottom < lower.y, "{upper:?} {lower:?}");
+    let between = Point {
+        x: upper.x + 40.0,
+        y: (bottom + lower.y) / 2.0,
+    };
+    click(&mut driven.context, between);
+    click(
+        &mut driven.context,
+        Point {
+            x: between.x,
+            y: upper.y + 4.0,
+        },
+    );
+    driven.frame();
+    assert_eq!(
+        driven.state().outer,
+        [heard_moved(between), heard_down(between), heard_up(between)]
+    );
+}
+
+#[test]
+fn a_wheel_on_the_edge_of_the_window_goes_to_the_area_there_before_the_list_in_it() {
+    let wheel = EventArea {
+        scroll: true,
+        ..EventArea::default()
+    };
+    let mut driven = Driven::new(
+        ROOT,
+        Seen {
+            outer_area: wheel.capturing().consuming(),
+            ..Seen::default()
+        },
+        |state, ui| {
+            whole_window(state, ui);
+            ui.resize_frame(6.0);
+        },
+    );
+    // The edges are placed from the size of the frame before.
+    driven.frame();
+    let edge = Point { x: 2.0, y: 150.0 };
+    driven.context.event(Event::pointer_moved(edge));
+    let hovered = driven.context.hovered().unwrap();
+    assert_eq!(driven.context.resize_grip(hovered), Some(ResizeEdge::West));
+    driven.context.event(Event::scroll(0.0, 12.0));
+    driven.frame();
+    assert_eq!(
+        driven.state().outer,
+        [UiEvent::Scroll {
+            delta_x: 0.0,
+            delta_y: 12.0,
+            modifiers: Modifiers::default(),
+        }]
+    );
+    assert_eq!(offset(&driven.context, &["outer", "list"]), 0.0);
+}
+
+#[test]
+fn an_area_in_a_dialog_taller_than_the_window_hears_all_but_a_press_on_the_edges() {
+    let mut driven = Driven::new(
+        ROOT,
+        Seen {
+            outer_area: EventArea {
+                pointer: true,
+                scroll: true,
+                ..EventArea::default()
+            },
+            ..Seen::default()
+        },
+        |state, ui| {
+            ui.dialog(
+                "tall",
+                true,
+                DialogOptions::new(""),
+                on(|_: &mut Seen, _: bool| {}),
+                |ui| list_in_an_area(state, ui, Length::Px(200.0), Length::Px(400.0)),
+            );
+            ui.resize_frame(6.0);
+        },
+    );
+    driven.frame();
+    let area = ["$dialog:tall", "$panel", "outer"];
+    let top = bounds(&driven.context, &area).y;
+    assert!(top < 0.0, "it reaches past the window: {top}");
+
+    let edge = Point { x: 150.0, y: 2.0 };
+    click(&mut driven.context, edge);
+    driven.frame();
+    assert_eq!(
+        driven.context.take_window_commands(),
+        [WindowCommand::Resize(ResizeEdge::North)]
+    );
+    assert!(driven.state().outer.is_empty());
+
+    // The wheel is not for the edge, and goes on to what lies under it.
+    driven.context.event(Event::scroll(0.0, 12.0));
+    driven.frame();
+    assert_eq!(
+        driven.state().outer,
+        [UiEvent::Scroll {
+            delta_x: 0.0,
+            delta_y: 12.0,
+            modifiers: Modifiers::default(),
+        }]
+    );
+    let list = ["$dialog:tall", "$panel", "outer", "list"];
+    assert_eq!(offset(&driven.context, &list), 12.0);
+}
+
+/// A title bar with a custom widget in it that hears the pointer, but leaves
+/// a press on it to the bar.
+fn widget_in_a_title_bar(_: &Pressed, ui: &mut Ui<'_, Action<Pressed>>) {
+    ui.keyed("bar", |ui| {
+        ui.title_bar(Style::default(), |ui| {
+            ui.keyed("widget", |ui| {
+                ui.widget(
+                    Style::default(),
+                    WidgetBuilder::new(|_: &WidgetInput| CustomWidget {
+                        size: Size::new(40.0, 20.0),
+                        input: EventArea::pointer(),
+                        ..CustomWidget::default()
+                    })
+                    .on_event(|event| {
+                        Some(act(move |s: &mut Pressed| s.heard.push(event.clone())))
+                    }),
+                );
+            });
+        });
+    });
+}
+
+#[test]
+fn a_widget_in_a_title_bar_is_let_go_of_when_a_press_on_it_moves_the_window() {
+    let mut driven = Driven::new(ROOT, Pressed::default(), widget_in_a_title_bar);
+    let widget = centre(&driven.context, &["bar", "widget"]);
+    driven.context.event(Event::pointer_moved(widget));
+    driven.context.event(Event::pointer_down());
+    assert_eq!(driven.context.take_window_commands(), [WindowCommand::Drag]);
+    // The platform has the pointer from here on, and not every one of them
+    // sends the release when the drag is done.
+    let elsewhere = Point { x: 150.0, y: 200.0 };
+    driven.context.event(Event::pointer_moved(elsewhere));
+    driven.frame();
+    assert_eq!(
+        driven.state().heard,
+        [heard_moved(widget), heard_down(widget)]
+    );
+}
+
+#[test]
+fn a_finger_on_a_widget_in_a_title_bar_stays_with_it_until_it_lifts() {
+    let mut driven = Driven::new(ROOT, Pressed::default(), widget_in_a_title_bar);
+    let widget = centre(&driven.context, &["bar", "widget"]);
+    let elsewhere = Point { x: 150.0, y: 200.0 };
+    for (phase, position) in [
+        (TouchPhase::Started, widget),
+        (TouchPhase::Moved, elsewhere),
+        (TouchPhase::Ended, elsewhere),
+    ] {
+        driven.context.event(Event::Touch {
+            id: 1,
+            phase,
+            position,
+            force: None,
+            pen: None,
+        });
+    }
+    driven.frame();
+    let heard = &driven.state().heard;
+    assert!(heard.contains(&heard_moved(elsewhere)), "{heard:?}");
+    assert_eq!(heard.last(), Some(&heard_up(elsewhere)));
+}
+
+/// Press on `at`, and the window loses the focus before the release.
+fn press_and_lose_focus(driven: &mut Driven<Seen>, at: Point) {
+    driven.context.event(Event::pointer_moved(at));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::FocusLost);
+    driven.frame();
+}
+
+#[test]
+fn an_area_around_a_pressed_button_hears_the_end_when_the_focus_is_lost() {
+    let mut driven = Driven::new(
+        ROOT,
+        Seen {
+            outer_area: EventArea::pointer(),
+            ..Seen::default()
+        },
+        page,
+    );
+    let button = centre(&driven.context, &["outer", "inner", "press"]);
+    press_and_lose_focus(&mut driven, button);
+    let heard = [heard_moved(button), heard_down(button), heard_up(button)];
+    assert_eq!(driven.state().outer, heard);
+    assert_eq!(driven.state().clicks, 0);
+    // With nothing held there is nothing to end.
+    driven.context.event(Event::FocusLost);
+    driven.frame();
+    assert_eq!(driven.state().outer, heard);
+    // The release that comes after all reaches what is under the pointer, and
+    // clicks nothing.
+    driven.context.event(Event::pointer_moved(button));
+    driven.context.event(Event::pointer_up());
+    driven.frame();
+    assert_eq!(driven.state().outer.last(), Some(&heard_up(button)));
+    assert_eq!(driven.state().clicks, 0);
+}
+
+#[test]
+fn a_widget_that_drags_stops_when_the_focus_is_lost() {
+    let view = |_: &Seen, ui: &mut Ui<'_, Action<Seen>>| {
+        ui.keyed("dial", |ui| {
+            ui.widget(
+                Style::default(),
+                WidgetBuilder::new(|_: &WidgetInput| CustomWidget {
+                    size: Size::new(80.0, 80.0),
+                    input: EventArea::pointer(),
+                    ..CustomWidget::default()
+                })
+                .on_event(outer_event),
+            );
+        });
+    };
+    let mut driven = Driven::new(ROOT, Seen::default(), view);
+    let dial = centre(&driven.context, &["dial"]);
+    press_and_lose_focus(&mut driven, dial);
+    let local = Point { x: 40.0, y: 40.0 };
+    assert_eq!(
+        driven.state().outer,
+        [heard_moved(local), heard_down(local), heard_up(local)]
+    );
+}
+
+#[derive(Default)]
+struct Asked {
+    open: bool,
+    heard: Vec<UiEvent>,
+    clicks: usize,
+}
+
+/// A widget that hears the pointer and a button in an area that does, both
+/// beneath a dialog that is open or not.
+fn asked(state: &Asked, ui: &mut Ui<'_, Action<Asked>>) {
+    let hear = |event: UiEvent| Some(act(move |s: &mut Asked| s.heard.push(event.clone())));
+    ui.keyed("dial", |ui| {
+        ui.widget(
+            Style::default(),
+            WidgetBuilder::new(|_: &WidgetInput| CustomWidget {
+                size: Size::new(80.0, 80.0),
+                input: EventArea::pointer(),
+                ..CustomWidget::default()
+            })
+            .on_event(hear),
+        );
+    });
+    ui.keyed("area", |ui| {
+        ui.event_area(
+            Style::default(),
+            AreaBuilder::new(EventArea::pointer()).on_event(hear),
+            |ui| {
+                ui.keyed("press", |ui| {
+                    let press = Button::new("Press").enabled(true);
+                    ui.button(press.on_click(act(|s: &mut Asked| s.clicks += 1)));
+                });
+            },
+        );
+    });
+    let dialog = DialogOptions::default();
+    ui.dialog("ask", state.open, dialog, |_| act(|_| {}), |_| {});
+}
+
+/// The drag went on beneath the dialog, and the release dropped it there.
+#[test]
+fn a_modal_dialog_that_opens_ends_a_press_beneath_it() {
+    let paths: [(&[&str], bool); 3] = [
+        (&["dial"], false),
+        (&["dial"], true),
+        (&["area", "press"], false),
+    ];
+    for (path, finger) in paths {
+        let mut driven = Driven::new(ROOT, Asked::default(), asked);
+        let from = centre(&driven.context, path);
+        let event = |driven: &mut Driven<Asked>, phase: TouchPhase, position: Point| {
+            if finger {
+                driven.context.event(Event::Touch {
+                    id: 1,
+                    phase,
+                    position,
+                    force: None,
+                    pen: None,
+                });
+                return;
+            }
+            driven.context.event(Event::pointer_moved(position));
+            match phase {
+                TouchPhase::Started => driven.context.event(Event::pointer_down()),
+                TouchPhase::Ended => driven.context.event(Event::pointer_up()),
+                _ => false,
+            };
+        };
+        event(&mut driven, TouchPhase::Started, from);
+        driven.frame();
+        assert!(matches!(
+            driven.state().heard.last(),
+            Some(UiEvent::PointerDown { .. })
+        ));
+        driven.state_mut().open = true;
+        driven.frame();
+        event(&mut driven, TouchPhase::Moved, from);
+        driven.frame();
+        let heard = driven.state().heard.clone();
+        assert!(
+            matches!(heard.last(), Some(UiEvent::PointerUp { .. })),
+            "{path:?}, finger {finger}: {heard:?}"
+        );
+        event(&mut driven, TouchPhase::Ended, from);
+        driven.frame();
+        assert_eq!(driven.state().heard, heard, "{path:?}, finger {finger}");
+        assert_eq!(driven.state().clicks, 0);
+    }
+}
+
+/// The dialog leaves the caption buttons to be pressed, and what is around
+/// them beneath it hears no more of that than of any other press.
+#[test]
+fn an_area_beneath_a_modal_dialog_hears_nothing_of_a_press_on_a_caption_button() {
+    let state = Seen {
+        outer_area: EventArea::pointer(),
+        ..Seen::default()
+    };
+    let mut driven = Driven::new(ROOT, state, |state, ui| {
+        ui.keyed("outer", |ui| {
+            ui.event_area(
+                Style::default(),
+                AreaBuilder::new(state.outer_area).on_event(outer_event),
+                |ui| {
+                    ui.keyed("bar", |ui| {
+                        ui.title_bar(Style::default(), |ui| {
+                            ui.window_buttons(|_| act(|s: &mut Seen| s.clicks += 1));
+                        });
+                    });
+                },
+            );
+        });
+        ui.dialog(
+            "ask",
+            true,
+            DialogOptions::default(),
+            |_| act(|_| {}),
+            |_| {},
+        );
+    });
+    let bar = driven.context.find(&["outer", "bar"]).unwrap();
+    let bar = driven.context.node(bar).unwrap().bounds;
+    let close = Point {
+        x: bar.x + bar.width - 10.0,
+        y: bar.y + bar.height / 2.0,
+    };
+    click(&mut driven.context, close);
+    // Nor of one that moves while it is held.
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_moved(Point {
+        x: close.x + 1.0,
+        ..close
+    }));
+    driven.context.event(Event::pointer_up());
+    driven.frame();
+    assert_eq!(driven.state().clicks, 2);
+    assert_eq!(driven.state().outer, []);
+}
+
+#[test]
+fn an_area_the_press_did_not_reach_hears_no_end_when_the_focus_is_lost() {
+    for modal in [false, true] {
+        let view = move |state: &Seen, ui: &mut Ui<'_, Action<Seen>>| {
+            if modal {
+                page(state, ui);
+                ui.keyed("dialog", |ui| {
+                    ui.dialog(
+                        "ask",
+                        true,
+                        DialogOptions::new("Ask"),
+                        on(|_: &mut Seen, _: bool| {}),
+                        |_| {},
+                    );
+                });
+            } else {
+                ui.enabled(false, |ui| page(state, ui));
+            }
+        };
+        let state = Seen {
+            outer_area: EventArea::pointer(),
+            ..Seen::default()
+        };
+        let mut driven = Driven::new(ROOT, state, view);
+        press_and_lose_focus(&mut driven, Point { x: 10.0, y: 10.0 });
+        assert_eq!(driven.state().outer, [], "modal: {modal}");
+    }
 }

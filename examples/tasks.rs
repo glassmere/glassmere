@@ -9,8 +9,8 @@
     reason = "a send fails only when the receiver is gone, and the sender has nothing left to do then"
 )]
 use glassmere::{
-    App, AppOptions, Button, Color, Effects, FontFamily, Label, Length, Size, Style, TextInput,
-    TextWrap, Ui, run,
+    App, AppOptions, Button, Effects, FontFamily, Label, Length, Size, Style, TextInput, TextWrap,
+    Ui, run,
 };
 use std::time::Duration;
 
@@ -222,7 +222,7 @@ impl App for Search {
                 },
             );
             ui.label(Label::new(self.progress()).style(Style {
-                foreground: Some(Color::rgb(103, 232, 206)),
+                foreground: Some(ui.theme().accent),
                 ..Style::default()
             }));
             let list = Style {
@@ -230,7 +230,7 @@ impl App for Search {
                 width: Length::Percent(1.0),
                 gap: 2.0,
                 padding: 8.0,
-                background: Some(Color::rgb(24, 30, 38)),
+                background: Some(ui.theme().surface),
                 radius: 8.0,
                 ..Style::default()
             };
@@ -275,6 +275,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 #[path = "tests/reachable/mod.rs"]
 mod reachable;
+
+#[cfg(test)]
+#[path = "support/light_theme.rs"]
+mod light_theme;
 
 #[cfg(test)]
 mod tests {
@@ -328,11 +332,12 @@ mod tests {
             Some(0.0)
         );
         reachable::scroll_to_end(&mut harness);
+        let page = reachable::page(harness.context()).id;
         let list = harness
             .context()
             .snapshots()
             .into_iter()
-            .rfind(|node| node.scroll.is_some())
+            .rfind(|node| node.id != page && node.scroll.is_some())
             .expect("the hit list scrolls");
         assert!(list.bounds.y + list.bounds.height <= 240.0);
     }
@@ -354,5 +359,24 @@ mod tests {
         harness.by_label("Searching · 25% · 0 hits");
         harness.send(Msg::Stop);
         harness.by_label("Stopped · 25% · 0 hits");
+    }
+
+    #[test]
+    fn the_hits_are_readable_under_the_light_theme() {
+        let search = Search {
+            smoke: false,
+            query: String::new(),
+            searched: "0042".into(),
+            hits: vec![record(42)],
+            scanned: RECORDS,
+            running: false,
+            stopped: false,
+            reported: String::new(),
+        };
+        let size = Size::new(720.0, 620.0);
+        assert_eq!(
+            crate::light_theme::unreadable(search, size),
+            Vec::<String>::new()
+        );
     }
 }

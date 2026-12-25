@@ -45,7 +45,8 @@ pub enum Segment {
     Close,
 }
 
-/// How a stroke turns a corner.
+/// How a stroke turns a corner. Where a curve turns back on itself there is
+/// none: the stroke is round there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Join {

@@ -320,8 +320,12 @@ fn place_popup_reference(
         .clamp(0.0, (viewport.width - node.bounds.width).max(0.0));
     if beside.is_none() && node.bounds.y + node.bounds.height > viewport.height {
         let above = anchored.map_or(origin.y, |anchor| anchor.y);
-        node.bounds.y = (above - node.bounds.height).max(0.0);
+        node.bounds.y = above - node.bounds.height;
     }
+    node.bounds.y = node
+        .bounds
+        .y
+        .clamp(0.0, (viewport.height - node.bounds.height).max(0.0));
 }
 
 /// How far a node scrolls, the plain way, from how far its children reach.

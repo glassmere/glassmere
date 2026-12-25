@@ -55,3 +55,15 @@ fn enter_on_the_chosen_item_sends_nothing_and_on_another_sends_it() {
     assert_eq!(driven.state().sent, [1]);
     assert_eq!(driven.state().chosen, 1);
 }
+
+#[test]
+fn choosing_the_item_shown_for_a_selection_that_is_not_in_the_list_sends_it() {
+    let mut driven = drop_down();
+    driven.state_mut().chosen = 9;
+    driven.frame();
+    let at = center(&driven.context, &["theme"]);
+    click(&mut driven.context, at);
+    driven.frame();
+    press(&mut driven, Key::Enter);
+    assert_eq!(driven.state().sent, [2]);
+}

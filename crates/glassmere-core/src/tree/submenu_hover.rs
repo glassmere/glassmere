@@ -27,6 +27,8 @@ impl Context {
             .is_some_and(|popup| popup.owner == owner);
         let opens = self.opens_submenu(row);
         if innermost && let Some(popup) = &mut self.overlays.popup {
+            // The rows are declared with the highlight.
+            self.redeclare.view_stale |= popup.highlighted != index;
             popup.highlighted = index;
             popup.reveal_highlight = false;
         }
@@ -62,23 +64,16 @@ impl Context {
             return;
         }
         self.overlays.menu_dwell = None;
+        // A menu that scrolled has another row under the pointer by now.
+        if self.pointer.hovered != Some(dwell.row) && !self.touch_pressed(dwell.row) {
+            return;
+        }
         let Some((owner, index)) = self.row_place(dwell.row) else {
             return;
         };
-        if self.popup_of(owner).is_none() {
-            return;
-        }
-        self.close_levels_below(owner);
-        if let Some(popup) = &mut self.overlays.popup {
-            popup.highlighted = index;
-            popup.reveal_highlight = false;
-        }
-        if self.opens_submenu(dwell.row) {
+        if self.highlight_row(owner, index, false) && self.opens_submenu(dwell.row) {
             self.open_popup(dwell.row);
         }
-        self.invalidate_paint(owner);
-        self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
-        self.redeclare.view_stale = true;
     }
 
     /// When the row the pointer is resting on is due to take effect.

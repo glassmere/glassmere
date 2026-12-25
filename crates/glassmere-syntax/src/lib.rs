@@ -38,6 +38,9 @@ type State = (ParseState, HighlightState);
 /// asked for. Jumping far ahead in a large file catches up over several
 /// declarations instead of stalling one: the lines it has not reached are
 /// returned plain, and [`Highlighter::pending`] is true until they are.
+///
+/// Keep one for each document: another document is noticed only by a revision
+/// lower than the last one seen.
 pub struct SyntectHighlighter {
     syntax: usize,
     theme: ThemeHighlighter<'static>,
@@ -242,7 +245,10 @@ impl Highlighter for SyntectHighlighter {
     }
 
     fn highlight(&mut self, document: &TextDocument, line: usize) -> Vec<HighlightSpan> {
-        if let Some(first) = document.changed_since(self.revision) {
+        // A lower revision than the last one seen is another document.
+        if document.revision() < self.revision {
+            self.reset(0);
+        } else if let Some(first) = document.changed_since(self.revision) {
             self.reset(first);
         }
         self.revision = document.revision();

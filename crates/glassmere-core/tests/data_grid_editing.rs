@@ -2,9 +2,9 @@ mod support;
 
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
-    Action, CellEditor, CellValue, CoreError, Event, GridColumn, GridModel, GridMsg, GridState,
-    ItemId, Key, ListModel, MIN_TEXT_CONTRAST, MenuItem, Modifiers, NodeId, NumberOptions,
-    SortDirection, Style, TextEdit, Theme, Ui, VirtualListOptions,
+    Action, Button, CellEditor, CellValue, Command, CoreError, DialogOptions, Event, GridColumn,
+    GridModel, GridMsg, GridState, ItemId, Key, ListModel, MIN_TEXT_CONTRAST, MenuItem, Modifiers,
+    NodeId, NumberOptions, Shortcut, SortDirection, Style, TextEdit, Theme, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use support::{Driven, act};
@@ -91,6 +91,7 @@ struct Table {
     model: People,
     grid: GridState,
     edited: Vec<(ItemId, usize)>,
+    refused: usize,
     activated: Vec<ItemId>,
 }
 
@@ -105,7 +106,10 @@ fn grid_msg(message: GridMsg) -> Message<Table> {
         {
             match s.model.set_cell(index, *column, value.clone()) {
                 Ok(()) => s.edited.push((*row, *column)),
-                Err(error) => s.grid.refuse_edit(*row, *column, error.to_string()),
+                Err(error) => {
+                    s.refused += 1;
+                    s.grid.refuse_edit(*row, *column, error.to_string());
+                }
             }
         }
     })
@@ -146,6 +150,7 @@ fn table(age: NumberOptions) -> Table {
         },
         grid: GridState::default(),
         edited: Vec::new(),
+        refused: 0,
         activated: Vec::new(),
     }
 }
@@ -160,7 +165,11 @@ impl App {
     }
 
     fn with_age(age: NumberOptions) -> Self {
-        let mut driven = Driven::new(ROOT, table(age), table_view);
+        Self::with_view(age, table_view)
+    }
+
+    fn with_view(age: NumberOptions, view: fn(&Table, &mut Ui<'_, Message<Table>>)) -> Self {
+        let mut driven = Driven::new(ROOT, table(age), view);
         let rows = driven.context.find(&["grid", "$rows"]).unwrap();
         driven.context.action(rows, Action::Focus);
         driven.state_mut().grid.rows.select(Some(ItemId(0)));
@@ -307,6 +316,38 @@ fn f2_and_enter_edit_a_text_cell_and_enter_stores_it_and_moves_down() {
     app.key(Key::Escape);
     assert!(app.editor(1).is_none());
     assert_eq!(app.model().rows[1].name, "Person 1");
+    assert_eq!(app.driven.context.focused(), Some(app.rows()));
+}
+
+/// The dialog opens in the frame in which the grid takes the keyboard back
+/// from its editor.
+#[test]
+fn a_dialog_that_an_edit_opens_has_the_keyboard_and_the_grid_after_it() {
+    let mut app = App::with_view(NumberOptions::default(), |state, ui| {
+        table_view(state, ui);
+        let options = DialogOptions::new("Rename the others too?");
+        let answer = |_| act(|state: &mut Table| state.edited.clear());
+        ui.dialog("ask", !state.edited.is_empty(), options, answer, |ui| {
+            ui.keyed("no", |ui| {
+                ui.button(Button::new("No").on_click(answer(false)))
+            });
+        });
+    });
+    app.key(Key::F2);
+    app.retype("Ada");
+    app.driven.context.event(Event::KeyDown {
+        key: Key::Enter,
+        modifiers: Modifiers::default(),
+        repeat: false,
+    });
+    while app.driven.state().edited.is_empty() {
+        app.frame();
+    }
+    let no = app.driven.context.find(&["$dialog:ask", "$panel", "no"]);
+    assert!(no.is_some(), "the edit opened the dialog");
+    assert_eq!(app.driven.context.focused(), no);
+    app.key(Key::Escape);
+    assert!(app.driven.state().edited.is_empty(), "Escape answers it");
     assert_eq!(app.driven.context.focused(), Some(app.rows()));
 }
 
@@ -887,6 +928,100 @@ fn an_editor_on_a_row_cut_by_the_edge_scrolls_just_enough_to_show_it() {
     assert_eq!(app.offset(), 192.0, "row 6's top is the view's top");
 }
 
+#[test]
+fn f2_scrolls_to_a_current_cell_that_is_out_of_view() {
+    // Sideways: the current column is scrolled away.
+    let mut app = App::new();
+    for column in 0..5 {
+        app.driven.state_mut().grid.columns.set_width(column, 400.0);
+    }
+    app.frame();
+    let rows = app.rows();
+    app.driven.context.action(rows, Action::ScrollByX(1.0e6));
+    app.frame();
+    app.frame();
+    assert!(app.cell(0, "0").is_none(), "the Name column is out of view");
+    app.key(Key::F2);
+    assert_eq!(app.editing_label(0).as_deref(), Some("Name"));
+    assert_eq!(app.driven.context.focused(), app.editor(0));
+
+    // Down: the selected row is scrolled away.
+    let mut app = App::new();
+    app.scroll_to(352.0);
+    assert!(app.cell(0, "0").is_none(), "row 0 is out of view");
+    app.key(Key::F2);
+    assert_eq!(app.editing_label(0).as_deref(), Some("Name"));
+    assert_eq!(app.driven.context.focused(), app.editor(0));
+    assert!(app.editor_shows(0));
+}
+
+#[test]
+fn a_refused_draft_left_by_a_click_is_sent_once() {
+    let mut app = App::new();
+    app.key(Key::F2);
+    app.retype("  ");
+    app.click(app.cell_centre(3, 2));
+    for _ in 0..6 {
+        app.frame();
+    }
+    assert_eq!(app.driven.state().refused, 1);
+    // F2 goes back to the editor that is still open.
+    app.key(Key::F2);
+    assert_eq!(app.driven.context.focused(), app.editor(0));
+}
+
+#[test]
+fn an_edit_scrolled_out_of_view_ends_when_the_rows_are_used_again() {
+    let mut app = App::new();
+    app.key(Key::F2);
+    app.retype("Ada");
+    app.scroll_to(352.0);
+    app.click(app.cell_centre(15, 0));
+    assert_eq!(app.model().rows[0].name, "Ada");
+    app.key(Key::F2);
+    assert_eq!(app.editing_label(15).as_deref(), Some("Name"));
+}
+
+/// A refused draft waits in its cell for as long as there is a cell to go
+/// back to.
+#[test]
+fn a_refused_edit_ends_once_its_row_or_column_is_gone() {
+    let removed: fn(&mut Table) = |table| table.model.rows.truncate(19);
+    let hidden: fn(&mut Table) = |table| assert!(table.grid.columns.hide(5, 0));
+    for (gone, label) in [(removed, "Name"), (hidden, "City")] {
+        let mut app = App::new();
+        app.driven.state_mut().grid.rows.select(Some(ItemId(19)));
+        app.frame();
+        app.key(Key::F2);
+        app.retype("  ");
+        app.click(app.cell_centre(18, if label == "Name" { 0 } else { 1 }));
+        assert_eq!(app.driven.state().refused, 1);
+        gone(app.driven.state_mut());
+        app.frame();
+        app.key(Key::F2);
+        assert_eq!(app.editing_label(18).as_deref(), Some(label));
+        assert_eq!(app.driven.context.focused(), app.editor(18));
+        assert!(!app.driven.context.animating(), "{label}: the grid rests");
+    }
+}
+
+#[test]
+fn an_editor_whose_row_is_removed_leaves_the_keyboard_to_the_rows() {
+    let mut app = App::new();
+    app.driven.state_mut().grid.rows.select(Some(ItemId(19)));
+    app.frame();
+    app.key(Key::F2);
+    assert!(app.editor(19).is_some());
+    assert_eq!(app.driven.context.focused(), app.editor(19));
+    app.driven.state_mut().model.rows.truncate(19);
+    app.frame();
+    app.frame();
+    assert_eq!(app.driven.context.focused(), Some(app.rows()));
+    app.key(Key::Home);
+    app.key(Key::F2);
+    assert_eq!(app.editing_label(0).as_deref(), Some("Name"));
+}
+
 mod filtering {
     use super::support::{Driven, act};
     use glassmere_core::app::Action as Message;
@@ -1139,4 +1274,318 @@ fn typing_while_a_context_menu_is_open_over_the_grid_edits_nothing() {
             .context
             .event(Event::Text(TextEdit::Insert("Z".into())))
     );
+}
+
+#[test]
+fn an_edit_typed_into_a_cell_is_sent_when_the_keyboard_leaves_it() {
+    let mut app = App::new();
+    app.driven
+        .context
+        .event(Event::Text(TextEdit::Insert("Ada".into())));
+    // A host draws while the context asks for frames, and no longer.
+    app.frame();
+    while app.driven.context.animating() {
+        app.frame();
+    }
+    app.frame();
+    let after = support::labelled(&app.driven.context, glassmere_core::Role::Button, "after");
+    let after = Point {
+        x: after.x + 5.0,
+        y: after.y + 5.0,
+    };
+    support::click(&mut app.driven.context, after);
+    app.frame();
+    app.frame();
+    assert_eq!(app.driven.state().model.rows[0].name, "Ada");
+}
+
+/// After a click no input need follow, so the grid asks for the frame that
+/// shows what leaving the cell changed.
+#[test]
+fn leaving_an_editor_shows_what_became_of_it_without_more_input() {
+    for typed in [None, Some("abc")] {
+        let mut app = App::new();
+        app.edit_age();
+        if let Some(typed) = typed {
+            app.retype(typed);
+        }
+        let context = &mut app.driven.context;
+        let after = support::labelled(context, glassmere_core::Role::Button, "after");
+        let after = Point {
+            x: after.x + 5.0,
+            y: after.y + 5.0,
+        };
+        support::click(context, after);
+        app.frame();
+        while app.driven.context.animating() {
+            app.frame();
+        }
+        if typed.is_some() {
+            assert_eq!(app.error_text().as_deref(), Some("Enter a number."));
+        } else {
+            assert_eq!(app.editor(0), None, "nothing to send: the cell is back");
+        }
+    }
+}
+
+/// The rows have the keyboard back only once they are declared.
+#[test]
+fn the_current_cell_shows_as_soon_as_its_editor_closes() {
+    for (open, close, column) in [("✎", "⎋", 0), ("✎", "⇥", 1), ("✎⎋", "", 0), ("✎⇥", "", 1)]
+    {
+        let mut app = App::new();
+        app.types(open);
+        app.settle();
+        app.types(close);
+        app.settle();
+        assert_eq!(app.driven.context.focused(), Some(app.rows()));
+        assert!(app.marks(0, column), "{open} {close}: its fill");
+    }
+}
+
+/// Picking the row gives the rows the keyboard, and the declaration that
+/// shows the picked row opens the dialog, which takes it.
+#[test]
+fn the_current_cell_is_not_marked_once_a_dialog_has_the_keyboard() {
+    let mut app = App::with_view(NumberOptions::default(), |state, ui| {
+        table_view(state, ui);
+        let open = state.grid.rows.selected() == Some(ItemId(2));
+        let answer = |_| act(|state: &mut Table| state.grid.rows.select(None));
+        ui.dialog("ask", open, DialogOptions::new("This one?"), answer, |ui| {
+            ui.keyed("no", |ui| ui.button("No"));
+        });
+    });
+    assert!(app.marks(0, 0), "the rows have the keyboard");
+    let after = support::labelled(&app.driven.context, glassmere_core::Role::Button, "after");
+    app.click(Point {
+        x: after.x + 5.0,
+        y: after.y + 5.0,
+    });
+    assert!(!app.marks(0, 0), "the button has it");
+    app.click(app.cell_centre(2, 0));
+    app.settle();
+    let no = app.driven.context.find(&["$dialog:ask", "$panel", "no"]);
+    assert!(no.is_some(), "the row opened the dialog");
+    assert_eq!(app.driven.context.focused(), no);
+    assert!(!app.marks(2, 0), "the dialog has it");
+}
+
+/// What a hand does to the grid: a key by its symbol, or a press on the cell
+/// of a row and a column.
+#[derive(Clone, Copy, Debug)]
+enum Hand {
+    Key(char),
+    Press(usize, usize),
+}
+
+impl App {
+    /// Whether the cell has the fill of the one that the keys act on.
+    fn marks(&self, row: usize, column: usize) -> bool {
+        let cell = self.cell_centre(row, column);
+        let context = &self.driven.context;
+        let current = context.theme().control_hover;
+        context.scene().primitives.iter().any(|primitive| {
+            matches!(primitive, Primitive::Quad { rect, color, .. }
+                if rect.contains(cell) && *color == current)
+        })
+    }
+
+    /// Frames until nothing asks for another.
+    fn settle(&mut self) {
+        for _ in 0..40 {
+            self.frame();
+            if !self.driven.context.animating() {
+                return;
+            }
+        }
+        panic!("the grid does not come to rest");
+    }
+
+    fn types(&mut self, keys: &str) {
+        support::types(&mut self.driven.context, keys);
+    }
+
+    fn does(&mut self, hand: Hand) {
+        match hand {
+            Hand::Key(key) => self.types(key.encode_utf8(&mut [0; 4])),
+            Hand::Press(row, column) => {
+                let at = Point {
+                    x: [80.0, 220.0, 330.0, 420.0, 500.0][column],
+                    y: 44.0 + 36.0 * row as f32,
+                };
+                support::click(&mut self.driven.context, at);
+            }
+        }
+    }
+
+    fn names(&self) -> Vec<&str> {
+        let rows = self.model().rows.iter();
+        rows.map(|row| row.name.as_str()).collect()
+    }
+
+    /// Everything that a hand can have changed.
+    fn outcome(&self) -> String {
+        let state = self.driven.state();
+        let rows = (state.model.rows.iter())
+            .map(|row| format!("{}|{}|{}|{}", row.name, row.city, row.age, row.active));
+        let context = &self.driven.context;
+        let focused = context.focused().and_then(|id| context.node(id));
+        format!(
+            "{:?}\n{:?} {:?} {:?} {:?} {:?}",
+            rows.collect::<Vec<_>>(),
+            state.grid.rows.selected(),
+            state.edited,
+            state.activated,
+            focused.map(|node| (node.semantics.label.clone(), node.value.clone())),
+            (0..20).find_map(|row| self.editing_label(row).map(|label| (row, label))),
+        )
+    }
+}
+
+/// As a barcode scanner does, or anyone while a frame takes long.
+#[test]
+fn values_typed_within_one_frame_go_each_into_its_row() {
+    let mut app = App::new();
+    app.types("A 1⏎B 2⏎C 3⏎");
+    app.settle();
+    assert_eq!(app.names()[..4], ["A 1", "B 2", "C 3", "Person 3"]);
+    assert_eq!(app.selected(), Some(ItemId(3)));
+
+    app.types("→→7⏎8⏎");
+    app.settle();
+    let ages: Vec<f64> = app.model().rows[3..6].iter().map(|row| row.age).collect();
+    assert_eq!(ages, [7.0, 8.0, 35.0]);
+}
+
+#[test]
+fn keys_within_one_frame_do_what_they_do_one_by_one() {
+    let scripts = [
+        "✎Ada⏎",
+        "Ada⏎✎Bo⎋↓Cy⏎",
+        " a b ⏎ ",
+        "✎⌫⌫7⏎⏎⌫⏎",
+        "ab⇥⇥12⇥ ",
+        "→→✎↑↑5⏎",
+        "→→✎5↑↑⏎",
+        "→→5x⏎6⏎",
+        "→✎↓⏎→9⏎",
+        "→✎⏎↓⏎↑",
+        "↓↓x⏎↑↑y⏎",
+        "→→→→⏎←← ⏎",
+    ];
+    for keys in scripts {
+        let (mut slow, mut fast) = (App::new(), App::new());
+        for key in keys.chars() {
+            slow.does(Hand::Key(key));
+            slow.settle();
+        }
+        fast.types(keys);
+        fast.settle();
+        assert_eq!(fast.outcome(), slow.outcome(), "{keys}");
+    }
+}
+
+#[test]
+fn a_press_within_the_frame_of_other_input_comes_after_it() {
+    let mut app = App::new();
+    app.types("Ada⏎");
+    app.does(Hand::Press(4, 2));
+    app.settle();
+    assert_eq!(app.names()[0], "Ada");
+    assert_eq!(app.selected(), Some(ItemId(4)));
+
+    app.does(Hand::Press(2, 0));
+    app.types("Bo⏎");
+    app.settle();
+    assert_eq!(app.names()[..4], ["Ada", "Person 1", "Bo", "Person 3"]);
+    assert_eq!(app.selected(), Some(ItemId(3)));
+}
+
+/// Saving right after Enter has to save what Enter stored.
+#[test]
+fn a_shortcut_within_the_frame_of_an_edit_comes_after_it() {
+    let mut app = App::with_view(NumberOptions::default(), |state, ui| {
+        table_view(state, ui);
+        let mut save = Command::new("Save", Some(Shortcut::primary('s')));
+        save.while_editing = true;
+        // Notes how many edits it saves.
+        let saved = act(|s: &mut Table| s.activated.push(ItemId(s.edited.len() as u64)));
+        ui.command_button(&save, saved);
+    });
+    app.types("Ada⏎");
+    let save = Event::Shortcut(Shortcut::primary('s'));
+    assert!(app.driven.context.event(save));
+    app.settle();
+    assert_eq!(app.driven.state().activated, [ItemId(1)]);
+}
+
+/// Frames that take long leave no repeats to work off.
+#[test]
+fn a_held_key_stops_with_its_release_however_slow_the_frames_are() {
+    let mut app = App::new();
+    let held = |repeat| Event::KeyDown {
+        key: Key::Enter,
+        modifiers: Modifiers::default(),
+        repeat,
+    };
+    app.driven.context.event(held(false));
+    for _ in 0..30 {
+        app.driven.context.event(held(true));
+    }
+    app.driven.context.event(Event::KeyUp(Key::Enter));
+    app.settle();
+    assert_eq!(app.editing_label(0).as_deref(), Some("Name"));
+}
+
+/// A host asks this to tell a pasted text or a space from a key.
+#[test]
+fn a_grid_takes_text_from_the_key_that_opens_an_editor_for_it() {
+    for (column, text) in [(0, true), (1, false), (2, true), (3, false), (4, false)] {
+        let mut app = App::new();
+        app.types(&"→".repeat(column));
+        app.settle();
+        assert!(!app.driven.context.accepts_text());
+        app.types("✎");
+        assert_eq!(app.driven.context.accepts_text(), text, "column {column}");
+        app.settle();
+        assert_eq!(app.driven.context.accepts_text(), text, "column {column}");
+    }
+}
+
+#[test]
+fn a_number_editor_reads_out_what_was_just_typed() {
+    let mut app = App::new();
+    app.edit_age();
+    app.retype("42");
+    let editor = app.editor(0).unwrap();
+    let node = app.driven.context.node(editor).unwrap();
+    assert_eq!(node.value.as_deref(), Some("42"));
+    assert_eq!(node.numeric.unwrap().value, 42.0);
+}
+
+/// Keys drawn at random, with none to two frames between them.
+#[test]
+fn keys_at_any_pace_do_what_they_do_one_by_one() {
+    let keys: Vec<char> = "ab12 ⏎⏎⇥⎋↑↓←→⌫✎".chars().collect();
+    let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut random = |below: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 33) as usize % below
+    };
+    for _ in 0..40 {
+        let (mut slow, mut fast) = (App::new(), App::new());
+        let mut script = Vec::new();
+        for _ in 0..10 {
+            let (key, frames) = (keys[random(keys.len())], [0, 0, 0, 1, 2][random(5)]);
+            script.push((key, frames));
+            slow.does(Hand::Key(key));
+            slow.settle();
+            fast.does(Hand::Key(key));
+            (0..frames).for_each(|_| fast.frame());
+        }
+        fast.settle();
+        assert_eq!(fast.outcome(), slow.outcome(), "{script:?}");
+    }
 }

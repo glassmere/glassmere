@@ -10,7 +10,7 @@ use crate::collections::KeyState;
 use crate::controls::{Control, ControlUpdate};
 use crate::widget_kind::WidgetFlags;
 use crate::window::caption;
-use crate::{Component, Context, CustomWidget, NodeId, Style};
+use crate::{Axis, Component, Context, CustomWidget, NodeId, Style};
 #[cfg(feature = "std")]
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
@@ -330,6 +330,12 @@ impl Keys {
 /// What a declaration hands to the host besides the tree.
 #[derive(Default)]
 pub(crate) struct HostOutbox {
+    /// How often something was declared that is not in the tree where it was
+    /// declared, or not in it at all, and that goes when a frame does not
+    /// declare it: a layer, a title bar, a drawn menu, a file, a store.
+    pub outside: u32,
+    /// Whether anything new is to be declared again once layout has seen it.
+    pub awaits_layout: bool,
     #[cfg(feature = "std")]
     pub watched: Vec<std::path::PathBuf>,
     /// The native menu and tray icon as the view last declared them.
@@ -339,6 +345,8 @@ pub(crate) struct HostOutbox {
     pub frameless: bool,
     /// Whether what is being declared sits in a title bar.
     pub in_title_bar: bool,
+    /// Whether what is being declared sits in a form field.
+    pub in_field: bool,
     pub tray: Option<Option<crate::Tray>>,
     /// Commands a menu the framework drew itself chose.
     pub commands: Vec<String>,
@@ -565,6 +573,11 @@ impl Element {
 /// [`Response::pressed`] or [`Response::focused`] tells the framework the view depends on that state,
 /// so a change in it declares the view again; a change in a state nobody
 /// read only repaints.
+///
+/// What the view shows for such a change can change the state in turn: a
+/// popover shown while a field has the keyboard takes it from the field. The
+/// view is not declared again for that alone, which could go on without end;
+/// it reads the new state the next time it is declared.
 #[derive(Clone, Copy, Default)]
 pub struct Response<'a> {
     hovered: bool,
@@ -637,6 +650,13 @@ impl Response<'_> {
     }
 }
 
+/// What [`Ui::popup_effects`] gives to what floats over the page.
+#[derive(Clone, Copy)]
+pub(crate) struct PopupEffects {
+    enter: Option<crate::Effect>,
+    exit: Option<crate::Effect>,
+}
+
 /// Declarations are rebuilt on input; matching nodes and layout caches persist.
 ///
 /// A widget is identified by where it is declared: the source line that
@@ -688,6 +708,9 @@ pub struct Ui<'a, M: 'static = ()> {
     /// [`Style::inherited_text`] makes it from the styles declared above
     /// them. What is kept from an earlier frame is kept under the same one.
     pub(crate) text: u64,
+    /// How what floats over the page comes and goes here, as
+    /// [`Ui::popup_effects`] says; `None` for at once.
+    pub(crate) popup_effects: Option<Rc<PopupEffects>>,
     /// What the widgets of this declaration send, in the order they were
     /// declared; an element names its own by index.
     pub(crate) handlers: &'a mut Vec<crate::app::Handler<M>>,
@@ -772,6 +795,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     #[track_caller]
     pub fn observe(&mut self, store: &crate::Store) {
         *self.observed = Some(store.clone());
+        self.host.outside += 1;
     }
 
     /// Asks the host for another frame after this one, for work that spreads
@@ -779,6 +803,15 @@ impl<'a, M: 'static> Ui<'a, M> {
     #[track_caller]
     pub fn request_redraw(&mut self) {
         *self.redraw = true;
+        // A memo must not skip what asked for the frame.
+        self.host.outside += 1;
+    }
+
+    /// Asks for a declaration after the next layout, for what is new and has
+    /// no node or no size to go by yet.
+    pub(crate) fn await_layout(&mut self) {
+        self.host.awaits_layout = true;
+        self.host.outside += 1;
     }
 
     /// Content of a file the host keeps current: it is loaded after the first
@@ -789,6 +822,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     #[track_caller]
     pub fn watched_bytes(&mut self, path: impl AsRef<std::path::Path>) -> Option<Arc<[u8]>> {
         let path = path.as_ref();
+        self.host.outside += 1;
         if !self.host.watched.iter().any(|known| known == path) {
             self.host.watched.push(path.to_owned());
         }
@@ -857,6 +891,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         if let Some(background) = &mut element.style.background_image
             && let crate::ImageSource::File(path) = &background.source
         {
+            self.host.outside += 1;
             if !self.host.images.contains(path) {
                 self.host.images.push(path.clone());
             }
@@ -1121,44 +1156,60 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// ```
     #[track_caller]
     pub fn button(&mut self, button: impl Into<Button<M>>) -> Response<'a> {
-        let button = button.into();
+        let mut button = button.into();
         let key = self.next_key();
-        let (text, enabled, command) =
-            self.button_command(button.text, button.enabled, button.command, false);
-        let response = self.leaf(
-            key,
-            Kind::Button,
-            text,
-            button.style.unwrap_or_else(Style::button),
-            enabled,
-        );
-        if let Some(command) = command {
-            self.set_control(command);
-        }
+        let style = self.button_style(&mut button);
+        let (text, enabled, control) = self.button_control(&mut button, false);
+        let response = self.leaf(key, Kind::Button, text, style, enabled);
+        self.set_control(control);
         if let Some(message) = button.on_click {
             self.set_handler(crate::app::Handler::Message(message));
         }
         response
     }
 
-    /// The text and enabled state of a button, and the control that makes it
-    /// a command's, once `command` is read as the user has bound it: the
-    /// command's label replaces `text`, and the button is enabled only when
-    /// the command is too. A button that holds `content` has no text: its
-    /// name is in the control.
-    fn button_command(
-        &self,
-        text: String,
-        enabled: bool,
-        command: Option<crate::Command>,
-        content: bool,
-    ) -> (String, bool, Option<Control>) {
-        let Some(command) = command else {
+    /// The style of a button: its own, or the default one, in the accent
+    /// while the button is on.
+    fn button_style(&self, button: &mut Button<M>) -> Style {
+        button.style.take().unwrap_or_else(|| {
+            let checked = button.command.as_ref().and_then(|command| command.checked);
+            if button.selected.or(checked) != Some(true) {
+                return Style::button();
+            }
+            let theme = self.context.theme();
+            Style::button()
+                .background(theme.accent)
+                .foreground(crate::contrast::on_accent(theme, theme.accent))
+                // The two colours of a disabled button, the other way round.
+                .on_disabled(crate::Paint {
+                    background: Some(theme.text_disabled),
+                    foreground: Some(theme.control_disabled),
+                    ..crate::Paint::default()
+                })
+        })
+    }
+
+    /// The text, enabled state and control of a button. The command is read as
+    /// the user has bound it: its label replaces the text, and the button is
+    /// enabled only when the command is too. A button that holds `content` has
+    /// no text: its name is in the control.
+    fn button_control(&self, button: &mut Button<M>, content: bool) -> (String, bool, Control) {
+        let text = core::mem::take(&mut button.text);
+        let (enabled, selected) = (button.enabled, button.selected);
+        let Some(command) = button.command.take() else {
+            if !content && selected.is_none() {
+                return (text, enabled, Control::None);
+            }
             let label = text.clone();
             return (
                 if content { String::new() } else { text },
                 enabled,
-                content.then_some(Control::Content { label }),
+                Control::Button {
+                    label,
+                    selected,
+                    expanded: None,
+                    content,
+                },
             );
         };
         let command = self.command(&command);
@@ -1169,17 +1220,18 @@ impl<'a, M: 'static> Ui<'a, M> {
                 command.label.clone()
             },
             enabled && command.enabled,
-            Some(Control::Command {
+            Control::Command {
                 id: command.id,
                 shortcut: command.shortcut,
                 while_editing: command.while_editing,
                 scoped: command.scoped,
                 label: command.label,
                 icon: None,
-                checked: None,
+                checked: command.checked,
+                selected,
                 lead: 0.0,
                 content,
-            }),
+            },
         )
     }
 
@@ -1216,18 +1268,17 @@ impl<'a, M: 'static> Ui<'a, M> {
         button: impl Into<Button<M>>,
         content: impl FnOnce(&mut Ui<'_, M>),
     ) -> Response<'a> {
-        let button = button.into();
+        let mut button = button.into();
         let key = self.next_key();
-        let (_, enabled, command) =
-            self.button_command(button.text.clone(), button.enabled, button.command, true);
         let mut element = Element::new(key, Kind::Button);
-        element.style = button.style.unwrap_or_else(Style::button);
+        element.style = self.button_style(&mut button);
+        let (_, enabled, control) = self.button_control(&mut button, true);
         // The label and the key cap differ in height.
         if element.style.align_items == crate::Align::Start {
             element.style.align_items = crate::Align::Center;
         }
         element.enabled = enabled;
-        element.control = command.unwrap_or(Control::Content { label: button.text });
+        element.control = control;
         let enabled_here = self.enabled;
         self.enabled &= enabled;
         let response = self.declare_with(element, content);
@@ -1267,6 +1318,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             layers: &mut *self.layers,
             enabled: self.enabled,
             text: self.text,
+            popup_effects: self.popup_effects.clone(),
             handlers: &mut handlers,
             handler_base: self.handler_base + self.handlers.len() as u32,
         };
@@ -1305,6 +1357,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             layers: self.layers,
             enabled: self.enabled,
             text: self.text,
+            popup_effects: self.popup_effects.clone(),
             handlers: self.handlers,
             handler_base: self.handler_base,
         }
@@ -1420,10 +1473,23 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// retained subtree is kept as it was otherwise: it still paints, scrolls,
     /// animates and takes part in layout, so this costs nothing in appearance.
     ///
-    /// `state` must cover everything the content reads, and the content's
+    /// `state` must cover everything the content reads, the window's size
+    /// ([`Ui::window_size`]) among it, and the content's
     /// `Response` values are not delivered on a frame that was skipped. Use it
     /// for a large subtree over stable data, not for a handful of widgets.
     /// Returns whether the content ran.
+    ///
+    /// What lies outside the subtree is not kept with it, so content that
+    /// declares a dialog, a title bar, a menu bar or a file, or observes a
+    /// store, runs every frame. So does content whose declaration follows
+    /// scrolling or layout (a virtual list, tree or grid, a property grid, a
+    /// text area or code editor, [`Ui::responsive`]), content that calls
+    /// [`Ui::request_redraw`], and a memo inside a form field. It also runs
+    /// while a menu or list inside it is open, when the hover, focus or press
+    /// of something it read moves, when a split, custom widget or dock with
+    /// floating groups in it gets another size, for a split when the window
+    /// does, and after a change of theme, language, bindings, whether it is
+    /// enabled, or what the host says about the window.
     #[track_caller]
     pub fn memo<S: core::hash::Hash>(
         &mut self,
@@ -1431,24 +1497,37 @@ impl<'a, M: 'static> Ui<'a, M> {
         style: Style,
         content: impl FnOnce(&mut Ui<'_, M>),
     ) -> bool {
-        use core::hash::Hasher;
+        use core::hash::{Hash, Hasher};
         let key = self.next_key();
         let mut hasher = crate::collections::StableHasher::new();
-        state.hash(&mut hasher);
+        // With what the content reads that the caller cannot name.
+        (state, self.enabled).hash(&mut hasher);
+        self.context.hash_surroundings(&mut hasher);
         let hash = hasher.finish();
         let existing = self.context.child(self.parent, &key, Kind::Memo);
         // Input waiting inside the subtree has to reach the widget that owns
         // it, so the frame that carries it is never skipped.
-        let declare = existing.is_none_or(|id| {
-            self.context.memo_hash(id) != Some(hash) || self.context.awaits_declaration(id)
-        });
+        // In a form field it is always declared: the field's error and help
+        // are put on the control declared in it.
+        let declare = self.host.in_field
+            || existing.is_none_or(|id| {
+                self.context.memo_hash(id) != Some(hash) || self.context.awaits_declaration(id)
+            });
+        let mut outside = 0;
         if declare {
-            self.group(key, Kind::Memo, style, content);
+            self.group(key, Kind::Memo, style, |ui| {
+                let before = ui.host.outside;
+                content(ui);
+                outside = ui.host.outside - before;
+            });
         } else {
             self.group(key, Kind::Memo, style, |_| {});
             self.context.count_skipped();
         }
-        self.set_control(Control::Memo(hash));
+        // Without its hash it is declared again by the next frame.
+        if outside == 0 {
+            self.set_control(Control::Memo(hash));
+        }
         declare
     }
 
@@ -1463,13 +1542,18 @@ impl<'a, M: 'static> Ui<'a, M> {
     #[track_caller]
     pub fn responsive(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>, f32)) -> f32 {
         let key = self.next_key();
-        let inside = self
+        // Its content follows the layout, which no `Ui::memo` state names.
+        self.host.outside += 1;
+        // Reading the viewport asks for another frame when layout changes
+        // it; one that was never laid out has to be asked for here.
+        let width = self
             .context
             .child(self.parent, &key, Kind::Container)
-            .and_then(|id| self.context.node(id))
-            .map_or(0.0, |node| {
-                (node.bounds.width - 2.0 * style.inset()).max(0.0)
-            });
+            .and_then(|id| self.context.read_viewport(id, Axis::Horizontal));
+        if width.is_none() {
+            self.await_layout();
+        }
+        let inside = width.map_or(0.0, |width| (width - 2.0 * style.inset()).max(0.0));
         self.group(key, Kind::Container, style, |ui| content(ui, inside));
         inside
     }
@@ -1562,6 +1646,62 @@ impl<'a, M: 'static> Ui<'a, M> {
         self.enabled &= enabled;
         content(self);
         self.enabled = previous;
+    }
+
+    /// Gives every menu, submenu, drop-down list and popover declared in
+    /// `content` an effect to appear with and one to disappear with, without
+    /// changing widget identities. They come and go at once unless this says
+    /// otherwise, and `None` says so again for a part of the view. A popover
+    /// with an effect of its own in [`PopoverOptions::style`](crate::PopoverOptions::style)
+    /// keeps it.
+    ///
+    /// A popup answers from its first frame, and what is still fading out
+    /// takes no input. Nothing moves or fades under
+    /// [`Context::set_reduced_motion`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::{Effect, MenuItem, Style};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # #[derive(Clone)]
+    /// # enum Msg { Row(usize) }
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| ui.map(|_: Msg| (), |ui| {
+    /// ui.popup_effects(Some(Effect::fade(120)), Some(Effect::fade(90)), |ui| {
+    ///     let items = [MenuItem::new("Copy"), MenuItem::new("Delete")];
+    ///     ui.context_menu(&items, Style::default(), Msg::Row, |ui| {
+    ///         ui.label("A row with a menu");
+    ///     });
+    /// });
+    /// # }));
+    /// ```
+    #[track_caller]
+    pub fn popup_effects(
+        &mut self,
+        enter: Option<crate::Effect>,
+        exit: Option<crate::Effect>,
+        content: impl FnOnce(&mut Ui<'_, M>),
+    ) {
+        let effects =
+            (enter.is_some() || exit.is_some()).then(|| Rc::new(PopupEffects { enter, exit }));
+        let previous = core::mem::replace(&mut self.popup_effects, effects);
+        content(self);
+        self.popup_effects = previous;
+    }
+
+    /// Gives `style`, of a panel over the page, the effects of
+    /// [`Ui::popup_effects`] where it has none of its own.
+    pub(crate) fn give_popup_effects(&self, style: &mut Style) {
+        let Some(effects) = &self.popup_effects else {
+            return;
+        };
+        if style.enter.is_none() {
+            style.enter = effects.enter.map(Box::new);
+        }
+        if style.exit.is_none() {
+            style.exit = effects.exit.map(Box::new);
+        }
     }
 }
 

@@ -111,6 +111,8 @@ pub(crate) struct Parsed {
     pub components: BTreeMap<String, Component>,
     pub defaults: Values,
     pub elements: usize,
+    /// What was read and has no effect, each with its line.
+    pub ignored: Vec<String>,
 }
 
 struct Parser<'s> {
@@ -124,6 +126,7 @@ struct Parser<'s> {
     parents: Vec<String>,
     /// Where each component is used, and with which properties.
     uses: Vec<Use>,
+    ignored: Vec<String>,
     /// How many levels deep the part being read is; at most `MAX_DEPTH`.
     depth: usize,
 }
@@ -143,22 +146,24 @@ type RawProperty<'s> = (&'s str, usize, Range<usize>);
 type Body<'s> = (Vec<Node>, Vec<RawProperty<'s>>, Range<usize>);
 
 pub(crate) fn parse(src: &str) -> Res<Parsed> {
-    let lines: Vec<usize> = std::iter::once(0)
+    // Editors on Windows put a byte-order mark first. It is no column.
+    let start = if src.starts_with('\u{feff}') {
+        '\u{feff}'.len_utf8()
+    } else {
+        0
+    };
+    let lines: Vec<usize> = std::iter::once(start)
         .chain(src.match_indices('\n').map(|(at, _)| at + 1))
         .collect();
     let mut parser = Parser {
         src,
         lines: &lines,
-        // Editors on Windows put a byte-order mark first.
-        pos: if src.starts_with('\u{feff}') {
-            '\u{feff}'.len_utf8()
-        } else {
-            0
-        },
+        pos: start,
         end: src.len(),
         ids: 0,
         parents: Vec::new(),
         uses: Vec::new(),
+        ignored: Vec::new(),
         depth: 0,
     };
     let mut parsed = Parsed {
@@ -166,6 +171,7 @@ pub(crate) fn parse(src: &str) -> Res<Parsed> {
         components: BTreeMap::new(),
         defaults: Values::new(),
         elements: 0,
+        ignored: Vec::new(),
     };
     loop {
         parser.skip();
@@ -210,29 +216,19 @@ pub(crate) fn parse(src: &str) -> Res<Parsed> {
             _ => parsed.nodes.push(parser.node()?),
         }
     }
-    for (name, at, properties) in &parser.uses {
-        let Some(component) = parsed.components.get(name) else {
-            return Err(parser.error(*at, format!("unknown component `{name}`")));
-        };
-        for (property, at) in properties {
-            // An empty name is the text after the component's name, which
-            // is its first parameter.
-            if property.is_empty() {
-                if component.parameters.is_empty() {
-                    return Err(parser.error(*at, format!("component `{name}` takes no text")));
-                }
-                continue;
-            }
-            if !component.parameters.contains(property) {
-                return Err(parser.error(
-                    *at,
-                    format!("component `{name}` has no parameter `{property}`"),
-                ));
-            }
-        }
-    }
+    parser.check_uses(&parsed.components)?;
+    parsed.ignored = parser.ignored;
     parsed.elements = parser.ids;
     Ok(parsed)
+}
+
+/// What an element looks like without a style of its own.
+pub(crate) fn base_style(kind: &str) -> Style {
+    match kind {
+        "button" => Style::button(),
+        "checkbox" | "radio" => Style::toggle(),
+        _ => Style::default(),
+    }
 }
 
 fn too_deep() -> String {
@@ -251,6 +247,50 @@ impl<'s> Parser<'s> {
             column,
             message: message.into(),
         }
+    }
+
+    /// Checks each use of a component against its parameters, which may be
+    /// declared after it.
+    fn check_uses(&mut self, components: &BTreeMap<String, Component>) -> Res<()> {
+        let mut twice = Vec::new();
+        for (name, at, properties) in &self.uses {
+            let Some(component) = components.get(name) else {
+                return Err(self.error(*at, format!("unknown component `{name}`")));
+            };
+            for (property, at) in properties {
+                // An empty name is the text after the component's name, which
+                // is its first parameter.
+                if property.is_empty() {
+                    if component.parameters.is_empty() {
+                        return Err(self.error(*at, format!("component `{name}` takes no text")));
+                    }
+                    continue;
+                }
+                if component.parameters.first() == Some(property)
+                    && properties.iter().any(|(name, _)| name.is_empty())
+                {
+                    twice.push((
+                        *at,
+                        format!("`{property}` of `{name}` is given twice, as text too"),
+                    ));
+                }
+                if !component.parameters.contains(property) {
+                    return Err(self.error(
+                        *at,
+                        format!("component `{name}` has no parameter `{property}`"),
+                    ));
+                }
+            }
+        }
+        for (at, what) in twice {
+            self.ignore(at, &what);
+        }
+        Ok(())
+    }
+
+    fn ignore(&mut self, at: usize, what: &str) {
+        let line = self.place(at).0;
+        self.ignored.push(format!("markup line {line}: {what}"));
     }
 
     fn place(&self, at: usize) -> (usize, usize) {
@@ -402,6 +442,8 @@ impl<'s> Parser<'s> {
         let mut at = from + 1;
         while at < self.end {
             match bytes[at] {
+                // The line break of a CRLF file is one thing to escape.
+                b'\\' if bytes.get(at + 1..at + 3) == Some(b"\r\n") => at += 2,
                 b'\\' => at += 1,
                 b'"' => return Ok(at),
                 b'\n' => break,
@@ -437,6 +479,7 @@ impl<'s> Parser<'s> {
             ids: 0,
             parents: Vec::new(),
             uses: Vec::new(),
+            ignored: Vec::new(),
             depth: self.depth,
         }
     }
@@ -476,6 +519,9 @@ impl<'s> Parser<'s> {
                 '\\' if quoted => match chars.next() {
                     Some((_, 'n')) => text.push('\n'),
                     Some((_, 't')) => text.push('\t'),
+                    Some((_, '\r')) if chars.next_if(|(_, c)| *c == '\n').is_some() => {
+                        text.push('\n');
+                    }
                     Some((_, other)) => text.push(other),
                     None => {}
                 },
@@ -720,16 +766,20 @@ impl<'s> Parser<'s> {
             (Vec::new(), Vec::new(), None)
         };
         self.check_children(kind, kind_name, &children)?;
-        let mut fixed = Box::new(match kind_name {
-            // What the widget looks like without a style of its own.
-            "button" => Style::button(),
-            "checkbox" | "radio" => Style::toggle(),
-            _ => Style::default(),
-        });
+        if component && class.is_some() {
+            self.ignore(start, &format!("`{kind_name}` takes no class"));
+        }
+        if component && !children.is_empty() {
+            self.ignore(start, &format!("`{kind_name}` holds no elements"));
+        }
+        let mut fixed = Box::new(base_style(kind_name));
         let mut styled = false;
         let mut properties = Vec::new();
         let mut used = Vec::new();
         for (name, at, value_span) in raw {
+            if kind_name == "tab" && COMMON.contains(&name) {
+                self.ignore(at, &format!("`tab` takes no `{name}`"));
+            }
             let value = &self.src[value_span.clone()];
             let property_kind = if component && name != "key" {
                 used.push((name.to_owned(), at));
@@ -915,7 +965,8 @@ impl<'s> Parser<'s> {
     }
 
     fn data(&mut self, defaults: &mut Values) -> Res<()> {
-        self.skip_inline();
+        // `opens_after` looks for the brace on later lines too.
+        self.skip_with("");
         self.expect('{')?;
         let open = self.pos - 1;
         loop {

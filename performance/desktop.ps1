@@ -220,9 +220,20 @@ function Set-Renderer {
 # Starts the app, reads its startup stages until the first frame and checks
 # that it did not take the foreground.
 function Start-Probe([string]$Arguments) {
-    $env:GLASSMERE_STARTUP = '1'
     $foreground = [Probe]::ForegroundProcess()
-    $probe = [Probe]::Start($exe, $Arguments)
+    # The child takes its variables when it starts; the shell that ran this
+    # script keeps its own.
+    $kept = @{}
+    foreach ($name in 'GLASSMERE_STARTUP', 'GLASSMERE_RENDERER', 'WGPU_BACKEND', 'GLASSMERE_MEMORY_TRACE') {
+        $kept[$name] = [Environment]::GetEnvironmentVariable($name)
+    }
+    try {
+        Set-Renderer
+        $env:GLASSMERE_STARTUP = '1'
+        $probe = [Probe]::Start($exe, $Arguments)
+    } finally {
+        foreach ($name in $kept.Keys) { [Environment]::SetEnvironmentVariable($name, $kept[$name]) }
+    }
     $stages = [ordered]@{}
     $at = 0.0
     while ($null -ne ($line = $probe.ReadLine([ref]$at))) {
@@ -292,7 +303,6 @@ switch ($Mode) {
         $lines
     }
     'startup' {
-        Set-Renderer
         $file = Join-Path $Out "startup-$Renderer.csv"
         $rows = for ($run = 1; $run -le $Runs; $run++) {
             $started = Start-Probe ''
@@ -306,7 +316,6 @@ switch ($Mode) {
         $rows | Format-Table -AutoSize | Out-String -Width 200
     }
     'idle' {
-        Set-Renderer
         $rate = [Probe]::CycleRate(500)
         $started = Start-Probe ''
         $probe = $started.Probe
@@ -351,7 +360,6 @@ switch ($Mode) {
         $row
     }
     'windows' {
-        Set-Renderer
         $rows = foreach ($count in $Windows) {
             $started = Start-Probe "--windows $count"
             $probe = $started.Probe

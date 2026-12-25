@@ -103,6 +103,12 @@ impl<T> Mailbox<T> {
         messages
     }
 
+    /// Whether every sender is gone and nothing waits, so nothing ever will.
+    pub(crate) fn closed(&mut self) -> bool {
+        // `get_mut` sees the last sender's drop, and with it everything sent.
+        Arc::get_mut(&mut self.shared).is_some() && self.pending() == 0
+    }
+
     /// Messages sent and not yet drained.
     #[must_use]
     pub fn pending(&self) -> usize {

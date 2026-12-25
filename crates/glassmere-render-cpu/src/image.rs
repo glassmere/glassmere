@@ -1,7 +1,7 @@
 //! Images: sampling one into a rectangle, and making its texels ready to
 //! sample, which is where vector images are rasterized and photos filtered.
 use crate::photo::{self, Raster};
-use crate::skia::{rounded, toward};
+use crate::skia::rounded;
 use crate::surface::Surface;
 use crate::{CpuRenderer, MAX_SIDE};
 use glassmere_scene::filter::halved_side;
@@ -95,17 +95,8 @@ fn span(at: f32, length: f32, unit: f32, side: u32) -> (i32, i32) {
 fn coverage_mask(surface: &Surface, visible: [u32; 4], rect: Rect, radius: f32) -> Option<Mask> {
     // Rounded corners are anti-aliased and square ones are not, so that
     // nine-slice pieces and sprites meet without a seam, as on the GPU.
-    let (Some(path), Some(mut mask)) = (rounded(rect, radius), Mask::new(visible[2], visible[3]))
-    else {
-        return None;
-    };
-    mask.fill_path(
-        &path,
-        FillRule::Winding,
-        radius > 0.0,
-        toward(surface.transform(), visible),
-    );
-    Some(mask)
+    let path = rounded(rect, radius)?;
+    surface.mask(visible, &path, FillRule::Winding, radius > 0.0)
 }
 
 impl CpuRenderer {
@@ -193,8 +184,12 @@ impl CpuRenderer {
                     let (left, across) = (x.floor(), x - x.floor());
                     let (left, top) = (left as i32, top as i32);
                     between(
-                        between(texel(left, top), texel(left + 1, top), across),
-                        between(texel(left, top + 1), texel(left + 1, top + 1), across),
+                        between(texel(left, top), texel(left.saturating_add(1), top), across),
+                        between(
+                            texel(left, top.saturating_add(1)),
+                            texel(left.saturating_add(1), top.saturating_add(1)),
+                            across,
+                        ),
                         down,
                     )
                 } else {

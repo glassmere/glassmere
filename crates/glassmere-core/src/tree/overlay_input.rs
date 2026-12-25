@@ -173,14 +173,12 @@ impl Context {
             .overlays
             .tooltip_left
             .is_some_and(|left| since <= left + FOLLOW_WINDOW);
-        Some(
-            since
-                + if following {
-                    delay.min(FOLLOW_DELAY)
-                } else {
-                    delay
-                },
-        )
+        // `Duration::MAX` is a tooltip that waits forever.
+        Some(since.saturating_add(if following {
+            delay.min(FOLLOW_DELAY)
+        } else {
+            delay
+        }))
     }
 
     /// Tracks hover dwell after input; hides a visible tooltip when the pointer
@@ -222,6 +220,23 @@ impl Context {
             {
                 self.hide_pointer_tooltip(true);
             }
+        }
+    }
+
+    /// The pointer's tooltip, on show or yet to come, goes once its widget is
+    /// not under the pointer any more.
+    pub(super) fn repair_tooltip(&mut self) {
+        let hovered = self.pointer.hovered;
+        self.overlays.hover_since = self
+            .overlays
+            .hover_since
+            .filter(|(id, _)| Some(*id) == hovered);
+        if self
+            .overlays
+            .tooltip
+            .is_some_and(|(owner, _)| Some(owner) != hovered)
+        {
+            self.hide_pointer_tooltip(true);
         }
     }
 
@@ -271,11 +286,8 @@ impl Context {
         ) {
             return;
         }
-        let acted = self
-            .dispatch
-            .queued
-            .get(queued..)
-            .is_some_and(|new| new.iter().any(|(id, _)| Some(*id) == self.focus.current));
+        let mut new = self.dispatch.queued.iter().skip(queued);
+        let acted = new.any(|(id, _)| Some(*id) == self.focus.current);
         if acted {
             self.focus.since = None;
             if self
@@ -432,9 +444,23 @@ impl Context {
         let shadow = custom
             .and_then(|style| style.shadow.as_deref().copied())
             .unwrap_or_else(|| self.config.theme.tooltip_shadow());
+        // An edge, so that a tooltip reads apart from a surface of its
+        // colour: a rim just outside the bubble, which stays the quad drawn
+        // right under the text.
+        let border = custom.map_or(0.0, |style| style.border);
+        let (width, edge) = if border > 0.0 {
+            (
+                border,
+                custom
+                    .and_then(|style| style.border_color)
+                    .unwrap_or(self.config.theme.track),
+            )
+        } else {
+            (1.0, self.config.theme.popup_border)
+        };
         self.painted_overlay(super::paint::grown(
             rect,
-            super::paint::shadow_reach(&shadow),
+            super::paint::shadow_reach(&shadow).max(width),
         ));
         if !shadow.inset && shadow.color.3 > 0 {
             scene.primitives.push(Primitive::Shadow {
@@ -450,20 +476,6 @@ impl Context {
                 inset: false,
             });
         }
-        // An edge, so that a tooltip reads apart from a surface of its
-        // colour: a rim just outside the bubble, which stays the quad drawn
-        // right under the text.
-        let border = custom.map_or(0.0, |style| style.border);
-        let (width, edge) = if border > 0.0 {
-            (
-                border,
-                custom
-                    .and_then(|style| style.border_color)
-                    .unwrap_or(self.config.theme.track),
-            )
-        } else {
-            (1.0, self.config.theme.popup_border)
-        };
         scene.primitives.push(Primitive::Quad {
             rect: super::paint::grown(rect, width),
             color: edge,
@@ -489,6 +501,29 @@ impl Context {
         self.order(self.root, &mut order);
         order.retain(|id| self.nodes[id].kind == Kind::Popover);
         order
+    }
+
+    /// The open popovers that lie over the whole tree, in tree order: all but
+    /// those beneath a modal dialog, which are beneath its scrim as well.
+    pub(super) fn top_popovers(&self) -> Vec<NodeId> {
+        let mut popovers = self.popovers();
+        popovers.retain(|popover| !self.under_dialog(*popover));
+        popovers
+    }
+
+    /// Puts the other popovers among the `layers` of the window, each right
+    /// beneath the first modal dialog that lies over it.
+    pub(super) fn add_covered_popovers(&self, layers: &mut Vec<NodeId>) {
+        for popover in self.popovers() {
+            if let Some(over) = layers.iter().position(|layer| {
+                matches!(
+                    self.nodes[layer].control,
+                    Control::Dialog { modal: true, .. }
+                ) && self.beneath(popover, *layer)
+            }) {
+                layers.insert(over, popover);
+            }
+        }
     }
 
     /// Asks the declaration for a new size; the widget that owns the sizer applies it.
@@ -591,14 +626,16 @@ impl Context {
                 .into_iter()
                 .find(|id| self.nodes[id].focusable() && self.nodes[id].kind != Kind::Choice)
             {
-                self.focus_control(target);
+                self.request_focus(target);
             }
         }
     }
 
     /// Dismisses popovers on presses outside them (and outside their anchor).
+    /// A press in a modal dialog is not one for what lies beneath it, which
+    /// may be the popover that declares the dialog.
     pub(super) fn dismiss_outside_popovers(&mut self, hit: Option<NodeId>) {
-        for popover in self.popovers() {
+        for popover in self.top_popovers() {
             let anchor = self.nodes[&popover].parent;
             let inside = hit.is_some_and(|hit| self.within(hit, popover) || Some(hit) == anchor);
             if !inside {

@@ -138,7 +138,7 @@ impl App for Gallery {
                     grow: 1.0,
                     min_width: Length::Px(280.0),
                     radius: 12.0,
-                    background: Some(Color::rgb(24, 35, 49)),
+                    background: Some(ui.theme().surface),
                     align_items: Align::Center,
                     justify_content: Justify::Center,
                     gap: 16.0,
@@ -206,7 +206,9 @@ impl App for Gallery {
                         grid.readonly("Characters", first.to_string());
                         grid.custom("Preset", |ui, label| {
                             ui.button(
-                                Button::new(format!("{label}: sunset")).on_click(Msg::Sunset),
+                                Button::new(format!("{label}: sunset"))
+                                    .enabled(!chosen.is_empty())
+                                    .on_click(Msg::Sunset),
                             );
                         });
                     });
@@ -284,6 +286,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod reachable;
 
 #[cfg(test)]
+#[path = "support/light_theme.rs"]
+mod light_theme;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use glassmere::Action;
@@ -337,5 +343,38 @@ mod tests {
                 "{card} is at {bounds:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_preset_needs_a_card_to_act_on() {
+        let mut harness = properties(Size::new(960.0, 720.0));
+        harness.send(Msg::Select(0, false));
+        harness.send(Msg::Select(1, false));
+        let disabled = |harness: &Harness<Gallery>| {
+            let preset = harness.by_label("Preset: sunset");
+            harness.context().node(preset).unwrap().semantics.disabled
+        };
+        assert!(disabled(&harness), "no card is selected");
+        harness.send(Msg::Select(0, true));
+        // With a card selected its rows push the button below the fold of
+        // the grid, the one thing on this page that scrolls.
+        let grid = harness
+            .context()
+            .snapshots()
+            .into_iter()
+            .find(|node| node.scroll.is_some_and(|scroll| scroll.maximum > 0.0))
+            .expect("the grid scrolls");
+        harness.action(grid.id, Action::ScrollBy(100_000.0));
+        harness.run();
+        assert!(!disabled(&harness), "a card is selected");
+    }
+
+    #[test]
+    fn the_stage_is_readable_under_the_light_theme() {
+        let size = Size::new(960.0, 720.0);
+        assert_eq!(
+            crate::light_theme::unreadable(gallery(), size),
+            Vec::<String>::new()
+        );
     }
 }

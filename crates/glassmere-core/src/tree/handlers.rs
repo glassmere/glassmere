@@ -30,7 +30,7 @@ impl Context {
     /// entries there were before it.
     pub(super) fn note_handled(&mut self, queued: usize) {
         let answered = self.dispatch.queued.len() > queued
-            && self.dispatch.queued[queued..].iter().all(|(id, _)| {
+            && self.dispatch.queued.iter().skip(queued).all(|(id, _)| {
                 self.nodes
                     .get(id)
                     .is_some_and(|node| node.handler.is_some())
@@ -44,14 +44,20 @@ impl Context {
 
     pub(super) fn queue_click(&mut self, id: NodeId) {
         self.dispatch.clicks.insert(id);
-        self.dispatch.queued.push((id, Queued::Click));
+        self.dispatch.queued.push_back((id, Queued::Click));
         self.stale_unless_handled(id);
     }
 
     pub(super) fn queue_submit(&mut self, id: NodeId) {
         self.dispatch.submitted.insert(id);
-        self.dispatch.queued.push((id, Queued::Submit));
+        self.dispatch.queued.push_back((id, Queued::Submit));
         self.stale_unless_handled(id);
+    }
+
+    /// Has the view run and `id` declared, past a memo and `App::view_state`.
+    pub(super) fn declare_again(&mut self, id: NodeId) {
+        self.redeclare.view_stale = true;
+        self.declaration.popup_owners.push(id);
     }
 
     pub(super) fn queue_update(&mut self, id: NodeId, update: ControlUpdate) {
@@ -61,9 +67,12 @@ impl Context {
         self.dispatch.updates.insert(id, update);
         if typing {
             if !self.dispatch.queued.contains(&(id, Queued::Update)) {
-                self.dispatch.queued.push((id, Queued::Update));
+                self.dispatch.queued.push_back((id, Queued::Update));
             }
         } else {
+            // The widget shows what input made of it until it is declared
+            // again, also when the application keeps its state as it was.
+            self.declare_again(id);
             self.note_update(id);
         }
     }
@@ -95,6 +104,10 @@ impl Context {
     /// leaving a field that commits its text. A number field does not make
     /// the view stale: a draft that does not parse reverts silently, and one
     /// that does sends its message, which runs the view anyway.
+    ///
+    /// What was typed was typed for what the view shows still, so it is sent
+    /// before the rest of the batch: the press that left the field may have
+    /// selected what it shows next.
     pub(crate) fn queue_blur(&mut self, id: NodeId) {
         let drafting = self.nodes.get(&id).is_some_and(|node| {
             matches!(
@@ -106,7 +119,9 @@ impl Context {
             )
         });
         if drafting {
-            self.dispatch.queued.push((id, Queued::Submit));
+            let queued = &mut self.dispatch.queued;
+            let own = queued.iter().rposition(|(other, _)| *other == id);
+            queued.insert(own.map_or(0, |own| own + 1), (id, Queued::Submit));
             self.dispatch.submitted.insert(id);
         }
     }
@@ -122,7 +137,7 @@ impl Context {
         };
         value.clone_from(&text);
         *draft = false;
-        self.redeclare.view_stale = true;
+        self.declare_again(id);
         Some(text)
     }
 
@@ -130,7 +145,7 @@ impl Context {
     /// entry, so it is queued once, where the first arrived.
     pub(super) fn note_update(&mut self, id: NodeId) {
         if !self.dispatch.queued.contains(&(id, Queued::Update)) {
-            self.dispatch.queued.push((id, Queued::Update));
+            self.dispatch.queued.push_back((id, Queued::Update));
         }
         self.stale_unless_handled(id);
     }
@@ -155,8 +170,6 @@ impl Context {
     /// node without one stays where the declaration reads it.
     pub(crate) fn resolve<M: Clone + 'static>(&mut self, out: &mut Vec<M>) {
         self.dispatch.text_typed.clear();
-        self.flush_grid_pending();
-        self.flush_palette_picks();
         // Grid filter delays that have passed: queued before anything else, so
         // the declaration that follows the batch does not drop them.
         for rows in self.due_grid_filters() {
@@ -167,8 +180,9 @@ impl Context {
         }
         let mut boxed = self.take_slab::<M>();
         let slab = boxed.downcast_mut::<HandlerSlab<M>>().unwrap();
-        let mut queued = core::mem::take(&mut self.dispatch.queued);
-        for (id, kind) in queued.drain(..) {
+        // One can queue another: a toolbar's button gives the focus to its
+        // text, and the field that had it sends what was typed there.
+        while let Some((id, kind)) = self.dispatch.queued.pop_front() {
             let Some(node) = self.nodes.get(&id) else {
                 continue;
             };
@@ -233,24 +247,23 @@ impl Context {
                     let bounds = node.bounds;
                     // Taken even when disabled, so that nothing waits for a
                     // declaration that will not come.
-                    for event in self.take_area_events(id) {
-                        if enabled {
-                            out.extend(map(crate::WidgetInput::local(event, bounds)));
-                        }
+                    if let Some(event) = self.take_area_event(id)
+                        && enabled
+                    {
+                        out.extend(map(crate::WidgetInput::local(event, bounds)));
                     }
                 }
                 (Queued::Area, Handler::Widget { event, .. }) => {
                     let bounds = node.bounds;
-                    for event_in in self.take_area_events(id) {
-                        if let (true, Some(map)) = (enabled, event) {
-                            out.extend(map(crate::WidgetInput::local(event_in, bounds)));
-                        }
+                    if let (Some(event_in), true, Some(map)) =
+                        (self.take_area_event(id), enabled, event)
+                    {
+                        out.extend(map(crate::WidgetInput::local(event_in, bounds)));
                     }
                 }
                 _ => {}
             }
         }
-        self.dispatch.queued = queued;
         // A node with a handler has been answered; the rest wait for the
         // declaration that reads them.
         let nodes = &self.nodes;
@@ -418,7 +431,8 @@ impl Context {
     /// it differs from the declared number. Either way the field then shows
     /// the committed number and forgets the draft, so text that does not
     /// parse reverts without a message. A `mixed` field has no declared
-    /// number to differ from: a parsed number or a step always sends.
+    /// number to differ from or to show: a parsed number or a step always
+    /// sends, and anything else leaves it empty.
     fn commit_number<M>(
         &mut self,
         id: NodeId,
@@ -453,10 +467,17 @@ impl Context {
         } else {
             options.constrain(base + steps * options.step)
         };
-        if next != declared || (mixed && (typed.is_some() || steps != 0.0)) {
+        let sends = next != declared || (mixed && (typed.is_some() || steps != 0.0));
+        if sends {
             out.push(on(next));
+            // The field shows what was sent, which may be refused.
+            self.declare_again(id);
         }
-        let shown = options.format_in(self, next);
+        let shown = if mixed && !sends {
+            String::new()
+        } else {
+            options.format_in(self, next)
+        };
         let Some(node) = self.nodes.get_mut(&id) else {
             return;
         };
@@ -480,13 +501,16 @@ impl Context {
     }
 
     /// Declares with the handlers kept in this context's slab: what the
-    /// `App` driver runs.
+    /// `App` driver runs. `asked` is whether the application or input asked
+    /// for it.
     pub(crate) fn run_app<M: 'static>(
         &mut self,
         size: Size,
         measurer: &mut impl TextMeasurer,
+        asked: bool,
         view: impl FnOnce(&mut Ui<'_, M>),
     ) -> FrameStats {
+        self.redeclare.view_stale |= asked;
         let mut boxed = self.take_slab::<M>();
         let mut frame = core::mem::take(&mut boxed.downcast_mut::<HandlerSlab<M>>().unwrap().frame);
         self.dispatch.handlers = Some(boxed);
@@ -496,6 +520,8 @@ impl Context {
         self.store_handlers(slab, &mut frame);
         slab.frame = frame;
         self.dispatch.handlers = Some(boxed);
+        // Ahead of the input that comes from here on.
+        self.flush_grid_pending();
         self.stats
     }
 
@@ -541,13 +567,18 @@ impl Context {
             inner: measurer,
             spent: Duration::ZERO,
         };
+        let hovered = self.pointer.hovered;
         self.begin_frame(size);
         self.resize_root(size);
         self.update_tooltip();
         self.refresh_bound(measurer);
         self.layout_pass(size, measurer);
+        self.repair_hidden();
         self.prepare_controls(measurer);
         self.update_hover();
+        if self.read_moved(hovered.as_slice(), self.pointer.hovered.as_slice()) {
+            self.host.redraw_requested = true;
+        }
         self.paint_and_finish(size, measurer);
         self.stats
     }
@@ -556,50 +587,43 @@ impl Context {
     pub(crate) fn prepare_batch(&mut self) {
         self.update_toasts();
         self.start_grid_timers();
-        self.update_touches();
         self.update_track_hold();
         self.update_menu_dwell();
     }
 
     /// Whether something the view reads changed since it last declared,
     /// apart from messages: kernel state it reads, host-set state, its own
-    /// request for another frame, the window's size, or a hover, focus or
-    /// press it observed.
+    /// request for another frame, or the window's size.
     ///
     /// `covered` is whether the application says the view reads nothing that
     /// the messages of this batch changed, which is all that input answered
     /// by handlers does.
-    pub(crate) fn view_wanted(&self, size: Size, before: Interaction, covered: bool) -> bool {
-        if self.redeclare.view_stale
+    pub(crate) fn view_wanted(&self, size: Size, covered: bool) -> bool {
+        self.redeclare.view_stale
             || (self.redeclare.view_stale_handled && !covered)
             || self.host.redraw_requested
             || size != self.window.size
-        {
-            return true;
-        }
+    }
+
+    /// Whether input has moved a hover, focus or press that the view observed
+    /// since the frame that left them as `before`.
+    pub(crate) fn interaction_moved(&self, before: &Interaction) -> bool {
         let now = self.interaction();
-        let observed = |a: Option<NodeId>, b: Option<NodeId>| {
-            a != b
-                && [a, b]
-                    .into_iter()
-                    .flatten()
-                    .any(|id| self.nodes.get(&id).is_some_and(|node| node.observed.get()))
-        };
-        observed(before.hovered, now.hovered)
-            || observed(before.focused, now.focused)
-            || observed(before.pressed, now.pressed)
-            || observed(before.keyboard, now.keyboard)
+        let mut kinds = before.each().into_iter().zip(now.each());
+        kinds.any(|(was, is)| self.read_moved(was, is))
     }
 
     pub(crate) fn interaction(&self) -> Interaction {
+        let fingers = self.touch.touches.values().map(|touch| &touch.pointer);
+        let pointers = core::iter::once(&self.pointer).chain(fingers);
+        let held = pointers
+            .filter_map(|pointer| pointer.captured.filter(|id| pointer.hovered == Some(*id)));
         Interaction {
             hovered: self.pointer.hovered,
             focused: self.focus.current,
-            pressed: self
-                .pointer
-                .captured
-                .filter(|id| self.pointer.hovered == Some(*id)),
-            keyboard: self.input.keyboard_pressed.map(|(id, _)| id),
+            pressed: held
+                .chain(self.input.keyboard_pressed.map(|(id, _)| id))
+                .collect(),
         }
     }
 
@@ -643,8 +667,11 @@ impl Context {
             self.set_format(requests.format.1.clone().map(|f| Box::new(Shared(f)) as _));
             changed = true;
         }
-        for (id, shortcut) in requests.bindings.drain(..) {
-            self.set_binding(id, shortcut);
+        if self.config.settings.3 != requests.bindings.0 {
+            self.config.settings.3 = requests.bindings.0;
+            for (id, shortcut) in &requests.bindings.1 {
+                self.set_binding(id.clone(), shortcut.clone());
+            }
             changed = true;
         }
         if let Some(clip) = requests.clip.take() {
@@ -696,19 +723,26 @@ impl Context {
         self.files.chosen_files.take()
     }
 
+    /// The nodes declared with this key, in the order they are declared.
+    fn named_nodes(&self, key: &str) -> Vec<NodeId> {
+        let mut named = Vec::new();
+        let mut left = alloc::vec![self.root];
+        while let Some(id) = left.pop() {
+            let node = &self.nodes[&id];
+            if matches!(&node.key, WidgetKey::Named(name) if name == key) {
+                named.push(id);
+            }
+            left.extend(node.children.iter().rev());
+        }
+        named
+    }
+
     /// Focuses the widget declared with this key, wherever it is: the widget
     /// itself when it takes focus, or else what it holds. That is the text of
     /// a code or rich editor or a text area, or the first widget inside that
     /// Tab reaches. A focusable widget with the key wins over a container.
     pub(crate) fn focus_named(&mut self, key: &str) {
-        let named: Vec<NodeId> = self
-            .nodes
-            .iter()
-            .filter(|(id, node)| {
-                matches!(&node.key, WidgetKey::Named(name) if name == key) && self.attached(**id)
-            })
-            .map(|(id, _)| *id)
-            .collect();
+        let named = self.named_nodes(key);
         let held = |id: &NodeId| {
             let area = self.nodes[id].child_by_key(&self.nodes, &WidgetKey::named("$area"));
             area.copied()
@@ -721,8 +755,37 @@ impl Context {
             .find(|id| self.nodes[id].focusable())
             .or_else(|| named.iter().find_map(held));
         if let Some(target) = target {
-            self.focus_control(target);
+            let shown = |this: &Self| (this.focus.current, this.nodes[&target].bounds);
+            let before = shown(self);
+            self.request_focus(target);
+            self.enforce_modal();
             self.note_focus();
+            // This frame is painted already, and no input need follow that
+            // would paint what has moved.
+            self.host.redraw_requested |= shown(self) != before;
         }
+    }
+
+    /// Whether the hover, focus or press went from or to a widget whose
+    /// response the view reads.
+    pub(super) fn read_moved(&self, from: &[NodeId], to: &[NodeId]) -> bool {
+        Interaction::moved(from, to)
+            .any(|id| self.nodes.get(&id).is_some_and(|node| node.observed.get()))
+    }
+
+    /// Asks for another frame when a declaration itself moved the keyboard or
+    /// the pointer from or to a widget whose focus or hover the view reads, or
+    /// ended a press there: no input follows that would have the view declared
+    /// again. `before` is what the declaration before this one saw.
+    pub(super) fn follow_interaction(&mut self, before: &Interaction) {
+        let (seen, now) = (&self.declaration.interaction, self.interaction());
+        let mut kinds = before.each().into_iter().zip(seen.each()).zip(now.each());
+        // What the view shows for a widget may take the hover or the focus from
+        // it, and a view that hears of that takes it away again, without end.
+        // So a declaration that came with such a move is not followed.
+        let follows = kinds.any(|((before, seen), now)| {
+            !self.read_moved(before, seen) && self.read_moved(seen, now)
+        });
+        self.host.redraw_requested |= follows;
     }
 }

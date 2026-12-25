@@ -114,11 +114,16 @@ impl Docking {
 
     fn panel(&self, ui: &mut Ui<'_, Msg>, id: &str) {
         let muted = ui.theme().text_muted;
+        let wrap = if self.wrap {
+            TextWrap::Word
+        } else {
+            TextWrap::None
+        };
         let text = |body: &str| {
             (
                 body.to_owned(),
                 Style::default()
-                    .wrap(TextWrap::Word)
+                    .wrap(wrap)
                     .width(Length::Percent(1.0))
                     .foreground(muted),
             )
@@ -360,12 +365,26 @@ mod tests {
     use glassmere::{Event, Key, NodeId, Point, Role};
     use glassmere_testing::Harness;
 
-    fn docking(name: &str) -> Harness<Docking> {
-        let path = std::env::temp_dir().join(format!("glassmere-docking-test-{name}.layout"));
-        Harness::app(
+    /// The layout file a test saves to, removed when the test ends.
+    struct LayoutFile(PathBuf);
+
+    impl Drop for LayoutFile {
+        fn drop(&mut self) {
+            // A test that saves nothing leaves no file to remove.
+            std::fs::remove_file(&self.0).ok();
+        }
+    }
+
+    fn docking(name: &str) -> (Harness<Docking>, LayoutFile) {
+        let path = std::env::temp_dir().join(format!(
+            "glassmere-docking-test-{name}-{}.layout",
+            std::process::id()
+        ));
+        let harness = Harness::app(
             Size::new(1100.0, 760.0),
-            Docking::new(default_layout(), Some(path)),
-        )
+            Docking::new(default_layout(), Some(path.clone())),
+        );
+        (harness, LayoutFile(path))
     }
 
     /// The splitters, the outermost first.
@@ -398,7 +417,7 @@ mod tests {
 
     #[test]
     fn a_divider_drag_saves_the_layout_once_when_let_go() {
-        let mut harness = docking("drag");
+        let (mut harness, _file) = docking("drag");
         let divider = splitters(&harness)[0];
         let start = harness.center(divider);
         harness.event(Event::pointer_moved(start));
@@ -423,7 +442,7 @@ mod tests {
 
     #[test]
     fn each_arrow_key_moves_a_divider_by_the_same_step_and_saves() {
-        let mut harness = docking("keys");
+        let (mut harness, _file) = docking("keys");
         let divider = splitters(&harness)[0];
         harness.focus(divider);
         let mut x = harness.bounds(divider).x;
@@ -442,7 +461,7 @@ mod tests {
 
     #[test]
     fn show_all_panels_restores_closed_panels_and_keeps_the_selected_tabs() {
-        let mut harness = docking("show-all");
+        let (mut harness, _file) = docking("show-all");
         for action in [
             DockAction::Select("outline".into()),
             DockAction::Select("problems".into()),
@@ -457,5 +476,26 @@ mod tests {
         let layout = &harness.state().layout;
         assert!(layout.contains("search") && layout.contains("preview"));
         assert_eq!(selected(layout), before);
+    }
+
+    #[test]
+    fn unchecking_wrap_long_lines_stops_the_panels_wrapping() {
+        let (mut harness, _file) = docking("wrap");
+        let height = |harness: &Harness<Docking>| {
+            let hint = harness
+                .context()
+                .snapshots()
+                .into_iter()
+                .find(|node| node.semantics.label.starts_with("Drag a tab"))
+                .expect("the editor's hint");
+            hint.bounds.height
+        };
+        let wrapped = height(&harness);
+        harness.send(Msg::Wrap(false));
+        assert!(
+            height(&harness) < wrapped,
+            "{} of {wrapped}",
+            height(&harness)
+        );
     }
 }

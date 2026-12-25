@@ -153,18 +153,27 @@ impl IcuFormat {
 /// ASCII digits and the digits of other scripts that ICU may print.
 fn digit_value(character: char) -> Option<u32> {
     character.to_digit(10).or_else(|| {
-        // Every Unicode decimal digit block is ten consecutive code points
-        // starting at a multiple of sixteen or at x6/xE; these are the ones
-        // numbering systems of living languages use.
-        const ZEROS: [u32; 12] = [
-            0x0660, 0x06F0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66, 0x0E50,
-            0x1040,
+        // Every Unicode decimal digit block is ten consecutive code points;
+        // these are the zeros of those a `-u-nu-` numbering system may name.
+        const ZEROS: [u32; 61] = [
+            0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6,
+            0x0D66, 0x0DE6, 0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0,
+            0x1A80, 0x1A90, 0x1B50, 0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0,
+            0xAA50, 0xABF0, 0xFF10, 0x104A0, 0x10D30, 0x11066, 0x110F0, 0x11136, 0x111D0, 0x112F0,
+            0x11450, 0x114D0, 0x11650, 0x116C0, 0x11730, 0x118E0, 0x11950, 0x11C50, 0x11D50,
+            0x11DA0, 0x11F50, 0x16A60, 0x16AC0, 0x16B50, 0x1E140, 0x1E2F0, 0x1E4F0, 0x1E950,
         ];
         let code = character as u32;
         ZEROS
             .iter()
             .find(|zero| (**zero..**zero + 10).contains(&code))
             .map(|zero| code - zero)
+            // Those of `hanidec` are no block: they are ideographs.
+            .or_else(|| {
+                (0..)
+                    .zip("〇一二三四五六七八九".chars())
+                    .find_map(|(digit, han)| (han == character).then_some(digit))
+            })
     })
 }
 
@@ -179,12 +188,17 @@ impl LocaleFormat for IcuFormat {
         }
         let decimals = decimals.min(15);
         let scaled = (value * 10f64.powi(decimals as i32)).round();
-        // Beyond what an i64 holds the digits are noise anyway.
-        if scaled.abs() >= 9.0e18 {
-            return format!("{value:.0}");
-        }
-        let mut decimal = Decimal::from(scaled as i64);
-        decimal.multiply_pow10(-(decimals as i16));
+        let decimal = if scaled.abs() < 9.0e18 {
+            let mut decimal = Decimal::from(scaled as i64);
+            decimal.multiply_pow10(-(decimals as i16));
+            decimal
+        } else {
+            // Beyond what an i64 holds, by way of the digits.
+            match Decimal::try_from_str(&format!("{value:.decimals$}")) {
+                Ok(decimal) => decimal,
+                Err(_) => return format!("{value:.decimals$}"),
+            }
+        };
         self.decimal.format(&decimal).to_string()
     }
 
@@ -215,8 +229,9 @@ impl LocaleFormat for IcuFormat {
                     plain.push('-');
                 } else if matches!(character, 'e' | 'E') && !plain.is_empty() {
                     plain.push('e');
-                } else if character == '-' && plain.ends_with('e') {
+                } else if matches!(character, '-' | '\u{2212}') && plain.ends_with('e') {
                     plain.push('-');
+                } else if character == '+' && plain.ends_with('e') {
                 } else {
                     return None;
                 }

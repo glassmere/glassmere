@@ -780,6 +780,7 @@ glassmere-core   fn Button::command(mut self, command: &crate::Command) -> Self 
 glassmere-core   fn Button::enabled(mut self, enabled: bool) -> Self [impl<M> Button<M>]
 glassmere-core   fn Button::new(text: impl Into<String>) -> Self [impl<M> Button<M>]
 glassmere-core   fn Button::on_click(mut self, message: M) -> Self [impl<M> Button<M>]
+glassmere-core   fn Button::selected(mut self, selected: bool) -> Self [impl<M> Button<M>]
 glassmere-core   fn Button::style(mut self, style: Style) -> Self [impl<M> Button<M>]
 glassmere-core   fn Cancel::cancel(&self) #[cfg(feature = "std")]
 glassmere-core   fn Cancel::cancelled(&self) -> bool #[cfg(feature = "std")] #[must_use]
@@ -835,6 +836,7 @@ glassmere-core   fn Context::dragging(&self) -> Option<&DragPayload>
 glassmere-core   fn Context::editor_focused(&self) -> bool
 glassmere-core   fn Context::editor_text(&self, id: NodeId) -> Option<EditorText>
 glassmere-core   fn Context::event(&mut self, event: Event) -> bool
+glassmere-core   fn Context::event_waits(&self, event: &Event) -> bool
 glassmere-core   fn Context::export_drag(&mut self) -> Option<DragPayload>
 glassmere-core   fn Context::find(&self, path: &[&str]) -> Option<NodeId>
 glassmere-core   fn Context::finish_exported_drag(&mut self, outcome: crate::DragOutcome)
@@ -1554,6 +1556,7 @@ glassmere-core   fn Ui::observe(&mut self, store: &crate::Store) #[track_caller]
 glassmere-core   fn Ui::opened_files(&self) -> &[std::path::PathBuf] #[cfg(feature = "std")] #[must_use] #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::popover(&mut self, open: bool, options: PopoverOptions, on_open: impl Fn(bool) -> M + 'static, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<M: 'static> Ui<'_, M>]
 glassmere-core   fn Ui::popup_children(&mut self, key: &WidgetKey, kind: Kind, items: &[MenuItem], selected: usize, menu: bool, width: Length) -> Vec<Element> #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::popup_effects(&mut self, enter: Option<crate::Effect>, exit: Option<crate::Effect>, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::popup_open(&self, owner: NodeId) -> bool #[must_use] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::property_grid(&mut self, state: &PropertyGridState, options: PropertyGridOptions, on: impl Fn(PropertyMsg) -> M + 'static, content: impl FnOnce(&mut PropertyGrid<'_, '_, M>)) #[track_caller] [impl<M: 'static> Ui<'_, M>]
 glassmere-core   fn Ui::push(&mut self, element: Element) -> Response<'a> #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
@@ -2112,6 +2115,7 @@ glassmere-core   variant TrackSize::Fr(f32)
 glassmere-core   variant TrackSize::Percent(f32)
 glassmere-core   variant TrackSize::Px(f32)
 glassmere-core   variant UiEvent::Activate
+glassmere-core   variant UiEvent::DoubleClick { position: Point, modifiers: Modifiers }
 glassmere-core   variant UiEvent::Key { key: Key, modifiers: Modifiers }
 glassmere-core   variant UiEvent::PointerDown { position: Point, button: PointerButton, modifiers: Modifiers }
 glassmere-core   variant UiEvent::PointerMoved { position: Point, modifiers: Modifiers }
@@ -2131,14 +2135,14 @@ glassmere-core   variant WindowCommand::Drag
 glassmere-core   variant WindowCommand::Minimize
 glassmere-core   variant WindowCommand::Resize(ResizeEdge)
 glassmere-core   variant WindowCommand::ToggleMaximize
+glassmere-core   variant kernel::Control::Button { label: String, selected: Option<bool>, expanded: Option<bool>, content: bool }
 glassmere-core   variant kernel::Control::Choice { hint: String, icon: Option<crate::Icon>, checked: Option<bool>, lead: f32, index: usize, selected: bool, menu: bool }
 glassmere-core   variant kernel::Control::CloseButton
 glassmere-core   variant kernel::Control::Collection { label: String, kind: crate::collection::CollectionKind, count: usize, row_height: f32, pages: Option<(usize, usize)>, offset: f32, selected: Option<crate::ItemId> }
 glassmere-core   variant kernel::Control::CollectionRow { label: String, item: crate::ItemId, index: usize, total: usize, selected: bool, kind: crate::collection::CollectionKind, depth: usize, expanded: Option<bool> }
 glassmere-core   variant kernel::Control::ColorPicker { label: String }
 glassmere-core   variant kernel::Control::Combo { label: String, selected: usize, items: Vec<MenuItem> }
-glassmere-core   variant kernel::Control::Command { id: String, shortcut: Option<crate::Shortcut>, while_editing: bool, scoped: bool, label: String, icon: Option<crate::Icon>, checked: Option<bool>, lead: f32, content: bool }
-glassmere-core   variant kernel::Control::Content { label: String }
+glassmere-core   variant kernel::Control::Command { id: String, shortcut: Option<crate::Shortcut>, while_editing: bool, scoped: bool, label: String, icon: Option<crate::Icon>, checked: Option<bool>, selected: Option<bool>, lead: f32, content: bool }
 glassmere-core   variant kernel::Control::ContextMenu { items: Vec<MenuItem> }
 glassmere-core   variant kernel::Control::Dialog { title: String, modal: bool, dismissible: bool }
 glassmere-core   variant kernel::Control::Dock { area: crate::DockArea, native: bool }
@@ -2169,7 +2173,7 @@ glassmere-core   variant kernel::Control::Sizer { label: String, size: f32, min:
 glassmere-core   variant kernel::Control::StatusBar
 glassmere-core   variant kernel::Control::Stepper
 glassmere-core   variant kernel::Control::StripScroll { end: bool }
-glassmere-core   variant kernel::Control::Submenu { items: Vec<MenuItem>, hint: String, lead: f32 }
+glassmere-core   variant kernel::Control::Submenu { items: Vec<MenuItem>, hint: String, lead: f32, index: usize }
 glassmere-core   variant kernel::Control::TextArea { label: String, lines: Vec<crate::text_area::AreaLine>, first_line: usize, total_lines: usize, widest: String, selections: Vec<crate::text_area::AreaSelection>, selection_count: usize, primary: (usize, usize), font_size: f32, line_numbers: bool, read_only: bool, scroll_y: f32, marks: Vec<crate::text_area::AreaMark>, gutter_marks: Vec<(usize, crate::Severity)> } #[cfg_attr(not(feature = "std"), allow(dead_code, reason = "used only with the `std` feature"))]
 glassmere-core   variant kernel::Control::TextInput { label: String, value: String, placeholder: String, number: Option<crate::NumericValue>, suggestions: Option<Vec<MenuItem>>, draft: bool, commit: bool, password: bool }
 glassmere-core   variant kernel::Control::TitleBar

@@ -1,6 +1,6 @@
-use glassmere_core::{App, Effects, Role, Ui};
+use glassmere_core::{App, Context, Effects, Role, Ui};
 use glassmere_markup::{Markup, MarkupEvent, Node, Value, Values};
-use glassmere_scene::{Point, Size};
+use glassmere_scene::{Image, MonospaceMeasurer, Point, Size};
 use glassmere_testing::Harness;
 
 const COUNTER: &str = r##"
@@ -364,4 +364,162 @@ fn a_number_whose_maximum_is_below_its_minimum_declares() {
     "#,
     );
     harness.by_label("Size");
+}
+
+#[test]
+fn a_bound_widget_in_a_loop_or_a_component_writes_where_it_reads() {
+    let mut harness = harness(
+        "data { todos: [{ title: \"A\", done: false }, { title: \"B\", done: false }], user: { name: \"Ada\" } }\n\
+         component Field(value) { input \"Name\" { bind: value } }\n\
+         column {\n\
+             for todo in todos { checkbox \"{todo.title}\" { bind: todo.done; key: todo.title } }\n\
+             Field { value: user.name }\n\
+         }",
+    );
+    let second = harness.by_label("B");
+    harness.click(second);
+    assert_eq!(
+        harness.state().values.get("todos.1.done"),
+        Some(&Value::Bool(true))
+    );
+    assert_eq!(harness.state().values.get("todo"), None);
+    let name = harness.by_label("Name");
+    harness.focus(name);
+    harness.type_text("!");
+    assert_eq!(
+        harness.state().values.get("user.name"),
+        Some(&Value::Text("Ada!".into()))
+    );
+    assert_eq!(harness.state().values.get("value"), None);
+}
+
+#[test]
+fn the_column_of_an_error_does_not_count_a_byte_order_mark() {
+    let error = Markup::parse("\u{feff}buton").unwrap_err();
+    assert_eq!((error.line, error.column), (1, 1));
+}
+
+#[test]
+fn a_data_block_may_open_on_the_next_line() {
+    let markup = Markup::parse("data\n{ a: 1 }\nlabel \"{a}\"").unwrap();
+    assert_eq!(markup.defaults().get("a"), Some(&Value::Number(1.0)));
+}
+
+#[test]
+fn a_property_written_twice_takes_the_last() {
+    let mut harness = harness(
+        "column { button \"Go\" { enabled: false; enabled: true; on-click: go }\n\
+         checkbox \"C\" { bind: a; bind: b }\n\
+         label \"{b}\" }",
+    );
+    let go = harness.by_label("Go");
+    harness.click(go);
+    assert_eq!(harness.state().events.len(), 1);
+    let check = harness.by_label("C");
+    harness.click(check);
+    harness.click(check);
+    assert_eq!(harness.state().values.get("b"), Some(&Value::Bool(false)));
+    assert_eq!(harness.state().values.get("a"), None);
+}
+
+#[test]
+fn a_radio_group_with_a_negative_selection_has_none_chosen() {
+    let harness = harness("data { a: -1 }\nradio \"First\" { bind: a; option: 0 }");
+    let first = harness.by_label("First");
+    let node = harness.context().node(first).unwrap();
+    assert_ne!(node.selected, Some(true));
+    assert_ne!(node.checked, Some(true));
+}
+
+#[test]
+fn a_spacer_keeps_the_grow_it_is_given() {
+    let harness = harness("row { width: 200; spacer { grow: 0; width: 20; height: 10 } }");
+    let root = harness.context().node(harness.context().root()).unwrap();
+    let row = harness.context().node(root.children[0]).unwrap();
+    let spacer = harness.context().node(row.children[0]).unwrap();
+    assert_eq!(spacer.bounds.width, 20.0);
+}
+
+#[test]
+fn an_image_fit_may_be_written_without_quotes() {
+    fn drawn(image: &Image, data: &str, written: &str) -> String {
+        let source =
+            format!("{data}\nimage {{ src: \"x\"; width: 60; height: 30; fit: {written} }}");
+        let view = Markup::parse(&source).unwrap();
+        let mut context = Context::new();
+        context.set_image_file(std::path::Path::new("x"), Ok(image.clone()));
+        let mut frame = || {
+            context.run(Size::new(200.0, 200.0), &mut MonospaceMeasurer, |ui| {
+                view.show(ui, view.defaults(), |_| ());
+            });
+        };
+        frame();
+        frame();
+        format!("{:?}", context.scene().primitives)
+    }
+    let image = Image::from_rgba8(2, 3, vec![255; 24]).unwrap();
+    let drawn = |data: &str, written: &str| drawn(&image, data, written);
+    for word in ["contain", "cover", "fill", "none"] {
+        let quoted = drawn("", &format!("\"{word}\""));
+        assert_eq!(drawn("", word), quoted, "{word}");
+    }
+    assert_ne!(drawn("", "cover"), drawn("", "contain"));
+    // A value of that name is read, as before.
+    assert_eq!(
+        drawn("data { cover: \"fill\" }", "cover"),
+        drawn("", "\"fill\"")
+    );
+}
+
+/// A file that loaded keeps loading: what has no effect is reported, not
+/// refused.
+#[test]
+fn what_is_ignored_is_reported_when_the_view_is_shown() {
+    for (source, warning) in [
+        (
+            "component C() { spacer }\nC { label \"x\" }",
+            "holds no elements",
+        ),
+        ("component C() { spacer }\nC.big", "takes no class"),
+        ("component C(a) { spacer }\nC \"x\" { a: 1 }", "given twice"),
+        ("tabs { tab \"A\" { key: 1 } }", "`tab` takes no `key`"),
+        (
+            "tabs { tab \"A\" { enabled: false } }",
+            "`tab` takes no `enabled`",
+        ),
+        (
+            "tabs { tab \"A\" { tooltip: \"x\" } }",
+            "`tab` takes no `tooltip`",
+        ),
+    ] {
+        let harness = harness(source);
+        let warnings = harness.context().style_warnings();
+        assert!(
+            warnings.len() == 1 && warnings[0].contains(warning),
+            "{source:?}: {warnings:?}"
+        );
+        assert!(warnings[0].starts_with("markup line 2: ") || !source.contains('\n'));
+    }
+}
+
+#[test]
+fn a_backslash_before_a_line_break_joins_the_lines_of_a_crlf_file_too() {
+    for source in ["label \"a\\\nb\"", "label \"a\\\r\nb\""] {
+        harness(source).by_label("a\nb");
+    }
+}
+
+#[test]
+fn style_properties_apply_in_the_order_written() {
+    let harness = harness(
+        "data { p: 20 }\ncolumn { align-items: start\n\
+         box { padding: {p}; padding-left: 3; box { width: 10; height: 10 } } }",
+    );
+    let context = harness.context();
+    let node = |id| context.node(id).unwrap();
+    let outer = node(node(context.root()).children[0]);
+    let padded = node(outer.children[0]);
+    let inner = node(padded.children[0]);
+    assert_eq!(inner.bounds.x - padded.bounds.x, 3.0);
+    assert_eq!(inner.bounds.y - padded.bounds.y, 20.0);
 }

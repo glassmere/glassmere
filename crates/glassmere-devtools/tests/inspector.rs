@@ -285,9 +285,10 @@ fn the_state_tab_lists_a_stores_values_their_edges_and_what_moved_last() {
     assert_eq!(row(2).text, "signal  unit        v0");
     // What moved last, the signal and the memo that follows it, is picked out
     // in the accent colour; what did not move is muted.
-    assert_eq!(row(0).style.foreground, Some(Color::rgb(103, 232, 206)));
-    assert_eq!(row(1).style.foreground, Some(Color::rgb(103, 232, 206)));
-    assert_eq!(row(2).style.foreground, Some(Color::rgb(162, 180, 198)));
+    let theme = host.theme();
+    assert_eq!(row(0).style.foreground, Some(theme.accent));
+    assert_eq!(row(1).style.foreground, Some(theme.accent));
+    assert_eq!(row(2).style.foreground, Some(theme.text_muted));
     assert!(host.diagnostics().is_empty(), "{:?}", host.diagnostics());
 }
 
@@ -339,6 +340,8 @@ fn the_scene_tab_counts_what_is_held_and_lists_the_layers() {
         "{}",
         nodes.text
     );
+    // Divided by 1024, as every other tab says it.
+    assert!(nodes.text.contains(" KiB flat"), "{}", nodes.text);
     let layer = host
         .find(&["inspector", "tabs", "$panel", "scene", "layers", "layer-0"])
         .and_then(|id| host.details(id))
@@ -376,9 +379,10 @@ fn the_events_tab_follows_the_newest_event_in_its_own_row_style() {
     let text = newest_row.text;
     assert!(text.contains("Event 149"), "{text}");
     // Event 149 went unhandled: a hollow marker, in the muted shade. The one
-    // before it was handled: a solid marker, in white.
+    // before it was handled: a solid marker, in the text's own colour.
     assert!(text.contains("\u{25cb}"), "{text}");
-    assert_eq!(newest_row.style.foreground, Some(Color::rgb(162, 180, 198)));
+    let muted = shown.context.theme().text_muted;
+    assert_eq!(newest_row.style.foreground, Some(muted));
     let before = shown
         .context
         .find(&[
@@ -396,7 +400,7 @@ fn the_events_tab_follows_the_newest_event_in_its_own_row_style() {
         "{}",
         before.text
     );
-    assert_eq!(before.style.foreground, Some(Color::WHITE));
+    assert_eq!(before.style.foreground, None);
     assert!(
         shown
             .context
@@ -677,4 +681,32 @@ fn the_frame_summary_wraps_and_the_export_path_is_cut_instead_of_running_out_of_
             .iter()
             .any(|text| text.starts_with("Written to") && text.ends_with('\u{2026}'))
     );
+}
+
+#[test]
+fn the_details_panel_shows_a_grid_that_sets_only_its_implicit_tracks() {
+    let mut context = Context::new();
+    context.run(TARGET, &mut MonospaceMeasurer, |ui| {
+        let style = Style {
+            auto_rows: vec![glassmere_core::Track::Px(20.0)],
+            ..Style::default()
+        };
+        ui.keyed("box", |ui| ui.container(style, |_| {}));
+    });
+    let model = InspectorModel::capture(&context, "Target", TARGET, &Recorder::new(1));
+    let mut shown = Shown::new(Inspector::default(), model);
+    shown.frame();
+    let tree = shown
+        .context
+        .find(&["inspector", "tabs", "$panel", "body", "tree"])
+        .unwrap();
+    shown.context.action(tree, Action::Focus);
+    key(&mut shown.context, Key::End);
+    shown.frame();
+    let grid = shown
+        .context
+        .find(&["inspector", "tabs", "$panel", "body", "details", "grid"])
+        .expect("a grid line");
+    let text = shown.context.node(grid).unwrap().semantics.label.clone();
+    assert!(text.contains("Px(20.0)"), "{text}");
 }

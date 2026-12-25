@@ -3,10 +3,10 @@ mod support;
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
     Action, Button, Direction, Event, Key, Modifiers, NodeId, NumberOptions, PropertyGrid,
-    PropertyGridOptions, PropertyGridState, PropertyMsg, Role, TextEdit, Ui,
+    PropertyGridOptions, PropertyGridState, PropertyMsg, Role, Style, TextEdit, Ui,
 };
 use glassmere_scene::{Color, Point, Size};
-use support::{Driven, act, misuse_reported, shows};
+use support::{Driven, act, center, misuse_reported, shows};
 
 const ROOT: Size = Size::new(640.0, 900.0);
 
@@ -346,10 +346,13 @@ fn a_default_of_the_wrong_type_is_a_programming_error_with_a_clear_message() {
         });
     }
     let driven = Driven::new(ROOT, settings(), view);
-    assert!(misuse_reported(
-        &driven.context,
-        "property `Width` holds a f64 but its default is a i32"
-    ));
+    assert!(
+        misuse_reported(
+            &driven.context,
+            "property `Width` holds a f64 but its default is a i32"
+        ),
+        "not reported"
+    );
 }
 
 #[test]
@@ -1073,6 +1076,38 @@ fn mixed_numbers_step_from_the_first_value_and_ignore_text_that_is_no_number() {
     assert_eq!(widths(&driven), [121.0, 121.0]);
 }
 
+/// A field that is left sends nothing here, so the memo around it is not
+/// declared again to put right what it shows.
+#[test]
+fn a_mixed_number_that_is_left_as_it_was_still_shows_none_of_the_values() {
+    let mut other = settings().shape;
+    other.width = 80.0;
+    let state = Pair {
+        shapes: [settings().shape, other],
+        grid: PropertyGridState::default(),
+    };
+    let mut driven = Driven::new(ROOT, state, |state, ui| {
+        ui.keyed("memo", |ui| {
+            ui.memo(&(), Style::default(), |ui| pair_view(state, ui));
+        });
+    });
+    let row = ["memo", "grid", "$rows", "row:Width", "$editor", "$value"];
+    let field = driven.context.find(&[&row[..], &["$field"]].concat());
+    let field = field.unwrap();
+    for typed in ["", "wide"] {
+        driven.context.action(field, Action::Focus);
+        driven.frame();
+        driven
+            .context
+            .event(Event::Text(TextEdit::Insert(typed.into())));
+        press(&mut driven, Key::Tab);
+        let left = driven.context.node(field).unwrap();
+        assert!(!left.focused);
+        assert_eq!(left.value.as_deref(), Some(""), "after typing {typed:?}");
+        assert_eq!(widths(&driven), [120.0, 80.0]);
+    }
+}
+
 #[test]
 #[cfg_attr(
     debug_assertions,
@@ -1090,10 +1125,13 @@ fn mixed_before_a_custom_row_is_a_programming_error() {
         );
     });
     driven.frame();
-    assert!(misuse_reported(
-        &driven.context,
-        "PropertyGrid::mixed was not followed by a row"
-    ));
+    assert!(
+        misuse_reported(
+            &driven.context,
+            "PropertyGrid::mixed was not followed by a row"
+        ),
+        "not reported"
+    );
 }
 
 /// One frame of a grid with `content`, and what a release build says of it: a
@@ -1107,7 +1145,7 @@ fn misuse_of(content: fn(&mut PropertyGrid<'_, '_, Message<Settings>>), text: &s
             content,
         );
     });
-    assert!(misuse_reported(&driven.context, text));
+    assert!(misuse_reported(&driven.context, text), "not reported");
 }
 
 #[test]
@@ -1194,10 +1232,13 @@ fn mixed_before_a_group_is_a_programming_error() {
         );
     });
     driven.frame();
-    assert!(misuse_reported(
-        &driven.context,
-        "PropertyGrid::mixed was not followed by a row"
-    ));
+    assert!(
+        misuse_reported(
+            &driven.context,
+            "PropertyGrid::mixed was not followed by a row"
+        ),
+        "not reported"
+    );
     // The mark is dropped at the group, and not carried to the row after it.
     let mixed = driven.context.scene().primitives.iter().any(|primitive| {
         matches!(primitive, glassmere_scene::Primitive::StyledText { text, .. }
@@ -1281,10 +1322,36 @@ fn optional_before_a_group_is_a_programming_error() {
         );
     });
     driven.frame();
-    assert!(misuse_reported(
-        &driven.context,
-        "PropertyGrid::optional was not followed by a row"
-    ));
+    assert!(
+        misuse_reported(
+            &driven.context,
+            "PropertyGrid::optional was not followed by a row"
+        ),
+        "not reported"
+    );
+}
+
+#[test]
+fn a_group_header_is_named_by_its_group_and_opens_and_closes_for_assistive_technology() {
+    let mut driven = Driven::new(ROOT, settings(), grouped_view);
+    let header = |driven: &Driven<Settings>| {
+        let path = ["grid", "$scroll", "$rows", "group:Group 0", "$header"];
+        let node = driven.context.node(driven.context.find(&path).unwrap());
+        node.unwrap()
+    };
+    driven.frame();
+    for (action, opens) in [
+        (Action::Collapse, false),
+        (Action::Collapse, false),
+        (Action::Expand, true),
+    ] {
+        driven.context.action(header(&driven).id, action);
+        driven.frame();
+        driven.frame();
+        let header = header(&driven);
+        assert_eq!(header.semantics.label, "Group 0");
+        assert_eq!(header.expanded, Some(opens));
+    }
 }
 
 #[test]
@@ -1523,4 +1590,39 @@ fn a_name_wider_than_its_column_ends_with_an_ellipsis() {
                 if text.starts_with("A prop") && text.ends_with('\u{2026}'))
     });
     assert!(cut, "the long name shows its start and an ellipsis");
+}
+
+#[test]
+fn a_scrolled_grid_keeps_a_nested_group_whose_parents_rows_are_out_of_view() {
+    fn view(state: &Settings, ui: &mut Ui<'_, Message<Settings>>) {
+        let options = PropertyGridOptions::new("Many").height(200.0);
+        ui.keyed("grid", |ui| {
+            ui.property_grid(&state.grid, options, property_msg, |grid| {
+                grid.group("Outer", |grid| {
+                    grid.group("Inner", |grid| {
+                        for index in 0..60 {
+                            grid.readonly(&format!("Row {index}"), "x");
+                        }
+                    });
+                });
+            });
+        });
+    }
+    let mut driven = Driven::new(ROOT, settings(), view);
+    driven.state_mut();
+    driven.frame();
+    let scroll = center(&driven.context, &["grid", "$scroll"]);
+    driven.context.event(Event::pointer_moved(scroll));
+    driven.context.event(Event::scroll(0.0, 1200.0));
+    driven.frame();
+    driven.frame();
+    let outer = [
+        "grid",
+        "$scroll",
+        "$rows",
+        "group:Outer",
+        "group:Inner",
+        "row:Row 25",
+    ];
+    assert!(driven.context.find(&outer).is_some());
 }

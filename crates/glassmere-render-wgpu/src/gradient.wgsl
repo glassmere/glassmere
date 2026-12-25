@@ -76,7 +76,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let radius = min(max(input.shape.x, 0.0), min(size.x, size.y) * 0.5);
     let q = abs(local - size * 0.5) - size * 0.5 + vec2<f32>(radius);
     let distance = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - radius;
-    var coverage = 1.0 - smoothstep(-fwidth(distance), fwidth(distance), distance);
+    let rounded = 1.0 - smoothstep(-fwidth(distance), fwidth(distance), distance);
+    // Square ones tile, as `quad.wgsl` says.
+    var coverage = select(rounded, 1.0, radius <= 0.0);
     if input.shape.z > 0.5 {
         coverage = input.shape.w;
     }
@@ -93,6 +95,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             at = dot(unit - origin, axis) / dot(axis, axis);
         }
     }
+    // Past an end is that end, as the CPU renderer has it.
+    at = clamp(at, 0.0, 1.0);
     var offsets = array<f32, 8>(
         input.offsets_low.x,
         input.offsets_low.y,
@@ -120,5 +124,6 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let span = max(offsets[i] - offsets[i - 1], 1e-6);
         color = mix(color, colors[i], clamp((at - offsets[i - 1]) / span, 0.0, 1.0));
     }
-    return vec4<f32>(color.rgb, color.a * coverage);
+    let alpha = color.a * coverage;
+    return vec4<f32>(dither(input.position.xy, color.rgb, alpha), alpha);
 }

@@ -336,7 +336,13 @@ fn the_chapter_stylesheet_overlays_both_themes() {
         (title.font_size, title.font_weight),
         (Some(26.0), Some(700))
     );
-    assert!(context.stylesheet().class("muted").is_some());
+    // Small text, so it has to read on the window of either theme.
+    let muted = context.stylesheet().class("muted").unwrap();
+    let ink = muted.foreground.unwrap();
+    for theme in [Theme::light(), Theme::dark()] {
+        let ratio = ink.contrast_ratio(theme.window);
+        assert!(ratio >= 3.0, "{}: {ratio}", theme.name);
+    }
 }
 
 /// The template's stylesheet parses.

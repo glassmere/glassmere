@@ -246,11 +246,13 @@ impl<M: 'static> Ui<'_, M> {
         handler: Option<Handler<M>>,
         framed: bool,
     ) {
+        // Its lines follow its scroll and caret, which no `Ui::memo` state
+        // names.
+        self.host.outside += 1;
         let id = self.context.child(self.parent, &key, Kind::TextArea);
         let view = id.and_then(|id| self.context.area_view(id));
-        if let Some(id) = id {
-            self.context.read_viewport(id);
-        }
+        // What it shows depends on its width too, by the bar along the bottom.
+        id.and_then(|id| self.context.read_size(id));
 
         let font_size = if options.font_size.is_finite() {
             options.font_size.clamp(6.0, 96.0)
@@ -270,8 +272,9 @@ impl<M: 'static> Ui<'_, M> {
         );
         let mut scroll_y = view.map_or(0.0, |view| view.scroll_y);
         // The caret is scrolled into view when it is not where the last layout
-        // saw it, which is what an edit or a find step does to it.
-        let moved = view.is_none_or(|view| view.primary != Some(primary));
+        // saw it, which is what an edit or a find step does to it. A drag puts
+        // it where the pointer is and needs no scrolling.
+        let moved = view.is_none_or(|view| ![view.primary, view.dragged].contains(&Some(primary)));
         if moved && view.is_some() {
             let top = primary.0 as f32 * line_height;
             scroll_y = scroll_y.min(top).max(top + line_height - viewport);
@@ -279,7 +282,17 @@ impl<M: 'static> Ui<'_, M> {
         scroll_y = scroll_y.clamp(0.0, (total as f32 * line_height - viewport).max(0.0));
 
         let first = ((scroll_y / line_height) as usize).saturating_sub(OVERSCAN);
-        let last = (first + (viewport / line_height).ceil() as usize + 2 * OVERSCAN + 1).min(total);
+        // Saturating, for a height of no bound: every line is near it then.
+        let shown = (viewport / line_height).ceil() as usize;
+        let last = first
+            .saturating_add(shown)
+            .saturating_add(2 * OVERSCAN + 1)
+            .min(total);
+        // The guess may fall short of what the layout gives, which nothing
+        // notes for an editor that has no node yet.
+        if id.is_none() && last < total {
+            self.await_layout();
+        }
         let lines = self.editor_lines(document, &options, first, last);
 
         let (marks, gutter_marks) = editor_marks(document, &options, first, last);

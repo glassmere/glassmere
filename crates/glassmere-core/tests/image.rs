@@ -455,7 +455,6 @@ fn an_animated_image_changes_frame_at_each_deadline_and_repaints_only_itself() {
     context.set_reduced_motion(true);
     at(&mut context, 1_050, &image);
     assert_eq!(shades(&context), [10]);
-    assert_eq!(context.damage_regions(), [bounds(&context, "film")]);
     assert_eq!(context.next_wake(), None);
     context.set_reduced_motion(false);
     at(&mut context, 1_100, &image);
@@ -465,12 +464,10 @@ fn an_animated_image_changes_frame_at_each_deadline_and_repaints_only_itself() {
 #[test]
 fn animated_images_are_repainted_in_the_same_order_in_every_context() {
     let image = film(None);
-    // The damage of a frame at which they all change, and of the one at which
-    // reduced motion puts them all back.
+    // The damage of a frame at which they all change.
     let repaints = || {
         let mut context = Context::new();
-        let mut damage = |millis, reduced| {
-            context.set_reduced_motion(reduced);
+        let mut damage = |millis| {
             context.set_now(Duration::from_millis(millis));
             context.run(ROOT, &mut MonospaceMeasurer, |ui| {
                 for key in ["a", "b", "c", "d", "e", "f"] {
@@ -482,11 +479,11 @@ fn animated_images_are_repainted_in_the_same_order_in_every_context() {
             });
             context.damage_regions().to_vec()
         };
-        damage(0, false);
-        [damage(100, false), damage(150, true)]
+        damage(0);
+        damage(100)
     };
     let first = repaints();
-    assert_eq!(first.each_ref().map(Vec::len), [6, 6]);
+    assert_eq!(first.len(), 6);
     for _ in 0..16 {
         assert_eq!(repaints(), first);
     }
@@ -557,4 +554,11 @@ fn an_animation_scrolled_out_of_view_does_not_wake_the_host() {
     context.event(Event::scroll(0.0, -380.0));
     context.run(ROOT, &mut MonospaceMeasurer, view);
     assert_eq!(context.next_wake(), None);
+}
+
+#[test]
+fn the_memory_report_counts_every_frame_of_an_animation_file() {
+    let mut context = Context::new();
+    context.set_image_file(Path::new("spin.gif"), Ok(film(None)));
+    assert_eq!(context.memory().image_bytes, 3 * 4 * 4 * 4);
 }

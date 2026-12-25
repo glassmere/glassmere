@@ -39,6 +39,40 @@ impl Gamma {
     }
 }
 
+/// Interleaved gradient noise, 0 to 1, as the GPU's dither.wgsl has it.
+fn noise(x: u32, y: u32) -> f32 {
+    let at = (x as f32 + 0.5) * 0.067_110_56 + (y as f32 + 0.5) * 0.005_837_15;
+    (52.982_918 * at.fract()).fract()
+}
+
+impl Gamma {
+    /// `over` for the pixel at `at` of a slow fade: noise decides which of the two
+    /// nearest levels shows, so that the fade has no bands. What a level shows
+    /// exactly stays as it is.
+    #[inline]
+    pub(crate) fn over_dithered(
+        &self,
+        pixel: &mut [u8],
+        source: [u32; 3],
+        alpha: u32,
+        at: [u32; 2],
+    ) {
+        let noise = noise(at[0], at[1]);
+        let keep = 255 - alpha;
+        for (channel, own) in source.iter().enumerate() {
+            let under = u32::from(self.linear[usize::from(pixel[channel])]);
+            let mixed = *own as f32 + (under * keep) as f32 / 255.0;
+            let near = self.back[((mixed + 0.5) as usize).min(4095)];
+            let light = |level: u8| f32::from(self.linear[usize::from(level)]);
+            let low = near - u8::from(light(near) > mixed);
+            let high = low.saturating_add(1);
+            let up = mixed - light(low) > noise * (light(high) - light(low)).max(1.0);
+            pixel[channel] = if up { high } else { low };
+        }
+        pixel[3] = (alpha + (u32::from(pixel[3]) * keep + 127) / 255).min(255) as u8;
+    }
+}
+
 impl Srgb for Gamma {
     fn decode(&self) -> &[u16; 256] {
         &self.linear

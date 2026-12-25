@@ -2,6 +2,7 @@
 
 use super::hosting::{AppHost, Shared, WindowView};
 use super::*;
+use crate::application::wake_deadline;
 use glassmere_core::{
     App, AppDriver, Context, Effects, MonospaceMeasurer, Theme, Ui, WindowCommand,
 };
@@ -366,4 +367,53 @@ fn only_the_main_windows_failure_ends_the_application() {
     let failed = RunError::Graphics("the main window".into());
     assert!(ends_application(&mut run_error, MAIN_KEY, failed));
     assert!(matches!(run_error, Some(RunError::Graphics(text)) if text == "the main window"));
+}
+
+#[test]
+fn a_window_opened_and_closed_before_the_host_saw_it_is_not_opened() {
+    let shared = shared(Probe::default());
+    let mut host = AppHost {
+        shared: shared.clone(),
+    };
+    let mut main = Context::new();
+    shared.borrow_mut().driver.send(Msg::Open);
+    shared.borrow_mut().driver.send(Msg::Close);
+    shared
+        .borrow_mut()
+        .frame(MAIN, &mut main, SIZE, &mut MonospaceMeasurer);
+    // The host applies closes before opens, so an open left here would stay.
+    assert!(host.take_requests().0.is_empty());
+}
+
+#[test]
+fn a_redraw_that_is_withheld_leaves_no_wake_up_in_the_past() {
+    let now = std::time::Instant::now();
+    let due = now - std::time::Duration::from_secs(1);
+    // A timer is due and the frame that would clear it has not been given.
+    assert!(wake_deadline(Some(due), Some(now)).is_some_and(|at| at > now));
+    // Without a timer the redraw is still waited for, so `update` runs.
+    assert!(wake_deadline(None, Some(now)).is_some_and(|at| at > now));
+    assert_eq!(wake_deadline(Some(due), None), Some(due));
+}
+
+#[test]
+fn a_closed_owner_takes_the_dialogs_of_its_dialogs_with_it() {
+    let (owner, dialog, nested) = (WindowKey(2), WindowKey(3), WindowKey(4));
+    let mut windows = HashMap::from([(MAIN_KEY, ()), (dialog, ()), (nested, ())]);
+    let mut modals = HashMap::from([(dialog, owner), (nested, dialog)]);
+    close_orphans(&mut windows, &mut modals);
+    assert_eq!(windows.keys().collect::<Vec<_>>(), [&MAIN_KEY]);
+    assert!(modals.is_empty());
+}
+
+#[test]
+fn an_empty_app_id_names_nothing_for_notifications() {
+    let options = |app_id: Option<&str>| AppOptions {
+        title: "Notes".into(),
+        app_id: app_id.map(str::to_owned),
+        ..AppOptions::default()
+    };
+    assert_eq!(options(Some("notes")).notification_name(), Some("Notes"));
+    assert_eq!(options(None).notification_name(), None);
+    assert_eq!(options(Some("")).notification_name(), None);
 }

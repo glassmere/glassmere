@@ -2,8 +2,9 @@ mod support;
 
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Action, Button, Context, DialogOptions, Direction, Event, Key, Length, Modifiers,
-    MonospaceMeasurer, Role, Style, TOOLTIP_DELAY, Tooltip, TooltipPlacement, Ui,
+    Action, Button, Context, DialogOptions, Direction, DockLayout, DockNode, DockOptions,
+    DockPanel, Event, Key, Length, Modifiers, MonospaceMeasurer, NumberOptions, Role, Style,
+    TOOLTIP_DELAY, TextInput, Theme, Tooltip, TooltipPlacement, Ui,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use std::borrow::Cow;
@@ -344,6 +345,47 @@ fn a_tooltip_style_changes_the_bubble() {
         (14.0, 14.0),
         "padding"
     );
+}
+
+/// The edge is drawn around the bubble. The high-contrast themes have no shadow
+/// that reaches past it.
+#[test]
+fn a_tooltip_is_damaged_up_to_its_edge_when_it_comes_and_when_it_goes() {
+    for (theme, border) in [(Theme::high_contrast(), 0.0), (Theme::dark(), 40.0)] {
+        let tooltip = Tooltip::new(SHORT).style(Style::default().border(border));
+        let view = |ui: &mut Ui<'_>| spot(ui, "target", 150.0, 130.0, Some(tooltip.clone()));
+        let mut context = Context::new();
+        context.set_theme(theme);
+        context.set_now(Duration::ZERO);
+        frame(&mut context, view);
+        hover(&mut context, "target");
+        frame(&mut context, view);
+        context.set_now(TOOLTIP_DELAY);
+        frame(&mut context, view);
+        let bubble = bubble(&context, SHORT).unwrap();
+        let covers = |outer: Rect, inner: Rect| {
+            outer.x <= inner.x + 0.01
+                && outer.y <= inner.y + 0.01
+                && right(outer) >= right(inner) - 0.01
+                && bottom(outer) >= bottom(inner) - 0.01
+        };
+        // The bubble is the last quad, and the edge the one under it.
+        let mut quads = context.scene().primitives.iter().rev();
+        let edge = quads.find_map(|primitive| match primitive {
+            Primitive::Quad { rect, .. } if *rect != bubble => Some(*rect),
+            _ => None,
+        });
+        let edge = edge.filter(|edge| covers(*edge, bubble)).unwrap();
+        let damaged = |context: &Context| {
+            let mut regions = context.damage_regions().iter();
+            regions.any(|region| covers(*region, edge))
+        };
+        assert!(damaged(&context), "shown with a border of {border}");
+        context.event(Event::pointer_moved(Point { x: 1.0, y: 1.0 }));
+        frame(&mut context, view);
+        assert!(!shown(&context, SHORT));
+        assert!(damaged(&context), "gone with a border of {border}");
+    }
 }
 
 #[test]
@@ -753,4 +795,127 @@ fn a_focus_tooltip_right_after_another_waits_less_too() {
     context.set_now(TOOLTIP_DELAY + ms(100));
     frame(&mut context, toolbar);
     assert!(shown(&context, "Second help"));
+}
+
+type Declare = fn(&mut Ui<'_>);
+
+/// The field is what the pointer is over, not the row that holds it and its
+/// buttons.
+#[test]
+fn a_tooltip_on_a_field_with_buttons_shows_over_the_field() {
+    let fields: [(&str, Declare); 2] = [
+        ("number", |ui| {
+            ui.number_input("Amount", 1.0, NumberOptions::default(), |_| ());
+        }),
+        ("password", |ui| {
+            ui.text_input(TextInput::new("Secret").password_with_reveal(), "x", |_| ());
+        }),
+    ];
+    for (name, declare) in fields {
+        let view = |ui: &mut Ui<'_>| {
+            declare(ui);
+            ui.tooltip(SHORT);
+        };
+        let mut context = Context::new();
+        frame(&mut context, view);
+        let field = context
+            .snapshots()
+            .into_iter()
+            .find(|node| matches!(node.semantics.label.as_str(), "Amount" | "Secret"))
+            .unwrap()
+            .bounds;
+        context.set_now(Duration::ZERO);
+        context.event(Event::pointer_moved(Point {
+            x: field.x + field.width / 2.0,
+            y: field.y + field.height / 2.0,
+        }));
+        context.set_now(TOOLTIP_DELAY);
+        frame(&mut context, view);
+        assert!(shown(&context, SHORT), "{name}");
+    }
+}
+
+/// A delay that never ends, as `Duration::MAX` says it, overflowed the clock.
+#[test]
+fn a_tooltip_that_waits_forever_never_shows() {
+    let view = |ui: &mut Ui<'_>| {
+        spot(
+            ui,
+            "a",
+            10.0,
+            10.0,
+            Some(Tooltip::new(SHORT).delay(Duration::MAX)),
+        );
+    };
+    let mut context = Context::new();
+    context.set_now(ms(1000));
+    frame(&mut context, view);
+    hover(&mut context, "a");
+    context.set_now(ms(100_000));
+    frame(&mut context, view);
+    assert!(!shown(&context, SHORT));
+}
+
+/// No event says that a widget went from under a pointer that rests.
+#[test]
+fn a_tooltip_goes_when_its_widget_leaves_a_resting_pointer() {
+    type View = fn(&mut Ui<'_>, bool);
+    fn target(ui: &mut Ui<'_>, x: f32) {
+        spot(ui, "target", x, 20.0, Some(SHORT.into()));
+    }
+    let changes: [(&str, View); 4] = [
+        ("moved", |ui, changed| {
+            target(ui, if changed { 200.0 } else { 20.0 });
+        }),
+        ("hidden", |ui, changed| {
+            let all = Style::default().width(Length::Px(400.0));
+            let all = all.height(Length::Px(300.0));
+            ui.column(all.hidden(changed), |ui| target(ui, 20.0));
+        }),
+        ("under a dialog", |ui, changed| {
+            target(ui, 20.0);
+            let options = DialogOptions::new("Over");
+            ui.dialog("over", changed, options, |_| (), |ui| ui.label("Sure?"));
+        }),
+        ("in a tab that is not shown", |ui, changed| {
+            let mut layout = DockLayout::new(DockNode::tabs(["a", "b"]));
+            layout.activate(if changed { "b" } else { "a" });
+            let panels = [DockPanel::new("a", "A"), DockPanel::new("b", "B")];
+            ui.dock(
+                &layout,
+                &panels,
+                DockOptions::default(),
+                |_| (),
+                |ui, id| {
+                    if id == "a" {
+                        target(ui, 20.0);
+                    }
+                },
+            );
+        }),
+    ];
+    for (name, view) in changes {
+        // The change comes before the tooltip is due, or once it shows.
+        for before in [ms(100), TOOLTIP_DELAY] {
+            let mut context = Context::new();
+            context.set_now(Duration::ZERO);
+            frame(&mut context, |ui| view(ui, false));
+            let mut nodes = context.snapshots().into_iter();
+            let target = nodes.rfind(|node| node.semantics.label == "target");
+            let bounds = target.unwrap().bounds;
+            context.event(Event::pointer_moved(Point {
+                x: bounds.x + 5.0,
+                y: bounds.y + 5.0,
+            }));
+            context.set_now(before);
+            frame(&mut context, |ui| view(ui, false));
+            assert_eq!(shown(&context, SHORT), before == TOOLTIP_DELAY, "{name}");
+            for later in [1, 2, 3] {
+                context.set_now(TOOLTIP_DELAY * later);
+                frame(&mut context, |ui| view(ui, true));
+                assert!(!shown(&context, SHORT), "{name}");
+                assert_eq!(context.next_wake(), None, "{name}");
+            }
+        }
+    }
 }

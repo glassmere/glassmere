@@ -227,10 +227,19 @@ impl GraphicsOptions {
     /// largest texture is asked for up to `MAX_TEXTURE_SIDE`, since wgpu's
     /// default of 8192 is below a window across three 4K screens.
     pub(crate) fn limits(&self, adapter: &wgpu::Limits) -> wgpu::Limits {
+        let default = wgpu::Limits::default();
         wgpu::Limits {
             max_non_sampler_bindings: self.max_resource_bindings,
             max_texture_dimension_2d: adapter.max_texture_dimension_2d.min(MAX_TEXTURE_SIDE),
-            ..Default::default()
+            // Asking for more than the adapter has of any side fails the
+            // whole request, and a small one has less than the default.
+            max_texture_dimension_1d: adapter
+                .max_texture_dimension_1d
+                .min(default.max_texture_dimension_1d),
+            max_texture_dimension_3d: adapter
+                .max_texture_dimension_3d
+                .min(default.max_texture_dimension_3d),
+            ..default
         }
     }
 }
@@ -611,6 +620,26 @@ mod tests {
         assert_eq!(
             options.limits(&adapter(4_096)).max_non_sampler_bindings,
             4096
+        );
+    }
+
+    #[test]
+    fn no_texture_side_is_asked_for_past_what_the_adapter_has() {
+        // An OpenGL adapter as small as this has one limit for every side.
+        let adapter = wgpu::Limits {
+            max_texture_dimension_1d: 4_096,
+            max_texture_dimension_2d: 4_096,
+            max_texture_dimension_3d: 512,
+            ..Default::default()
+        };
+        let limits = GraphicsOptions::default().limits(&adapter);
+        assert_eq!(
+            [
+                limits.max_texture_dimension_1d,
+                limits.max_texture_dimension_2d,
+                limits.max_texture_dimension_3d
+            ],
+            [4_096, 4_096, 512]
         );
     }
 

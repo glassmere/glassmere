@@ -17,12 +17,16 @@ const python = process.env.PARITY_PYTHON ?? (process.platform === 'win32' ? 'pyt
 const xvfb = process.platform === 'linux' && !process.env.DISPLAY ? ['xvfb-run', ['-a']] : null;
 
 function step(name, command, argv, options = {}) {
-  if (skip.includes(name)) return console.log(`skipping ${name}`);
+  if (skip.includes(name)) {
+    console.log(`skipping ${name}`);
+    return true;
+  }
   console.log(`\n== ${name}`);
   const result = spawnSync(command, argv, { stdio: 'inherit', cwd: here, ...options });
   if (result.status !== 0) {
     console.error(`${name} did not finish (exit ${result.status ?? result.error?.message}); the report goes on without it.`);
   }
+  return result.status === 0;
 }
 
 step('web', process.execPath, [join(here, 'web', 'run.mjs'), '--out', join(out, 'web')]);
@@ -39,5 +43,9 @@ step('qt perf', python, [join(here, 'qt', 'perf.py'), '--out', join(out, 'qt')],
 step('glassmere perf', 'cargo', [
   'run', '--release', '--quiet', '--manifest-path', join(here, 'glassmere', 'Cargo.toml'), '--', '--perf', '--out', join(out, 'glassmere'),
 ]);
-step('report', process.execPath, [join(here, 'report.mjs'), out]);
-console.log(`\nOpen ${join(out, 'report.html')}`);
+// A runner that is not installed is left out, but without the report there is no result.
+if (step('report', process.execPath, [join(here, 'report.mjs'), out])) {
+  console.log(`\nOpen ${join(out, 'report.html')}`);
+} else {
+  process.exitCode = 1;
+}

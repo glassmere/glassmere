@@ -130,3 +130,48 @@ fn an_outer_shadow_is_the_grown_and_moved_shape() {
     assert_eq!(pixel(&pixels, 8, 32), WHITE);
     assert_eq!(pixel(&pixels, 32, 62), WHITE);
 }
+
+/// A square shadow without blur has the hard edges of a square quad, at any
+/// scale: it fills the pixels whose centres it holds.
+#[test]
+fn a_square_shadow_without_blur_has_hard_edges_at_every_scale() {
+    for scale in [1.25, 2.0] {
+        for inset in [false, true] {
+            let scene = Scene {
+                size: Size::new(64.0 / scale, 64.0 / scale),
+                primitives: vec![shadow_of(
+                    Rect {
+                        x: 4.0,
+                        y: 4.0,
+                        width: 10.3,
+                        height: 10.3,
+                    },
+                    if inset { -20.0 } else { 0.0 },
+                    inset,
+                )],
+            };
+            let pixels = CpuRenderer::default()
+                .render([SIDE as u32; 2], scale, &scene, Color::WHITE)
+                .to_vec();
+            let soft = pixels
+                .chunks(4)
+                .filter(|pixel| *pixel != BLACK && *pixel != WHITE)
+                .count();
+            assert_eq!(soft, 0, "scale {scale}, inset {inset}");
+            let first = (4.0 * scale) as usize;
+            assert_eq!(pixel(&pixels, first, first + 2), BLACK, "scale {scale}");
+        }
+    }
+}
+
+fn shadow_of(rect: Rect, spread: f32, inset: bool) -> Primitive {
+    Primitive::Shadow {
+        rect,
+        radius: 0.0,
+        color: Color(0, 0, 0, 255),
+        blur: 0.0,
+        spread,
+        offset: Point { x: 0.0, y: 0.0 },
+        inset,
+    }
+}

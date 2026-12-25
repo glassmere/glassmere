@@ -6,7 +6,7 @@ mod support;
 use glassmere_core::{
     Context, Easing, Effect, Label, Length, MonospaceMeasurer, Style, Transition, Ui,
 };
-use glassmere_scene::{Affine, Color, Primitive, Rect, Size};
+use glassmere_scene::{Affine, Color, Point, Primitive, Rect, Size};
 use std::time::Duration;
 use support::bounds;
 
@@ -182,5 +182,18 @@ fn reduced_motion_turned_on_drops_the_ghosts_of_what_was_fading_out() {
     context.set_reduced_motion(true);
     frame_at(&mut context, 1110, ROOT, view(false));
     assert!(layer(&context, rect).is_none());
+    // Where the ghost was is painted over, not left on screen.
+    let middle = Point {
+        x: rect.x + rect.width / 2.0,
+        y: rect.y + rect.height / 2.0,
+    };
+    assert!(
+        context
+            .damage_regions()
+            .iter()
+            .any(|region| region.contains(middle)),
+        "{:?}",
+        context.damage_regions()
+    );
     assert!(!context.animating());
 }

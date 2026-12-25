@@ -11,7 +11,7 @@ use glassmere_devtools::Recorder;
 use glassmere_scene::Image;
 use winit::{
     event::{ElementState, KeyEvent},
-    keyboard::{Key as WinitKey, ModifiersState, NamedKey},
+    keyboard::{Key as WinitKey, KeyCode, ModifiersState, NamedKey, PhysicalKey},
 };
 
 /// What a key press comes to: an event for the window, or a clipboard
@@ -261,6 +261,8 @@ trait ClipboardAccess {
     /// image or files), and an error when the clipboard could not be read.
     fn read(&mut self) -> Result<Option<String>, ()>;
     fn write(&mut self, text: &str) -> Result<(), ()>;
+    /// Empties the clipboard.
+    fn clear(&mut self) -> Result<(), ()>;
 }
 
 /// The system clipboard, and what this application last put on it. The text
@@ -273,23 +275,77 @@ pub(crate) struct HostClipboard {
     owned: Option<Owned>,
 }
 
-/// The text a copy put on the system clipboard, the format of the private
-/// bytes that went with it, and the bytes.
-type Owned = (String, String, Vec<u8>);
-
-/// What `clip` keeps for this application beside its text.
-fn owned_by(clip: &Clip) -> Option<Owned> {
-    clip.custom
-        .as_ref()
-        .map(|(format, bytes)| (clip.text.clone(), format.clone(), bytes.clone()))
+/// Puts the text form of `clip` on the clipboard. A clip of private bytes
+/// alone empties it, as the bytes come back only while the text there is the
+/// one they were copied with: none.
+fn copy_text(clipboard: &mut impl ClipboardAccess, clip: &Clip) {
+    let written = if !clip.text.is_empty() {
+        clipboard.write(&clip.text)
+    } else if clip.custom.is_some() {
+        clipboard.clear()
+    } else {
+        Ok(())
+    };
+    if written.is_err() {
+        tracing::warn!("text not copied to the clipboard");
+    }
 }
 
-/// The private bytes of `owned` and their format, while `text`, what the
-/// clipboard holds, is still the text they were copied with.
-fn still_ours(owned: Option<&Owned>, text: &str) -> Option<(String, Vec<u8>)> {
+/// What a copy put on the system clipboard, to know it by, and the private
+/// bytes that went with it.
+#[derive(Debug, PartialEq)]
+struct Owned {
+    text: String,
+    /// The size of the image that went up instead of the text.
+    image: Option<(u32, u32)>,
+    format: String,
+    bytes: Vec<u8>,
+}
+
+/// The size of the image of `clip`, when it has pixels to put up.
+fn image_size(clip: &Clip) -> Option<(u32, u32)> {
+    #[cfg(feature = "images")]
+    let size = clip
+        .image
+        .as_ref()
+        .and_then(Image::pixels)
+        .map(|(width, height, _)| (width, height));
+    #[cfg(not(feature = "images"))]
+    let size = {
+        let _ = clip;
+        None
+    };
+    size
+}
+
+/// What `clip` keeps for this application beside what others can read.
+fn owned_by(clip: &Clip) -> Option<Owned> {
+    let (format, bytes) = clip.custom.as_ref()?;
+    let image = image_size(clip);
+    Some(Owned {
+        // No text goes on the clipboard when an image does.
+        text: match image {
+            Some(_) => String::new(),
+            None => clip.text.clone(),
+        },
+        image,
+        format: format.clone(),
+        bytes: bytes.clone(),
+    })
+}
+
+/// The private bytes of `owned` and their format, while the clipboard still
+/// holds what they were copied with: the text, or with none the picture, known
+/// by its size alone as platforms may change its pixels, and no `files`.
+fn still_ours(
+    owned: Option<&Owned>,
+    text: &str,
+    image: Option<(u32, u32)>,
+    files: bool,
+) -> Option<(String, Vec<u8>)> {
     owned
-        .filter(|(copied, _, _)| copied == text)
-        .map(|(_, format, bytes)| (format.clone(), bytes.clone()))
+        .filter(|owned| owned.text == text && (!text.is_empty() || owned.image == image && !files))
+        .map(|owned| (owned.format.clone(), owned.bytes.clone()))
 }
 
 impl HostClipboard {
@@ -320,9 +376,7 @@ impl HostClipboard {
             }
             return;
         }
-        if !clip.text.is_empty() && self.write(&clip.text).is_err() {
-            tracing::warn!("text not copied to the clipboard");
-        }
+        copy_text(self, &clip);
     }
 
     /// What is on the clipboard now. Private bytes come back only while the
@@ -341,7 +395,13 @@ impl HostClipboard {
         {
             clip.image = Some(image);
         }
-        clip.custom = still_ours(self.owned.as_ref(), &text);
+        // Copied files have neither a text nor a picture to be told by.
+        let files = text.is_empty()
+            && self.owned.is_some()
+            && self
+                .system()
+                .is_ok_and(|system| system.get().file_list().is_ok_and(|list| !list.is_empty()));
+        clip.custom = still_ours(self.owned.as_ref(), &text, image_size(&clip), files);
         clip
     }
 }
@@ -375,6 +435,9 @@ impl ClipboardAccess for HostClipboard {
     }
     fn write(&mut self, text: &str) -> Result<(), ()> {
         self.system()?.set_text(text).map_err(|_| ())
+    }
+    fn clear(&mut self) -> Result<(), ()> {
+        self.system()?.clear().map_err(|_| ())
     }
 }
 
@@ -449,8 +512,11 @@ fn execute(
                 )
         }
         Command::Paste => match clipboard.read() {
-            Ok(Some(text)) => deliver(context, recorder, Event::Text(TextEdit::Paste(text))),
-            Ok(None) => false,
+            // Pasting nothing would delete the selection.
+            Ok(Some(text)) if !text.is_empty() => {
+                deliver(context, recorder, Event::Text(TextEdit::Paste(text)))
+            }
+            Ok(_) => false,
             Err(()) => {
                 tracing::warn!("text not pasted from the clipboard");
                 false
@@ -478,14 +544,99 @@ fn zoom_key(key: &WinitKey, modifiers: ModifiersState) -> Option<Option<bool>> {
     }
 }
 
+/// A key the host answers itself before the window hears of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HostChord {
+    ContextMenu,
+    Inspector,
+}
+
+fn host_chord(key: &WinitKey, modifiers: ModifiersState) -> Option<HostChord> {
+    match key {
+        WinitKey::Named(NamedKey::F10) if modifiers == ModifiersState::SHIFT => {
+            Some(HostChord::ContextMenu)
+        }
+        WinitKey::Named(NamedKey::F12) if modifiers.is_empty() => Some(HostChord::Inspector),
+        _ => None,
+    }
+}
+
+/// The key codes of the letters and digits, in the order of `LATIN`.
+const LATIN_CODES: [KeyCode; 36] = {
+    use KeyCode::*;
+    [
+        KeyA, KeyB, KeyC, KeyD, KeyE, KeyF, KeyG, KeyH, KeyI, KeyJ, KeyK, KeyL, KeyM, KeyN, KeyO,
+        KeyP, KeyQ, KeyR, KeyS, KeyT, KeyU, KeyV, KeyW, KeyX, KeyY, KeyZ, Digit0, Digit1, Digit2,
+        Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9,
+    ]
+};
+const LATIN: &str = "abcdefghijklmnopqrstuvwxyz0123456789";
+
+/// The key a shortcut means on a layout that types no Latin letters, as
+/// Cyrillic and Greek ones do: while the shortcut modifier is held, what a US
+/// keyboard has where a key types something outside ASCII. With Alt the key is
+/// left as it is, since `AltGr` types such characters.
+fn latin_key(key: &WinitKey, physical: PhysicalKey, modifiers: ModifiersState) -> WinitKey {
+    let foreign = matches!(key, WinitKey::Character(text) if !text.is_ascii());
+    if foreign
+        && command_held(modifiers)
+        && !modifiers.alt_key()
+        && let PhysicalKey::Code(code) = physical
+        && let Some(at) = LATIN_CODES.iter().position(|latin| *latin == code)
+    {
+        return WinitKey::Character(LATIN[at..=at].into());
+    }
+    key.clone()
+}
+
+/// The shortcut a press of `key` stands for, if it can be one.
+fn shortcut_of(key: &WinitKey, modifiers: ModifiersState) -> Option<Event> {
+    let key = match key {
+        WinitKey::Character(text) if text.chars().count() == 1 => {
+            ShortcutKey::Character(text.chars().next()?.to_ascii_lowercase())
+        }
+        key => ShortcutKey::Named(named(key)?),
+    };
+    Some(Event::Shortcut(glassmere_core::Shortcut {
+        key,
+        control: modifiers.control_key(),
+        alt: modifiers.alt_key(),
+        shift: modifiers.shift_key(),
+        super_key: modifiers.super_key(),
+    }))
+}
+
+/// Whether a press of `key` comes ahead of what the input before it leads to,
+/// which decides what the key means.
+fn waits(context: &Context, key: &WinitKey) -> bool {
+    context.event_waits(&match named(key) {
+        Some(key) => Event::KeyDown {
+            key,
+            modifiers: modifiers_of(ModifiersState::empty()),
+            repeat: false,
+        },
+        None => Event::Text(TextEdit::Insert(String::new())),
+    })
+}
+
+/// Whether a press is the repeat of a key whose first press a command took.
+fn repeats_a_command(held: &mut Option<PhysicalKey>, key: PhysicalKey, repeat: bool) -> bool {
+    if !repeat {
+        *held = None;
+    }
+    *held == Some(key)
+}
+
 impl Application {
     pub(super) fn keyboard(&mut self, event: KeyEvent) {
         self.sync_clock();
-        if event.state == ElementState::Pressed
-            && !event.repeat
-            && event.logical_key == WinitKey::Named(NamedKey::F10)
-            && self.modifiers.shift_key()
-        {
+        if event.state == ElementState::Pressed && !event.repeat {
+            self.turn_while(|context| waits(context, &event.logical_key));
+        }
+        let chord = (event.state == ElementState::Pressed && !event.repeat)
+            .then(|| host_chord(&event.logical_key, self.modifiers))
+            .flatten();
+        if chord == Some(HostChord::ContextMenu) {
             self.input(Event::KeyDown {
                 key: Key::ContextMenu,
                 modifiers: self.held(),
@@ -493,69 +644,61 @@ impl Application {
             });
             return;
         }
-        if self.options.devtools
-            && event.state == ElementState::Pressed
-            && !event.repeat
-            && event.logical_key == WinitKey::Named(NamedKey::F12)
-        {
+        if self.options.devtools && chord == Some(HostChord::Inspector) {
             self.inspector_requested = true;
             return;
         }
+        let latin = latin_key(&event.logical_key, event.physical_key, self.modifiers);
+        // A command answers once however long its keys are held, so its repeats
+        // must not run what a widget has on the same keys.
+        if event.state == ElementState::Pressed
+            && repeats_a_command(&mut self.shortcut_held, event.physical_key, event.repeat)
+        {
+            return;
+        }
         if event.state == ElementState::Pressed && !event.repeat && !self.context.composing_text() {
-            let key = match &event.logical_key {
-                WinitKey::Character(text) if text.chars().count() == 1 => {
-                    Some(glassmere_core::ShortcutKey::Character(
-                        text.chars().next().unwrap().to_ascii_lowercase(),
-                    ))
-                }
-                key => named(key).map(glassmere_core::ShortcutKey::Named),
-            };
-            if let Some(key) = key
-                && deliver(
+            // The layout's own character first: a command may be bound to it.
+            let own = shortcut_of(&event.logical_key, self.modifiers);
+            let fallback = (latin != event.logical_key)
+                .then(|| shortcut_of(&latin, self.modifiers))
+                .flatten();
+            if own.into_iter().chain(fallback).any(|shortcut| {
+                deliver(
                     &mut self.context,
                     self.options.devtools.then_some(&mut self.recorder),
-                    Event::Shortcut(glassmere_core::Shortcut {
-                        key,
-                        control: self.modifiers.control_key(),
-                        alt: self.modifiers.alt_key(),
-                        shift: self.modifiers.shift_key(),
-                        super_key: self.modifiers.super_key(),
-                    }),
+                    shortcut,
                 )
-            {
-                if let Some(state) = &self.state {
-                    state.window.request_redraw();
-                }
+            }) {
+                self.shortcut_held = Some(event.physical_key);
+                self.request_redraw();
                 return;
             }
         }
         if self.options.zoom_keys
             && event.state == ElementState::Pressed
             && !self.context.composing_text()
-            && let Some(zoom) = zoom_key(&event.logical_key, self.modifiers)
+            && let Some(zoom) = zoom_key(&latin, self.modifiers)
         {
             let now = self.context.zoom();
             let next = match zoom {
                 Some(bigger) => glassmere_core::zoom_step(now, bigger),
                 None => 1.0,
             };
-            if self.context.set_zoom(next)
-                && let Some(state) = &self.state
-            {
-                state.window.request_redraw();
+            if self.context.set_zoom(next) {
+                self.request_redraw();
             }
             return;
         }
         let editor = (event.state == ElementState::Pressed
             && self.context.editor_focused()
             && !self.context.composing_text())
-        .then(|| editor_command(&event.logical_key, self.modifiers))
+        .then(|| editor_command(&latin, self.modifiers))
         .flatten();
         let command = if let Some(editor) = editor {
             Some(Command::Input(Event::Editor(editor)))
         } else if event.state == ElementState::Pressed {
             pressed(
-                &event.logical_key,
+                &latin,
                 event.text.as_deref(),
                 self.modifiers,
                 event.repeat,
@@ -572,9 +715,8 @@ impl Application {
                 &mut *self.clipboard.borrow_mut(),
                 command,
             )
-            && let Some(state) = &self.state
         {
-            state.window.request_redraw();
+            self.request_redraw();
         }
     }
 }
@@ -626,7 +768,7 @@ mod tests {
     }
     use glassmere_core::{
         Action, App, AppDriver, CodeEditorOptions, Effects, MonospaceMeasurer, RichDocument,
-        RichEditorOptions, RichOp, TextDocument, TextOp, Ui,
+        RichEditorOptions, RichOp, TextDocument, TextInput, TextOp, Ui,
     };
     use glassmere_scene::Size;
 
@@ -650,6 +792,10 @@ mod tests {
             }
             self.text = text.into();
             self.writes += 1;
+            Ok(())
+        }
+        fn clear(&mut self) -> Result<(), ()> {
+            self.text.clear();
             Ok(())
         }
     }
@@ -846,6 +992,100 @@ mod tests {
         // Nothing here accepts text, so the cut key is not a cut.
         assert_eq!(keys.chord("x"), None);
         assert_eq!(keys.app.code.text(), text);
+    }
+
+    /// A field that is submitted, a button after it, and a command on a plain
+    /// letter.
+    #[derive(Default)]
+    struct Form {
+        code: String,
+        done: Vec<String>,
+    }
+
+    #[derive(Clone)]
+    enum Filled {
+        Code(String),
+        Send,
+        Delete,
+    }
+
+    impl App for Form {
+        type Message = Filled;
+
+        fn update(&mut self, message: Filled, _effects: &mut Effects<'_, Filled>) {
+            match message {
+                Filled::Code(code) => self.code = code,
+                Filled::Send => self.done.push(std::mem::take(&mut self.code)),
+                Filled::Delete => self.done.push("delete".into()),
+            }
+        }
+
+        fn view(&self, ui: &mut Ui<'_, Filled>) {
+            ui.keyed("code", |ui| {
+                let code = TextInput::new("Code").on_submit(Filled::Send);
+                ui.text_input(code, &self.code, Filled::Code)
+            });
+            let letter = glassmere_core::Shortcut {
+                key: ShortcutKey::Character('x'),
+                control: false,
+                alt: false,
+                shift: false,
+                super_key: false,
+            };
+            let delete = glassmere_core::Command::new("Delete", Some(letter));
+            ui.command_button(&delete, Filled::Delete);
+        }
+    }
+
+    /// Presses the keys one after another before any frame is drawn, as
+    /// `Application::keyboard` does. An uppercase letter is typed, or pressed
+    /// with the shortcut modifier after a `^`.
+    fn pressed_at_once(keys: &str) -> (Form, Clipboard) {
+        let mut form = Form::default();
+        let (mut context, mut clipboard) = (Context::new(), Clipboard::default());
+        let mut driver = AppDriver::new(|| true);
+        let mut turn = |context: &mut Context| {
+            let size = Size::new(400.0, 200.0);
+            driver.frame(&mut form, context, size, &mut MonospaceMeasurer);
+        };
+        turn(&mut context);
+        context.action(context.find(&["code"]).unwrap(), Action::Focus);
+        turn(&mut context);
+        let mut modifiers = ModifiersState::empty();
+        for key in keys.chars() {
+            let key = match key {
+                '^' => {
+                    modifiers = COMMAND;
+                    continue;
+                }
+                '⏎' => WinitKey::Named(NamedKey::Enter),
+                '⇥' => WinitKey::Named(NamedKey::Tab),
+                letter => WinitKey::Character(letter.to_string().into()),
+            };
+            while waits(&context, &key) {
+                turn(&mut context);
+            }
+            let taken = shortcut_of(&key, modifiers).is_some_and(|event| context.event(event));
+            let text = key.to_text();
+            let accepts = context.accepts_text();
+            if !taken && let Some(command) = pressed(&key, text, modifiers, false, accepts, false) {
+                execute(&mut context, None, &mut clipboard, command);
+            }
+            modifiers = ModifiersState::empty();
+        }
+        turn(&mut context);
+        turn(&mut context);
+        (form, clipboard)
+    }
+
+    #[test]
+    fn a_key_means_what_it_does_once_the_input_before_it_was_taken() {
+        // On the button the letter is a command's; in the field it is text.
+        assert_eq!(pressed_at_once("A⏎⇥x").0.done, ["A", "delete"]);
+        assert_eq!(pressed_at_once("A⏎x⏎").0.done, ["A", "x"]);
+        // What is cut was selected after Enter emptied the field.
+        let (form, clipboard) = pressed_at_once("A⏎B^a^x");
+        assert_eq!((form.code.as_str(), clipboard.text.as_str()), ("", "B"));
     }
 
     #[test]
@@ -1155,16 +1395,19 @@ mod tests {
         let clip = Clip::custom("app/shape", vec![7, 8]).with_text("Shape");
         let owned = owned_by(&clip);
         assert_eq!(
-            still_ours(owned.as_ref(), "Shape"),
+            still_ours(owned.as_ref(), "Shape", None, false),
             Some(("app/shape".to_owned(), vec![7, 8]))
         );
         // Something else copied since: its text is not ours.
-        assert_eq!(still_ours(owned.as_ref(), "something else"), None);
-        assert_eq!(still_ours(owned.as_ref(), "Other"), None);
-        assert_eq!(still_ours(owned.as_ref(), ""), None);
+        assert_eq!(
+            still_ours(owned.as_ref(), "something else", None, false),
+            None
+        );
+        assert_eq!(still_ours(owned.as_ref(), "Other", None, false), None);
+        assert_eq!(still_ours(owned.as_ref(), "", None, false), None);
         // A copy with no private bytes keeps nothing, and replaces what was.
         assert_eq!(owned_by(&Clip::text("Shape")), None);
-        assert_eq!(still_ours(None, "Shape"), None);
+        assert_eq!(still_ours(None, "Shape", None, false), None);
     }
 
     fn character(text: &str) -> WinitKey {
@@ -1372,6 +1615,125 @@ mod tests {
         assert!(!typed("\u{7f}", ModifiersState::empty()));
         assert!(!typed("a\nb", ModifiersState::empty()));
         assert!(!typed("", ModifiersState::empty()));
+    }
+
+    #[test]
+    fn an_empty_text_on_the_clipboard_pastes_nothing_over_the_selection() {
+        /// A clipboard that holds a text of no length.
+        struct Empty;
+        impl ClipboardAccess for Empty {
+            fn read(&mut self) -> Result<Option<String>, ()> {
+                Ok(Some(String::new()))
+            }
+            fn write(&mut self, _: &str) -> Result<(), ()> {
+                Ok(())
+            }
+            fn clear(&mut self) -> Result<(), ()> {
+                Ok(())
+            }
+        }
+        let mut context = Context::new();
+        let mut field = Field {
+            value: "text".into(),
+        };
+        frame(&mut context, &mut field);
+        context.action(context.find(&["input"]).unwrap(), Action::Focus);
+        context.event(Event::Text(TextEdit::SelectAll));
+        assert!(!execute(&mut context, None, &mut Empty, Command::Paste));
+        assert_eq!(context.selected_text(), Some("text"));
+    }
+
+    #[test]
+    fn only_the_exact_chords_are_the_hosts_and_others_reach_the_window() {
+        let (none, shift) = (ModifiersState::empty(), ModifiersState::SHIFT);
+        let f10 = WinitKey::Named(NamedKey::F10);
+        let f12 = WinitKey::Named(NamedKey::F12);
+        assert_eq!(host_chord(&f10, shift), Some(HostChord::ContextMenu));
+        assert_eq!(host_chord(&f12, none), Some(HostChord::Inspector));
+        assert_eq!(host_chord(&f10, none), None);
+        for more in [
+            ModifiersState::CONTROL,
+            ModifiersState::ALT,
+            ModifiersState::SUPER,
+        ] {
+            assert_eq!(host_chord(&f10, shift | more), None);
+            assert_eq!(host_chord(&f12, more), None);
+        }
+        assert_eq!(host_chord(&f12, shift), None);
+    }
+
+    #[test]
+    fn shortcuts_work_on_layouts_without_latin_letters_and_altgr_still_types() {
+        let at = PhysicalKey::Code;
+        let shift = ModifiersState::SHIFT;
+        let latin = |text: &str, code, modifiers| latin_key(&character(text), at(code), modifiers);
+        // Russian and Greek: the letter printed on a US keyboard's key.
+        assert_eq!(latin("я", KeyCode::KeyZ, COMMAND), character("z"));
+        assert_eq!(latin("С", KeyCode::KeyC, COMMAND | shift), character("c"));
+        assert_eq!(latin("ω", KeyCode::KeyV, COMMAND), character("v"));
+        // Slovak and French digit rows type letters, and Ctrl+0 zooms.
+        assert_eq!(latin("à", KeyCode::Digit0, COMMAND), character("0"));
+        // A Latin layout keeps its own letters: QWERTZ, AZERTY, Dvorak.
+        assert_eq!(latin("z", KeyCode::KeyY, COMMAND), character("z"));
+        // Without the modifier it is text, with Alt it is AltGr.
+        assert_eq!(latin("я", KeyCode::KeyZ, shift), character("я"));
+        let altgr = COMMAND | ModifiersState::ALT;
+        assert_eq!(latin("€", KeyCode::KeyE, altgr), character("€"));
+        // A key that is no letter or digit on a US keyboard stays.
+        assert_eq!(latin("ü", KeyCode::BracketLeft, COMMAND), character("ü"));
+    }
+
+    #[test]
+    fn private_bytes_without_a_text_come_back_after_a_copy_over_other_text() {
+        let mut clipboard = Clipboard {
+            text: "copied before".into(),
+            ..Clipboard::default()
+        };
+        let clip = Clip::custom("app/shape", vec![7]);
+        copy_text(&mut clipboard, &clip);
+        let now = clipboard.read().unwrap().unwrap_or_default();
+        assert_eq!(
+            still_ours(owned_by(&clip).as_ref(), &now, None, false),
+            Some(("app/shape".to_owned(), vec![7]))
+        );
+        // Nor have files.
+        assert_eq!(still_ours(owned_by(&clip).as_ref(), "", None, true), None);
+        // A picture another application copied has no text either.
+        assert_eq!(
+            still_ours(owned_by(&clip).as_ref(), "", Some((1, 1)), false),
+            None
+        );
+    }
+
+    #[test]
+    #[cfg(feature = "images")]
+    fn private_bytes_of_a_copy_that_put_an_image_up_come_back() {
+        let image = Image::from_premultiplied(1, 1, vec![0, 0, 0, 255]).expect("a pixel");
+        let clip = Clip::custom("app/shape", vec![7])
+            .with_text("Shape")
+            .with_image(image);
+        // The image goes up and the text does not, so none is read back.
+        let owned = owned_by(&clip);
+        assert!(still_ours(owned.as_ref(), "", Some((1, 1)), false).is_some());
+        // Another picture, or none, has been copied since.
+        assert_eq!(still_ours(owned.as_ref(), "", Some((2, 1)), false), None);
+        assert_eq!(still_ours(owned.as_ref(), "", None, false), None);
+    }
+
+    #[test]
+    fn repeats_of_a_key_a_command_took_do_not_reach_the_widgets() {
+        let (d, z) = (
+            PhysicalKey::Code(KeyCode::KeyD),
+            PhysicalKey::Code(KeyCode::KeyZ),
+        );
+        // The command took the press of D.
+        let mut held = Some(d);
+        assert!(repeats_a_command(&mut held, d, true));
+        assert!(repeats_a_command(&mut held, d, true));
+        assert!(!repeats_a_command(&mut held, z, true));
+        // Pressed again, it is anyone's.
+        assert!(!repeats_a_command(&mut held, d, false));
+        assert!(!repeats_a_command(&mut held, d, true));
     }
 
     #[test]

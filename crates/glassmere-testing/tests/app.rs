@@ -3,8 +3,8 @@
     reason = "a test ignores a send that fails only when the receiver is gone"
 )]
 use glassmere_core::{
-    Action, App, Button, Component, Easing, Effects, Event, Key, Label, MessageSender, Style,
-    TextEdit, TextInput, Transition, Ui,
+    Action, App, Button, Component, Date, Easing, Effects, Event, Key, Label, MessageSender,
+    NumberOptions, Style, TextEdit, TextInput, Transition, Ui,
 };
 use glassmere_scene::{Color, Size};
 use glassmere_testing::Harness;
@@ -456,4 +456,100 @@ impl App for Spinner {
 #[should_panic(expected = "still animating after 1000 frames")]
 fn settle_names_what_it_gave_up_on() {
     Harness::app(Size::new(200.0, 100.0), Spinner).settle();
+}
+
+/// A combo box in an app whose messages leave the view as it is.
+struct Picker;
+
+impl App for Picker {
+    type Message = usize;
+
+    fn update(&mut self, _: usize, _: &mut Effects<'_, usize>) {}
+
+    fn view(&self, ui: &mut Ui<'_, usize>) {
+        ui.combo_box("choose", 0, &["one", "two"], |index| index);
+    }
+
+    fn view_state(&self) -> Option<u64> {
+        Some(0)
+    }
+}
+
+#[test]
+fn picking_what_is_chosen_closes_the_list_of_a_view_that_is_not_run_for_messages() {
+    let mut harness = Harness::app(Size::new(300.0, 300.0), Picker);
+    harness.click(harness.by_label("choose"));
+    assert!(harness.query_label("two").is_some(), "the list is open");
+    harness.press(Key::Enter);
+    assert!(harness.query_label("two").is_none(), "the list is closed");
+}
+
+/// A calendar in an app that sends nothing for turning it.
+struct Month;
+
+impl App for Month {
+    type Message = Date;
+
+    fn update(&mut self, _: Date, _: &mut Effects<'_, Date>) {}
+
+    fn view(&self, ui: &mut Ui<'_, Date>) {
+        ui.calendar("month", Date::new(2026, 9, 21), |day| day);
+    }
+
+    fn view_state(&self) -> Option<u64> {
+        Some(0)
+    }
+}
+
+#[test]
+fn a_calendar_turns_in_a_view_that_is_not_run_for_messages() {
+    let mut harness = Harness::app(Size::new(400.0, 400.0), Month);
+    harness.click(harness.by_label("Next month"));
+    assert!(harness.query_label("October 2026").is_some());
+}
+
+/// A slider and a number field whose app keeps their values whatever is
+/// asked, under a memo or with a view that messages leave as it is.
+struct Fixed {
+    memo: bool,
+}
+
+impl App for Fixed {
+    type Message = f64;
+
+    fn update(&mut self, _: f64, _: &mut Effects<'_, f64>) {}
+
+    fn view(&self, ui: &mut Ui<'_, f64>) {
+        let controls = |ui: &mut Ui<'_, f64>| {
+            ui.slider("level", 5.0, 0.0..=10.0, 1.0, |value| value);
+            ui.number_input("count", 3.0, NumberOptions::default(), |value| value);
+        };
+        if self.memo {
+            ui.memo(&0, Style::default(), controls);
+        } else {
+            controls(ui);
+        }
+    }
+
+    fn view_state(&self) -> Option<u64> {
+        (!self.memo).then_some(0)
+    }
+}
+
+#[test]
+fn a_value_the_app_refuses_goes_back_where_the_view_is_skipped() {
+    for memo in [true, false] {
+        let mut harness = Harness::app(Size::new(300.0, 100.0), Fixed { memo });
+        let slider = harness.by_label("level");
+        harness.focus(slider);
+        harness.press(Key::End);
+        let tree = harness.snapshot_accessibility();
+        assert!(tree.contains("number=5.0"), "memo {memo}: {tree}");
+
+        harness.focus(harness.by_label("count"));
+        harness.type_text("7");
+        harness.press(Key::Enter);
+        let tree = harness.snapshot_accessibility();
+        assert!(tree.contains("number=3.0"), "memo {memo}: {tree}");
+    }
 }

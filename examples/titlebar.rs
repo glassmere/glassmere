@@ -3,21 +3,23 @@
 //! resize it.
 //!
 //! Press the strip to move the window, press it twice to maximize it, and
-//! pull any edge or corner to resize.
+//! pull any edge or corner to resize. All of it goes on working while the
+//! About dialog is open.
 use glassmere::{
-    Align, App, AppOptions, Color, Command, Effects, Label, Length, Menu, MenuEntry, Shortcut,
-    Size, Style, TextWrap, Ui, WindowCommand, run,
+    Align, App, AppOptions, Button, Command, DialogOptions, Effects, Label, Length, Menu,
+    MenuEntry, Shortcut, Size, Style, TextWrap, Ui, WindowCommand, run,
 };
 
 /// Narrow enough to be a small window, wide enough that the title, the menu
 /// and the three caption buttons all fit in the strip, and tall enough for the
-/// page: at this width its text wraps, and the Quit button, the last thing on it,
-/// ends about 386 pixels down, with 24 of padding below it.
+/// page: at this width its text wraps, and the About and Quit buttons, the last
+/// things on it, end about 386 pixels down, with 24 of padding below them.
 const MIN_SIZE: Size = Size::new(360.0, 440.0);
 
 #[derive(Clone)]
 enum Msg {
     New,
+    About(bool),
     Quit,
     Window(WindowCommand),
 }
@@ -31,6 +33,7 @@ fn menu() -> Menu {
                 "New window",
                 Some(Shortcut::primary('n')),
             )),
+            MenuEntry::Command(Command::with_id("about", "About", None)),
             MenuEntry::Separator,
             MenuEntry::Command(Command::with_id("quit", "Quit", None)),
         ],
@@ -39,6 +42,7 @@ fn menu() -> Menu {
 
 struct TitleBar {
     news: u32,
+    about: bool,
     smoke: bool,
 }
 
@@ -48,6 +52,7 @@ impl App for TitleBar {
     fn update(&mut self, message: Msg, effects: &mut Effects<'_, Msg>) {
         match message {
             Msg::New => self.news += 1,
+            Msg::About(open) => self.about = open,
             Msg::Quit => {
                 if !self.smoke {
                     effects.window_command(WindowCommand::Close);
@@ -118,12 +123,35 @@ impl App for TitleBar {
                     self.news
                 ))
                 .style(Style {
-                    foreground: Some(Color::rgb(103, 232, 206)),
+                    foreground: Some(theme.accent),
                     ..Style::default()
                 }),
             );
-            ui.command_button(&Command::with_id("quit", "Quit", None), Msg::Quit);
+            ui.row(Style::default().gap(8.0), |ui| {
+                ui.command_button(&Command::with_id("about", "About", None), Msg::About(true));
+                ui.command_button(&Command::with_id("quit", "Quit", None), Msg::Quit);
+            });
         });
+        // It dims and blocks the page and the menu, but not the strip, which
+        // is to the window what the system's title bar would be.
+        ui.dialog(
+            "about",
+            self.about,
+            DialogOptions::new("About"),
+            Msg::About,
+            |ui| {
+                ui.label(
+                    Label::new(
+                        "The strip still moves the window, and its three buttons still work.",
+                    )
+                    .style(Style {
+                        wrap: TextWrap::Word,
+                        ..Style::default()
+                    }),
+                );
+                ui.button(Button::new("OK").on_click(Msg::About(false)));
+            },
+        );
         // Last, so the edges lie over everything else.
         ui.resize_frame(6.0);
     }
@@ -142,10 +170,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             frame_limit: smoke.then_some(20),
             ..AppOptions::default()
         },
-        TitleBar { news: 0, smoke },
+        TitleBar {
+            news: 0,
+            about: false,
+            smoke,
+        },
     )?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "support/light_theme.rs"]
+mod light_theme;
 
 #[cfg(test)]
 mod tests {
@@ -158,6 +194,7 @@ mod tests {
             MIN_SIZE,
             TitleBar {
                 news: 0,
+                about: false,
                 smoke: true,
             },
         );
@@ -179,6 +216,7 @@ mod tests {
             MIN_SIZE,
             TitleBar {
                 news: 0,
+                about: false,
                 smoke: true,
             },
         );
@@ -192,5 +230,19 @@ mod tests {
                 MIN_SIZE.width
             );
         }
+    }
+
+    #[test]
+    fn the_page_is_readable_under_the_light_theme() {
+        let app = TitleBar {
+            news: 0,
+            about: false,
+            smoke: true,
+        };
+        let size = Size::new(720.0, 480.0);
+        assert_eq!(
+            crate::light_theme::unreadable(app, size),
+            Vec::<String>::new()
+        );
     }
 }

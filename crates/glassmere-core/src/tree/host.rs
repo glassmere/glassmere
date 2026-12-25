@@ -298,8 +298,12 @@ impl Context {
                 } else {
                     crate::WindowCommand::Drag
                 });
-                // The platform swallows the release, so nothing is held.
+                // The platform swallows the release, so nothing is held. What a
+                // finger pressed goes on hearing it: that ends with the finger.
                 self.pointer.captured = None;
+                if !self.touch.touching {
+                    self.pointer.pressed_on = None;
+                }
             }
             Control::ResizeGrip(edge) => {
                 self.window

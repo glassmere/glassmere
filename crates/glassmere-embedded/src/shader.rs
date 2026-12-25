@@ -204,9 +204,9 @@ impl Shader for Texture<'_> {
                 ];
                 let taps = [
                     self.texel(left, top),
-                    self.texel(left + 1, top),
-                    self.texel(left, top + 1),
-                    self.texel(left + 1, top + 1),
+                    self.texel(left.saturating_add(1), top),
+                    self.texel(left, top.saturating_add(1)),
+                    self.texel(left.saturating_add(1), top.saturating_add(1)),
                 ];
                 let mut mixed = [0u32; 4];
                 for (tap, weight) in taps.iter().zip(weights) {

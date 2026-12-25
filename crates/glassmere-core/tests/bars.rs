@@ -312,8 +312,10 @@ fn the_same_shortcut_twice_in_one_panel_is_reported() {
         });
     };
     let app = Driven::new(ROOT, State::default(), twice);
-    assert!(support::misuse_reported(
-        &app.context,
-        "duplicate enabled command shortcut in one scope"
-    ));
+    // With its own message: the source of the assertion, which a failure
+    // prints otherwise, holds the text `should_panic` looks for.
+    assert!(
+        support::misuse_reported(&app.context, "duplicate enabled command shortcut"),
+        "not reported"
+    );
 }

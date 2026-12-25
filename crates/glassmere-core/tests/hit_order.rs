@@ -587,6 +587,7 @@ fn covered(state: &Covered, ui: &mut Ui<'_, Handler<Covered>>) {
             ui.keyed("ok", |ui| ui.button("OK"));
         },
     );
+    ui.resize_frame(6.0);
 }
 
 /// How far a wheel turned at `at` moved the list under the layers.
@@ -628,6 +629,8 @@ fn a_wheel_over_a_modal_dialog_or_its_scrim_does_not_reach_the_list_behind_it() 
         center_of(ROOT),
         // On the scrim, clear of the panel.
         Point { x: 20.0, y: 200.0 },
+        // On the edge that resizes the window, which is over the scrim.
+        Point { x: 2.0, y: 200.0 },
     ] {
         let mut driven = covering(Covered {
             dialog: true,

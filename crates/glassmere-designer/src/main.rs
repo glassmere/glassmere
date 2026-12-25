@@ -35,7 +35,10 @@ fn read_arguments(mut arguments: impl Iterator<Item = String>) -> Result<Argumen
     let mut read = Arguments::default();
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
-            "--style" => read.style = arguments.next().map(PathBuf::from),
+            "--style" => {
+                let style = arguments.next().ok_or("`--style` needs a stylesheet")?;
+                read.style = Some(style.into());
+            }
             // Two frames and out, for automated runs.
             "--smoke" => read.smoke = true,
             "-h" | "--help" => {
@@ -124,6 +127,12 @@ mod tests {
             let error = read(&["view.glass", option]).unwrap_err();
             assert!(error.contains(option), "{error}");
         }
+    }
+
+    #[test]
+    fn style_without_a_stylesheet_is_an_error() {
+        let error = read(&["view.glass", "--style"]).unwrap_err();
+        assert!(error.contains("--style"), "{error}");
     }
 
     #[test]

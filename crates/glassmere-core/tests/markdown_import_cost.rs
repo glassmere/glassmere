@@ -8,11 +8,13 @@
 use glassmere_core::RichDocument;
 use std::time::{Duration, Instant};
 
-/// The shortest time of up to three readings of `input`; a reading that took
+/// The shortest time of up to ten readings of `input`; a reading that took
 /// half a second is not repeated, because it has already shown the answer.
 fn fastest(input: &str) -> Duration {
     let mut fastest = Duration::MAX;
-    for _ in 0..3 {
+    // The longer reading rarely fits in one time slice on a busy machine, so
+    // it needs more tries than the shorter one to run undisturbed once.
+    for _ in 0..10 {
         let started = Instant::now();
         std::hint::black_box(RichDocument::from_markdown(input));
         let took = started.elapsed();

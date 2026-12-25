@@ -131,6 +131,9 @@ struct Live {
     generation: u64,
     cancel: Cancel,
     finished: Arc<AtomicBool>,
+    /// How many results will have been drained once all of this job's have,
+    /// set when a drain first sees that it ended.
+    all_drained: Option<u64>,
 }
 
 impl Live {
@@ -139,8 +142,18 @@ impl Live {
     }
 }
 
+impl Drop for Live {
+    /// Jobs left running when their [`Tasks`] is dropped are told to stop.
+    fn drop(&mut self) {
+        if !self.finished() {
+            self.cancel.cancel();
+        }
+    }
+}
+
 /// Background jobs, one at a time under each key. Drain it before declaring
-/// the view, like a [`Mailbox`], which is what it is built on.
+/// the view, like a [`Mailbox`], which is what it is built on. Dropping it
+/// sets the [`Cancel`] of every job still running.
 ///
 /// ```no_run
 /// # use glassmere_core::Tasks;
@@ -164,9 +177,14 @@ pub struct Tasks<K, T> {
     mailbox: Mailbox<Message<K, T>>,
     live: HashMap<K, Live>,
     next: u64,
+    /// How many results have been drained, the stale ones included.
+    drained: u64,
     /// The generations cancelled or superseded since the last drain, whose
     /// results that drain may already have handed over.
     dropped: Vec<u64>,
+    /// The ended jobs the last drain forgot, which a cancel or a supersede
+    /// still has to reach while their results are in use.
+    ended: Vec<(K, u64)>,
 }
 
 impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
@@ -180,7 +198,9 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
             mailbox,
             live: HashMap::new(),
             next: 0,
+            drained: 0,
             dropped: Vec::new(),
+            ended: Vec::new(),
         }
     }
 
@@ -194,6 +214,7 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
             generation: self.next,
             cancel: Cancel::new(),
             finished: Arc::new(AtomicBool::new(false)),
+            all_drained: None,
         };
         let sender = TaskSender {
             key: key.clone(),
@@ -276,10 +297,11 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
 
     fn drain_as<R>(&mut self, limit: usize, f: impl FnMut(Message<K, T>) -> R) -> Vec<R> {
         self.dropped.clear();
+        self.ended.clear();
+        let messages = self.mailbox.drain(limit);
+        self.drained += messages.len() as u64;
         let live = &self.live;
-        let results: Vec<R> = self
-            .mailbox
-            .drain(limit)
+        let results: Vec<R> = messages
             .into_iter()
             .filter(|message| {
                 live.get(&message.key)
@@ -287,10 +309,15 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
             })
             .map(f)
             .collect();
-        // A finished job is forgotten once nothing from it is still waiting,
-        // because forgetting it earlier would drop those results as stale.
+        self.forget_ended();
+        results
+    }
+
+    /// Forgets the finished jobs none of whose results still wait, because
+    /// forgetting one earlier would drop those results as stale.
+    fn forget_ended(&mut self) {
         // Which jobs ended is read before the count: a job marks itself
-        // finished only after its last send, so a zero count read afterwards
+        // finished only after its last send, so a count read afterwards
         // covers everything those jobs sent. Read the other way round, a job
         // could send and finish in between and lose its result.
         let ended: Vec<K> = self
@@ -299,12 +326,21 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
             .filter(|(_, live)| live.finished())
             .map(|(key, _)| key.clone())
             .collect();
-        if !ended.is_empty() && self.mailbox.pending() == 0 {
-            for key in &ended {
-                self.live.remove(key);
+        let waiting = self.mailbox.pending() as u64;
+        for key in ended {
+            let Some(live) = self.live.get_mut(&key) else {
+                continue;
+            };
+            // Results leave in the order they were sent, so a job's are gone
+            // once everything waiting now has been drained, however much
+            // other jobs send meanwhile.
+            let all = *live.all_drained.get_or_insert(self.drained + waiting);
+            if waiting == 0 || self.drained >= all {
+                let generation = live.generation;
+                self.live.remove(&key);
+                self.ended.push((key, generation));
             }
         }
-        results
     }
 
     /// Asks the job under `key` to stop, and stops listening to it at once:
@@ -314,6 +350,13 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
             live.cancel.cancel();
             self.dropped.push(live.generation);
         }
+        let dropped = &mut self.dropped;
+        self.ended.retain(|(ended, generation)| {
+            if ended == key {
+                dropped.push(*generation);
+            }
+            ended != key
+        });
     }
 
     /// Whether the job of this generation was cancelled or superseded after
@@ -328,6 +371,8 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
             live.cancel.cancel();
             self.dropped.push(live.generation);
         }
+        self.dropped
+            .extend(self.ended.drain(..).map(|(_, generation)| generation));
     }
 
     /// Whether a job under `key` was started and has not ended. A job that
@@ -386,6 +431,34 @@ mod tests {
             true
         });
         (tasks, wakes)
+    }
+
+    #[test]
+    fn a_stream_that_never_pauses_does_not_keep_finished_jobs_known() {
+        let (mut tasks, _) = counted::<&str, u32>(8);
+        let stream = tasks.start("stream");
+        stream.send(1).unwrap();
+        let one = tasks.start("one");
+        one.send(10).unwrap();
+        drop(one);
+        stream.send(2).unwrap();
+        assert_eq!(tasks.drain(1), [("stream", 1)]);
+        assert!(tasks.tracks(&"one"), "its result still waits");
+        stream.send(3).unwrap();
+        assert_eq!(tasks.drain(2), [("one", 10), ("stream", 2)]);
+        assert!(!tasks.tracks(&"one"));
+    }
+
+    #[test]
+    fn dropping_the_tasks_cancels_the_jobs_still_running() {
+        let (mut tasks, _) = counted::<&str, u32>(8);
+        let running = tasks.start("running");
+        let ended = tasks.start("ended");
+        let flag = ended.cancel.clone();
+        drop(ended);
+        drop(tasks);
+        assert!(running.cancelled());
+        assert!(!flag.cancelled(), "a job that ended was not cancelled");
     }
 
     #[test]

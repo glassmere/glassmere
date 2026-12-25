@@ -151,6 +151,25 @@ fn window_options(main: &AppOptions, request: glassmere_core::WindowRequest) -> 
     }
 }
 
+/// Closes the dialogs whose owner is gone, and forgets the dialogs that are.
+fn close_orphans<W>(
+    windows: &mut HashMap<WindowKey, W>,
+    modals: &mut HashMap<WindowKey, WindowKey>,
+) {
+    // One at a time: closing a dialog orphans the dialogs it owns.
+    loop {
+        modals.retain(|dialog, _| windows.contains_key(dialog));
+        let Some(dialog) = modals
+            .iter()
+            .find(|(_, owner)| !windows.contains_key(owner))
+            .map(|(dialog, _)| *dialog)
+        else {
+            break;
+        };
+        windows.remove(&dialog);
+    }
+}
+
 /// Whether the failure of a window ends the application: only the main
 /// window's does, and its error is what `run` returns. Any other window's is
 /// reported and the window closes alone.
@@ -349,20 +368,13 @@ impl Desktop {
         self.windows.retain(|_, app| !app.close_requested);
         // A closed owner takes its native dialogs with it; a closed dialog
         // unblocks its owner.
-        let orphaned: Vec<_> = self
-            .modals
-            .iter()
-            .filter(|(_, owner)| !self.windows.contains_key(owner))
-            .map(|(dialog, _)| *dialog)
-            .collect();
-        for dialog in orphaned {
-            self.windows.remove(&dialog);
-        }
-        self.modals
-            .retain(|dialog, _| self.windows.contains_key(dialog));
+        close_orphans(&mut self.windows, &mut self.modals);
         self.sync_app_windows();
-        // The app's answer to a window it was told is gone.
+        // The app's answer to a window it was told is gone, which may close
+        // the owner of another dialog.
         self.apply_app_requests(event_loop);
+        close_orphans(&mut self.windows, &mut self.modals);
+        self.sync_app_windows();
         self.sync_inspectors(event_loop);
         self.follow_upgrade(event_loop);
         // An application stops when its first window closes.
@@ -504,6 +516,15 @@ impl Desktop {
         });
     }
 
+    /// Whether a native modal dialog or a file dialog is open over this window.
+    fn blocked(&self, key: WindowKey) -> bool {
+        self.modals.values().any(|owner| *owner == key)
+            || self
+                .windows
+                .get(&key)
+                .is_some_and(Application::choosing_files)
+    }
+
     fn window_key(&self, id: WindowId) -> Option<WindowKey> {
         self.windows.iter().find_map(|(key, app)| {
             app.state
@@ -570,7 +591,14 @@ impl ApplicationHandler<UserEvent> for Desktop {
                 return;
             }
             UserEvent::Accessibility(event) => {
-                if let Some(key) = self.window_key(event.window_id) {
+                // Reading a blocked owner is fine; acting on it is input.
+                let action = matches!(
+                    event.window_event,
+                    accesskit_winit::WindowEvent::ActionRequested(_)
+                );
+                if let Some(key) = self.window_key(event.window_id)
+                    && !(action && self.blocked(key))
+                {
                     self.windows
                         .get_mut(&key)
                         .unwrap()
@@ -668,7 +696,17 @@ impl ApplicationHandler<UserEvent> for Desktop {
     /// Between frames: what the declarations asked the desktop for, and
     /// what the desktop's own menus have to say back.
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        for app in self.windows.values_mut() {
+        for (key, app) in &mut self.windows {
+            #[cfg(windows)]
+            {
+                app.blocked =
+                    self.modals.values().any(|owner| owner == key) || app.choosing_files();
+            }
+            #[cfg(not(windows))]
+            let _ = key;
+            // Not in the `Moved` handler: Windows sends it before the window
+            // counts as maximized, and here the two agree.
+            app.track_window();
             app.platform_requests();
         }
         // A window a view closed here, as a title bar's close button does,
@@ -690,6 +728,21 @@ impl ApplicationHandler<UserEvent> for Desktop {
                 app.input(Event::Command(id));
                 app.request_redraw();
             }
+        }
+        // After the commands above, which may be what a minimized window has
+        // to hear.
+        let mut turned = false;
+        for app in self.windows.values_mut() {
+            if app.undrawn_turn() {
+                app.platform_requests();
+                turned = true;
+            }
+        }
+        if turned {
+            self.finish(event_loop);
+        } else {
+            // A redraw asked for above has to be waited for.
+            self.schedule(event_loop);
         }
     }
 

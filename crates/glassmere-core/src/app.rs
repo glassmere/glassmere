@@ -60,9 +60,10 @@ pub trait App: 'static {
     /// Hash whatever the view reads from `self` that is not bound; a count
     /// of the items the view lists, or `Some(0)` for a view that reads
     /// nothing else at all. A change in what a window shows of its own
-    /// accord (size, hover and focus the view observed, a theme or locale
-    /// change, a `Ui::request_redraw`) still declares it, and so does
-    /// input waiting for a `Response`. One value covers every window.
+    /// accord (size, hover and focus the view observed, a slider that input
+    /// moved, a theme or locale change, a `Ui::request_redraw`) still
+    /// declares it, and so does input waiting for a `Response`. One value
+    /// covers every window.
     fn view_state(&self) -> Option<u64> {
         None
     }
@@ -279,6 +280,8 @@ pub struct AppDriver<M: 'static> {
     #[cfg(feature = "std")]
     task_tags: Vec<(TypeId, u64)>,
     started: bool,
+    /// The windows `take_windows` told the host to open that have not closed.
+    open: Vec<WindowId>,
     /// What `App::view_state` answered when a view last ran.
     view_state: Option<u64>,
     /// The pacing of the window `frame` drives.

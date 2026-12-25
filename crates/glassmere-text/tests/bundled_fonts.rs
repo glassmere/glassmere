@@ -64,3 +64,12 @@ fn clones_share_their_bytes() {
     assert_ne!(font, Font::from_static(FIRA));
     assert_eq!(format!("{font:?}"), format!("Font({} bytes)", FIRA.len()));
 }
+
+/// Shaping finds a family by its exact name, so that is what is installed; a
+/// name in another case is reported as missing rather than silently replaced.
+#[test]
+fn a_family_in_another_case_is_not_installed_as_it_is_not_shaped_with() {
+    let system = TextSystem::with_fonts([include_bytes!("../fonts/FiraMono-Regular.ttf").to_vec()]);
+    assert!(system.has_family("Fira Mono"));
+    assert!(!system.has_family("fira mono"));
+}

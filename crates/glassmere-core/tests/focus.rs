@@ -3,7 +3,8 @@ mod support;
 use glassmere_core::{
     Action, Axis, Button, Context, CustomWidget, DialogOptions, Event, FocusRing, FocusScope,
     ItemId, Key, Label, Length, ListModel, ListState, Modifiers, MonospaceMeasurer, Role,
-    Semantics, SplitOptions, Style, Ui, VirtualListOptions, WidgetBuilder, WidgetInput,
+    Semantics, SplitOptions, Style, TextEdit, TextInput, Ui, VirtualListOptions, WidgetBuilder,
+    WidgetInput,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use glassmere_widgets::UiWidgets;
@@ -341,6 +342,34 @@ fn modal_dialogs_take_focus_trap_tab_block_pointer_and_wheel_and_restore_on_clos
     assert_escape_and_buttons_close_the_dialog(&mut driven);
 }
 
+/// Neither the pointer nor the keyboard reaches it there.
+#[test]
+fn assistive_technology_reaches_nothing_beneath_a_modal_dialog() {
+    let state = Dialogs {
+        open: true,
+        modal: true,
+        ..Dialogs::default()
+    };
+    let mut driven = Driven::new(ROOT, state, dialog_page);
+    let behind = driven.context.find(&["page", "behind"]).unwrap();
+    let list = driven.context.find(&["page", "list"]).unwrap();
+    for (beneath, action) in [
+        (behind, Action::Focus),
+        (behind, Action::Activate),
+        (list, Action::ScrollBy(40.0)),
+    ] {
+        assert!(
+            !driven.context.action(beneath, action.clone()),
+            "{action:?}"
+        );
+    }
+    assert_eq!(focused_key(&driven.context), "cancel");
+    driven.state_mut().modal = false;
+    driven.frame();
+    assert!(driven.context.action(behind, Action::Focus));
+    assert_eq!(focused_key(&driven.context), "behind");
+}
+
 #[test]
 fn non_modal_dialogs_float_without_blocking_and_dialogs_stack_in_order() {
     let mut driven = Driven::new(
@@ -386,6 +415,107 @@ fn non_modal_dialogs_float_without_blocking_and_dialogs_stack_in_order() {
     key(&mut driven.context, Key::Escape);
     driven.frame();
     assert!(!driven.state().open, "Escape in the dialog closes it");
+}
+
+/// The scrim does not cover it, so its field can be pressed and typed in.
+#[test]
+fn a_dialog_that_floats_above_a_modal_one_keeps_the_focus_a_press_gives_it() {
+    let mut driven = floating_above_a_modal_one(|ui| {
+        ui.keyed("ok", |ui| ui.button("OK"));
+    });
+    assert_eq!(focused_key(&driven.context), "ok", "the modal one opened");
+    let name = center(&driven.context, &["$dialog:floating", "$panel", "name"]);
+    click(&mut driven.context, name);
+    type_letters(&mut driven);
+}
+
+#[test]
+fn a_dialog_that_floats_above_a_modal_one_with_nothing_to_focus_keeps_the_focus() {
+    let mut driven = floating_above_a_modal_one(|ui| ui.label("Please wait"));
+    type_letters(&mut driven);
+    for next in ["clear", "name"] {
+        key(&mut driven.context, Key::Tab);
+        driven.frame();
+        assert_eq!(focused_key(&driven.context), next);
+    }
+}
+
+fn type_letters(driven: &mut Driven<(bool, String)>) {
+    for letter in ["a", "b"] {
+        driven.frame();
+        assert_eq!(focused_key(&driven.context), "name");
+        let edit = TextEdit::Insert(letter.into());
+        driven.context.event(Event::Text(edit));
+    }
+    driven.frame();
+    assert_eq!(driven.state().1, "ab");
+}
+
+/// The field of the floating dialog had the focus when the modal one opened.
+fn floating_above_a_modal_one(
+    content: impl Fn(&mut Ui<'_, Handler<(bool, String)>>) + 'static,
+) -> Driven<(bool, String)> {
+    let state = (false, String::new());
+    let mut driven = Driven::new(ROOT, state, move |(modal, text): &(bool, String), ui| {
+        let over = DialogOptions::new("Modal");
+        ui.dialog("modal", *modal, over, on(|_, _| ()), &content);
+        let floating = DialogOptions::new("Floating").modal(false);
+        ui.dialog("floating", true, floating, on(|_, _| ()), |ui| {
+            let typed = on(|state: &mut (bool, String), text| state.1 = text);
+            ui.keyed("name", |ui| {
+                ui.text_input(TextInput::new("Name"), text, typed)
+            });
+            ui.keyed("clear", |ui| ui.button("Clear"));
+        });
+    });
+    let name = center(&driven.context, &["$dialog:floating", "$panel", "name"]);
+    click(&mut driven.context, name);
+    driven.frame();
+    assert_eq!(focused_key(&driven.context), "name");
+    driven.state_mut().0 = true;
+    driven.frame();
+    driven
+}
+
+#[derive(Default)]
+struct Saving {
+    saving: bool,
+    dismissed: bool,
+    behind: u32,
+}
+
+/// Neither do the pointer and assistive technology.
+#[test]
+fn the_keyboard_does_not_reach_what_a_disabled_modal_dialog_covers() {
+    let mut driven = Driven::new(ROOT, Saving::default(), |state: &Saving, ui| {
+        let click = act(|state: &mut Saving| state.behind += 1);
+        ui.keyed("behind", |ui| {
+            ui.button(Button::new("Behind").on_click(click))
+        });
+        ui.enabled(!state.saving, |ui| {
+            let dismiss = on(|state: &mut Saving, _| state.dismissed = true);
+            ui.dialog("save", true, DialogOptions::new("Save"), dismiss, |ui| {
+                ui.keyed("save", |ui| ui.button("Save"));
+            });
+        });
+    });
+    assert_eq!(focused_key(&driven.context), "save");
+    driven.state_mut().saving = true;
+    driven.frame();
+    for pressed in [Key::Space, Key::Tab, Key::Space, Key::Escape] {
+        key(&mut driven.context, pressed);
+        driven.context.event(Event::KeyUp(pressed));
+        driven.frame();
+        assert_eq!(focused_key(&driven.context), "none", "{pressed:?}");
+    }
+    assert_eq!(driven.state().behind, 0);
+    assert!(
+        !driven.state().dismissed,
+        "a disabled dialog cannot be left"
+    );
+    driven.state_mut().saving = false;
+    driven.frame();
+    assert_eq!(focused_key(&driven.context), "save");
 }
 
 #[derive(Default)]
@@ -555,6 +685,31 @@ fn closing_nested_dialogs_returns_focus_to_each_opener() {
     enter(&mut driven);
     assert!(!driven.state().outer && !driven.state().inner);
     assert_eq!(focused_key(&driven.context), "open");
+}
+
+/// The question goes and the answer comes in one frame.
+#[test]
+fn a_dialog_that_replaces_another_gives_the_focus_back_to_the_opener() {
+    let mut driven = Driven::new(ROOT, "", |open: &&'static str, ui| {
+        ui.keyed("opener", |ui| ui.button("Delete"));
+        for name in ["question", "answer"] {
+            let options = DialogOptions::new(name);
+            ui.dialog(name, *open == name, options, on(|_, _| ()), |ui| {
+                ui.keyed(name, |ui| ui.button("OK"));
+            });
+        }
+    });
+    let opener = driven.context.find(&["opener"]).unwrap();
+    driven.context.action(opener, Action::Focus);
+    for (open, focused) in [
+        ("question", "question"),
+        ("answer", "answer"),
+        ("", "opener"),
+    ] {
+        *driven.state_mut() = open;
+        driven.frame();
+        assert_eq!(focused_key(&driven.context), focused);
+    }
 }
 
 #[test]
@@ -863,7 +1018,10 @@ fn duplicate_dialog_keys_are_rejected() {
         ui.dialog("same", true, DialogOptions::new("A"), |_: bool| (), |_| {});
         ui.dialog("same", true, DialogOptions::new("B"), |_: bool| (), |_| {});
     });
-    assert!(misuse_reported(&context, "duplicate dialog key"));
+    assert!(
+        misuse_reported(&context, "duplicate dialog key"),
+        "not reported"
+    );
 }
 
 /// What the scene draws in the theme's focus colour: bars and stroked paths.
@@ -1308,4 +1466,44 @@ fn a_focus_ring_is_drawn_over_what_a_custom_widget_paints_and_over_rows() {
     frame(&mut context, covered_widget_and_list);
     assert_eq!(focused_key(&context), "list");
     assert!(first_ring(&context) > last_quad(&context, &[theme.row, theme.row_alternate]));
+}
+
+/// Tab goes on from a radio button that has the focus without being the chosen
+/// one, as after a press the application did not take.
+#[test]
+fn tab_goes_on_from_a_radio_button_that_is_not_the_chosen_one() {
+    let mut app = Driven::new(Size::new(300.0, 300.0), (), |(), ui| {
+        ui.keyed("first", |ui| {
+            ui.button("First");
+        });
+        ui.keyed("group", |ui| {
+            ui.column(Style::default(), |ui| {
+                ui.keyed("a", |ui| {
+                    ui.radio("A", 0, 0, |_| act(|(): &mut ()| {}));
+                });
+                ui.keyed("b", |ui| {
+                    ui.radio("B", 0, 1, |_| act(|(): &mut ()| {}));
+                });
+            });
+        });
+        ui.keyed("last", |ui| {
+            ui.button("Last");
+        });
+    });
+    for (shift, to) in [(false, "last"), (true, "first")] {
+        let point = center(&app.context, &["group", "b"]);
+        click(&mut app.context, point);
+        app.frame();
+        assert_eq!(app.context.focused(), app.context.find(&["group", "b"]));
+        app.context.event(Event::KeyDown {
+            key: Key::Tab,
+            modifiers: Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
+            repeat: false,
+        });
+        app.frame();
+        assert_eq!(app.context.focused(), app.context.find(&[to]), "{shift}");
+    }
 }

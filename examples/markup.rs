@@ -61,6 +61,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod small_window;
 
 #[cfg(test)]
+#[path = "support/light_theme.rs"]
+mod light_theme;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::small_window::{SMALL, assert_page_reachable, page_scroll};
@@ -98,5 +102,16 @@ mod tests {
     #[test]
     fn a_small_window_scrolls_to_the_tasks() {
         assert_page_reachable(&mut example(SMALL), SMALL);
+    }
+
+    #[test]
+    fn the_view_is_readable_under_the_light_theme() {
+        let markup = Markup::parse(include_str!("markup.glass")).expect("the view parses");
+        let values = markup.defaults().clone();
+        let size = AppOptions::default().size;
+        assert_eq!(
+            crate::light_theme::unreadable(Static(markup, values), size),
+            Vec::<String>::new()
+        );
     }
 }

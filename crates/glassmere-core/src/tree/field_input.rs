@@ -53,7 +53,7 @@ impl Context {
                     .editor
                     .as_mut()
                     .is_some_and(|editor| editor.cancel_composition());
-                cancelled |= node.area.as_mut().is_some_and(|area| area.drop_preedit());
+                cancelled |= node.area.as_mut().is_some_and(|area| area.leave());
                 cancelled |= node
                     .rich_editor
                     .as_mut()
@@ -118,14 +118,16 @@ impl Context {
         if old_text != editor.text {
             let text = editor.text.clone();
             // Typing offers suggestions; nothing is highlighted, so Enter
-            // still submits what was typed.
-            let suggests = matches!(
-                node.control,
-                Control::TextInput {
-                    suggestions: Some(_),
-                    ..
-                }
-            );
+            // still submits what was typed. Only the field with the focus
+            // shows them.
+            let suggests = self.focus.current == Some(id)
+                && matches!(
+                    node.control,
+                    Control::TextInput {
+                        suggestions: Some(_),
+                        ..
+                    }
+                );
             self.queue_update(id, ControlUpdate::Text(text));
             if suggests {
                 self.overlays.popup_parents.clear();
@@ -163,7 +165,7 @@ impl Context {
             y: position.y - origin.y,
         };
         let (cursor, affinity) = editor.geometry.hit_affinity(local);
-        let cursor = editor.display_offset(cursor);
+        let cursor = editor.text_offset(editor.display_offset(cursor));
         // A word or paragraph taken by a double or triple press stays selected
         // while the pointer moves; the selection grows from it by character.
         let taken = self

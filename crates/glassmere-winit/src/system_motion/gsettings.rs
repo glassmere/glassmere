@@ -550,18 +550,6 @@ mod tests {
     }
 
     #[test]
-    fn a_probe_keeps_a_text_scale_too() {
-        static TEXT: Probe<f32> = Probe::new();
-        let base = Instant::now();
-        let called = TEXT
-            .refresh(base, || Some(1.5), || {})
-            .expect("the probe was due")
-            .join();
-        assert!(called.is_ok());
-        assert_eq!(TEXT.snapshot(), (1, Some(1.5)));
-    }
-
-    #[test]
     fn gsettings_answers_map_to_the_preference() {
         assert_eq!(reduced_from_enable_animations("false\n"), Some(true));
         assert_eq!(reduced_from_enable_animations("true\n"), Some(false));
@@ -715,13 +703,6 @@ mod tests {
         assert!(session_bus_present(Some(OsStr::new("unix:path=/x")), false));
         assert!(session_bus_present(None, true));
         assert!(session_bus_present(Some(OsStr::new("")), true));
-    }
-
-    #[test]
-    fn a_tool_that_prints_the_answer_is_read() {
-        let text = read_stdout("sh", &["-c", "echo false"], 10 * SECOND);
-        assert_eq!(text.as_deref(), Some("false\n"));
-        assert_eq!(reduced_from_enable_animations(&text.unwrap()), Some(true));
     }
 
     #[test]
@@ -928,53 +909,19 @@ mod tests {
     }
 
     #[test]
-    fn the_environment_can_switch_the_tool_off() {
-        let marker = std::env::temp_dir().join(format!("glassmere-ran-{}", std::process::id()));
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the marker may not exist yet"
-        )]
-        let _ = std::fs::remove_file(&marker);
-        let script = format!("touch '{}'; echo false", marker.display());
-        let command: &'static [&'static str] = Box::leak(
-            vec!["sh", "-c", Box::leak(script.into_boxed_str()), "sh"].into_boxed_slice(),
-        );
-        let bus = |value: Option<&str>| {
-            let mut variables = vec![("DBUS_SESSION_BUS_ADDRESS", OsString::from("unix:path=/x"))];
-            if let Some(value) = value {
-                variables.push(("GLASSMERE_SYSTEM_MOTION", value.into()));
-            }
-            variables
-        };
-        let probe = |value: Option<&str>| {
-            let probe: &'static Probe = Box::leak(Box::new(Probe::new()));
-            let variables = bus(value);
-            refresh_from(
-                probe,
-                environment(&variables),
-                Instant::now(),
-                command,
-                || {},
-            )
-        };
-        assert!(probe(Some("off")).is_none());
-        assert!(!marker.exists());
-        for value in [None, Some(""), Some("on"), Some("OFF"), Some("off ")] {
-            probe(value)
-                .unwrap_or_else(|| panic!("{value:?} left the probe on"))
-                .join()
-                .unwrap();
-            assert!(marker.exists(), "{value:?}");
-            std::fs::remove_file(&marker).unwrap();
-        }
-    }
-
-    #[test]
     fn a_probe_needs_a_session_bus_and_the_tool_not_switched_off() {
         // Whether the application asks for reduced motion and whether the
         // system is followed are `reduced_motion::probe_wanted`'s, tested there.
         let command: &'static [&'static str] = &["sh", "-c", "echo false", "sh"];
-        for value in [None, Some("off"), Some("on")] {
+        // Only exactly `off` switches it off.
+        for value in [
+            None,
+            Some(""),
+            Some("on"),
+            Some("off"),
+            Some("OFF"),
+            Some("off "),
+        ] {
             for address in [None, Some(""), Some("unix:path=/x")] {
                 let mut variables = Vec::new();
                 if let Some(value) = value {

@@ -1,11 +1,11 @@
-//! Motion: enter, exit and layout animations on a list of toasts and a dialog,
-//! state transitions, and keyframes with static layers. `--reduced-motion`
-//! turns them down.
+//! Motion: enter, exit and layout animations on a list of toasts, a dialog and
+//! a menu, state transitions, and keyframes with static layers.
+//! `--reduced-motion` turns them down.
 //! Run it with `cargo run -p glassmere-examples --example animations`.
 use glassmere::{
     Align, Animation, App, AppOptions, Button, Color, DialogOptions, Easing, Effect, Effects,
-    Keyframe, Label, Length, Paint, Repeat, Size, Style, TextWrap, Theme, Transform, Transition,
-    Ui, run,
+    Keyframe, Label, Length, MenuItem, Paint, Repeat, Size, Style, TextWrap, Theme, Transform,
+    Transition, Ui, run,
 };
 
 #[derive(Clone)]
@@ -17,6 +17,7 @@ enum Msg {
     OpenDialog,
     SetDialog(bool),
     Dismiss(u32),
+    Menu(usize),
 }
 
 struct Animations {
@@ -49,6 +50,13 @@ impl App for Animations {
             Msg::OpenDialog => self.dialog = true,
             Msg::SetDialog(open) => self.dialog = open,
             Msg::Dismiss(toast) => self.toasts.retain(|other| *other != toast),
+            Msg::Menu(index) => {
+                self.toasts = match index {
+                    0 => Vec::new(),
+                    _ => vec![self.next_toast],
+                };
+                self.next_toast += 1;
+            }
         }
     }
 
@@ -105,6 +113,15 @@ impl Animations {
                         .on_click(Msg::ToggleExpanded),
                 );
                 ui.button(Button::new("Open dialog").on_click(Msg::OpenDialog));
+                // What every menu, drop-down list and popover in it comes and goes with.
+                let slide = Effect::slide(0.0, -6.0, 140);
+                ui.popup_effects(Some(slide), Some(Effect::fade(100)), |ui| {
+                    let items = [
+                        MenuItem::new("Dismiss all"),
+                        MenuItem::new("Only a new one"),
+                    ];
+                    ui.menu("Toasts", &items, Msg::Menu);
+                });
             },
         );
         if self.expanded {
@@ -303,7 +320,7 @@ fn keyframes_and_static_layers(ui: &mut Ui<'_, Msg>, theme: &Theme, heading: &St
 }
 
 /// The window the example opens in.
-const SIZE: Size = Size::new(900.0, 760.0);
+const SIZE: Size = Size::new(900.0, 780.0);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|arg| arg == "--smoke");

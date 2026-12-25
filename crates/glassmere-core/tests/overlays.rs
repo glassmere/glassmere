@@ -1,12 +1,13 @@
 mod support;
 
 use glassmere_core::{
-    Action, Axis, Context, Event, Key, Length, MenuItem, MonospaceMeasurer, PopoverOptions, Role,
-    SplitOptions, Style, TOOLTIP_DELAY, Tab, Ui,
+    Action, Axis, Button, Context, DialogOptions, Event, Key, Length, MenuItem, Modifiers,
+    MonospaceMeasurer, PopoverOptions, Role, SplitOptions, Style, TOOLTIP_DELAY, Tab, TextEdit,
+    TextMeasurer, TouchPhase, Ui,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use std::time::Duration;
-use support::{Driven, bounds, center, click, key, on, shows};
+use support::{Driven, act, bounds, center, click, key, on, shows};
 
 const ROOT: Size = Size::new(500.0, 400.0);
 
@@ -29,10 +30,15 @@ fn click_at(context: &mut Context, path: &[&str]) {
     click(context, point);
 }
 
-fn scene_text(context: &Context, needle: &str) -> bool {
-    context.scene().primitives.iter().any(|primitive| {
+/// Where in the scene the text `needle` is painted.
+fn painted_at(context: &Context, needle: &str) -> Option<usize> {
+    context.scene().primitives.iter().position(|primitive| {
         matches!(primitive, Primitive::StyledText { text, .. } | Primitive::Text { text, .. } if text == needle)
     })
+}
+
+fn scene_text(context: &Context, needle: &str) -> bool {
+    painted_at(context, needle).is_some()
 }
 
 #[test]
@@ -179,6 +185,93 @@ fn tabs_select_by_click_and_arrows_expose_roles_and_report_closes() {
     key(&mut driven.context, Key::Delete);
     driven.frame();
     assert_eq!(driven.state().closed, [1, 1]);
+}
+
+/// Files in tabs. The one shown may have changes, and is not left then
+/// before the user has said what is to become of them.
+struct Files {
+    names: Vec<&'static str>,
+    shown: usize,
+    changed: bool,
+    asking: bool,
+}
+
+fn files_page(state: &Files, ui: &mut Ui<'_, Handler<Files>>) {
+    let tabs: Vec<Tab> = state
+        .names
+        .iter()
+        .map(|name| Tab::closable(*name))
+        .collect();
+    ui.keyed("tabs", |ui| {
+        ui.tabs_close(
+            state.shown,
+            &tabs,
+            on(|s: &mut Files, index: usize| {
+                s.asking = s.changed;
+                if !s.changed {
+                    s.shown = index;
+                }
+            }),
+            on(|s: &mut Files, index: usize| {
+                s.names.remove(index);
+                s.shown = s.shown.min(s.names.len().saturating_sub(1));
+            }),
+            |_, _| {},
+        );
+    });
+    let close = |_| act(|s: &mut Files| s.asking = false);
+    let options = DialogOptions::new("Unsaved changes");
+    ui.dialog("ask", state.asking, options, close, |ui| {
+        ui.keyed("cancel", |ui| ui.button("Cancel"));
+    });
+}
+
+/// The keyboard on the shown tab, the third of three.
+fn files(changed: bool) -> Driven<Files> {
+    let state = Files {
+        names: vec!["One", "Two", "Three"],
+        shown: 2,
+        changed,
+        asking: false,
+    };
+    let mut driven = Driven::new(ROOT, state, files_page);
+    let tab = driven.context.find(&["tabs", "$strip", "2"]).unwrap();
+    driven.context.action(tab, Action::Focus);
+    driven
+}
+
+#[test]
+fn the_shown_tab_has_the_focus_when_the_application_does_not_show_another() {
+    let mut driven = files(true);
+    key(&mut driven.context, Key::ArrowLeft);
+    driven.frame();
+    assert_eq!(focused_key(&driven.context), "cancel");
+    key(&mut driven.context, Key::Escape);
+    driven.frame();
+    assert!(!driven.state().asking);
+    assert_eq!(
+        (driven.state().shown, focused_key(&driven.context)),
+        (2, "2".into())
+    );
+}
+
+#[test]
+fn the_shown_tab_has_the_focus_after_the_last_one_is_closed() {
+    let mut driven = files(false);
+    key(&mut driven.context, Key::Delete);
+    driven.frame();
+    assert_eq!(driven.state().names, ["One", "Two"]);
+    assert_eq!(focused_key(&driven.context), "1");
+
+    let close = driven
+        .context
+        .find(&["tabs", "$strip", "$close-1"])
+        .unwrap();
+    driven.context.action(close, Action::Focus);
+    key(&mut driven.context, Key::Enter);
+    driven.frame();
+    assert_eq!(driven.state().names, ["One"]);
+    assert_eq!(focused_key(&driven.context), "0");
 }
 
 #[derive(Default)]
@@ -378,6 +471,42 @@ fn a_menu_the_pointer_opens_lights_no_row_and_one_the_keyboard_opens_lights_the_
     );
 }
 
+/// The highlight is declared with the rows, and moving the pointer alone does
+/// not run the view.
+#[test]
+fn the_menu_row_that_enter_would_pick_is_the_one_that_is_lit() {
+    let mut driven = Driven::new(ROOT, Menu::default(), menu_page);
+    driven
+        .context
+        .event(Event::ContextMenu(Point { x: 100.0, y: 120.0 }));
+    driven.frame();
+    let lit = |driven: &Driven<Menu>| -> Vec<&'static str> {
+        let selection = driven.context.theme().selection;
+        let filled = |key: &&str| {
+            let row = bounds(&driven.context, &["area", "$popup", key]);
+            driven.context.scene().primitives.iter().any(|primitive| {
+                matches!(primitive, Primitive::Quad { rect, color, .. }
+                    if *rect == row && *color == selection)
+            })
+        };
+        ["0", "1", "2"].into_iter().filter(filled).collect()
+    };
+    assert!(lit(&driven).is_empty(), "the pointer is on no row yet");
+    for key in ["0", "2"] {
+        let middle = center(&driven.context, &["area", "$popup", key]);
+        driven.context.event(Event::pointer_moved(middle));
+        driven.frame();
+        assert_eq!(lit(&driven), [key]);
+    }
+    let outside = Point { x: 480.0, y: 380.0 };
+    driven.context.event(Event::pointer_moved(outside));
+    driven.frame();
+    assert_eq!(lit(&driven), ["2"], "Enter still picks it");
+    key(&mut driven.context, Key::Enter);
+    driven.frame();
+    assert_eq!(driven.state().picks, [2]);
+}
+
 #[test]
 fn a_press_on_empty_space_outside_an_open_context_menu_closes_and_repaints_it_at_once() {
     let mut driven = Driven::new(ROOT, Menu::default(), menu_page);
@@ -402,6 +531,60 @@ fn a_press_on_empty_space_outside_an_open_context_menu_closes_and_repaints_it_at
         "the menu is no longer drawn"
     );
     assert!(driven.state().picks.is_empty());
+}
+
+#[test]
+fn a_context_menu_asked_for_elsewhere_while_it_is_open_opens_there() {
+    let mut driven = Driven::new(ROOT, Menu::default(), menu_page);
+    let outside = driven.context.find(&["outside"]).unwrap();
+    driven.context.action(outside, Action::Focus);
+    for (x, y) in [(100.0, 120.0), (200.0, 60.0)] {
+        driven.context.event(Event::ContextMenu(Point { x, y }));
+        driven.frame();
+        let menu = driven.context.find(&["area", "$popup"]);
+        let place = menu.map(|menu| driven.context.node(menu).unwrap().bounds);
+        assert_eq!(place.map(|place| (place.x, place.y)), Some((x, y)));
+    }
+    key(&mut driven.context, Key::Escape);
+    driven.frame();
+    assert_eq!(driven.context.focused(), Some(outside));
+}
+
+#[test]
+fn a_context_menu_is_wide_enough_for_its_longest_label_and_the_hint_beside_it() {
+    // How wide the open menu of one item is.
+    let width = |label: &'static str, hint: &'static str, window: Size| {
+        let page = move |_: &Menu, ui: &mut Ui<'_, Handler<Menu>>| {
+            let mut item = MenuItem::new(label);
+            item.hint = hint.into();
+            ui.keyed("area", |ui| {
+                ui.context_menu(
+                    &[item],
+                    Style::default()
+                        .width(Length::Px(200.0))
+                        .height(Length::Px(100.0)),
+                    on(|s: &mut Menu, index: usize| s.picks.push(index)),
+                    |ui| ui.label("Right-click me"),
+                );
+            });
+        };
+        let mut driven = Driven::new(window, Menu::default(), page);
+        let at = Point { x: 20.0, y: 20.0 };
+        driven.context.event(Event::ContextMenu(at));
+        driven.frame();
+        let size = driven.context.theme().font_size;
+        let text = |text: &str| MonospaceMeasurer.measure(text, size).width;
+        let texts = text(label) + text(hint);
+        (bounds(&driven.context, &["area", "$popup"]).width, texts)
+    };
+    assert_eq!(width("Copy", "Ctrl+C", ROOT).0, 220.0, "short items");
+    let (label, hint) = ("Remember this payment for later", "Ctrl+Shift+R");
+    let (menu, texts) = width(label, hint, ROOT);
+    assert!(menu >= texts + 24.0, "{menu} for {texts} of text");
+    assert!(menu <= texts + 60.0, "no wider than it has to be: {menu}");
+    // A window with no room for all of it keeps the menu inside.
+    let (menu, _) = width(label, hint, Size::new(260.0, 300.0));
+    assert_eq!(menu, 260.0);
 }
 
 #[derive(Default)]
@@ -499,6 +682,129 @@ fn popovers_anchor_below_their_widget_take_focus_and_dismiss_on_escape_or_outsid
         !driven.state().second,
         "but it is outside the other popover"
     );
+}
+
+#[test]
+fn a_popover_that_opens_with_a_modal_dialog_leaves_it_the_focus() {
+    let view = |&(popover, dialog): &(bool, bool), ui: &mut Ui<'_, Handler<_>>| {
+        ui.keyed("share", |ui| ui.button("Share"));
+        ui.popover(popover, PopoverOptions::default(), on(|_, _| ()), |ui| {
+            ui.keyed("copy", |ui| ui.button("Copy link"));
+        });
+        let options = DialogOptions::new("Delete?");
+        ui.dialog("confirm", dialog, options, on(|_, _| ()), |ui| {
+            ui.keyed("cancel", |ui| ui.button("Cancel"));
+        });
+    };
+    let mut driven = Driven::new(ROOT, (false, false), view);
+    *driven.state_mut() = (true, true);
+    driven.frame();
+    assert_eq!(focused_key(&driven.context), "cancel");
+    *driven.state_mut() = (true, false);
+    driven.frame();
+    assert_eq!(
+        focused_key(&driven.context),
+        "copy",
+        "it gets it after that"
+    );
+}
+
+#[derive(Default)]
+struct Covered {
+    popover: bool,
+    dialog: bool,
+    copied: u32,
+    deleted: u32,
+}
+
+/// A popover with a button, and a modal dialog declared in the popover's own
+/// content or beside it.
+fn covered(inside: bool, state: &Covered, ui: &mut Ui<'_, Handler<Covered>>) {
+    let dialog = |ui: &mut Ui<'_, Handler<Covered>>| {
+        let close = on(|state: &mut Covered, open| state.dialog = open);
+        let options = DialogOptions::new("Delete?");
+        ui.dialog("confirm", state.dialog, options, close, |ui| {
+            let yes = Button::new("Yes").on_click(act(|state: &mut Covered| state.deleted += 1));
+            ui.keyed("yes", |ui| ui.button(yes));
+        });
+    };
+    ui.keyed("share", |ui| ui.button("Share"));
+    let close = on(|state: &mut Covered, open| state.popover = open);
+    ui.keyed("pop", |ui| {
+        ui.popover(state.popover, PopoverOptions::default(), close, |ui| {
+            let copy = Button::new("Copy").on_click(act(|state: &mut Covered| state.copied += 1));
+            ui.keyed("copy", |ui| ui.button(copy));
+            if inside {
+                dialog(ui);
+            }
+        });
+    });
+    if !inside {
+        dialog(ui);
+    }
+}
+
+/// The dialog's scrim lies over the popover: a press in the dialog neither
+/// closes the popover nor reaches it, until the dialog is closed.
+#[test]
+fn a_popover_beneath_a_modal_dialog_waits_until_it_closes() {
+    for inside in [false, true] {
+        let mut driven = Driven::new(ROOT, Covered::default(), move |state, ui| {
+            covered(inside, state, ui);
+        });
+        driven.state_mut().popover = true;
+        driven.frame();
+        driven.state_mut().dialog = true;
+        driven.frame();
+        let context = &driven.context;
+        assert!(painted_at(context, "Copy") < painted_at(context, "Delete?"));
+        // A press and its release are frames apart.
+        let yes = center(context, &["$dialog:confirm", "$panel", "yes"]);
+        driven.context.event(Event::pointer_moved(yes));
+        for event in [Event::pointer_down(), Event::pointer_up()] {
+            driven.context.event(event);
+            driven.frame();
+        }
+        let state = driven.state();
+        assert_eq!((state.deleted, state.popover), (1, true), "{inside}");
+        let copy = ["share", "pop", "copy"];
+        click_at(&mut driven.context, &copy);
+        driven.frame();
+        let state = driven.state();
+        assert_eq!(
+            (state.popover, state.dialog, state.copied),
+            (true, false, 0)
+        );
+        click_at(&mut driven.context, &copy);
+        driven.frame();
+        assert_eq!(driven.state().copied, 1);
+    }
+}
+
+/// Of two dialogs with a popover each, the second lies over both popovers.
+#[test]
+fn a_popover_is_painted_beneath_the_first_dialog_that_lies_over_it() {
+    let popover = |ui: &mut Ui<'_>, text: &str| {
+        ui.keyed("anchor", |ui| ui.button("Anchor"));
+        ui.popover(true, PopoverOptions::default(), |_| (), |ui| ui.label(text));
+    };
+    let mut context = Context::new();
+    frame(&mut context, |ui| {
+        popover(ui, "on the page");
+        for (key, text) in [("first", "in the first"), ("second", "in the second")] {
+            let options = DialogOptions::new(key);
+            ui.dialog(key, true, options, |_| (), |ui| popover(ui, text));
+        }
+    });
+    let order = [
+        "on the page",
+        "first",
+        "in the first",
+        "second",
+        "in the second",
+    ];
+    let places = order.map(|text| painted_at(&context, text).expect(text));
+    assert!(places.is_sorted(), "{places:?}");
 }
 
 #[test]
@@ -964,4 +1270,479 @@ fn repainting_a_node_with_a_shadow_damages_where_the_shadow_falls() {
             && rect.x + rect.width >= card.x + card.width + 30.0),
         "{damaged:?} does not reach 30 px past {card:?}"
     );
+}
+
+/// A press outside a menu closes it, whatever it lands on, also a widget that
+/// takes the press for itself.
+#[cfg(feature = "std")]
+#[test]
+fn a_press_on_a_text_area_outside_an_open_menu_closes_it() {
+    let text = glassmere_core::TextDocument::from_text("one\ntwo");
+    let mut context = Context::new();
+    let view = |ui: &mut Ui<'_>| {
+        ui.keyed("menu", |ui| {
+            ui.menu("Menu", &[MenuItem::new("Item")], |_| ());
+        });
+        ui.keyed("gap", |ui| {
+            ui.column(Style::default().height(Length::Px(200.0)), |_| {});
+        });
+        ui.keyed("notes", |ui| {
+            let size = Style::default()
+                .width(Length::Px(300.0))
+                .height(Length::Px(100.0));
+            ui.column(size.clone(), |ui| {
+                let options = glassmere_core::CodeEditorOptions {
+                    style: size,
+                    ..Default::default()
+                };
+                ui.text_area(&text, options, |_| ());
+            });
+        });
+    };
+    frame(&mut context, view);
+    click_at(&mut context, &["menu"]);
+    frame(&mut context, view);
+    assert!(scene_text(&context, "Item"));
+    click_at(&mut context, &["notes"]);
+    frame(&mut context, view);
+    frame(&mut context, view);
+    assert!(!scene_text(&context, "Item"), "the menu stayed open");
+}
+
+#[derive(Default)]
+struct Escapes {
+    popover: u32,
+    dialog: u32,
+}
+
+/// Escape closes a popover that holds nothing to focus, also over a dialog,
+/// which stays.
+#[test]
+fn escape_closes_a_popover_with_nothing_to_focus() {
+    for in_dialog in [false, true] {
+        let mut app = Driven::new(ROOT, Escapes::default(), move |_, ui| {
+            let popover = |ui: &mut Ui<'_, Handler<Escapes>>| {
+                ui.keyed("anchor", |ui| {
+                    ui.button("Info");
+                });
+                ui.keyed("pop", |ui| {
+                    ui.popover(
+                        true,
+                        PopoverOptions::default(),
+                        |_| support::act(|state: &mut Escapes| state.popover += 1),
+                        |ui| {
+                            ui.label("Sorted by name");
+                        },
+                    );
+                });
+            };
+            if in_dialog {
+                ui.dialog(
+                    "settings",
+                    true,
+                    glassmere_core::DialogOptions::new("Settings"),
+                    |_| support::act(|state: &mut Escapes| state.dialog += 1),
+                    popover,
+                );
+            } else {
+                popover(ui);
+            }
+        });
+        key(&mut app.context, Key::Escape);
+        app.frame();
+        let heard = (app.state().popover, app.state().dialog);
+        assert_eq!(heard, (1, 0), "in a dialog: {in_dialog}");
+    }
+}
+
+/// The list was not drawn any more, and the keys still went to it.
+#[test]
+fn a_list_closes_when_its_combo_box_is_hidden() {
+    let mut driven = Driven::new(ROOT, (false, 0), |state: &(bool, usize), ui| {
+        ui.keyed("group", |ui| {
+            ui.column(Style::default().hidden(state.0), |ui| {
+                ui.keyed("fruit", |ui| {
+                    let pick = on(|state: &mut (bool, usize), index| state.1 = index);
+                    ui.combo_box("Fruit", state.1, &["Apple", "Pear"], pick);
+                });
+            });
+        });
+    });
+    click_at(&mut driven.context, &["group", "fruit"]);
+    driven.frame();
+    assert!(shows(&driven.context, "Pear"));
+    driven.send(|state| state.0 = true);
+    driven.frame();
+    key(&mut driven.context, Key::ArrowDown);
+    key(&mut driven.context, Key::Enter);
+    driven.send(|state| state.0 = false);
+    driven.frame();
+    assert_eq!(driven.state().1, 0);
+    assert!(!shows(&driven.context, "Pear"));
+}
+
+#[test]
+fn a_menu_whose_owner_is_left_below_the_window_stays_inside_it() {
+    let view = |ui: &mut Ui<'_>| {
+        ui.keyed("above", |ui| {
+            ui.label(
+                glassmere_core::Label::new("").style(Style::default().height(Length::Px(300.0))),
+            );
+        });
+        ui.keyed("menu", |ui| {
+            ui.menu(
+                "Menu",
+                &[MenuItem::new("One"), MenuItem::new("Two")],
+                |_| (),
+            )
+        });
+    };
+    let mut context = Context::new();
+    frame(&mut context, view);
+    let menu = context.find(&["menu"]).unwrap();
+    context.action(menu, Action::Activate);
+    frame(&mut context, view);
+    context.run(Size::new(600.0, 200.0), &mut MonospaceMeasurer, view);
+    context.run(Size::new(600.0, 200.0), &mut MonospaceMeasurer, view);
+    let popup = context.find(&["menu", "$popup"]).expect("the menu is open");
+    let bounds = context.node(popup).unwrap().bounds;
+    assert!(bounds.y >= 0.0, "{bounds:?}");
+    assert!(bounds.y + bounds.height <= 200.0, "{bounds:?}");
+}
+
+#[test]
+fn the_keys_of_a_split_too_small_for_its_minimums_keep_their_proportion() {
+    // 100 and 300 px minimums, lowered to the 194 px the panes have.
+    fn page(width: f32, state: &Split, ui: &mut Ui<'_, Handler<Split>>) {
+        ui.keyed("split", |ui| {
+            ui.split(
+                state.fraction,
+                Axis::Horizontal,
+                SplitOptions {
+                    min_first: 100.0,
+                    min_second: 300.0,
+                    divider: 6.0,
+                    style: Style::default()
+                        .width(Length::Px(width))
+                        .height(Length::Px(200.0)),
+                },
+                on(|s: &mut Split, fraction: f32| s.fraction = fraction),
+                |_| {},
+                |_| {},
+            );
+        });
+    }
+    for width in (100..400_u16).map(f32::from) {
+        let view = move |state: &Split, ui: &mut Ui<'_, Handler<Split>>| page(width, state, ui);
+        let mut driven = Driven::new(ROOT, Split { fraction: 0.5 }, view);
+        driven.frame();
+        let divider = driven.context.find(&["split", "$divider"]).unwrap();
+        driven.context.action(divider, Action::Focus);
+        for pressed in [Key::Home, Key::End, Key::ArrowRight] {
+            key(&mut driven.context, pressed);
+            driven.frame();
+            let share = driven.state().fraction;
+            let expected = (width - 6.0) / 4.0 / width;
+            assert!(
+                (share - expected).abs() < 0.001,
+                "{width} {pressed:?}: {share}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_split_smaller_than_the_window_fits_its_minimums_without_an_event() {
+    fn page(_: &Split, ui: &mut Ui<'_, Handler<Split>>) {
+        ui.keyed("split", |ui| {
+            ui.split(
+                0.5,
+                Axis::Horizontal,
+                SplitOptions {
+                    min_first: 100.0,
+                    min_second: 300.0,
+                    divider: 6.0,
+                    style: Style::default()
+                        .width(Length::Px(200.0))
+                        .height(Length::Px(200.0)),
+                },
+                on(|_: &mut Split, _| {}),
+                |_| {},
+                |_| {},
+            );
+        });
+    }
+    let mut driven = Driven::new(ROOT, Split::default(), page);
+    driven.frame();
+    let second = bounds(&driven.context, &["split", "$second"]);
+    assert!(second.x + second.width < 200.5, "{second:?}");
+}
+
+/// The split was as wide as the page and the window, so it took the width of
+/// the larger window for the room its panes have.
+#[test]
+fn a_split_in_a_page_of_limited_width_stays_in_it_when_the_window_grows() {
+    let mut driven = Driven::new(Size::new(400.0, 300.0), Split::default(), |_, ui| {
+        ui.keyed("page", |ui| {
+            ui.column(Style::default().max_width(Length::Px(400.0)), |ui| {
+                let options = SplitOptions {
+                    min_first: 300.0,
+                    min_second: 300.0,
+                    ..SplitOptions::default()
+                };
+                ui.keyed("split", |ui| {
+                    ui.split(
+                        0.5,
+                        Axis::Horizontal,
+                        options,
+                        on(|_: &mut Split, _| {}),
+                        |_| {},
+                        |_| {},
+                    );
+                });
+            });
+        });
+    });
+    driven.frame();
+    driven.size = Size::new(900.0, 300.0);
+    driven.frame();
+    driven.frame();
+    let second = bounds(&driven.context, &["page", "split", "$second"]);
+    assert!(second.x + second.width < 400.5, "{second:?}");
+}
+
+#[derive(Default)]
+struct Lists {
+    fruit: String,
+    city: usize,
+    presses: usize,
+    /// A modal dialog is open: with a button in it, or with only text.
+    dialog: Option<bool>,
+}
+
+fn lists_page(state: &Lists, ui: &mut Ui<'_, Handler<Lists>>) {
+    let press = || act(|s: &mut Lists| s.presses += 1);
+    ui.keyed("fruit", |ui| {
+        ui.autocomplete(
+            "Fruit",
+            &state.fruit,
+            &["apple", "pear"],
+            on(|s: &mut Lists, text: String| s.fruit = text),
+        );
+    });
+    ui.keyed("city", |ui| {
+        ui.combo_box(
+            "City",
+            state.city,
+            &["Brno", "Vienna"],
+            on(|s: &mut Lists, city: usize| s.city = city),
+        );
+    });
+    ui.keyed("button", |ui| {
+        ui.button(Button::new("Save").on_click(press()));
+    });
+    ui.dialog(
+        "dialog",
+        state.dialog.is_some(),
+        DialogOptions::new("Done"),
+        on(|s: &mut Lists, open: bool| s.dialog = open.then_some(true)),
+        |ui| {
+            ui.keyed("text", |ui| ui.label("The export is ready."));
+            if state.dialog == Some(true) {
+                ui.keyed("ok", |ui| ui.button(Button::new("OK").on_click(press())));
+            }
+        },
+    );
+}
+
+/// The page with the list of `field` open, and the focus on `field`.
+fn with_open_list(field: &'static str) -> Driven<Lists> {
+    let mut driven = Driven::new(ROOT, Lists::default(), lists_page);
+    let id = driven.context.find(&[field]).unwrap();
+    driven.context.action(id, Action::Focus);
+    if field == "fruit" {
+        let typed = TextEdit::Insert("a".into());
+        driven.context.event(Event::Text(typed));
+    } else {
+        key(&mut driven.context, Key::ArrowDown);
+    }
+    settle(&mut driven);
+    assert!(driven.context.find(&[field, "$popup"]).is_some());
+    driven
+}
+
+/// The frames a host draws while the context asks for them.
+fn settle(driven: &mut Driven<Lists>) {
+    driven.frame();
+    while driven.context.animating() {
+        driven.frame();
+    }
+}
+
+/// Assistive technology and `Ui::request_focus` move the focus without a
+/// press outside the list, which would have closed it.
+#[test]
+fn an_open_list_closes_when_the_focus_leaves_it_and_takes_no_more_keys() {
+    for field in ["fruit", "city"] {
+        let mut driven = with_open_list(field);
+        let button = driven.context.find(&["button"]).unwrap();
+        assert!(driven.context.action(button, Action::Focus));
+        settle(&mut driven);
+        assert_eq!(driven.context.focused(), Some(button), "{field}");
+        assert_eq!(driven.context.find(&[field, "$popup"]), None, "{field}");
+        key(&mut driven.context, Key::ArrowDown);
+        key(&mut driven.context, Key::Enter);
+        settle(&mut driven);
+        let state = driven.state();
+        assert_eq!(
+            (state.fruit.len(), state.city),
+            (usize::from(field == "fruit"), 0)
+        );
+        assert_eq!(state.presses, 1, "{field}: Enter is the button's");
+    }
+}
+
+/// As assistive technology does. The list would not be shown, and still take
+/// the keys of what has the focus.
+#[test]
+fn a_text_set_in_a_field_without_the_focus_opens_no_list() {
+    let mut driven = Driven::new(ROOT, Lists::default(), lists_page);
+    let [button, fruit] = ["button", "fruit"].map(|key| driven.context.find(&[key]).unwrap());
+    driven.context.action(button, Action::Focus);
+    assert!(driven.context.action(fruit, Action::SetText("a".into())));
+    settle(&mut driven);
+    key(&mut driven.context, Key::ArrowDown);
+    key(&mut driven.context, Key::Enter);
+    settle(&mut driven);
+    let state = driven.state();
+    assert_eq!((state.fruit.as_str(), state.presses), ("a", 1));
+}
+
+#[test]
+fn a_held_key_that_comes_up_leaves_a_list_that_another_key_opened() {
+    let mut driven = Driven::new(ROOT, Lists::default(), lists_page);
+    let city = driven.context.find(&["city"]).unwrap();
+    driven.context.action(city, Action::Focus);
+    driven.context.event(Event::KeyDown {
+        key: Key::Space,
+        repeat: false,
+        modifiers: Modifiers::default(),
+    });
+    key(&mut driven.context, Key::ArrowDown);
+    settle(&mut driven);
+    assert!(driven.context.find(&["city", "$popup"]).is_some());
+    driven.context.event(Event::KeyUp(Key::Space));
+    settle(&mut driven);
+    assert!(driven.context.find(&["city", "$popup"]).is_some());
+}
+
+/// The view declares the list of an autocomplete while its field has the
+/// focus, and it runs between the press and the release.
+#[test]
+fn a_press_in_a_list_leaves_the_focus_with_its_field_until_the_release_picks() {
+    for (field, picked) in [("fruit", ("pear", 0)), ("city", ("", 1))] {
+        let mut driven = with_open_list(field);
+        let owner = driven.context.find(&[field]).unwrap();
+        let row = center(&driven.context, &[field, "$popup", "1"]);
+        driven.context.event(Event::pointer_moved(row));
+        settle(&mut driven);
+        driven.context.event(Event::pointer_down());
+        settle(&mut driven);
+        assert_eq!(driven.context.focused(), Some(owner), "{field}");
+        driven.context.event(Event::pointer_up());
+        settle(&mut driven);
+        let state = driven.state();
+        assert_eq!((state.fruit.as_str(), state.city), picked);
+        assert_eq!(driven.context.focused(), Some(owner), "{field}");
+    }
+}
+
+/// A finger moves the focus when it is lifted, here to nothing at all.
+#[test]
+fn a_list_that_is_left_for_nothing_takes_no_more_keys() {
+    let mut driven = with_open_list("fruit");
+    key(&mut driven.context, Key::Escape);
+    settle(&mut driven);
+    let finger = |phase| Event::Touch {
+        id: 1,
+        phase,
+        position: Point { x: 480.0, y: 380.0 },
+        force: None,
+        pen: None,
+    };
+    driven.context.event(finger(TouchPhase::Started));
+    driven
+        .context
+        .event(Event::Text(TextEdit::Insert("p".into())));
+    settle(&mut driven);
+    assert!(driven.context.find(&["fruit", "$popup"]).is_some());
+    driven.context.event(finger(TouchPhase::Ended));
+    settle(&mut driven);
+    assert_eq!(driven.context.focused(), None);
+    key(&mut driven.context, Key::ArrowDown);
+    key(&mut driven.context, Key::Enter);
+    settle(&mut driven);
+    assert_eq!(driven.state().fruit, "ap");
+}
+
+/// The clock finds the finger's rest, and the focus it moves is seen to have
+/// left the list only once the view has declared the list again.
+#[test]
+fn a_list_that_closes_or_opens_with_its_rows_declared_is_painted_again() {
+    let mut driven = with_open_list("city");
+    let list = bounds(&driven.context, &["city", "$popup"]);
+    let corner = Point {
+        x: list.x + list.width - 1.0,
+        y: list.y + list.height - 1.0,
+    };
+    key(&mut driven.context, Key::Escape);
+    settle(&mut driven);
+    let button = driven.context.find(&["button"]).unwrap();
+    driven.context.event(Event::Touch {
+        id: 1,
+        phase: TouchPhase::Started,
+        position: center(&driven.context, &["button"]),
+        force: None,
+        pen: None,
+    });
+    driven.frame();
+    key(&mut driven.context, Key::ArrowDown);
+    settle(&mut driven);
+    assert!(driven.context.find(&["city", "$popup"]).is_some());
+    driven.context.set_now(Duration::from_secs(1));
+    driven.frame();
+    assert_eq!(driven.context.focused(), Some(button));
+    let painted = |driven: &Driven<_>| {
+        let mut damage = driven.context.damage_regions().iter();
+        damage.any(|region| region.contains(corner))
+    };
+    assert!(painted(&driven), "it covers the page no more");
+
+    let field = driven.context.find(&["city"]).unwrap();
+    driven.context.action(field, Action::Focus);
+    key(&mut driven.context, Key::ArrowDown);
+    driven.frame();
+    assert!(driven.context.node(field).unwrap().expanded.unwrap());
+    assert!(painted(&driven), "it covers the page again");
+}
+
+#[test]
+fn an_open_list_closes_when_a_modal_dialog_opens_over_it() {
+    for field in ["fruit", "city"] {
+        for with_button in [true, false] {
+            let mut driven = with_open_list(field);
+            driven.state_mut().dialog = Some(with_button);
+            settle(&mut driven);
+            assert_eq!(driven.context.find(&[field, "$popup"]), None, "{field}");
+            key(&mut driven.context, Key::ArrowDown);
+            key(&mut driven.context, Key::Enter);
+            settle(&mut driven);
+            let state = driven.state();
+            assert_eq!(
+                (state.fruit.len(), state.city),
+                (usize::from(field == "fruit"), 0)
+            );
+            assert_eq!(state.presses, usize::from(with_button), "{field}");
+        }
+    }
 }

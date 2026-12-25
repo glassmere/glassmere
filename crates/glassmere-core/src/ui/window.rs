@@ -2,14 +2,22 @@
 //! and the parts of a window that draws its own frame (title bar, caption
 //! buttons, resize grips, menu bar and the ready-made `AppBar`).
 
-use super::controls::{forward_mark, item_style, popup_rows_height, popup_style, separator_row};
+use super::controls::{forward_mark, item_style, popup_rows_height};
 use super::*;
 use alloc::borrow::ToOwned;
 use alloc::format;
 use alloc::string::String;
-use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
+
+/// How wide a menu and the submenus under it are.
+#[derive(Clone, Copy)]
+pub(super) enum MenuWidth {
+    /// What the application chose, whatever is in them.
+    Set(crate::Length),
+    /// Each as wide as its longest item needs, and this at least.
+    AtLeast(f32),
+}
 
 /// The size of the caption buttons [`Ui::window_buttons_with`] draws. The
 /// default is 46 logical pixels wide and 30 tall.
@@ -97,6 +105,11 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// Whatever is declared inside it keeps working, because a press that
     /// lands on a control there is that control's.
     ///
+    /// A modal dialog leaves the bar clear, as it would the system's: it is
+    /// not dimmed, it moves the window, and the
+    /// [`window_buttons`](Self::window_buttons) work. What else is in it waits
+    /// until the dialog closes.
+    ///
     /// ```
     /// use glassmere_core::{Style, WindowCommand};
     /// # use glassmere_core::{Context, MonospaceMeasurer};
@@ -123,6 +136,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         self.host.in_title_bar = outer;
         self.set_control(Control::TitleBar);
         self.host.frameless = true;
+        self.host.outside += 1;
     }
 
     /// Minimize, maximize or restore, and close, as three buttons. The
@@ -242,15 +256,18 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     /// The eight edges and corners of a window that has no system border,
-    /// as narrow strips over everything else. Declare it once, at the end of
-    /// the view, so it lies above the content; a press on one starts a
-    /// resize. `thickness` is in logical pixels, and six is comfortable.
+    /// as narrow strips over the content and the dialogs, so that an open
+    /// dialog does not keep the window at its size. Declare it once, anywhere
+    /// in the view; a press on one starts a resize. `thickness` is in logical
+    /// pixels, and six is comfortable.
     ///
     /// The grips are placed from the size the window had last frame, so a
     /// resize moves them a frame later, which nothing can see while the
     /// platform is drawing the drag.
     #[track_caller]
     pub fn resize_frame(&mut self, thickness: f32) {
+        // Its grips follow the window's size, which no `Ui::memo` state names.
+        self.host.outside += 1;
         let size = self.window_size();
         let side = thickness.max(1.0);
         // A maximized window has no edge to pull, and its top row belongs to
@@ -296,6 +313,10 @@ impl<'a, M: 'static> Ui<'a, M> {
                 ui.set_control(Control::ResizeGrip(edge));
             }
         });
+        // Above dialogs, whose scrim would take the presses on it.
+        if let Some(frame) = self.take_declared() {
+            self.layers.push(frame);
+        }
     }
 
     /// Draws `menu` as a menu bar, a row of flat headings each opening its
@@ -372,6 +393,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         });
         self.set_control(Control::TitleBar);
         self.host.frameless = true;
+        self.host.outside += 1;
     }
 
     /// The row of headings behind `menu_bar` and the menu of an `AppBar`:
@@ -380,6 +402,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     #[track_caller]
     fn draw_menu_bar(&mut self, menu: &crate::Menu, strip: Style) {
         self.host.drawn_menus.push(menu.clone());
+        self.host.outside += 1;
         let foreground = self.theme().text;
         // A wash of the text colour, as the caption buttons use but fainter,
         // for a heading is no button: light over a dark bar, dark over a
@@ -416,7 +439,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                     label.clone(),
                     entries,
                     heading.clone(),
-                    crate::Length::Px(260.0),
+                    MenuWidth::AtLeast(260.0),
                 );
                 if command.is_some() {
                     chosen = command;
@@ -439,7 +462,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         text: String,
         entries: &[crate::MenuEntry],
         style: Style,
-        popup_width: crate::Length,
+        popup_width: MenuWidth,
     ) -> (Response<'a>, Option<String>) {
         let chosen = self.take_command(&key, Kind::MenuButton, entries);
         let items = crate::platform::level_items(entries);
@@ -481,7 +504,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         owner: Option<NodeId>,
         entries: &[crate::MenuEntry],
         items: &[crate::MenuItem],
-        width: crate::Length,
+        widths: MenuWidth,
     ) -> Vec<Element> {
         let Some(popup) = owner
             .and_then(|owner| self.context.popup_of(owner))
@@ -489,34 +512,33 @@ impl<'a, M: 'static> Ui<'a, M> {
         else {
             return Vec::new();
         };
-        let (selection, text) = {
-            let theme = self.context.theme();
-            (theme.selection, theme.text)
-        };
+        let selection = self.context.theme().selection;
         let lead = crate::MenuItem::lead(items);
+        let width = match widths {
+            MenuWidth::Set(width) => width,
+            MenuWidth::AtLeast(least) => crate::Length::Px(self.menu_width(owner, items, least)),
+        };
+        let height = popup_rows_height(items);
         let mut child = self.scope(owner);
         child.group(
             WidgetKey::named("$popup"),
             Kind::Popup,
             // As tall as its rows: the window is what cuts it short.
-            popup_style(width, popup_rows_height(items)),
+            child.popup_style(width, height),
             |ui| {
-                for (index, (entry, item)) in entries.iter().zip(items).enumerate() {
-                    let key = WidgetKey::Named(index.to_string());
-                    if item.is_separator() {
-                        ui.push(separator_row(key, text));
-                        continue;
-                    }
+                ui.popup_rows(items, popup, height, |ui, index, key| {
+                    let item = &items[index];
                     let style = item_style(index == popup.highlighted, selection);
-                    let (children, control) = match entry {
+                    let (children, control) = match &entries[index] {
                         crate::MenuEntry::Submenu { entries, .. } => {
                             let row = ui.context.child(ui.parent, &key, Kind::Choice);
                             let inner = crate::platform::level_items(entries);
-                            let children = ui.menu_level(row, entries, &inner, width);
+                            let children = ui.menu_level(row, entries, &inner, widths);
                             let control = Control::Submenu {
                                 items: inner,
                                 hint: forward_mark(ui.context.direction()).into(),
                                 lead,
+                                index,
                             };
                             (children, control)
                         }
@@ -541,7 +563,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                         control,
                         ..Element::new(key, Kind::Choice)
                     });
-                }
+                });
             },
         );
         child.elements[0].control = Control::Popup { menu: true };

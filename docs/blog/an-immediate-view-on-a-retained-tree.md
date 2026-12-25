@@ -34,7 +34,7 @@ hiding the banner does not shift the text field's identity, because the field is
 
 That rule is not enough in a loop, where one line declares many widgets that differ only in their order. Delete the first item and every row below it would inherit the state of the row above. For that case there is `ui.keyed(item.id.to_string(), |ui| ..)`, which names the first widget declared inside it from your data. Explicit keys and call-site keys live in separate namespaces, and a helper function that declares widgets can be `#[track_caller]` itself, so that its widgets are identified by where the helper was called.
 
-The failure mode is a key that changes every frame, which throws all retained state away on each declaration. The framework notices: when a container creates and removes the same number of children (at least one) in each of `UNSTABLE_ID_FRAMES` (8) consecutive declarations, the container gets an `UnstableIds` diagnostic, shown in the inspector and printed once on stderr by the desktop host (diagnostics are collected in debug builds).
+The failure mode is a key that changes every frame, which throws all retained state away on each declaration. The framework notices: when a container puts new children in the places of as many removed ones (at least one) in each of `UNSTABLE_ID_FRAMES` (8) consecutive declarations, the container gets an `UnstableIds` diagnostic, shown in the inspector and printed once on stderr by the desktop host (diagnostics are collected in debug builds).
 
 ## Handlers do not live in the elements
 

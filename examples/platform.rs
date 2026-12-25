@@ -15,9 +15,9 @@
 //! ```
 #![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
-    App, AppBar, AppOptions, Color, Command, Effects, FileRequest, Image, Label, Length, Menu,
-    MenuButton, MenuEntry, Notification, Shortcut, Size, Style, TextWrap, Toast, Tray, Ui,
-    WindowCommand, WindowId, run,
+    App, AppBar, AppOptions, Command, Effects, FileRequest, Image, Label, Length, Menu, MenuButton,
+    MenuEntry, Notification, Shortcut, Size, Style, TextWrap, Toast, Tray, Ui, WindowCommand,
+    WindowId, run,
 };
 use std::path::PathBuf;
 
@@ -209,12 +209,16 @@ impl App for Platform {
         }
         self.desktop_menus(ui);
         let page = Style {
+            // What the app bar leaves of the window.
+            grow: 1.0,
+            shrink: 1.0,
+            height: Length::Px(0.0),
             padding: 20.0,
             gap: 14.0,
             width: Length::Percent(1.0),
             ..Style::default()
         };
-        ui.column(page, |ui| {
+        ui.scroll(page, |ui| {
             ui.label(Label::new("Desktop integration").style(Style {
                 font_size: Some(26.0),
                 font_weight: Some(700),
@@ -309,7 +313,13 @@ impl Platform {
     }
 
     fn command_buttons(&self, ui: &mut Ui<'_, Msg>) {
-        ui.row(Style::default().gap(10.0), |ui| {
+        let row = Style {
+            width: Length::Percent(1.0),
+            gap: 10.0,
+            wrap_items: true,
+            ..Style::default()
+        };
+        ui.row(row, |ui| {
             ui.command_button(
                 &Command::with_id("open", "Open...", Some(Shortcut::primary('o'))),
                 Msg::Open,
@@ -336,6 +346,7 @@ impl Platform {
             .iter()
             .map(|path| path.display().to_string())
             .collect();
+        let accent = ui.theme().accent;
         for (key, label, paths) in [
             ("opened", "Started with", &opened),
             ("chosen", "Chosen in a dialog", &self.chosen),
@@ -351,7 +362,7 @@ impl Platform {
                         }
                     ))
                     .style(Style {
-                        foreground: Some(Color::rgb(103, 232, 206)),
+                        foreground: Some(accent),
                         width: Length::Percent(1.0),
                         wrap: TextWrap::Word,
                         ..Style::default()
@@ -397,9 +408,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[cfg(test)]
+#[path = "tests/reachable/mod.rs"]
+mod reachable;
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    use glassmere::{AppDriver, Context, FileKind, MonospaceMeasurer};
+    use glassmere::{AppDriver, Context, FileKind, MonospaceMeasurer, Primitive, Theme};
     use glassmere_testing::Harness;
 
     fn platform() -> Harness<Platform> {
@@ -492,6 +507,49 @@ mod tests {
         harness.send(Msg::Saved(vec![PathBuf::from("notes.txt")]));
         assert!(harness.state().saved);
         harness.by_label("Chosen in a dialog: notes.txt");
+        let say = harness.by_label("Say it was saved");
+        assert!(!harness.context().node(say).unwrap().semantics.disabled);
+    }
+
+    #[test]
+    fn a_small_window_reaches_the_whole_page() {
+        let mut harness = Harness::app(Size::new(480.0, 360.0), app_with(false));
+        let mut below = reachable::out_of_reach(harness.context());
+        // The app bar stands above the page and is in sight as it is.
+        below.retain(|line| !line.contains("past the top"));
+        assert_eq!(below, Vec::<String>::new());
+        reachable::scroll_to_end(&mut harness);
+        let last = harness.bounds(harness.by_label("Notifications posted: 0"));
+        assert!(last.y + last.height <= 360.0, "{last:?}");
+    }
+
+    #[test]
+    fn the_file_lists_are_readable_in_the_light_theme() {
+        let mut context = Context::new();
+        context.set_theme(Theme::light());
+        let mut driver = AppDriver::<Msg>::new(|| true);
+        let size = Size::new(640.0, 460.0);
+        driver.frame(
+            &mut app_with(false),
+            &mut context,
+            size,
+            &mut MonospaceMeasurer,
+        );
+        let color = context
+            .scene()
+            .primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                Primitive::Text { text, color, .. } | Primitive::StyledText { text, color, .. }
+                    if text.starts_with("Started with") =>
+                {
+                    Some(*color)
+                }
+                _ => None,
+            })
+            .expect("the list is painted");
+        let ratio = color.contrast_ratio(Theme::light().window);
+        assert!(ratio >= 4.5, "{color:?} is {ratio:.2} : 1");
     }
 
     #[test]

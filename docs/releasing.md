@@ -15,7 +15,7 @@ cargo publish --workspace --dry-run --locked
 
 CI's `package` job runs the same command with `--no-verify`, which is what catches a dev-dependency that closes a cycle.
 
-CI does not run `cargo semver-checks`: its baseline is a published release, and a job for the `release/v0.2.*` branches needs `--baseline-rev v0.2.0`, which exists once that tag does.
+CI does not run `cargo semver-checks`, so this run by hand is the only one. `<previous>` is the last published version; `--baseline-rev vX.Y.Z`, with its tag, compares with the repository instead of crates.io.
 
 ## Prepare
 

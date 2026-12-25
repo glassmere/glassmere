@@ -51,6 +51,24 @@ impl Context {
         }
     }
 
+    /// The box of the layer `node` is drawn in. A layer cuts at its box, so
+    /// it takes in the shadow and the ring drawn around the node's own. What
+    /// an unclipped node draws past its box belongs to the layer too, and how
+    /// far that reaches is not known, so its layer is the window.
+    pub(super) fn layer_bounds(&self, node: &Node) -> Rect {
+        if node.unclipped() {
+            return self.nodes[&self.root].bounds;
+        }
+        let area = match self.shadow_of(node) {
+            Some(shadow) => grown(node.bounds, shadow_reach(&shadow)),
+            None => node.bounds,
+        };
+        match self.ring_around(node) {
+            Some(around) => area.union(around),
+            None => area,
+        }
+    }
+
     /// Damages where a transform drew node `id` last time, which is not where
     /// its clip says, and forgets it. Nothing is looked up while no node is
     /// transformed.
@@ -71,7 +89,16 @@ impl Context {
         };
         let bounds = self.nodes[&id].bounds;
         self.diagnose_layer(id, bounds);
-        if !transform.is_identity() {
+        // The renderers draw a layer larger than the window at a lower
+        // resolution when it is more than twice as large or past 8192 pixels,
+        // so a change in it smears past its own pixels. The display's scale is
+        // not known here: at one of 5, 8192 pixels are 1638 logical ones.
+        let window = self.nodes[&self.root].bounds;
+        let area = self.layer_bounds(&self.nodes[&id]);
+        let large = 1638.0 / self.window.zoom;
+        let past = |side: f32, window: f32| side + 2.0 > 2.0 * window || side > window.max(large);
+        let resampled = past(area.width, window.width) || past(area.height, window.height);
+        if !transform.is_identity() || resampled {
             let drawn = self.transformed_area(id, transform);
             self.add_damage(drawn);
             self.paint.transformed.insert(id, drawn);
@@ -83,31 +110,18 @@ impl Context {
     /// ancestors put around it. An unclipped node's layer is the window.
     fn transformed_area(&self, id: NodeId, transform: glassmere_scene::Affine) -> Rect {
         let node = &self.nodes[&id];
-        let window = self.nodes[&self.root].bounds;
-        let area = if node.unclipped() {
-            window
-        } else {
-            match self.shadow_of(node) {
-                Some(shadow) => grown(node.bounds, shadow_reach(&shadow)),
-                None => node.bounds,
-            }
-        };
-        let corners = [
-            (area.x, area.y),
-            (area.x + area.width, area.y),
-            (area.x, area.y + area.height),
-            (area.x + area.width, area.y + area.height),
-        ]
-        .map(|(x, y)| transform.apply(Point { x, y }));
-        let (mut left, mut top) = (f32::INFINITY, f32::INFINITY);
-        let (mut right, mut bottom) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
-        for corner in corners {
-            (left, top) = (left.min(corner.x), top.min(corner.y));
-            (right, bottom) = (right.max(corner.x), bottom.max(corner.y));
-        }
-        // A child is cut by its parent's clip, or by what cuts an unclipped
-        // parent; a popup or popover only by the window.
-        let mut clip = window;
+        let area = self.layer_bounds(node);
+        let clip = self.clip_around(node);
+        // A transform that does not resolve to a box damages the whole clip.
+        // Edges one leaves between pixels are smoothed a pixel out.
+        moved(transform, area).map_or(clip, |area| clip.intersect(grown(area, 1.0)))
+    }
+
+    /// What cuts `node` from outside: a child is cut by its parent's clip, or
+    /// by what cuts an unclipped parent; a popup or popover only by the
+    /// window.
+    pub(super) fn clip_around(&self, node: &Node) -> Rect {
+        let mut clip = self.nodes[&self.root].bounds;
         let mut parent = node
             .parent
             .filter(|_| !matches!(node.kind, Kind::Popup | Kind::Popover));
@@ -121,20 +135,7 @@ impl Context {
                 .parent
                 .filter(|_| !matches!(ancestor.kind, Kind::Popup | Kind::Popover));
         }
-        // A transform that does not resolve to a box damages the whole clip.
-        if !(left.is_finite() && top.is_finite() && right.is_finite() && bottom.is_finite()) {
-            return clip;
-        }
-        // Edges a transform leaves between pixels are smoothed a pixel out.
-        clip.intersect(grown(
-            Rect {
-                x: left,
-                y: top,
-                width: right - left,
-                height: bottom - top,
-            },
-            1.0,
-        ))
+        clip
     }
 
     /// Records `rect` as changed. One with no area changes nothing, and is
@@ -175,6 +176,23 @@ impl Context {
         let node = live_mut(&mut self.nodes, id);
         let (cached, parent) = (node.paint_cache.take(), node.parent);
         self.drop_paint_caches(id, cached, parent);
+    }
+
+    /// Notes where the title bar and the caption buttons a view draws are, and
+    /// paints the dialogs again when that is not where their scrims were
+    /// painted around.
+    pub(super) fn follow_captions(&mut self) {
+        let places = self.window.captions.iter();
+        let places = places.filter_map(|id| self.nodes.get(id).map(|node| node.clip));
+        if places.clone().eq(self.paint.captions.iter().copied()) {
+            return;
+        }
+        self.paint.captions = places.collect();
+        for layer in self.nodes[&self.root].children.clone() {
+            if self.nodes[&layer].kind == Kind::Dialog {
+                self.invalidate_paint(layer);
+            }
+        }
     }
 
     /// Drops the paint of everything inside the node `id`.
@@ -368,6 +386,9 @@ impl Context {
             // Stable: siblings that tie keep the order they were declared in.
             children.sort_by_key(|child| self.nodes[child].style.z_index);
         }
+        if id == self.root && self.top_modal().is_some() {
+            self.add_covered_popovers(&mut children);
+        }
         if let Some(corner) = corner {
             let bounds = &mut live_mut(&mut self.nodes, id).bounds;
             (bounds.x, bounds.y) = (corner.x, corner.y);
@@ -472,16 +493,8 @@ impl Context {
         } = shown;
         let node = &self.nodes[&id];
         if let Some((opacity, transform)) = layer {
-            // What an unclipped node draws past its box belongs to the layer
-            // too, and how far that reaches is not known here, so the layer
-            // is as big as the window; the clips above cut it as usual.
-            let bounds = if node.unclipped() {
-                self.nodes[&self.root].bounds
-            } else {
-                node.bounds
-            };
             scene.primitives.push(Primitive::PushLayer {
-                bounds,
+                bounds: self.layer_bounds(node),
                 opacity,
                 transform,
             });
@@ -553,9 +566,21 @@ impl Context {
         if let Some(background) = background
             && background.3 > 0
         {
-            scene
-                .primitives
-                .push(corner_quad(node.bounds, background, radius));
+            let quad = |rect| corner_quad(rect, background, radius);
+            if node.kind == Kind::Dialog {
+                // The scrim keeps off a title bar, as it would off the
+                // system's. Square quads that abut leave no seam.
+                let mut parts = vec![node.bounds];
+                for caption in &self.paint.captions {
+                    parts = parts
+                        .iter()
+                        .flat_map(|part| without(*part, *caption))
+                        .collect();
+                }
+                scene.primitives.extend(parts.into_iter().map(quad));
+            } else {
+                scene.primitives.push(quad(node.bounds));
+            }
         }
         // A ramp fills the node over whatever flat colour it has.
         if let Some(gradient) = &node.style.gradient
@@ -1229,6 +1254,37 @@ impl Context {
     }
 }
 
+/// The box around what `area` moved by `transform` can cover, or `None` when
+/// the transform does not resolve to one. A renderer that cannot scale or turn
+/// a layer draws it where it is, so then `area` counts too.
+pub(super) fn moved(transform: glassmere_scene::Affine, area: Rect) -> Option<Rect> {
+    let corners = [
+        (area.x, area.y),
+        (area.x + area.width, area.y),
+        (area.x, area.y + area.height),
+        (area.x + area.width, area.y + area.height),
+    ]
+    .map(|(x, y)| transform.apply(Point { x, y }));
+    let (mut left, mut top) = (f32::INFINITY, f32::INFINITY);
+    let (mut right, mut bottom) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
+    if [transform.a, transform.b, transform.c, transform.d] != [1.0, 0.0, 0.0, 1.0] {
+        (left, top) = (area.x, area.y);
+        (right, bottom) = (area.x + area.width, area.y + area.height);
+    }
+    for corner in corners {
+        (left, top) = (left.min(corner.x), top.min(corner.y));
+        (right, bottom) = (right.max(corner.x), bottom.max(corner.y));
+    }
+    (left.is_finite() && top.is_finite() && right.is_finite() && bottom.is_finite()).then_some(
+        Rect {
+            x: left,
+            y: top,
+            width: right - left,
+            height: bottom - top,
+        },
+    )
+}
+
 /// The top of a line `height` tall, moved to `top` as far as a box from `y`,
 /// `extent` tall, allows. A line as tall as the box is placed at its top.
 ///
@@ -1454,6 +1510,32 @@ pub(super) fn shadow_reach(shadow: &crate::Shadow) -> f32 {
     3.0 * shadow.blur.max(0.0)
         + shadow.spread.max(0.0)
         + shadow.offset.0.abs().max(shadow.offset.1.abs())
+}
+
+/// `rect` without `hole`: the band above the hole, what is beside it, and the
+/// band below it, as far as there is any.
+fn without(rect: Rect, hole: Rect) -> impl Iterator<Item = Rect> {
+    let hole = rect.intersect(hole);
+    let (right, bottom) = (rect.x + rect.width, rect.y + rect.height);
+    let (hole_right, hole_bottom) = (hole.x + hole.width, hole.y + hole.height);
+    let part = |x: f32, y: f32, right: f32, bottom: f32| Rect {
+        x,
+        y,
+        width: right - x,
+        height: bottom - y,
+    };
+    let parts = if hole.width > 0.0 && hole.height > 0.0 {
+        [
+            part(rect.x, rect.y, right, hole.y),
+            part(rect.x, hole.y, hole.x, hole_bottom),
+            part(hole_right, hole.y, right, hole_bottom),
+            part(rect.x, hole_bottom, right, bottom),
+        ]
+    } else {
+        [rect, Rect::default(), Rect::default(), Rect::default()]
+    };
+    let some = |part: &Rect| part.width > 0.0 && part.height > 0.0;
+    parts.into_iter().filter(some)
 }
 
 /// `rect` grown by `by` on every side.

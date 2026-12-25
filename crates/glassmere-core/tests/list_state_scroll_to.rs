@@ -245,10 +245,18 @@ fn a_selection_from_the_start_is_in_view_at_once_and_the_first_scroll_stays() {
             state.grid.rows.select(Some(ItemId(selected)));
             let mut driven = Driven::new(ROOT, state, view);
             let start = offset(&driven, path);
+            let rows = driven.context.find(path).unwrap();
             if path.len() == 1 {
                 assert_eq!(start, first, "{path:?} {selected}");
+            } else {
+                // The grid rows are shorter than the list, by the header.
+                let height = driven.context.node(rows).unwrap().bounds.height;
+                let row = selected as f32 * 30.0;
+                assert!(
+                    start <= row && row + 30.0 <= start + height,
+                    "row {selected} is out of rows {height} high at {start}"
+                );
             }
-            let rows = driven.context.find(path).unwrap();
             driven.context.action(rows, Action::ScrollTo(6000.0));
             driven.frame();
             assert_eq!(offset(&driven, path), 6000.0, "{path:?} {selected}");

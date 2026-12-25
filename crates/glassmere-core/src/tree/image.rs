@@ -21,9 +21,9 @@ pub(super) struct LoadedImage {
 
 #[cfg(feature = "std")]
 impl LoadedImage {
-    /// The decoded pixels, when it is a raster image that loaded.
-    pub(super) fn pixels(&self) -> Option<(u32, u32, &[u8])> {
-        self.image.as_ref()?.pixels()
+    /// Bytes of the decoded pixels, when it is a raster image that loaded.
+    pub(super) fn bytes(&self) -> usize {
+        self.image.as_ref().map_or(0, pixel_bytes)
     }
 }
 
@@ -192,11 +192,13 @@ impl Context {
         )
     }
 
-    /// Whether any of the node shows; animations off screen do not run.
+    /// Whether any of the node shows; animations off screen do not run. One
+    /// in a dock tab that is not selected keeps the clip it last had.
     fn image_visible(&self, id: NodeId) -> bool {
-        self.nodes
-            .get(&id)
-            .is_some_and(|node| node.clip.width > 0.0 && node.clip.height > 0.0)
+        self.attached(id) && {
+            let clip = self.nodes[&id].clip;
+            clip.width > 0.0 && clip.height > 0.0
+        }
     }
 
     /// When the next animated image on screen changes frame.
@@ -237,8 +239,7 @@ impl Context {
             .images
             .iter()
             .filter(unused)
-            .filter_map(|(_, loaded)| loaded.image.as_ref())
-            .map(pixel_bytes)
+            .map(|(_, loaded)| loaded.bytes())
             .sum();
         if bytes > UNUSED_IMAGE_BYTES {
             let requests = &self.files.image_requests;

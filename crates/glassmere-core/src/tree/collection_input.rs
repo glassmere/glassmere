@@ -197,7 +197,11 @@ impl Context {
         }
         // What only a grid understands goes to its kernel state, which its
         // next declaration reads, when it keeps one.
-        if (input.for_grid() || matches!(input, CollectionInput::Activate))
+        if (input.for_grid()
+            || matches!(
+                input,
+                CollectionInput::Activate | CollectionInput::DoubleClick(_)
+            ))
             && let Some(grid) = self.collections.grid_nodes.get_mut().get_mut(&owner)
         {
             grid.inbox.push(input);
@@ -272,13 +276,127 @@ impl Context {
         None
     }
 
+    /// Whether `event` comes ahead of the grid that has the keyboard. A grid
+    /// opens and closes its editors as it is declared: until then the key
+    /// after one that does so is for an editor or a row that does not have
+    /// the keyboard yet, and a press would take the row from the key before.
+    pub(super) fn ahead_of_grid(&self, event: &Event) -> bool {
+        let key = match event {
+            Event::KeyDown { key, .. } => Some(key),
+            Event::Text(_)
+            | Event::Shortcut(_)
+            | Event::Command(_)
+            | Event::PointerDown { .. }
+            | Event::ContextMenu(_)
+            | Event::Touch {
+                phase: TouchPhase::Started,
+                ..
+            } => None,
+            _ => return false,
+        };
+        let Some(focused) = self.focus.current else {
+            return false;
+        };
+        let editor = self.grid_of_editor(focused);
+        let rows = editor.unwrap_or(focused);
+        let grids = self.collections.grid_nodes.borrow();
+        let Some(grid) = grids.get(&rows) else {
+            return false;
+        };
+        let arrow = matches!(
+            key,
+            Some(Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown)
+        );
+        // What is typed after the text that opens an editor is more of it.
+        let more = grid.takes_text
+            && grid.edit.is_none()
+            && matches!(
+                event,
+                Event::Text(crate::TextEdit::Insert(_) | crate::TextEdit::Paste(_))
+            );
+        // The rows have the keyboard, and the grid has yet to end the edit
+        // that it left.
+        let left = editor.is_none() && grid.edit.as_ref().is_some_and(|edit| edit.focused);
+        let behind = left
+            || grid.focus_editor
+            || grid.closing
+            || grid.inbox.iter().any(|input| match input {
+                CollectionInput::ScrollX(_) => false,
+                CollectionInput::Column(_) => !arrow,
+                CollectionInput::Type(_) => !more,
+                _ => true,
+            })
+            || matches!(
+                self.dispatch.updates.get(&rows),
+                Some(ControlUpdate::Collection(inputs))
+                    if !arrow
+                        || inputs.iter().any(|it| matches!(it, CollectionInput::EditValue { .. }))
+            );
+        if behind || editor.is_none() {
+            return behind;
+        }
+        // The grid has what the editor holds once it is declared, and a key
+        // that ends the edit needs that.
+        match (self.dispatch.updates.get(&focused), key) {
+            (Some(ControlUpdate::Text(_)), Some(key)) => {
+                matches!(key, Key::Enter | Key::Tab | Key::Escape)
+            }
+            (Some(ControlUpdate::Text(_) | ControlUpdate::Number(_)) | None, _) => false,
+            (Some(_), _) => key.is_some() || matches!(event, Event::Text(_)),
+        }
+    }
+
+    /// Whether `key` comes ahead of the row it is for, behind the `inputs` of
+    /// the collection `rows`. That knows the rows within a page of the
+    /// selected one until it is declared again: all there are, unless it
+    /// scrolls.
+    pub(super) fn ahead_of_rows(&self, rows: NodeId, inputs: &[CollectionInput], key: Key) -> bool {
+        let node = &self.nodes[&rows];
+        let Control::Collection { selected, .. } = node.control else {
+            return false;
+        };
+        let scrolls = node.scroll.maximum > 0.0;
+        let page = matches!(key, Key::PageUp | Key::PageDown);
+        inputs.iter().any(|input| match *input {
+            CollectionInput::Expand(_)
+            | CollectionInput::Toggle
+            | CollectionInput::SetExpanded { .. } => true,
+            // With nothing selected, a step up is one to the last row.
+            CollectionInput::Move(1) => scrolls && page,
+            CollectionInput::Move(-1) => scrolls && (page || selected.is_none()),
+            CollectionInput::Move(_)
+            | CollectionInput::First
+            | CollectionInput::Last
+            | CollectionInput::Select(_) => scrolls,
+            _ => false,
+        })
+    }
+
+    /// Whether the next declaration of the grid that has the keyboard opens
+    /// an editor that takes text.
+    pub(super) fn grid_opens_editor(&self) -> bool {
+        let grids = self.collections.grid_nodes.borrow();
+        let grid = self.focus.current.and_then(|id| grids.get(&id));
+        grid.is_some_and(|grid| {
+            grid.takes_text
+                && grid.inbox.iter().any(|input| {
+                    matches!(
+                        input,
+                        CollectionInput::Activate
+                            | CollectionInput::Edit
+                            | CollectionInput::Type(_)
+                    )
+                })
+        })
+    }
+
     pub(super) fn collection_action(&mut self, target: NodeId, action: &Action) -> Option<bool> {
         let node = self.nodes.get(&target)?;
-        let Control::CollectionRow { item, .. } = node.control else {
+        let Control::CollectionRow { item, expanded, .. } = node.control else {
             return None;
         };
         if !node.enabled {
-            return Some(false);
+            return None;
         }
         let owner = node.parent?;
         match action {
@@ -288,15 +406,24 @@ impl Context {
                 if self.focus.current != Some(owner) || matches!(action, Action::Focus) {
                     self.focus_control(owner);
                 }
-                Some(self.collection_queue(owner, CollectionInput::Select(item)))
+                let selected = self.collection_queue(owner, CollectionInput::Select(item));
+                if self.input.press_count == 2 {
+                    self.collection_queue(owner, CollectionInput::DoubleClick(item));
+                }
+                Some(selected)
             }
-            Action::Expand | Action::Collapse => {
-                self.collection_queue(owner, CollectionInput::Select(item));
-                Some(self.collection_queue(
-                    owner,
-                    CollectionInput::Expand(matches!(action, Action::Expand)),
-                ))
-            }
+            // The row says which it is: it can be far from the selection,
+            // where the list's handler does not know the rows.
+            Action::Expand | Action::Collapse => Some(self.collection_queue(
+                owner,
+                match expanded {
+                    Some(_) => CollectionInput::SetExpanded {
+                        item,
+                        open: matches!(action, Action::Expand),
+                    },
+                    None => CollectionInput::Select(item),
+                },
+            )),
             _ => None,
         }
     }
@@ -436,7 +563,6 @@ impl Context {
             kind,
             row_height,
             pages,
-            selected,
             ..
         } = node.control
         else {
@@ -455,9 +581,7 @@ impl Context {
             Key::Home => CollectionInput::First,
             Key::End => CollectionInput::Last,
             Key::Enter if !repeat => CollectionInput::Activate,
-            Key::Space if !repeat && kind == CollectionKind::Tree => {
-                CollectionInput::Toggle(selected?)
-            }
+            Key::Space if !repeat && kind == CollectionKind::Tree => CollectionInput::Toggle,
             // Sideways moves the current cell the way the arrow points.
             Key::ArrowLeft | Key::ArrowRight if kind == CollectionKind::Grid => {
                 let forward = (*key == Key::ArrowRight) != node.resolved.rtl();

@@ -5,7 +5,7 @@ use glassmere_core::{
     Animation, Context, DialogOptions, Easing, Effect, Event, Keyframe, Length, MonospaceMeasurer,
     Paint, Repeat, Style, StyleSheet, Transform, Transition, Ui,
 };
-use glassmere_core::{Button, Label};
+use glassmere_core::{Button, Label, PopoverOptions, Shadow};
 use glassmere_scene::{Affine, Color, Point, Primitive, Rect, Size};
 use std::time::Duration;
 use support::{Driven, act, bounds};
@@ -251,7 +251,9 @@ fn an_exiting_node_damages_where_its_ghost_is_and_not_the_window() {
                     },
                 );
             });
-            ui.label("elsewhere");
+            ui.keyed("elsewhere", |ui| {
+                ui.label("elsewhere");
+            });
         }
     };
     frame_at(&mut context, 0, view(true));
@@ -259,7 +261,8 @@ fn an_exiting_node_damages_where_its_ghost_is_and_not_the_window() {
     let toast = context
         .node(context.find(&["panel", "toast"]).unwrap())
         .unwrap();
-    let (toast_bounds, toast_clip) = (toast.bounds, toast.clip);
+    let toast_bounds = toast.bounds;
+    let elsewhere = bounds(&context, &["elsewhere"]);
     // The frame it is removed on: its parent is declared again.
     frame_at(&mut context, 1000, view(false));
     assert!(
@@ -269,13 +272,21 @@ fn an_exiting_node_damages_where_its_ghost_is_and_not_the_window() {
             .all(|damage| damage.intersect(panel) == *damage)
     );
     // Two in flight, then the one it ends on, which repaints what the ghost
-    // drew the frame before. The slide moves the ghost 20 px, which stays
-    // under its clip.
+    // drew the frame before. All of it is where the ghost is on its way down,
+    // inside the panel and clear of the rest of the window.
+    let around = Rect {
+        x: toast_bounds.x - 1.0,
+        y: toast_bounds.y - 1.0,
+        width: toast_bounds.width + 2.0,
+        height: toast_bounds.height + 22.0,
+    };
     for at in [1100, 1199, 1200] {
         frame_at(&mut context, at, view(false));
         let damage = context.damage_regions();
-        assert_eq!(damage, &[toast_clip], "at {at} ms");
-        assert!(damage[0].intersect(toast_bounds) == damage[0]);
+        assert_eq!(damage.len(), 1, "at {at} ms");
+        assert!(damage[0].intersect(around.intersect(panel)) == damage[0]);
+        assert!(damage[0].y + damage[0].height >= toast_bounds.y + toast_bounds.height);
+        assert!(damage[0].intersect(elsewhere).height == 0.0);
     }
     assert!(!context.animating());
     frame_at(&mut context, 1300, view(false));
@@ -765,4 +776,215 @@ fn boxes_started_less_than_a_millisecond_apart_keep_their_own_progress() {
             );
         }
     }
+}
+
+/// An exit that slides `down`, 200 ms, linear.
+fn sliding(down: f32) -> Effect {
+    Effect {
+        transition: Transition::new(200).easing(Easing::Linear),
+        ..Effect::slide(0.0, down, 200)
+    }
+}
+
+fn damaged_at(context: &Context, x: f32, y: f32) -> bool {
+    context
+        .damage_regions()
+        .iter()
+        .any(|region| region.contains(Point { x, y }))
+}
+
+/// What is around the ghost's layer: the clip just before it.
+fn ghost_clip(context: &Context) -> Rect {
+    let primitives = &context.scene().primitives;
+    let layer = primitives
+        .iter()
+        .rposition(|primitive| matches!(primitive, Primitive::PushLayer { .. }))
+        .unwrap();
+    match primitives[layer - 1] {
+        Primitive::PushClip(clip) => clip,
+        ref other => panic!("{other:?}"),
+    }
+}
+
+/// A 200 by 100 `page`, scrolled or not, with a label that leaves with
+/// `effect` when `shown` turns false.
+fn leaving(scrolls: bool, effect: Effect, shown: bool) -> impl FnOnce(&mut Ui<'_>) {
+    move |ui| {
+        let size = Style::default()
+            .width(Length::Px(200.0))
+            .height(Length::Px(100.0));
+        let content = move |ui: &mut Ui<'_>| {
+            if shown {
+                ui.keyed("note", |ui| {
+                    ui.label(Label::new("Saved").style(Style::default().exit(effect)));
+                });
+            }
+        };
+        ui.keyed("page", |ui| {
+            if scrolls {
+                ui.scroll(size, content);
+            } else {
+                ui.column(size, content);
+            }
+        });
+    }
+}
+
+#[test]
+fn a_ghost_in_a_scroll_area_is_cut_by_the_viewport_and_not_by_where_it_was() {
+    for scrolls in [false, true] {
+        let mut context = Context::new();
+        frame_at(&mut context, 0, leaving(scrolls, sliding(200.0), true));
+        let note = bounds(&context, &["page", "note"]);
+        let page = bounds(&context, &["page"]);
+        frame_at(&mut context, 1000, leaving(scrolls, sliding(200.0), false));
+        // A quarter of the way it is 50 px down, out of its old box.
+        frame_at(&mut context, 1050, leaving(scrolls, sliding(200.0), false));
+        assert_eq!(ghost_clip(&context), page);
+        let x = note.x + note.width / 2.0;
+        assert!(damaged_at(&context, x, note.y + 60.0));
+        assert!(!damaged_at(&context, x, page.y + page.height + 1.0));
+        // Where it was last drawn is painted over when it goes.
+        frame_at(&mut context, 1300, leaving(scrolls, sliding(200.0), false));
+        assert!(damaged_at(&context, x, note.y + 60.0));
+        assert!(!context.animating());
+    }
+}
+
+#[test]
+fn a_ghost_that_grows_is_damaged_past_its_old_box() {
+    let effect = Effect {
+        transition: Transition::new(200).easing(Easing::Linear),
+        ..Effect::zoom(2.0, 200)
+    };
+    let mut context = Context::new();
+    frame_at(&mut context, 0, leaving(false, effect, true));
+    let note = bounds(&context, &["page", "note"]);
+    frame_at(&mut context, 1000, leaving(false, effect, false));
+    frame_at(&mut context, 1150, leaving(false, effect, false));
+    // 1.75 times as tall about its middle.
+    let below = note.y + note.height * 1.3;
+    assert!(damaged_at(&context, note.x + note.width / 2.0, below));
+    assert_eq!(ghost_clip(&context), bounds(&context, &["page"]));
+    frame_at(&mut context, 1300, leaving(false, effect, false));
+    assert!(damaged_at(&context, note.x + note.width / 2.0, below));
+}
+
+/// The panel of a dialog or a popover, `open` or closing, with a shadow and a
+/// slide on its way out.
+fn panel(popover: bool, open: bool) -> impl FnOnce(&mut Ui<'_>) {
+    move |ui| {
+        let style = Style::default()
+            .shadow(Shadow::new(RED, 8.0))
+            .exit(sliding(20.0));
+        ui.keyed("layer", |ui| {
+            if popover {
+                ui.button("anchor");
+                let options = PopoverOptions {
+                    style,
+                    ..PopoverOptions::default()
+                };
+                ui.popover(
+                    open,
+                    options,
+                    |_| (),
+                    |ui| {
+                        ui.label("body");
+                    },
+                );
+            } else {
+                let options = DialogOptions::new("Sure?").style(style);
+                ui.dialog(
+                    "panel",
+                    open,
+                    options,
+                    |_| (),
+                    |ui| {
+                        ui.label("body");
+                    },
+                );
+            }
+        });
+    }
+}
+
+#[test]
+fn the_ghost_of_a_panel_keeps_its_shadow_and_is_cut_by_the_window_only() {
+    for popover in [false, true] {
+        let mut context = Context::new();
+        frame_at(&mut context, 0, panel(popover, true));
+        frame_at(&mut context, 100, panel(popover, true));
+        let shadow = context
+            .scene()
+            .primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                Primitive::Shadow {
+                    rect, color: RED, ..
+                } => Some(*rect),
+                _ => None,
+            })
+            .unwrap();
+        frame_at(&mut context, 1000, panel(popover, false));
+        frame_at(&mut context, 1100, panel(popover, false));
+        let window = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: ROOT.width,
+            height: ROOT.height,
+        };
+        assert_eq!(ghost_clip(&context), window, "popover {popover}");
+        // Half way down, the shadow reaches 10 px below where it did.
+        let x = shadow.x + shadow.width / 2.0;
+        assert!(damaged_at(&context, x, shadow.y + shadow.height + 12.0));
+        frame_at(&mut context, 1300, panel(popover, false));
+        assert!(damaged_at(&context, x, shadow.y + shadow.height + 12.0));
+    }
+}
+
+#[test]
+fn a_ghost_stays_under_the_layers_its_ancestors_put_around_it() {
+    let view = |shown: bool| {
+        move |ui: &mut Ui<'_>| {
+            ui.keyed("page", |ui| {
+                let style = Style::default()
+                    .width(Length::Px(200.0))
+                    .height(Length::Px(100.0))
+                    .opacity(0.7)
+                    .transform(Transform::translate(100.0, 0.0));
+                ui.column(style, |ui| {
+                    if shown {
+                        ui.keyed("note", |ui| {
+                            ui.label(
+                                Label::new("Saved").style(Style::default().exit(sliding(20.0))),
+                            );
+                        });
+                    }
+                });
+            });
+        }
+    };
+    let mut context = Context::new();
+    frame_at(&mut context, 0, view(true));
+    let note = bounds(&context, &["page", "note"]);
+    frame_at(&mut context, 1000, view(false));
+    frame_at(&mut context, 1100, view(false));
+    // The page's layer, which holds nothing now, and the one around the ghost.
+    let around: Vec<_> = context
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::PushLayer {
+                opacity, transform, ..
+            } if *opacity == 0.7 => Some(*transform),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(around, [Affine::translate(100.0, 0.0); 2]);
+    // Damaged where it is drawn, 100 px to the right of its box.
+    let x = note.x + note.width / 2.0 + 100.0;
+    assert!(damaged_at(&context, x, note.y + note.height / 2.0 + 10.0));
+    frame_at(&mut context, 1300, view(false));
+    assert!(damaged_at(&context, x, note.y + note.height / 2.0 + 10.0));
 }

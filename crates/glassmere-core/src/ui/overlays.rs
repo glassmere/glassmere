@@ -1,6 +1,7 @@
 //! Widgets that sit over or around other content: tooltips, context menus,
 //! popovers and the command palette.
 
+use super::window::MenuWidth;
 use super::*;
 use crate::{Length, MenuItem, PopoverOptions, Tooltip, VirtualListOptions};
 use alloc::borrow::ToOwned;
@@ -15,6 +16,9 @@ use alloc::vec::Vec;
 const ROW_HEIGHT: f32 = 40.0;
 const ROWS_SHOWN: usize = 12;
 const DIALOG_SPACE: f32 = 190.0;
+
+/// How wide a context menu is at least; longer items make it wider.
+const CONTEXT_MENU: f32 = 220.0;
 
 /// What a command palette sends; see [`Ui::command_palette`].
 #[must_use]
@@ -69,6 +73,12 @@ impl<M: 'static> Ui<'_, M> {
     #[track_caller]
     pub fn tooltip_with(&mut self, tooltip: impl Into<Tooltip>) {
         if let Some(element) = self.declared() {
+            // The tooltip of a number field or a password field with its
+            // buttons is the field's: the pointer is over that, not the row.
+            let element = match element.children.first_mut() {
+                Some(field) if field.key.same(&WidgetKey::named("$field")) => field,
+                _ => element,
+            };
             element.tooltip = Some(Box::new(tooltip.into()));
         } else if self.elements.is_empty() {
             // A widget that was left out has been reported already.
@@ -112,7 +122,8 @@ impl<M: 'static> Ui<'_, M> {
         // Dialogs need a plain name; a call-site key has none of its own.
         let name = match self.next_key() {
             WidgetKey::Named(name) => name,
-            WidgetKey::Site(..) | WidgetKey::Panel(_) => "$palette".to_owned(),
+            // Two palettes of one view are two dialogs.
+            site => format!("$palette:{}", site.describe()),
         };
         // Nothing is there on the frame the palette appears on.
         let opened = self
@@ -154,9 +165,6 @@ impl<M: 'static> Ui<'_, M> {
                 let highlighted =
                     ui.context
                         .highlight_command(&palette_name, opened, query, enabled);
-                if ui.context.palette_picked(&palette_name) {
-                    ui.request_redraw();
-                }
                 let label = ui.context.tr("glassmere-palette-query", &[]);
                 let key = ui.at("query").next_key();
                 let style = Style {
@@ -241,14 +249,9 @@ impl<M: 'static> Ui<'_, M> {
         content: impl FnOnce(&mut Ui<'_, M>),
     ) {
         let key = self.next_key();
-        let popup = self.popup_children(
-            &key,
-            Kind::ContextArea,
-            items,
-            usize::MAX,
-            true,
-            Length::Px(220.0),
-        );
+        let owner = self.context.child(self.parent, &key, Kind::ContextArea);
+        let width = Length::Px(self.menu_width(owner, items, CONTEXT_MENU));
+        let popup = self.popup_children(&key, Kind::ContextArea, items, usize::MAX, true, width);
         self.context_area(key, popup, items.to_vec(), style, content);
         self.set_handler(pick);
     }
@@ -270,7 +273,8 @@ impl<M: 'static> Ui<'_, M> {
         let chosen = self.take_command(&key, Kind::ContextArea, &menu.entries);
         let items = crate::platform::level_items(&menu.entries);
         let owner = self.context.child(self.parent, &key, Kind::ContextArea);
-        let popup = self.menu_level(owner, &menu.entries, &items, Length::Px(220.0));
+        let width = MenuWidth::AtLeast(CONTEXT_MENU);
+        let popup = self.menu_level(owner, &menu.entries, &items, width);
         self.context_area(key, popup, items, style, content);
         if let Some(id) = chosen {
             self.host.commands.push(id);
@@ -300,8 +304,9 @@ impl<M: 'static> Ui<'_, M> {
     /// An anchored, non-modal panel below the previously declared widget,
     /// shown while `open`. Focus moves inside on open and returns to the
     /// anchor on close; Escape or a press outside the panel and its anchor
-    /// sends `on_open(false)`. The anchor keeps the size it has while the
-    /// popover is closed.
+    /// sends `on_open(false)`. A modal dialog that opens over the popover,
+    /// which its content may declare, covers it as it does the page and leaves
+    /// it open. The anchor keeps the size it has while the popover is closed.
     ///
     /// # Panics
     ///
@@ -361,6 +366,7 @@ impl<M: 'static> Ui<'_, M> {
         if panel.padding == 0.0 {
             panel.padding = 12.0;
         }
+        self.give_popup_effects(&mut panel);
         let enabled = self.enabled;
         let handler = Some(self.handler_index(closing(on_open)));
         let mut child = self.scope(popover_id);

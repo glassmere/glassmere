@@ -1,7 +1,7 @@
 use glassmere_render_wgpu::{CustomDraw, RenderFrame, Renderer, TextSystem, wgpu};
 use glassmere_scene::{
-    Affine, Brush, Color, Corners, Dash, Fill, FillRule, FontFamily, GradientStop, Image, Path,
-    Point, Primitive, Rect, Scene, Size, Stroke, TextMeasurer, TextSpan, TextStyle, TextWrap,
+    Affine, Brush, Cap, Color, Corners, Dash, Fill, FillRule, FontFamily, GradientStop, Image,
+    Path, Point, Primitive, Rect, Scene, Size, Stroke, TextMeasurer, TextSpan, TextStyle, TextWrap,
     VectorImage,
 };
 
@@ -1145,6 +1145,105 @@ fn a_square_quad_thinner_than_a_pixel_does_not_vanish() {
 
 #[test]
 #[ignore = "requires a graphics adapter"]
+fn a_gradient_thinner_than_a_pixel_does_not_vanish() {
+    let mut gpu = Gpu::new();
+    // Neither holds the centre of a pixel.
+    let lines = [rect(30.6, 10.0, 0.4, 40.0), rect(50.0, 30.6, 40.0, 0.4)].map(|area| {
+        Primitive::Gradient {
+            rect: area,
+            radius: 0.0,
+            from: point(0.0, 0.0),
+            to: point(1.0, 1.0),
+            stops: vec![stop(0.0, RED), stop(1.0, RED)],
+            radial: false,
+        }
+    });
+    let pixels = gpu.render(1.0, &lines, true);
+    for (name, x, y) in [("upright", 30, 20), ("flat", 70, 30)] {
+        let green = pixels[(y * SIDE + x) * 4 + 1];
+        assert!((60..230).contains(&green), "{name}: {green}");
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn a_path_with_no_move_is_drawn_whole_from_the_origin() {
+    let mut gpu = Gpu::new();
+    let mut path = Path::new();
+    path.line_to(point(100.0, 100.0));
+    let pixels = gpu.render(
+        1.0,
+        &[Primitive::Path {
+            path,
+            fill: None,
+            stroke: Some(Stroke {
+                width: 8.0,
+                color: RED,
+                ..Stroke::default()
+            }),
+        }],
+        true,
+    );
+    assert_pixel(&pixels, 20, 20, [255, 0, 0]);
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn a_dot_on_a_stroke_does_not_cut_a_hole_in_it() {
+    let mut gpu = Gpu::new();
+    for cap in [Cap::Square, Cap::Round] {
+        let mut path = Path::new();
+        path.move_to(point(20.0, 40.0)).line_to(point(108.0, 40.0));
+        path.move_to(point(60.0, 40.0)).close();
+        let pixels = gpu.render(
+            1.0,
+            &[Primitive::Path {
+                path,
+                fill: None,
+                stroke: Some(Stroke {
+                    width: 20.0,
+                    color: RED,
+                    cap,
+                    ..Stroke::default()
+                }),
+            }],
+            true,
+        );
+        for (x, y) in [(60, 40), (55, 35), (65, 45)] {
+            assert_pixel(&pixels, x, y, [255, 0, 0]);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn a_mitre_of_a_hairline_is_not_cut_off() {
+    let mut gpu = Gpu::new();
+    let mut path = Path::new();
+    path.move_to(point(20.0, 60.5))
+        .line_to(point(80.0, 64.5))
+        .line_to(point(20.0, 68.5));
+    let pixels = gpu.render(
+        1.0,
+        &[Primitive::Path {
+            path,
+            fill: None,
+            stroke: Some(Stroke {
+                width: 0.1,
+                color: RED,
+                miter_limit: 20.0,
+                ..Stroke::default()
+            }),
+        }],
+        true,
+    );
+    // Drawn a pixel wide, its mitre runs seven pixels past the point.
+    let green = pixels[(64 * SIDE + 84) * 4 + 1];
+    assert!(green < 254, "{green}");
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
 fn square_images_that_abut_leave_no_seam() {
     let mut gpu = Gpu::new();
     let white = raster(4, 4, |_, _| [255, 255, 255, 255]);
@@ -1802,6 +1901,68 @@ fn linear_gradient_mixes_its_stops_in_linear_light() {
     }
 }
 
+/// The CPU renderer keeps the ramp's end inside it, so of stops that sit
+/// together at the end the first is what shows past it.
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn past_the_end_of_a_ramp_is_the_colour_at_its_end() {
+    let mut gpu = Gpu::new();
+    let green = Color::rgb(0, 255, 0);
+    let pixels = gpu.render(
+        1.0,
+        &[Primitive::Gradient {
+            rect: rect(24.0, 24.0, 80.0, 40.0),
+            radius: 0.0,
+            from: point(0.0, 0.0),
+            to: point(0.5, 0.0),
+            stops: vec![stop(0.0, RED), stop(1.0, green), stop(1.0, BLUE)],
+            radial: false,
+        }],
+        true,
+    );
+    assert_pixel(&pixels, 90, 44, [0, 255, 0]);
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn square_gradients_and_hard_shadows_tile_as_square_quads_do() {
+    let mut gpu = Gpu::new();
+    let page = quad(rect(0.0, 0.0, 128.0, 128.0), BLUE);
+    let ramp = |area| Primitive::Gradient {
+        rect: area,
+        radius: 0.0,
+        from: point(0.0, 0.0),
+        to: point(1.0, 0.0),
+        stops: vec![stop(0.0, RED), stop(1.0, RED)],
+        radial: false,
+    };
+    let cast = |area, spread, inset| Primitive::Shadow {
+        rect: area,
+        radius: 0.0,
+        color: RED,
+        blur: 0.0,
+        spread,
+        offset: point(0.0, 0.0),
+        inset,
+    };
+    let (left, right) = (rect(10.0, 10.0, 21.0, 41.0), rect(31.0, 10.0, 20.0, 41.0));
+    // At 125% the two meet between device pixels.
+    for scale in [1.0, 1.25] {
+        let quads = [page.clone(), quad(left, RED), quad(right, RED)];
+        let quads = gpu.render(scale, &quads, true);
+        for (name, piece) in [
+            ("gradients", [ramp(left), ramp(right)]),
+            ("shadows", [left, right].map(|area| cast(area, 0.0, false))),
+            // A spread that eats the shape leaves an inset shadow all of the box,
+            // the pixel in the middle of it too.
+            ("inset", [left, right].map(|area| cast(area, -40.0, true))),
+        ] {
+            let pixels = gpu.render(scale, &[&[page.clone()][..], &piece].concat(), true);
+            assert!(pixels == quads, "{name} at scale {scale}");
+        }
+    }
+}
+
 /// `from` is the middle and `to` the far corner, both in the rectangle's own
 /// units, so the ramp ends where the corner is.
 #[test]
@@ -2060,6 +2221,64 @@ fn shadow_blurs_around_its_rectangle_and_ends_three_deviations_out() {
     assert!(grey(&round, 64, 64) < 20, "{}", grey(&round, 64, 64));
 }
 
+/// On a dark page a shadow has a dozen levels to fade through. The steps between
+/// them are dithered: no level fills a band of its own, and the fade itself is
+/// as even as it was.
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn slow_fades_on_a_dark_page_have_no_bands() {
+    let mut gpu = Gpu::new();
+    let page = Primitive::Quad {
+        rect: rect(0.0, 0.0, 128.0, 128.0),
+        color: Color::rgb(27, 27, 27),
+        radius: 0.0,
+    };
+    let shadow = Primitive::Shadow {
+        rect: rect(-100.0, -100.0, 120.0, 400.0),
+        radius: 0.0,
+        color: Color(0, 0, 0, 140),
+        blur: 32.0,
+        spread: 0.0,
+        offset: point(0.0, 0.0),
+        inset: false,
+    };
+    let ramp = Primitive::Gradient {
+        rect: rect(0.0, 0.0, 128.0, 128.0),
+        radius: 0.0,
+        from: point(0.0, 0.0),
+        to: point(1.0, 0.0),
+        stops: vec![stop(0.0, Color(0, 0, 0, 140)), stop(1.0, Color(0, 0, 0, 0))],
+        radial: false,
+    };
+    for (what, fade) in [("shadow", shadow), ("gradient", ramp)] {
+        let pixels = gpu.render(1.0, &[page.clone(), fade], true);
+        let shown = &pixels;
+        let column = |x: usize| (16..112).map(move |y| shown[(y * SIDE + x) * 4]);
+        // The part of the fade that is neither whole nor spent.
+        let mean = |x: usize| column(x).map(f32::from).sum::<f32>() / 96.0;
+        let fading = (0..128)
+            .filter(|&x| mean(x) > 20.0 && mean(x) < 26.4)
+            .collect::<Vec<_>>();
+        assert!(fading.len() > 30, "{what}: {}", fading.len());
+        let flat = |x: usize| column(x).min() == column(x).max();
+        let widest = fading
+            .chunk_by(|&left, &right| flat(left) == flat(right))
+            .filter(|run| flat(run[0]))
+            .map(<[usize]>::len)
+            .max()
+            .unwrap_or(0);
+        assert!(widest <= 2, "{what}: a band {widest} px wide");
+        for pair in fading.windows(2) {
+            let (left, right) = (mean(pair[0]), mean(pair[1]));
+            assert!(right > left - 0.2, "{what} at {}: {left} {right}", pair[0]);
+        }
+        for &x in &fading {
+            let (low, high) = (column(x).min().unwrap(), column(x).max().unwrap());
+            assert!(high - low <= 2, "{what} at {x}: {low} to {high}");
+        }
+    }
+}
+
 /// An inset shadow is the same blur inverted: the inside edge darkens, the
 /// middle stays clear and nothing leaves the rectangle.
 #[test]
@@ -2192,6 +2411,78 @@ fn custom_draws_where_it_is_told_and_an_unknown_id_draws_nothing() {
     assert_pixel(&pixels, 33, 41, red);
     assert_pixel(&pixels, 70, 45, blue);
     assert_eq!(seen.lock().unwrap().len(), 2);
+}
+
+/// Glyphs stay reserved until the atlas is trimmed, and a frame that fails
+/// draws nothing to trim after.
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn a_frame_after_one_that_filled_the_glyph_atlas_draws_its_text() {
+    // An atlas this small holds a handful of large glyphs.
+    let limits = wgpu::Limits {
+        max_texture_dimension_2d: 256,
+        ..wgpu::Limits::default()
+    };
+    let mut gpu = Gpu::request(wgpu::Features::empty(), limits);
+    let letter = |letter: char, font_size| Primitive::Text {
+        rect: rect(0.0, 0.0, 128.0, 128.0),
+        text: letter.to_string(),
+        font_size,
+        color: Color(0, 0, 0, 255),
+    };
+    let scene = Scene {
+        size: Size::new(128.0, 128.0),
+        primitives: ('A'..='Z').map(|c| letter(c, 100.0)).collect(),
+    };
+    let view = gpu
+        .texture
+        .create_view(&wgpu::TextureViewDescriptor::default());
+    let size = [SIDE as u32; 2];
+    let filled = gpu.renderer.render(
+        &gpu.device,
+        &gpu.queue,
+        &view,
+        size,
+        1.0,
+        &scene,
+        Color::WHITE,
+    );
+    assert!(filled.is_err(), "the atlas holds every letter");
+    // Fails inside `render` while the letters of the last frame are reserved.
+    let pixels = gpu.render(1.0, &[letter('a', 90.0)], true);
+    assert!(pixels.chunks(4).any(|pixel| pixel[0] < 64), "no ink");
+}
+
+/// A callback is not part of what damage tracks, so registering one redraws
+/// the next frame whole.
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn a_custom_draw_registered_later_shows_outside_the_damage() {
+    let mut gpu = Gpu::new();
+    let scene = [
+        quad(rect(0.0, 0.0, 128.0, 128.0), RED),
+        Primitive::Custom {
+            rect: rect(32.0, 40.0, 48.0, 24.0),
+            id: 7,
+        },
+    ];
+    let corner = [rect(0.0, 0.0, 4.0, 4.0)];
+    gpu.damaged(1.0, &scene, true, &corner);
+    let mut pipeline = None;
+    gpu.renderer.set_custom_draw(
+        7,
+        Some(Box::new(move |draw: CustomDraw<'_>| {
+            let pipeline = pipeline.get_or_insert_with(|| solid_pipeline(draw.device));
+            draw.pass.set_pipeline(pipeline);
+            draw.pass.draw(0..3, 0..1);
+        })),
+    );
+    let pixels = gpu.damaged(1.0, &scene, false, &corner);
+    assert_pixel(&pixels, 40, 50, [0, 255, 0]);
+    // Forgotten again, what it drew does not stay on the canvas.
+    gpu.renderer.set_custom_draw(7, None);
+    let pixels = gpu.damaged(1.0, &scene, false, &corner);
+    assert_pixel(&pixels, 40, 50, [255, 0, 0]);
 }
 
 /// A damaged rectangle is cleared before it is drawn again. Without that,
@@ -2473,6 +2764,56 @@ fn the_side_of_a_header_is_as_soft_above_the_square_corner_as_it_is_beside_the_r
 
 #[test]
 #[ignore = "requires a graphics adapter"]
+fn corners_of_different_kinds_leave_no_seam_where_they_meet() {
+    let mut gpu = Gpu::new();
+    for corners in [
+        Corners::top(10.0),
+        Corners::bottom(10.0),
+        Corners::new(10.0, 0.0, 0.0, 10.0),
+        Corners::new(0.0, 10.0, 10.0, 0.0),
+        Corners::new(10.0, 0.0, 0.0, 0.0),
+    ] {
+        // The middle falls inside a block of two by two pixels, whose
+        // differences the edges are softened by, for some of the sizes only.
+        // Two round corners beside each other show it in a long box alone.
+        for (width, height) in [(60, 61), (61, 62), (62, 63), (63, 64), (100, 22), (22, 100)] {
+            let area = rect(10.0, 10.0, width as f32, height as f32);
+            let pixels = gpu.render(1.0, &[rounded(area, RED, corners)], true);
+            for y in 11..height + 9 {
+                for x in 11..width + 9 {
+                    let in_corner = (x < 21 || x >= width - 1) && (y < 21 || y >= height - 1);
+                    if !in_corner {
+                        assert_pixel(&pixels, x, y, [255, 0, 0]);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn a_square_corner_between_two_soft_sides_is_as_soft_as_they_are() {
+    let mut gpu = Gpu::new();
+    let page = quad(rect(0.0, 0.0, 128.0, 128.0), BLUE);
+    let corners = Corners::new(8.0, 0.0, 16.0, 0.0);
+    // The corner falls on each place in a block of two by two pixels, whose
+    // differences are not the same on every driver.
+    for (x, y) in [(10, 10), (11, 10), (10, 11), (11, 11)] {
+        let area = rect(x as f32, y as f32, 60.0, 40.0);
+        let pixels = gpu.render(1.0, &[page.clone(), rounded(area, RED, corners)], true);
+        let pixel = |x: usize, y: usize| &pixels[(y * SIDE + x) * 4..][..3];
+        let side = pixel(x + 40, y);
+        assert_eq!(pixel(x + 59, y), side, "top right, box at ({x}, {y})");
+        assert_eq!(pixel(x, y + 39), side, "bottom left, box at ({x}, {y})");
+        // A pixel in from both sides is whole.
+        assert_pixel(&pixels, x + 58, y + 1, [255, 0, 0]);
+        assert_pixel(&pixels, x + 1, y + 38, [255, 0, 0]);
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
 fn four_equal_corners_are_drawn_as_a_quad_of_that_radius_is() {
     let mut gpu = Gpu::new();
     for scale in [1.0, 1.25, 2.0] {
@@ -2515,8 +2856,9 @@ fn rounded_quads_share_a_draw_list_with_quads_and_replay_from_the_cache() {
         4,
         "a rounded quad is a quad draw"
     );
-    // The square corner is red, the round one lets the blue page through.
+    // The square corner is red, but for the softness of the sides it is
+    // between; the round one lets the blue page through.
     assert_pixel(&first, 10, 10, [0, 0, 255]);
-    assert_pixel(&first, 69, 10, [255, 0, 0]);
+    assert_pixel(&first, 68, 11, [255, 0, 0]);
     assert_pixel(&first, 10, 109, [0, 0, 255]);
 }

@@ -18,6 +18,9 @@ impl Renderer {
         queue: &wgpu::Queue,
         rec: &Recording,
     ) -> RenderResult<()> {
+        // Drawing trims too, but a preparation that failed is never drawn, and
+        // the glyphs it reserved would leave a full atlas full for good.
+        self.atlas.trim();
         for (index, (surface, range)) in rec.text_ranges.iter().enumerate() {
             if index == self.text_renderers.len() {
                 self.text_renderers.push(TextRenderer::new(

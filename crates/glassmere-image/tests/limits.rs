@@ -138,7 +138,12 @@ fn nested_svg(groups: usize) -> Vec<u8> {
 
 #[test]
 fn an_svg_nested_32_levels_deep_decodes() {
-    assert!(decode(&nested_svg(30)).unwrap().vector().is_some());
+    let svg = String::from_utf8(nested_svg(30)).unwrap();
+    // A gradient holds nothing that would be nested in what it fills.
+    let filled = r##" fill="url(#g)"/><linearGradient id="g"/>"##;
+    for svg in [svg.replace("/>", filled), svg] {
+        assert!(decode(svg.as_bytes()).unwrap().vector().is_some(), "{svg}");
+    }
 }
 
 // The XML parser recurses once per level, so 100000 used to overflow the stack and abort.
@@ -211,6 +216,13 @@ fn a_chain_of_use_elements_nested_over_the_limit_is_an_error() {
     let error = decode(&use_chain(200)).unwrap_err();
     // The reference check sees the chain before the SVG parser's own depth limit does.
     assert!(matches!(error, ImageError::TooLarge(_)), "{error:?}");
+    assert!(error.to_string().contains("32 levels"), "{error}");
+
+    // An element can have two `href`, and `usvg` takes the one of XLink.
+    let two = String::from_utf8(use_chain(200)).unwrap();
+    let two = two.replace("<use href=", r##"<use href="#u0" xlink:href="##);
+    let xlink = r#"xmlns:xlink="http://www.w3.org/1999/xlink" width="4""#;
+    let error = decode(two.replacen(r#"width="4""#, xlink, 1).as_bytes()).unwrap_err();
     assert!(error.to_string().contains("32 levels"), "{error}");
 }
 
@@ -683,5 +695,555 @@ fn the_loader_goes_on_after_the_hosts_wake_up_panics() {
         wakes.recv_timeout(Duration::from_secs(20)).unwrap();
     }
     assert_eq!(loader.finished().count(), 2);
+    std::fs::remove_dir_all(&directory).unwrap();
+}
+
+// A comment may stand wherever white space may, and the converter skips it.
+#[test]
+fn a_comment_in_a_style_sheet_does_not_hide_a_chain() {
+    for (name, comment) in [
+        ("before the brace", " /* x */"),
+        ("with a brace", "/* } */"),
+    ] {
+        let svg = String::from_utf8(pattern_style_sheet(16)).unwrap();
+        let svg = if comment == "/* } */" {
+            svg.replace("{ fill", "{ /* } */ fill")
+        } else {
+            svg.replace(" { fill", &format!("{comment} {{ fill"))
+        };
+        let error = decode(svg.as_bytes()).map(|_| ()).unwrap_err().to_string();
+        assert!(error.contains("32 levels"), "{name}: {error}");
+    }
+    // Nor does one in a `style` attribute, after a `;` that ends nothing.
+    let svg = String::from_utf8(pattern_fill(16)).unwrap();
+    let hidden = svg.replace(r#"fill="url("#, r#"style="/*;*/fill:url("#);
+    assert_ne!(hidden, svg);
+    let error = decode(hidden.as_bytes()).unwrap_err().to_string();
+    assert!(error.contains("32 levels"), "{error}");
+}
+
+/// What `decode` says of `svg`, which it has to say within 30 seconds.
+fn soon(name: &str, svg: String) -> Result<(), ImageError> {
+    let (answer, decoded) = channel();
+    std::thread::spawn(move || answer.send(decode(svg.as_bytes()).map(|_| ())));
+    decoded
+        .recv_timeout(Duration::from_secs(30))
+        .unwrap_or_else(|_| panic!("{name} takes minutes"))
+}
+
+/// An SVG of `body`, with the style sheet `rules`.
+fn styled(rules: &str, body: &str) -> String {
+    format!("{SVG_OPEN}<style>{rules}</style>{body}</svg>")
+}
+
+// `usvg` counts the lines from the start of the text at every value, and tries
+// every choice of ancestors for a selector.
+#[test]
+fn a_style_sheet_takes_no_minutes() {
+    let rules: String = (0..50_000)
+        .map(|index| format!(".c{index}{{fill:#{index:06x};stroke-width:1}}"))
+        .collect();
+    let rect = r#"<rect class="c7" width="1" height="1"/>"#;
+    soon("a long style sheet", styled(&rules, rect)).unwrap();
+
+    let selector = format!("q {}rect{{fill:red}}", "g ".repeat(14));
+    let body = [&"<g>".repeat(28), &rect.repeat(100), &"</g>".repeat(28)];
+    let body = body.map(String::as_str).concat();
+    soon("a long selector", styled(&selector, &body)).unwrap();
+}
+
+#[test]
+fn styles_that_would_take_minutes_are_an_error() {
+    let rect = r#"<rect width="1" height="1"/>"#;
+    let rules = "rect{fill:red}".repeat(50_000);
+    let svg = styled(&rules, &rect.repeat(50_000));
+    for kind in ["<style>", "<style type='Text/CSS'>"] {
+        let svg = svg.replace("<style>", kind);
+        let error = soon("many rules", svg).unwrap_err();
+        assert!(matches!(error, ImageError::TooLarge(_)), "{error}");
+    }
+
+    let style = "fill:red;".repeat(400_000);
+    let svg = format!(r#"{SVG_OPEN}<rect style="{style}"/></svg>"#);
+    let error = soon("a long attribute", svg).unwrap_err();
+    assert!(matches!(error, ImageError::TooLarge(_)), "{error}");
+}
+
+#[test]
+fn a_style_sheet_of_an_svg_in_an_svg_is_applied_within_the_same_limit() {
+    let rect = r#"<rect width="4" height="4"/>"#;
+    let red = holding(styled("rect{fill:#f00}", rect).as_bytes(), 0);
+    // As a file that starts with a byte order mark.
+    let red = ["\u{feff}".as_bytes(), &red].concat();
+    let pixels = decode(&red).unwrap().vector().unwrap().rasterize(4, 4);
+    assert_eq!(pixels, [255, 0, 0, 255].repeat(16));
+
+    let rules = "rect{fill:red}".repeat(50_000);
+    let slow = holding(styled(&rules, &rect.repeat(50_000)).as_bytes(), 0);
+    let error = soon("many rules", String::from_utf8(slow).unwrap()).unwrap_err();
+    assert!(error.to_string().contains("too long"), "{error}");
+}
+
+/// `body` in an SVG.
+fn document(body: &str) -> String {
+    format!("{SVG_OPEN}{body}</svg>")
+}
+
+const RECT: &str = r#"<rect width="1" height="1"/>"#;
+
+/// `count` groups that each use the one before `each` times, over `target`, which has the id `a0`.
+fn expanded(target: &str, count: usize, each: usize) -> String {
+    let mut body = format!("<defs>{target}");
+    for level in 1..=count {
+        let uses = format!(r##"<use href="#a{}"/>"##, level - 1).repeat(each);
+        body += &format!(r#"<g id="a{level}">{uses}</g>"#);
+    }
+    document(&format!(r##"{body}</defs><use href="#a{count}"/>"##))
+}
+
+/// An image of `inner`, with the id `a0`.
+fn image(inner: &str) -> String {
+    let svg = String::from_utf8(holding(inner.as_bytes(), 0)).unwrap();
+    let image = &svg[SVG_OPEN.len()..svg.len() - "</svg>".len()];
+    image.replace("<image", "<image id='a0'")
+}
+
+/// Each of these keeps the XML parser busy for about 10 seconds or more, from a
+/// file of at most a few MB.
+fn slow_to_parse() -> Vec<(&'static str, String)> {
+    let attributes =
+        |count| -> String { (0..count).map(|index| format!(" a{index}='1'")).collect() };
+    let namespaces = |count| -> String {
+        (0..count)
+            .map(|index| format!(" xmlns:x{index}='u'"))
+            .collect()
+    };
+    let entities = |list: &[(&str, String)], references: String| {
+        let list = list
+            .iter()
+            .map(|(name, text)| format!("<!ENTITY {name} '{text}'>"));
+        let svg = document(&format!("<desc>{references}</desc>"));
+        format!("<!DOCTYPE svg [{}]>{svg}", list.collect::<String>())
+    };
+    vec![
+        (
+            "many attributes",
+            document(&format!("<g{}/>", attributes(200_000))),
+        ),
+        (
+            "an image of many attributes used 900 times",
+            expanded(
+                &image(&document(&format!("<g{}/>", attributes(10_000)))),
+                2,
+                30,
+            ),
+        ),
+        (
+            "many namespaces in many elements",
+            document(&format!(
+                "<g{}>{}</g>",
+                namespaces(3000),
+                "<g xmlns:y='v'/>".repeat(3000)
+            )),
+        ),
+        (
+            "names in many namespaces",
+            document(&format!(
+                "<g{}>{}</g>",
+                namespaces(10_000),
+                "<x9999:g/>".repeat(400_000)
+            )),
+        ),
+        (
+            "a long entity",
+            entities(&[("e", "a".repeat(1 << 20))], "&e;".repeat(100_000)),
+        ),
+        (
+            "an entity of many entities",
+            entities(
+                &[("e", "a".repeat(1 << 16)), ("f", "&e;".repeat(200))],
+                "&f;".repeat(500),
+            ),
+        ),
+    ]
+}
+
+/// Each of these keeps the converter busy for over 10 seconds, most for minutes,
+/// from a file of at most a few MB.
+fn slow_to_convert() -> Vec<(&'static str, String)> {
+    let many = |count| RECT.repeat(count);
+    let text = |characters: usize| format!("<text>{}</text>", "a ".repeat(characters / 2));
+    let spans = |span: &str| document(&format!("<text>{}</text>", span.repeat(20_000)));
+    let dashes = "1 ".repeat(100_000);
+    let families = "a, ".repeat(100_000);
+    vec![
+        (
+            "a path used 90000 times",
+            expanded(
+                &format!(r#"<path id="a0" d="M0 0{}"/>"#, "L1 1 0 1".repeat(10_000)),
+                2,
+                300,
+            ),
+        ),
+        (
+            "a text used 90000 times",
+            expanded(
+                &format!(r#"<text id="a0">{}</text>"#, "a".repeat(100)),
+                2,
+                300,
+            ),
+        ),
+        ("a long text", document(&text(400_000))),
+        (
+            "a long text by reference",
+            document(&format!(
+                r##"<g id="t">{}</g><text><tref href="#t"/></text>"##,
+                "a ".repeat(200_000)
+            )),
+        ),
+        ("many spans in a text", spans("<tspan>ab</tspan>")),
+        // None of these starts a new chunk of the text.
+        (
+            "positions that are not numbers",
+            spans("<tspan x='a1'>ab</tspan>"),
+        ),
+        ("empty positions", spans("<tspan x=''>ab</tspan>")),
+        ("positions of nothing", spans("<tspan x='1'/>ab")),
+        (
+            "a long dash list",
+            document(&format!(
+                r#"<g stroke="red" stroke-dasharray="{dashes}">{}</g>"#,
+                many(10_000)
+            )),
+        ),
+        (
+            "a long dash list in a style",
+            document(&format!(
+                r#"<g stroke="red" style="stroke-dasharray:{dashes}">{}</g>"#,
+                many(10_000)
+            )),
+        ),
+        (
+            "a long dash list over uses",
+            expanded(
+                r#"<rect id="a0" width="1" height="1" stroke="red"/>"#,
+                2,
+                100,
+            )
+            .replace(
+                "<use href=\"#a2\"/></svg>",
+                &format!(r##"<g stroke-dasharray="{dashes}"><use href="#a2"/></g></svg>"##),
+            ),
+        ),
+        (
+            "a long list of families",
+            document(&format!(
+                r#"<g font-family="{families}">{}</g>"#,
+                "<text>a</text>".repeat(1000)
+            )),
+        ),
+        (
+            "an image used 10000 times",
+            expanded(&image(&document(&many(20_000))), 2, 100),
+        ),
+    ]
+}
+
+/// The same, for what a resource costs each of its users.
+fn slow_resources() -> Vec<(&'static str, String)> {
+    let many = |count| RECT.repeat(count);
+    let used = |resource: &str, attribute: &str| {
+        let user = format!(r##"<rect width="2" height="2" {attribute}="url(#p)"/>"##);
+        document(&format!("{resource}{}", user.repeat(10_000)))
+    };
+    let mask = format!(
+        r#"<mask id="p" maskContentUnits="objectBoundingBox">{}</mask>"#,
+        many(2000)
+    );
+    // Twice as many ways to each one as to the one before it.
+    let doubled: String = (0..1100)
+        .map(|index| {
+            let next = index + 1;
+            format!(r##"<linearGradient id="g{index}" href="#g{next}" x:href="#g{next}"/>"##)
+        })
+        .collect();
+    // Patterns that are each converted once, and walked once for every user.
+    let nested: String = (0..12)
+        .map(|index| {
+            let user = format!(
+                r##"<rect width="1" height="1" fill="url(#p{})"/>"##,
+                index + 1
+            );
+            format!(
+                r#"<pattern id="p{index}" {PATTERN_OPEN}>{}</pattern>"#,
+                user.repeat(30)
+            )
+        })
+        .collect();
+    vec![
+        ("a big mask", used(&mask, "mask")),
+        (
+            "a big mask beside more than a number can count",
+            used(
+                &format!(
+                    r##"{doubled}<pattern id="q"><use href="#g0" fill="url(#q)"/></pattern>{mask}"##
+                ),
+                "mask",
+            )
+            .replacen("<svg", r#"<svg xmlns:x="http://www.w3.org/1999/xlink""#, 1),
+        ),
+        (
+            "a big filter",
+            used(
+                &format!(r#"<filter id="p">{}</filter>"#, "<feOffset/>".repeat(3000)),
+                "filter",
+            ),
+        ),
+        (
+            "a pattern that draws nothing",
+            used(
+                &format!(
+                    r#"<pattern id="p" width="1" height="1">{}</pattern>"#,
+                    "<rect display='none'/>".repeat(100_000)
+                ),
+                "fill",
+            ),
+        ),
+        ("a gradient of many stops", {
+            let stops = "<stop offset='0'/>".repeat(100_000);
+            let user = r#"<rect width="2" height="2" fill="url(#p)"/>"#.repeat(50_000);
+            document(&format!(
+                r#"<linearGradient id="p">{stops}</linearGradient>{user}"#
+            ))
+        }),
+        (
+            "a marker on many points",
+            document(&format!(
+                r##"<marker id="m">{}</marker><path marker-mid="url(#m)" d="M0 0{}"/>"##,
+                many(100),
+                "L1 1 0 1".repeat(50_000)
+            )),
+        ),
+        (
+            "a marker on many points of a polyline",
+            document(&format!(
+                r##"<marker id="m">{}</marker><polyline marker-mid="url(#m)" points="0 0{}"/>"##,
+                many(100),
+                " 1 1 0 1".repeat(50_000)
+            )),
+        ),
+        (
+            "a paint from further out",
+            document(&format!(
+                r##"<pattern id="p" width="1" height="1" patternContentUnits="objectBoundingBox">{}</pattern><linearGradient id="q"/><g fill="url(#p)"><g stroke="url(#q)">{}</g></g>"##,
+                many(5000),
+                many(10_000)
+            )),
+        ),
+        (
+            "patterns in patterns",
+            document(&format!(
+                r##"{nested}<pattern id="p12" {PATTERN_OPEN}>{RECT}</pattern><rect width="4" height="4" fill="url(#p0)"/>"##
+            )),
+        ),
+    ]
+}
+
+/// The same, for small things in great numbers.
+fn slow_numbers() -> Vec<(&'static str, String)> {
+    let chain: String = (0..30_000)
+        .map(|index| format!(r##"<linearGradient id="g{index}" href="#g{}"/><rect width="1" height="1" fill="url(#g{index})"/>"##, index + 1))
+        .collect();
+    vec![
+        (
+            "equal stops",
+            document(&format!(
+                r##"<linearGradient id="p">{}</linearGradient><rect width="1" height="1" fill="url(#p)"/>"##,
+                "<stop offset='0'/>".repeat(400_000)
+            )),
+        ),
+        ("a long chain of href", document(&chain)),
+        (
+            "many copies of a gradient",
+            document(&format!(
+                r##"<linearGradient id="g"><stop offset="0"/><stop offset="1"/></linearGradient>{}"##,
+                r##"<rect width="1" height="1" fill="url(#g)"/>"##.repeat(250_000)
+            )),
+        ),
+        (
+            "many clipped shapes",
+            document(&format!(
+                r##"<clipPath id="c" clipPathUnits="objectBoundingBox">{RECT}</clipPath>{}"##,
+                r##"<rect width="1" height="1" clip-path="url(#c)"/>"##.repeat(250_000)
+            )),
+        ),
+        (
+            "many SVGs",
+            document(&r#"<svg width="1" height="1"/>"#.repeat(250_000)),
+        ),
+        (
+            "many uses of a symbol",
+            document(&format!(
+                r##"<symbol id="s">{RECT}</symbol>{}"##,
+                r##"<use href="#s"/>"##.repeat(250_000)
+            )),
+        ),
+    ]
+}
+
+#[test]
+fn an_svg_that_would_take_minutes_is_an_error() {
+    let slow = [
+        slow_to_parse(),
+        slow_to_convert(),
+        slow_resources(),
+        slow_numbers(),
+    ];
+    for (name, svg) in slow.into_iter().flatten() {
+        let error = soon(name, svg).expect_err(name);
+        assert!(matches!(error, ImageError::TooLarge(_)), "{name}: {error}");
+        assert!(error.to_string().contains("too long"), "{name}: {error}");
+    }
+}
+
+// What the limits above must not catch: big files of the kinds that programs write.
+#[test]
+fn a_big_honest_svg_decodes() {
+    let many = |count| RECT.repeat(count);
+    let path = format!(r#"<path d="M0 0{}"/>"#, "L1 1 0 1".repeat(250));
+    let hatch = r##"<pattern id="h" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 0L4 4" style="stroke:#000"/><path d="M4 0L0 4" stroke="black"/></pattern>"##;
+    let filled = r##"<rect width="1" height="1" fill="url(#h)"/>"##.repeat(20_000);
+    let inkscape: String = (0..10)
+        .map(|index| format!(r#" xmlns:n{index}="http://example.org/{index}""#))
+        .collect();
+    let labelled = r#"<g n1:label="Layer" n2:groupmode="layer" style="fill:#000;stroke:none;font-family:sans-serif"><rect width="1" height="1" n1:connector="0"/></g>"#;
+    let paragraph = format!("<text>{}</text>", "word ".repeat(400));
+    let lines: String = (0..2000)
+        .map(|index| format!(r#"<tspan x="0" y="{index}">{}</tspan>"#, "word ".repeat(16)))
+        .collect();
+    let spans = format!("<text>{}</text>", "<tspan>ab </tspan>".repeat(50));
+    let attributes: String = (0..1000).map(|index| format!(" a{index}='1'")).collect();
+    let symbol = format!(r#"<symbol id="s">{}</symbol>"#, many(5));
+    let line = "L1 1 0 1".repeat(5_000);
+    for (name, body) in [
+        ("shapes with a hatch", format!("{hatch}{filled}")),
+        (
+            "a path used often",
+            format!(
+                r##"<symbol id="s">{path}</symbol>{}"##,
+                r##"<use href="#s"/>"##.repeat(500)
+            ),
+        ),
+        (
+            "uses of a symbol",
+            format!("{symbol}{}", r##"<use href="#s"/>"##.repeat(10_000)),
+        ),
+        (
+            "markers on a long line",
+            format!(
+                r##"<marker id="m">{RECT}</marker><path stroke="red" marker-start="url(#m)" marker-mid="url(#m)" d="M0 0{line}"/>"##
+            ),
+        ),
+        ("paragraphs", paragraph.repeat(10)),
+        ("a text of many lines", format!("<text>{lines}</text>")),
+        (
+            "a text of many spans",
+            format!("<text>{}</text>", "<tspan>ab </tspan>".repeat(500)),
+        ),
+        ("texts of many spans", spans.repeat(100)),
+        ("many short texts", "<text>abcdefghij</text>".repeat(5_000)),
+        (
+            "links to a big group",
+            format!(
+                r##"<g id="g">{}</g>{}"##,
+                many(5_000),
+                r##"<a href="#g"/>"##.repeat(5_000)
+            ),
+        ),
+        ("an element of many attributes", format!("<g{attributes}/>")),
+        (
+            "elements with a namespace each",
+            r#"<g xmlns:y="http://example.org/y"/>"#.repeat(50_000),
+        ),
+    ] {
+        soon(name, document(&body)).expect(name);
+    }
+    let svg =
+        document(&labelled.repeat(5_000)).replacen("width=", &format!("{inkscape} width="), 1);
+    soon("an Inkscape file", svg).unwrap();
+    let styles: String = (0..40)
+        .map(|index| format!("<!ENTITY st{index} 'fill:#FFFFFF;stroke:none;'>"))
+        .collect();
+    let styled = r#"<rect style="&st7;" width="1" height="1"/>"#.repeat(5_000);
+    let svg = format!("<!DOCTYPE svg [{styles}]>{}", document(&styled));
+    soon("styles as entities, as Illustrator had them", svg).unwrap();
+    // As draw.io saves its own file in the picture.
+    let content = "a".repeat(4 << 20);
+    let svg = document(&many(100)).replacen("width=", &format!("content='{content}' width="), 1);
+    soon("a long attribute on the root", svg).unwrap();
+}
+
+/// `inner` as base64, for a data URL.
+fn base64(bytes: &[u8]) -> String {
+    const DIGITS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = String::new();
+    for chunk in bytes.chunks(3) {
+        let bits = chunk.iter().enumerate().fold(0_u32, |bits, (at, &byte)| {
+            bits | u32::from(byte) << (16 - 8 * at)
+        });
+        for at in 0..4 {
+            text.push(if at <= chunk.len() {
+                char::from(DIGITS[(bits >> (18 - 6 * at)) as usize & 63])
+            } else {
+                '='
+            });
+        }
+    }
+    text
+}
+
+#[test]
+fn a_raster_image_inside_an_svg_has_the_same_side_limit() {
+    // Red, so that what is drawn can be told from nothing.
+    let holding = |width, mime: &str| {
+        let mut png = Vec::new();
+        DynamicImage::ImageRgb8(RgbImage::from_pixel(width, 1, image::Rgb([255, 0, 0])))
+            .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+            .unwrap();
+        let data = base64(&png);
+        let svg = format!(
+            r#"{SVG_OPEN}<image width="4" height="4" preserveAspectRatio="none" href="data:{mime};base64,{data}"/></svg>"#
+        );
+        let image = decode(svg.as_bytes()).unwrap();
+        image.vector().unwrap().rasterize(4, 4)
+    };
+    for mime in ["image/png", "text/plain"] {
+        assert!(
+            holding(16_384, mime).iter().any(|&byte| byte != 0),
+            "{mime}"
+        );
+        assert!(
+            holding(16_385, mime).iter().all(|&byte| byte == 0),
+            "{mime}"
+        );
+    }
+}
+
+#[test]
+fn an_svg_never_reads_the_files_it_names() {
+    let directory = scratch_directory("external");
+    let picture = directory.join("secret.png");
+    let mut bytes = Vec::new();
+    DynamicImage::ImageRgb8(RgbImage::from_pixel(4, 4, image::Rgb([255, 0, 0])))
+        .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png)
+        .unwrap();
+    std::fs::write(&picture, bytes).unwrap();
+    let svg = format!(
+        r#"{SVG_OPEN}<image width="4" height="4" href="{}"/></svg>"#,
+        picture.display()
+    );
+    let image = decode(svg.as_bytes()).unwrap();
+    let pixels = image.vector().unwrap().rasterize(4, 4);
+    assert!(pixels.iter().all(|&byte| byte == 0), "{pixels:?}");
     std::fs::remove_dir_all(&directory).unwrap();
 }
