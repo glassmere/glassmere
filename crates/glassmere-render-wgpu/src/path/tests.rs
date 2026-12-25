@@ -1001,6 +1001,121 @@ fn a_corner_longer_than_its_arm_covers_what_the_other_arm_does_not() {
     }
 }
 
+/// Checks how much a stroke along SVG path data covers of some points.
+fn assert_covers(
+    data: &str,
+    stroke: &Stroke,
+    pixel: f32,
+    points: impl IntoIterator<Item = (f32, f32)>,
+    expected: f32,
+) {
+    let path = Path::from_svg_data(data).expect("path data");
+    let mut corners = Vec::new();
+    super::stroke(&path, stroke, everywhere(), pixel, &mut corners);
+    for (x, y) in points {
+        let covered: f32 = coverage_at(&corners, Point { x, y });
+        assert!(
+            (covered - expected).abs() < 0.05,
+            "{covered} at {x}, {y} of {data}"
+        );
+    }
+}
+
+#[test]
+fn a_stroke_covers_all_that_its_curve_turns_over_and_no_more() {
+    for (data, point, expected) in [
+        // Before and after it turns back within a pixel it bends the other way.
+        ("M70 146C154 60 162 111 146 85", (159.7, 68.0), 1.0),
+        ("M70 146C154 59 159 111 146 85", (160.4, 68.0), 1.0),
+        // Within a pixel it turns more than half way round.
+        (
+            "M70.2 146C155.2 60.7 160.9 106.9 146.4 85",
+            (160.5, 71.7),
+            1.0,
+        ),
+        // It stops before its end, and there it has no direction of its own.
+        (
+            "M107.76 170.4C80.88 116.28 130.44 61.44 130.44 61.44",
+            (150.0, 70.0),
+            0.0,
+        ),
+    ] {
+        assert_covers(data, &solid(60.0), 1.0, [point], expected);
+    }
+}
+
+#[test]
+fn a_stroke_that_crosses_itself_is_whole_and_covers_nothing_beside_it() {
+    let round = |width: f32| Stroke {
+        join: Join::Round,
+        ..solid(width)
+    };
+    assert_covers(
+        "M1.2 108.7L43.6 39.6L131.3 71.8C75.5 24.4 19.9 106.1 139.3 14",
+        &round(60.0),
+        1.0,
+        [(138.0, 55.7), (145.6, 53.1), (135.4, 74.7)],
+        1.0,
+    );
+    assert_covers(
+        "M4.2 149.9Q53.6 2.7 58.6 64.8Q130.1 97.2 4.2 149.9Z",
+        &Stroke {
+            dash: Some(Dash::new([30.0, 20.0])),
+            ..round(30.0)
+        },
+        1.0,
+        [(71.5, 65.1), (60.7, 72.3), (66.0, 66.0)],
+        0.0,
+    );
+    // Its outline has sides a fraction of a pixel long.
+    assert_covers(
+        "M130.08 64.68C95.04 61.92 167.76 90.48 168.84 97.56",
+        &round(60.0),
+        0.5,
+        [(133.113, 73.741)],
+        1.0,
+    );
+}
+
+#[test]
+fn a_stroke_far_from_zero_is_whole_too() {
+    let stroke = Stroke {
+        cap: Cap::Round,
+        join: Join::Round,
+        ..solid(60.0)
+    };
+    assert_covers(
+        "M3147.96 3099.48Q3163.44 3089.76 3093.96 3060.12",
+        &solid(60.0),
+        0.5,
+        [(3153.968, 3094.791)],
+        1.0,
+    );
+    assert_covers(
+        "M30139.92 30107.04Q30108.12 30133.68 30176.76 30105.6Q30141.36 30077.76 30125.52 30129.12",
+        &stroke,
+        0.5,
+        [(30181.122, 30107.113)],
+        1.0,
+    );
+}
+
+#[test]
+fn lines_that_cross_each_other_many_times_do_not_take_long() {
+    let mut wires = Path::new();
+    for wire in 0..130 {
+        let y = (wire * 97 % 130) as f32 * 6.0;
+        wires.move_to(Point { x: 0.0, y }).line_to(Point {
+            x: 500.0,
+            y: 800.0 - y,
+        });
+    }
+    let started = std::time::Instant::now();
+    stroked(&wires, &solid(2.0));
+    let elapsed = started.elapsed();
+    assert!(elapsed < std::time::Duration::from_secs(10), "{elapsed:?}");
+}
+
 #[test]
 fn a_subpath_without_a_move_begins_where_the_last_one_did() {
     let at = |x: f32, y: f32| Point { x, y };
@@ -1177,8 +1292,7 @@ fn a_stroke_covers_what_the_normals_of_its_path_pass_over() {
             if !wrong(point) {
                 continue;
             }
-            // It may be at an edge or the end of a dash, or in a crack between
-            // two triangles.
+            // It may be at an edge or the end of a dash.
             let around = |away: f32| {
                 (0..8).map(move |turn| {
                     let direction = turned(Point { x: 1.0, y: 0.0 }, turn as f32 * 0.785);
@@ -1190,9 +1304,8 @@ fn a_stroke_covers_what_the_normals_of_its_path_pass_over() {
                     [-1.3, 0.0, 1.3].map(|late| swept(&sides, half, round_ends, late, at));
                 covered != [covers; 3]
             });
-            let crack = around(0.3).filter(|at| wrong(*at)).count() < 4;
             assert!(
-                edge || crack,
+                edge,
                 "{point:?} of stroke {number}, covered {covers}: {stroke:?} {path:?}"
             );
         }
