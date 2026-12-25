@@ -1197,6 +1197,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                 Control::Button {
                     label,
                     selected,
+                    expanded: None,
                     content,
                 },
             );

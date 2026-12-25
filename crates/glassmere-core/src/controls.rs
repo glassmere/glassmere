@@ -581,6 +581,8 @@ pub enum Control {
         label: String,
         /// The state of a button that stays on or off.
         selected: Option<bool>,
+        /// Whether what the button shows and hides is shown.
+        expanded: Option<bool>,
         /// As `Control::Command`'s.
         content: bool,
     },

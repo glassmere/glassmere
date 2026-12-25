@@ -364,9 +364,8 @@ pub struct EditorCharacter {
     pub width: f32,
 }
 
-/// Where a node sits in a list, tree, grid, calendar or tab strip, or in an
-/// open menu or drop-down list of more than 100 items, which has only the rows
-/// in view in the tree. Which fields are set depends on what the node is: a
+/// Where a node sits in a list, tree, grid, calendar, tab strip, or open menu
+/// or drop-down list. Which fields are set depends on what the node is: a
 /// collection, one of its rows, a row of a menu, a grid, a cell, a calendar
 /// day or a tab.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

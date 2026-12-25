@@ -180,6 +180,7 @@ impl<M: 'static> Ui<'_, M> {
         self.set_control(Control::Button {
             label: name.clone(),
             selected: Some(on),
+            expanded: None,
             content: false,
         });
         self.tooltip(name);

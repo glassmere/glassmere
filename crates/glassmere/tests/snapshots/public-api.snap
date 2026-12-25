@@ -2134,7 +2134,7 @@ glassmere-core   variant WindowCommand::Drag
 glassmere-core   variant WindowCommand::Minimize
 glassmere-core   variant WindowCommand::Resize(ResizeEdge)
 glassmere-core   variant WindowCommand::ToggleMaximize
-glassmere-core   variant kernel::Control::Button { label: String, selected: Option<bool>, content: bool }
+glassmere-core   variant kernel::Control::Button { label: String, selected: Option<bool>, expanded: Option<bool>, content: bool }
 glassmere-core   variant kernel::Control::Choice { hint: String, icon: Option<crate::Icon>, checked: Option<bool>, lead: f32, index: usize, selected: bool, menu: bool }
 glassmere-core   variant kernel::Control::CloseButton
 glassmere-core   variant kernel::Control::Collection { label: String, kind: crate::collection::CollectionKind, count: usize, row_height: f32, pages: Option<(usize, usize)>, offset: f32, selected: Option<crate::ItemId> }

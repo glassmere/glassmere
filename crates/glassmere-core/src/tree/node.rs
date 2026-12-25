@@ -332,11 +332,12 @@ impl Node {
         Some((widget.numeric()?.value, widget.track_span()?))
     }
 
-    /// Whether a widget that opens something, such as a section header, has
-    /// it open; `None` for one that opens nothing.
+    /// Whether a widget or button that opens something, such as a section
+    /// header, has it open; `None` for one that opens nothing.
     pub(super) fn expanded(&self) -> Option<bool> {
         match &self.control {
             Control::Widget(widget) => widget.expanded(),
+            Control::Button { expanded, .. } => *expanded,
             _ => None,
         }
     }

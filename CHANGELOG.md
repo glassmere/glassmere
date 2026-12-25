@@ -229,6 +229,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A screen reader is told which row of a context menu the arrow keys are on. For it the focus stayed on the widget that had it before the menu opened.
 - A focus that assistive technology is not told of, such as that of a widget inside a button, no longer ends the application while a screen reader is in use.
 - Assistive technology that first asks for a window while it is minimized gets its content. It found the window empty until it was shown again.
+- A screen reader is told the right place of a list row, a tab and a tree row. The first of three tabs was number 2 of 0, the first row of a list number 2, and the top of a tree level 2. The rows of a menu and of a drop-down list have a place as well.
+- On Windows a screen reader is told which day of a calendar is selected. A button named by its tooltip is no longer described by the same words again, and a place kept free with an empty label is no text to read.
+- The header of a property grid's group is named by the group alone and says whether it is open, and assistive technology can open and close it. It was a button called "▾  Layout".
 - A window opened and closed in one update stays closed, and closing a window closes the dialogs of its dialogs too.
 - A window behind a modal dialog takes no actions from assistive technology, no drops from other windows and no presses on its caption buttons.
 - A window maximized from its title bar goes back to the size and place it had. The maximized ones were saved in their stead.
