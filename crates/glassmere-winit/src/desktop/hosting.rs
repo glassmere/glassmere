@@ -107,10 +107,12 @@ impl<A: App> Hosting for AppHost<A> {
 
     fn take_requests(&mut self) -> AppRequests {
         let mut shared = self.shared.borrow_mut();
-        (
-            std::mem::take(&mut shared.opened),
-            std::mem::take(&mut shared.closed),
-        )
+        let closed = std::mem::take(&mut shared.closed);
+        let mut opened = std::mem::take(&mut shared.opened);
+        // Closes are carried out first, so a window that is already closed
+        // again must not reach the opens.
+        opened.retain(|(window, _)| !closed.contains(window));
+        (opened, closed)
     }
 
     fn due(&self) -> Vec<AppWindow> {

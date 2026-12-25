@@ -57,6 +57,8 @@ impl App for Jobs {
                             }
                             let _ = gate.done.send(());
                         }
+                        drop(out);
+                        let _ = gate.done.send(());
                     },
                     move |value| Msg::Got(name, value),
                 );
@@ -129,6 +131,13 @@ impl Harness {
         done.recv_timeout(Duration::from_secs(10)).unwrap();
     }
 
+    /// Lets the job return and waits until it has let go of its sender.
+    fn end(&mut self, name: &'static str) {
+        let (open, done) = self.handles.remove(name).unwrap();
+        drop(open);
+        done.recv_timeout(Duration::from_secs(10)).unwrap();
+    }
+
     /// The values that arrived from `name` after the log line `after`.
     fn late(&self, after: &str, name: &str) -> Vec<String> {
         let start = self.app.log.iter().position(|line| line == after).unwrap();
@@ -139,17 +148,6 @@ impl Harness {
             .cloned()
             .collect()
     }
-}
-
-#[test]
-fn a_job_superseded_before_it_sends_delivers_nothing() {
-    let mut harness = Harness::new(&["old", "new"]);
-    harness.send(Msg::Start("old", "search"));
-    harness.send(Msg::Start("new", "search"));
-    harness.burst("old", 3);
-    harness.burst("new", 1);
-    harness.frame();
-    assert_eq!(harness.app.log, ["start old", "start new", "new 0"]);
 }
 
 #[test]
@@ -196,4 +194,22 @@ fn a_supersede_made_by_a_delivered_value_drops_the_rest_of_the_batch() {
         "{:?}",
         harness.app.log
     );
+}
+
+/// The batch that delivers the last values of a job that has returned also
+/// forgets the job, which must not let them past a supersede or a cancel.
+#[test]
+fn values_of_a_job_that_already_returned_are_dropped_by_the_same_batch() {
+    for message in [Msg::Start("new", "search"), Msg::Cancel("search")] {
+        let mut harness = Harness::new(&["old", "new"]);
+        harness.send(Msg::Start("old", "search"));
+        harness.burst("old", 2);
+        harness.end("old");
+        harness.send(message);
+        assert!(
+            !harness.app.log.iter().any(|line| line.starts_with("old ")),
+            "{:?}",
+            harness.app.log
+        );
+    }
 }

@@ -250,15 +250,12 @@ fn a_selection_stays_when_an_external_edit_leaves_its_element_where_it_was() {
 }
 
 #[test]
-fn a_move_the_file_cannot_take_leaves_the_selection_where_it_was() {
-    // Written on one line, the two swap into a file that does not parse.
-    let text = "column { label \"a\" spacer}\n";
-    let mut host = Host::open("refused-move", text);
-    let label = host.id_of("label");
-    host.send(Msg::Select(label));
+fn a_move_on_one_line_leaves_the_blanks_in_place_and_takes_the_selection_along() {
+    let mut host = Host::open("one-line-move", "column { label \"a\" spacer}\n");
+    host.send(Msg::Select(host.id_of("label")));
     host.send(Msg::Move(false));
-    assert_eq!(host.disk(), text, "the probe is meant to be refused");
-    assert_eq!(host.app.selected(), Some(label));
+    assert_eq!(host.disk(), "column { spacer label \"a\"}\n");
+    assert_eq!(host.app.selected(), Some(host.id_of("label")));
 }
 
 #[test]

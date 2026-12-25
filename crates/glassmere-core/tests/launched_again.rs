@@ -11,15 +11,21 @@ use support::Host;
 struct Opener {
     opened: Vec<std::path::PathBuf>,
     args: usize,
+    initialised: bool,
+    early: bool,
 }
 
 impl App for Opener {
     type Message = ();
+    fn init(&mut self, _: &mut Effects<'_, ()>) {
+        self.initialised = true;
+    }
     fn update(&mut self, _: (), _: &mut Effects<'_, ()>) {}
     fn view(&self, ui: &mut Ui<'_, ()>) {
         ui.label(format!("{} files", self.opened.len()));
     }
     fn launched_again(&mut self, launch: Launch, _: &mut Effects<'_, ()>) {
+        self.early = !self.initialised;
         self.args = launch.args.len();
         self.opened = launch.files;
     }
@@ -51,4 +57,16 @@ fn the_app_is_told_in_its_own_update() {
     host.frame();
     assert_eq!(host.app.args, 1);
     assert_eq!(host.app.opened.len(), 1);
+}
+
+/// A second start can arrive before the first frame; `init` still comes first.
+#[test]
+fn init_runs_before_the_app_is_told() {
+    let mut host = Host::new(Opener::default(), glassmere_scene::Size::new(200.0, 100.0));
+    let launch = Launch::new(Vec::new(), std::path::PathBuf::from("."));
+    host.driver.launched_again(&mut host.app, launch);
+    assert!(!host.app.early);
+    host.app.initialised = false;
+    host.frame();
+    assert!(!host.app.initialised, "init ran twice");
 }

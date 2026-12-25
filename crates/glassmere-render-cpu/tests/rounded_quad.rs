@@ -107,3 +107,41 @@ fn a_radius_larger_than_the_box_is_limited_not_drawn_past_it() {
         "a square corner"
     );
 }
+
+#[test]
+fn square_edges_of_a_box_with_round_corners_tile_like_a_quad() {
+    // A body that is round below, under a header whose bottom edge falls
+    // between device pixels: the two leave no seam.
+    let scale = 1.25;
+    let header = Primitive::Quad {
+        rect: Rect {
+            x: 8.0,
+            y: 8.0,
+            width: 40.0,
+            height: 30.0,
+        },
+        color: INK,
+        radius: 0.0,
+    };
+    let body = Primitive::RoundedQuad {
+        rect: Rect {
+            x: 8.0,
+            y: 38.0,
+            width: 40.0,
+            height: 20.0,
+        },
+        color: INK,
+        corners: Corners::bottom(8.0),
+    };
+    let scene = Scene {
+        size: Size::new(SIDE as f32, SIDE as f32),
+        primitives: vec![header, body],
+    };
+    let side = (SIDE as f32 * scale) as usize;
+    let pixels = CpuRenderer::new()
+        .render([side as u32; 2], scale, &scene, WHITE)
+        .to_vec();
+    for y in 44..52 {
+        assert_eq!(at(&pixels, side, 30, y), [20, 40, 160, 255], "row {y}");
+    }
+}

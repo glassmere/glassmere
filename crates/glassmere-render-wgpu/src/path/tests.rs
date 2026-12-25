@@ -212,6 +212,13 @@ fn a_closed_dash_joins_where_the_ring_starts() {
 }
 
 #[test]
+fn a_dot_shows_only_where_the_pattern_starts_drawn() {
+    let dot = vec![(vec![Point { x: 1.0, y: 1.0 }; 2], false)];
+    let kept = |offset| super::dashed(dot.clone(), &[8.0, 8.0], offset, Cap::Round, 1.0).len();
+    assert_eq!((kept(0.0), kept(8.0), kept(-8.0), kept(16.0)), (1, 0, 0, 1));
+}
+
+#[test]
 fn a_dash_of_no_length_is_a_dot_with_round_caps() {
     let dots = Stroke {
         cap: Cap::Round,
@@ -436,11 +443,12 @@ fn an_arc_around_a_huge_radius_is_a_bounded_number_of_pieces() {
 #[test]
 fn the_reach_of_a_stroke_is_always_a_number() {
     let reach = |width, miter_limit| {
-        super::reach(&Stroke {
+        let stroke = Stroke {
             width,
             miter_limit,
             ..Stroke::default()
-        })
+        };
+        super::reach(&stroke, 0.0)
     };
     assert_eq!(reach(0.0, f32::INFINITY), 0.0);
     assert_eq!(reach(2.0, f32::NAN), 2.0);
@@ -549,4 +557,25 @@ fn two_lines_crossing_in_one_path_are_both_drawn_whole() {
         (area - (2.0 * alone - 1.0)).abs() < 2.0,
         "{area} of two lines of {alone}"
     );
+}
+
+#[test]
+fn coordinates_near_the_limit_of_f32_neither_panic_nor_give_a_corner_nowhere() {
+    for data in [
+        "M0 0 L3e38 3e38 L-3e38 3e38 z",
+        "M-3e38 -3e38 C3e38 3e38 -3e38 3e38 3e38 -3e38z",
+        "M10 10 Q3e38 3e38 20 20 T30 30z",
+        "M5 5 L20 5 l3e38 0 l3e38 0 L20 20z",
+    ] {
+        let path = Path::from_svg_data(data).expect("path data");
+        let mut out = Vec::new();
+        fill(&path, FillRule::NonZero, 1.0, &mut out);
+        for dash in [None, Some(Dash::new(vec![3.0, 2.0]))] {
+            let mut line = solid(3.0);
+            line.dash = dash;
+            stroke(&path, &line, everywhere(), 1.0, &mut out);
+        }
+        let nowhere = |(at, _): &Corner| !(at.x.is_finite() && at.y.is_finite());
+        assert!(!out.iter().any(nowhere), "{data}");
+    }
 }

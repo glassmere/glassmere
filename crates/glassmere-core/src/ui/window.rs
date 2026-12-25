@@ -253,6 +253,8 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// platform is drawing the drag.
     #[track_caller]
     pub fn resize_frame(&mut self, thickness: f32) {
+        // Its grips follow the window's size, which no `Ui::memo` state names.
+        self.host.outside += 1;
         let size = self.window_size();
         let side = thickness.max(1.0);
         // A maximized window has no edge to pull, and its top row belongs to
@@ -301,7 +303,6 @@ impl<'a, M: 'static> Ui<'a, M> {
         // Above dialogs, whose scrim would take the presses on it.
         if let Some(frame) = self.take_declared() {
             self.layers.push(frame);
-            self.host.outside += 1;
         }
     }
 

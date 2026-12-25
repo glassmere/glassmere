@@ -20,10 +20,10 @@
 use glassmere::syntax::SyntectHighlighter;
 use glassmere::{
     Align, App, AppOptions, Button, CodeEditorOptions, Color, Command, Diagnostic, DockAction,
-    DockLayout, DockNode, DockOptions, DockPanel, DockTarget, DockZone, EditorCommand, Effects,
-    FindState, GridMsg, HighlightSpan, Highlighter, ItemId, Justify, Label, Length, ListModel,
-    ListState, Severity, Shortcut, Size, Style, TextDocument, TextOp, TextWrap, Theme, Toast,
-    TreeItem, TreeModel, Ui, UiWidgets, VirtualListOptions, run,
+    DockLayout, DockNode, DockOptions, DockPanel, DockTabs, DockTarget, DockZone, EditorCommand,
+    Effects, FindState, GridMsg, HighlightSpan, Highlighter, ItemId, Justify, Label, Length,
+    ListModel, ListState, Severity, Shortcut, Size, Style, TextDocument, TextOp, TextWrap, Theme,
+    Toast, TreeItem, TreeModel, Ui, UiWidgets, VirtualListOptions, run,
 };
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -408,10 +408,15 @@ impl TomlHighlighter {
                     spans.push(span(at..line.len(), comment, true));
                     break;
                 }
-                '"' => {
-                    let end = line[at + 1..]
-                        .find('"')
-                        .map_or(line.len(), |close| at + close + 2);
+                quote @ ('"' | '\'') => {
+                    // Only a basic string, in double quotes, has escapes.
+                    let mut escaped = false;
+                    let close = line[at + 1..].char_indices().find(|&(_, ch)| {
+                        let closes = ch == quote && !escaped;
+                        escaped = quote == '"' && ch == '\\' && !escaped;
+                        closes
+                    });
+                    let end = close.map_or(line.len(), |(close, _)| at + close + 2);
                     spans.push(span(at..end, string, false));
                     at = end;
                 }
@@ -699,14 +704,23 @@ impl Ide {
         self.make_current(file);
     }
 
-    /// After a tab went away: the file in use is one that still has a tab.
-    fn keep_current_open(&mut self) {
-        let shown = |file: &usize| self.layout.contains(self.project[*file].path);
-        if !self.current.as_ref().is_some_and(shown) {
-            self.current = self.buffers.keys().copied().find(shown);
-            if let Some(file) = self.current {
-                self.explorer_state.select(Some(ItemId(file as u64)));
-            }
+    /// After a tab went away: the file in use is one that still has a tab,
+    /// the one a tab strip shows where there is one. `strip` is what shared
+    /// the old file's strip, which is looked at first.
+    fn keep_current_open(&mut self, strip: &[String]) {
+        let open = |file: &usize| self.layout.contains(self.project[*file].path);
+        if self.current.as_ref().is_some_and(open) {
+            return;
+        }
+        let mut groups = tab_groups(&self.layout);
+        groups.sort_by_key(|tabs| !tabs.panels.iter().any(|panel| strip.contains(panel)));
+        self.current = groups
+            .iter()
+            .filter_map(|tabs| tabs.panels.get(tabs.active))
+            .find_map(|panel| self.file_of(panel))
+            .or_else(|| self.buffers.keys().copied().find(open));
+        if let Some(file) = self.current {
+            self.explorer_state.select(Some(ItemId(file as u64)));
         }
     }
 
@@ -937,6 +951,7 @@ impl Ide {
             .padding(6.0)
             .gap(18.0)
             .align_items(Align::Center)
+            .wrap_items(true)
             .background(theme.surface);
         let small = Style::default().font_size(13.0);
         ui.row(bar, |ui| {
@@ -997,13 +1012,20 @@ impl App for Ide {
 
     fn update(&mut self, message: Msg, effects: &mut Effects<'_, Msg>) {
         match message {
-            Msg::Explorer(GridMsg::Select(id) | GridMsg::Activate(id)) => {
+            Msg::Explorer(GridMsg::Select(id)) => {
+                if id.0 < DIRECTORY {
+                    self.open(id.0 as usize);
+                } else {
+                    // The arrow keys select too: passing a folder leaves it be.
+                    self.explorer_state.select(Some(id));
+                }
+            }
+            Msg::Explorer(GridMsg::Activate(id)) => {
                 if id.0 < DIRECTORY {
                     self.open(id.0 as usize);
                 } else if let Some(index) = self.explorer.index_of(id) {
                     let open = self.explorer.expanded(index) == Some(false);
                     self.explorer.set_expanded(id, open);
-                    self.explorer_state.select(Some(id));
                 }
             }
             Msg::Explorer(GridMsg::Expand { row, open }) => {
@@ -1015,11 +1037,18 @@ impl App for Ide {
                     DockAction::Select(panel) => self.file_of(panel),
                     _ => None,
                 };
-                if self.layout.apply(action) {
-                    if let Some(file) = selected {
-                        self.make_current(file);
-                    }
-                    self.keep_current_open();
+                let strip = self
+                    .current
+                    .and_then(|file| self.layout.group_of(self.project[file].path))
+                    .map(<[String]>::to_vec)
+                    .unwrap_or_default();
+                let changed = self.layout.apply(action);
+                // Choosing the tab a strip already shows changes no layout.
+                if let Some(file) = selected {
+                    self.make_current(file);
+                }
+                if changed {
+                    self.keep_current_open(&strip);
                 }
             }
             Msg::Edit(file, op) => {
@@ -1055,7 +1084,11 @@ impl App for Ide {
                 effects.toast(Toast::success(self.notice.clone()));
             }
             Msg::Find { replace } => {
-                if let Some(buffer) = self.current.and_then(|file| self.buffers.get_mut(&file)) {
+                if let Some(file) = self.current
+                    && let Some(buffer) = self.buffers.get_mut(&file)
+                {
+                    // Its tab may be behind another one.
+                    self.layout.activate(self.project[file].path);
                     let command = if replace {
                         EditorCommand::Replace
                     } else {
@@ -1065,13 +1098,13 @@ impl App for Ide {
                 }
             }
             Msg::ResetLayout => {
-                let open = self.open_files();
+                let (open, current) = (self.open_files(), self.current);
                 self.layout = default_layout();
                 self.current = None;
-                for file in open {
+                // The one in use last, so that it stays the one in use.
+                for file in open.into_iter().chain(current) {
                     self.open(file);
                 }
-                self.keep_current_open();
             }
             Msg::Dark(dark) => effects.set_theme(if dark { Theme::dark() } else { Theme::light() }),
         }
@@ -1097,7 +1130,8 @@ impl App for Ide {
                     .width(Length::Percent(1.0))
                     .padding(8.0)
                     .gap(8.0)
-                    .align_items(Align::Center),
+                    .align_items(Align::Center)
+                    .wrap_items(true),
                 |ui| {
                     // `while_editing` lets the shortcut reach past the editor
                     // that has the keyboard.
@@ -1167,6 +1201,24 @@ impl App for Ide {
             self.status_bar(ui);
         });
     }
+}
+
+/// Every tab group of a layout, wherever it is.
+fn tab_groups(layout: &DockLayout) -> Vec<&DockTabs> {
+    let mut nodes: Vec<&DockNode> = layout
+        .root
+        .iter()
+        .chain(layout.windows.iter().map(|window| &window.root))
+        .collect();
+    let mut groups: Vec<&DockTabs> = layout.floating.iter().map(|float| &float.tabs).collect();
+    while let Some(node) = nodes.pop() {
+        match node {
+            DockNode::Tabs(tabs) => groups.push(tabs),
+            DockNode::Split { first, second, .. } => nodes.extend([&**second, &**first]),
+            _ => {}
+        }
+    }
+    groups
 }
 
 /// A button for `command` that shows its shortcut, as the user has bound it,
@@ -1525,6 +1577,22 @@ mod tests {
     }
 
     #[test]
+    fn a_hash_inside_a_toml_string_is_not_a_comment() {
+        let mut highlighter = TomlHighlighter { dark: true };
+        let [_, _, key, string, _] = highlighter.colors();
+        let document = TextDocument::from_text("a = 'x#y'\nb = \"say \\\"#\\\"\"\n");
+        let mut colors = |line: usize| -> Vec<(Range<usize>, Color)> {
+            highlighter
+                .highlight(&document, line)
+                .into_iter()
+                .map(|span| (span.range, span.color))
+                .collect()
+        };
+        assert_eq!(colors(0), [(0..2, key), (4..9, string)]);
+        assert_eq!(colors(1), [(0..2, key), (4..15, string)]);
+    }
+
+    #[test]
     fn the_outline_lists_items_headings_and_tables() {
         let lib = TextDocument::from_text(LIB_RS);
         let names: Vec<_> = symbols(FileType::Rust, &lib)
@@ -1563,6 +1631,106 @@ mod tests {
         harness.by_label("Light theme");
         let (find, replace) = (harness.by_label("Find"), harness.by_label("Replace"));
         assert!(harness.bounds(replace).x > harness.bounds(find).x);
+    }
+
+    fn goto(harness: &mut Harness<Ide>, path: &str) {
+        let file = file(harness, path);
+        harness.send(Msg::Goto { file, offset: 0 });
+    }
+
+    /// The dock tab titled `title`.
+    fn tab(harness: &Harness<Ide>, title: &str) -> NodeId {
+        harness
+            .context()
+            .snapshots()
+            .into_iter()
+            .find(|node| node.semantics.role == Role::Tab && node.semantics.label == title)
+            .unwrap_or_else(|| panic!("no tab {title}"))
+            .id
+    }
+
+    #[test]
+    fn arrow_keys_pass_a_folder_without_closing_it_and_enter_opens_or_closes_it() {
+        let mut harness = ide();
+        let row = tree_row(&harness, "main.rs");
+        harness.click(row);
+        // lib.rs, config.rs, src.
+        for _ in 0..3 {
+            harness.press(glassmere::Key::ArrowUp);
+        }
+        let src = ItemId(DIRECTORY + 1);
+        let expanded = |harness: &Harness<Ide>| {
+            let explorer = &harness.state().explorer;
+            explorer.expanded(explorer.index_of(src).unwrap())
+        };
+        assert_eq!(harness.state().explorer_state.selected(), Some(src));
+        assert_eq!(expanded(&harness), Some(true));
+        harness.press(glassmere::Key::Enter);
+        assert_eq!(expanded(&harness), Some(false));
+        harness.press(glassmere::Key::Enter);
+        assert_eq!(expanded(&harness), Some(true));
+    }
+
+    #[test]
+    fn closing_the_tab_in_use_moves_on_to_the_tab_that_shows_instead() {
+        let mut harness = ide();
+        goto(&mut harness, "docs/design.md");
+        goto(&mut harness, "Cargo.toml");
+        goto(&mut harness, "README.md");
+        harness.send(Msg::Dock(DockAction::Select("Cargo.toml".into())));
+        harness.send(Msg::Dock(DockAction::Close("Cargo.toml".into())));
+        // The strip shows the neighbour of the closed tab.
+        harness.by_label("README.md editor");
+        assert_eq!(harness.state().current, Some(file(&harness, "README.md")));
+    }
+
+    #[test]
+    fn choosing_the_tab_a_split_already_shows_makes_its_file_the_one_in_use() {
+        let mut harness = ide();
+        goto(&mut harness, "Cargo.toml");
+        harness.send(Msg::Dock(DockAction::Move {
+            panel: "Cargo.toml".into(),
+            target: DockTarget::Group {
+                anchor: "src/main.rs".into(),
+                zone: DockZone::Right,
+            },
+        }));
+        let main = tab(&harness, "main.rs");
+        harness.click(main);
+        assert_eq!(harness.state().current, Some(file(&harness, "src/main.rs")));
+    }
+
+    #[test]
+    fn resetting_the_layout_keeps_the_file_in_use() {
+        let mut harness = ide();
+        goto(&mut harness, "Cargo.toml");
+        goto(&mut harness, "src/main.rs");
+        harness.send(Msg::ResetLayout);
+        assert_eq!(harness.state().current, Some(file(&harness, "src/main.rs")));
+        harness.by_label("src/main.rs editor");
+    }
+
+    #[test]
+    fn find_brings_the_file_it_searches_into_view() {
+        let mut harness = ide();
+        harness.send(Msg::Dock(DockAction::Select("welcome".into())));
+        harness.send(Msg::Find { replace: false });
+        harness.by_label("src/main.rs editor");
+    }
+
+    #[test]
+    fn a_small_window_still_reaches_the_toolbar_and_the_status_bar() {
+        for size in [Size::new(480.0, 360.0), Size::new(800.0, 600.0)] {
+            let harness = Harness::app(size, Ide::new());
+            for label in ["Save", "Replace", "Reset layout", "Light theme", "Ready"] {
+                let bounds = harness.bounds(harness.by_label(label));
+                assert!(
+                    bounds.x + bounds.width <= size.width
+                        && bounds.y + bounds.height <= size.height,
+                    "{label} is at {bounds:?} in {size:?}"
+                );
+            }
+        }
     }
 
     /// What a screen reader is given at startup: every control's role, label

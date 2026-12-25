@@ -5,7 +5,8 @@
 #     scripts/check-template.sh
 set -euo pipefail
 
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Cargo reads this path from Cargo.toml, where Git Bash does not turn /d/... into D:/...
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && { pwd -W 2>/dev/null || pwd; })"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

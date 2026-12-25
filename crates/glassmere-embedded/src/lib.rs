@@ -61,8 +61,9 @@
 //! cell height is nearest the style's font size, bold from a weight of 600;
 //! the family and italic are ignored. Every character takes one cell, lines
 //! break at `\n` and, for wrapping styles, at spaces, and a character the font
-//! lacks is drawn as a box. Characters that combine with the one before them
-//! share its cell and are not drawn. [`EmbeddedMeasurer`] and the renderer
+//! lacks is drawn as a box. Characters that combine with the one before them,
+//! and ones that are never seen such as direction marks, share its cell and
+//! are not drawn. [`EmbeddedMeasurer`] and the renderer
 //! lay text out with the same code, so measured lines are painted lines.
 //!
 //! # Memory

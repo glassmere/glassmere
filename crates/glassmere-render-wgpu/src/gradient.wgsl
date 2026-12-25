@@ -95,6 +95,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             at = dot(unit - origin, axis) / dot(axis, axis);
         }
     }
+    // Past an end is that end, as the CPU renderer has it.
+    at = clamp(at, 0.0, 1.0);
     var offsets = array<f32, 8>(
         input.offsets_low.x,
         input.offsets_low.y,

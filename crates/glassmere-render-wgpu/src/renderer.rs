@@ -95,12 +95,15 @@ impl Renderer {
     /// wgpu code, inside the renderer's pass, in display-list order. `None`
     /// forgets the id again, and a primitive whose id is not registered draws
     /// nothing. Callbacks are not part of the prepared frame, so registering
-    /// one takes effect on the next frame, replay or not.
+    /// one takes effect on the next frame, replay or not, which is drawn whole
+    /// whatever damage it names.
     pub fn set_custom_draw(&mut self, id: u64, draw: Option<CustomDrawFn>) {
         match draw {
             Some(draw) => self.custom.insert(id, draw),
             None => self.custom.remove(&id),
         };
+        // No damage covers what the callback draws, or drew.
+        self.canvas_holds = None;
     }
 
     /// Paint in display-list order. `physical_size` and `scale` describe the target;

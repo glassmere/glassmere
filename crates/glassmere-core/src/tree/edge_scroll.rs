@@ -1,6 +1,7 @@
 //! Scrolling an editor or a single-line field while a selection drag is held
 //! outside its viewport.
 
+use super::pointer::PointerState;
 use super::*;
 
 /// How often a host is asked to run a context that is scrolling by the clock.
@@ -15,8 +16,8 @@ const LONGEST_STEP: Duration = Duration::from_millis(100);
 
 impl Context {
     /// The part of an editor's box that shows text: the content box, less the
-    /// gutter of a code editor. Rich editors wrap, so they only scroll up
-    /// and down.
+    /// gutter and the horizontal scrollbar of a code editor. Rich editors
+    /// wrap, so they only scroll up and down.
     fn editor_viewport(&self, id: NodeId) -> Option<Rect> {
         let node = self.nodes.get(&id)?;
         let content = node.content_box();
@@ -26,6 +27,8 @@ impl Context {
                 Some(Rect {
                     x: content.x + gutter,
                     width: content.width - gutter,
+                    height: content.height
+                        - super::text_area_input::bar_below(node.scroll.maximum_x),
                     ..content
                 })
             }
@@ -50,9 +53,9 @@ impl Context {
     /// The editor a held pointer is selecting in, and how far the pointer is
     /// past its viewport on each axis (negative above and left of it), while
     /// the editor can still scroll that way.
-    fn edge_drag(&self) -> Option<(NodeId, Point)> {
-        let id = self.pointer.captured?;
-        let pointer = self.pointer.position?;
+    fn edge_drag(&self, held: &PointerState) -> Option<(NodeId, Point)> {
+        let id = held.captured?;
+        let pointer = held.position?;
         let view = self.editor_viewport(id)?;
         let past = |value: f32, start: f32, length: f32| {
             if value < start {
@@ -90,9 +93,9 @@ impl Context {
     /// The single-line field a held pointer is selecting in, and how far the
     /// pointer is past its text box (negative to the left of it), while the
     /// field can still scroll that way.
-    fn field_drag(&self) -> Option<(NodeId, f32)> {
-        let id = self.pointer.captured?;
-        let pointer = self.pointer.position?;
+    fn field_drag(&self, held: &PointerState) -> Option<(NodeId, f32)> {
+        let id = held.captured?;
+        let pointer = held.position?;
         let node = self.nodes.get(&id)?;
         if node.kind != Kind::TextInput {
             return None;
@@ -113,10 +116,16 @@ impl Context {
     /// When the scrolling of a drag held outside an editor or a field is
     /// next due.
     pub(super) fn edge_scroll_wake(&self) -> Option<Duration> {
-        if self.edge_drag().is_none() && self.field_drag().is_none() {
+        let fingers = self.touch.touches.values().map(|touch| &touch.pointer);
+        let mut held = core::iter::once(&self.pointer).chain(fingers);
+        if !held.any(|pointer| self.scrolls_at_edge(pointer)) {
             return None;
         }
         Some(self.input.edge_scroll_at.unwrap_or(self.now) + TICK)
+    }
+
+    fn scrolls_at_edge(&self, held: &PointerState) -> bool {
+        self.edge_drag(held).is_some() || self.field_drag(held).is_some()
     }
 
     /// Scrolls the field under a held drag by `step` and extends the
@@ -144,13 +153,34 @@ impl Context {
         self.invalidate_paint(id);
     }
 
+    /// Scrolls what the mouse, or else a finger, holds a selection drag in.
+    pub(crate) fn update_edge_scroll(&mut self) {
+        let finger = (!self.scrolls_at_edge(&self.pointer))
+            .then(|| {
+                let mut touches = self.touch.touches.iter();
+                touches.find(|(_, touch)| self.scrolls_at_edge(&touch.pointer))
+            })
+            .flatten()
+            .map(|(id, _)| *id);
+        let Some((id, mut touch)) = finger.and_then(|id| self.touch.touches.remove_entry(&id))
+        else {
+            self.edge_scroll_step();
+            return;
+        };
+        self.as_touch(&mut touch, |context| {
+            context.edge_scroll_step();
+            true
+        });
+        self.touch.touches.insert(id, touch);
+    }
+
     /// Scrolls the editor under a held drag toward the pointer by the time
     /// since it last did, faster the further out the pointer is, and extends
     /// the selection to the text that comes into view.
-    pub(crate) fn update_edge_scroll(&mut self) {
-        let field = self.field_drag();
+    fn edge_scroll_step(&mut self) {
+        let field = self.field_drag(&self.pointer);
         let Some((id, over)) = self
-            .edge_drag()
+            .edge_drag(&self.pointer)
             .or(field.map(|(id, over)| (id, Point { x: over, y: 0.0 })))
         else {
             self.input.edge_scroll_at = None;

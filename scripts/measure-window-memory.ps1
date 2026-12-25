@@ -78,7 +78,7 @@ try {
         }
         $windowProbe.WaitForExit()
         if ($windowProbe.ExitCode -ne 0) { throw "Window probe failed: $($windowProbe.ExitCode)" }
-        if ($checkpointCount -eq 0) { throw 'No checkpoints: build the counter with --features diagnostics' }
+        if ($checkpointCount -eq 0) { throw 'No checkpoints: build the counter with --features glassmere/diagnostics' }
         return
     }
     Start-Sleep -Seconds $SettleSeconds

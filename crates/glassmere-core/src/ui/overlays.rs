@@ -69,6 +69,12 @@ impl<M: 'static> Ui<'_, M> {
     #[track_caller]
     pub fn tooltip_with(&mut self, tooltip: impl Into<Tooltip>) {
         if let Some(element) = self.declared() {
+            // The tooltip of a number field or a password field with its
+            // buttons is the field's: the pointer is over that, not the row.
+            let element = match element.children.first_mut() {
+                Some(field) if field.key.same(&WidgetKey::named("$field")) => field,
+                _ => element,
+            };
             element.tooltip = Some(Box::new(tooltip.into()));
         } else if self.elements.is_empty() {
             // A widget that was left out has been reported already.
@@ -112,7 +118,8 @@ impl<M: 'static> Ui<'_, M> {
         // Dialogs need a plain name; a call-site key has none of its own.
         let name = match self.next_key() {
             WidgetKey::Named(name) => name,
-            WidgetKey::Site(..) | WidgetKey::Panel(_) => "$palette".to_owned(),
+            // Two palettes of one view are two dialogs.
+            site => format!("$palette:{}", site.describe()),
         };
         // Nothing is there on the frame the palette appears on.
         let opened = self
@@ -154,9 +161,6 @@ impl<M: 'static> Ui<'_, M> {
                 let highlighted =
                     ui.context
                         .highlight_command(&palette_name, opened, query, enabled);
-                if ui.context.palette_picked(&palette_name) {
-                    ui.request_redraw();
-                }
                 let label = ui.context.tr("glassmere-palette-query", &[]);
                 let key = ui.at("query").next_key();
                 let style = Style {
@@ -300,8 +304,9 @@ impl<M: 'static> Ui<'_, M> {
     /// An anchored, non-modal panel below the previously declared widget,
     /// shown while `open`. Focus moves inside on open and returns to the
     /// anchor on close; Escape or a press outside the panel and its anchor
-    /// sends `on_open(false)`. The anchor keeps the size it has while the
-    /// popover is closed.
+    /// sends `on_open(false)`. A modal dialog that opens over the popover,
+    /// which its content may declare, covers it as it does the page and leaves
+    /// it open. The anchor keeps the size it has while the popover is closed.
     ///
     /// # Panics
     ///

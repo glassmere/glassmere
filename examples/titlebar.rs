@@ -5,8 +5,8 @@
 //! Press the strip to move the window, press it twice to maximize it, and
 //! pull any edge or corner to resize.
 use glassmere::{
-    Align, App, AppOptions, Color, Command, Effects, Label, Length, Menu, MenuEntry, Shortcut,
-    Size, Style, TextWrap, Ui, WindowCommand, run,
+    Align, App, AppOptions, Command, Effects, Label, Length, Menu, MenuEntry, Shortcut, Size,
+    Style, TextWrap, Ui, WindowCommand, run,
 };
 
 /// Narrow enough to be a small window, wide enough that the title, the menu
@@ -118,7 +118,7 @@ impl App for TitleBar {
                     self.news
                 ))
                 .style(Style {
-                    foreground: Some(Color::rgb(103, 232, 206)),
+                    foreground: Some(theme.accent),
                     ..Style::default()
                 }),
             );
@@ -146,6 +146,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "support/light_theme.rs"]
+mod light_theme;
 
 #[cfg(test)]
 mod tests {
@@ -192,5 +196,18 @@ mod tests {
                 MIN_SIZE.width
             );
         }
+    }
+
+    #[test]
+    fn the_page_is_readable_under_the_light_theme() {
+        let app = TitleBar {
+            news: 0,
+            smoke: true,
+        };
+        let size = Size::new(720.0, 480.0);
+        assert_eq!(
+            crate::light_theme::unreadable(app, size),
+            Vec::<String>::new()
+        );
     }
 }

@@ -1,7 +1,7 @@
 //! Declares the widgets of a parsed file.
 use crate::ast::{Component, Element, For, If, Node, PropertyKind};
-use crate::eval::Scope;
-use crate::parse::MAX_DEPTH;
+use crate::eval::{Local, Scope};
+use crate::parse::{MAX_DEPTH, base_style};
 use crate::{Markup, MarkupEvent, ShowOptions, Value};
 use glassmere_core::{
     Button, ComboBox, ImageFit, ImageOptions, Label, Length, Link, NumberOptions, Shadow, Style,
@@ -147,11 +147,22 @@ impl<M: 'static> Shower<'_, M> {
 
     fn repeat(&mut self, ui: &mut Ui<'_, M>, node: &For, path: &Path) {
         let items = self.scope.eval(&node.items);
+        let source = self.scope.source_of(&node.items);
         for (index, item) in items.list().iter().enumerate() {
             let locals = self.scope.locals.len();
-            self.scope.locals.push((node.item.clone(), item.clone()));
+            self.scope.locals.push(Local {
+                name: node.item.clone(),
+                value: item.clone(),
+                source: source
+                    .as_ref()
+                    .map(|list| [list.as_slice(), &[index.to_string()]].concat()),
+            });
             if let Some(name) = &node.index {
-                self.scope.locals.push((name.clone(), index.into()));
+                self.scope.locals.push(Local {
+                    name: name.clone(),
+                    value: index.into(),
+                    source: None,
+                });
             }
             let inner = path.within(format!("{}[{index}]/", node.id), format!("{}/", node.id));
             self.nodes(ui, &node.body, &inner);
@@ -160,9 +171,11 @@ impl<M: 'static> Shower<'_, M> {
     }
 
     fn value(&self, element: &Element, name: &str) -> Option<Value> {
+        // A property written twice takes the last, as a style does.
         element
             .properties
             .iter()
+            .rev()
             .find_map(|property| match &property.kind {
                 PropertyKind::Value(expr) if property.name == name => Some(self.scope.eval(expr)),
                 _ => None,
@@ -180,6 +193,7 @@ impl<M: 'static> Shower<'_, M> {
                 element
                     .properties
                     .iter()
+                    .rev()
                     .find_map(|property| match &property.kind {
                         PropertyKind::Bind(path) => Some(self.scope.lookup(path)),
                         _ => None,
@@ -209,7 +223,9 @@ impl<M: 'static> Shower<'_, M> {
                     event.name.clone_from(sent);
                     event.args = args.iter().map(|arg| self.scope.eval(arg)).collect();
                 }
-                PropertyKind::Bind(path) if bound => event.bind = Some(path.join(".")),
+                PropertyKind::Bind(path) if bound => {
+                    event.bind = self.scope.source(path).map(|path| path.join("."));
+                }
                 _ => {}
             }
         }
@@ -227,32 +243,40 @@ impl<M: 'static> Shower<'_, M> {
         if element.class.is_none() && !element.styled && !selected {
             return None;
         }
+        // Fixed properties were applied as the file was read. Those are
+        // applied again, in the order written, when something has to go
+        // between them or under them: a class, which may have been reloaded
+        // since, or a `{value}`.
+        let dynamic = element
+            .properties
+            .iter()
+            .any(|property| matches!(property.kind, PropertyKind::DynamicStyle(_)));
         let mut style = match &element.class {
-            // The class may have been reloaded since the file was read, so
-            // the element's own properties go over it each time.
-            Some(class) => {
-                let mut style = ui.class(class);
-                for property in &element.properties {
-                    if matches!(property.kind, PropertyKind::Style) {
+            Some(class) => ui.class(class),
+            None if dynamic => base_style(&element.kind),
+            None => (*element.fixed).clone(),
+        };
+        if element.class.is_some() || dynamic {
+            for property in &element.properties {
+                match &property.kind {
+                    PropertyKind::Style => {
                         #[expect(
                             clippy::let_underscore_must_use,
                             reason = "fixed properties were checked when the file was parsed"
                         )]
                         let _ = style.set_property(&property.name, &property.value);
                     }
+                    PropertyKind::DynamicStyle(pieces) => {
+                        let value = self.scope.text(pieces);
+                        if let Err(message) = style.set_property(&property.name, &value) {
+                            ui.style_warning(format!(
+                                "markup line {}: `{}`: {message}",
+                                property.line, property.name
+                            ));
+                        }
+                    }
+                    _ => {}
                 }
-                style
-            }
-            None => (*element.fixed).clone(),
-        };
-        for property in &element.properties {
-            if let PropertyKind::DynamicStyle(pieces) = &property.kind
-                && let Err(message) = style.set_property(&property.name, &self.scope.text(pieces))
-            {
-                ui.style_warning(format!(
-                    "markup line {}: `{}`: {message}",
-                    property.line, property.name
-                ));
             }
         }
         if selected {
@@ -275,6 +299,17 @@ impl<M: 'static> Shower<'_, M> {
         if let Some(component) = self.markup.components.get(&element.kind) {
             self.component(ui, element, component, &key);
             return;
+        }
+        for property in &element.properties {
+            if let PropertyKind::Bind(path) = &property.kind
+                && self.scope.source(path).is_none()
+            {
+                ui.style_warning(format!(
+                    "markup line {}: `bind: {}` names a value that is worked out, and nothing \
+                     stores a change to it",
+                    property.line, property.value
+                ));
+            }
         }
         let enabled = self
             .value(element, "enabled")
@@ -315,7 +350,22 @@ impl<M: 'static> Shower<'_, M> {
                         Value::None
                     }
                 });
-                (name.clone(), value)
+                let source =
+                    element
+                        .properties
+                        .iter()
+                        .rev()
+                        .find_map(|property| match &property.kind {
+                            PropertyKind::Value(expr) if property.name == *name => {
+                                self.scope.source_of(expr)
+                            }
+                            _ => None,
+                        });
+                Local {
+                    name: name.clone(),
+                    value,
+                    source,
+                }
             })
             .collect();
         let outer = std::mem::replace(&mut self.scope.locals, locals);
@@ -367,7 +417,8 @@ impl<M: 'static> Shower<'_, M> {
         match element.kind.as_str() {
             "spacer" => {
                 let mut style = style.unwrap_or_default();
-                if style.grow == 0.0 {
+                let given = element.properties.iter().any(|p| p.name == "grow");
+                if style.grow == 0.0 && !given {
                     style.grow = 1.0;
                 }
                 ui.container(style, |_| {});
@@ -454,6 +505,8 @@ impl<M: 'static> Shower<'_, M> {
         let selected = self
             .current(element, "selected")
             .number()
+            // `as` would make a negative number, or NaN, the first option.
+            .filter(|selected| *selected >= 0.0)
             .map_or(usize::MAX, |selected| selected as usize);
         let mut radio = Radio::new(text);
         if let Some(style) = style {
@@ -587,16 +640,25 @@ impl<M: 'static> Shower<'_, M> {
             Some(base) => base.join(&source),
             None => source.into(),
         };
-        let fit = match self
-            .value(element, "fit")
-            .unwrap_or_default()
-            .to_string()
-            .as_str()
+        let mut fit = self.value(element, "fit").unwrap_or_default().to_string();
+        // A bare word, as in a stylesheet, unless it names a value.
+        if fit.is_empty()
+            && let Some(written) = element.properties.iter().rev().find(|p| p.name == "fit")
         {
+            fit.clone_from(&written.value);
+        }
+        let fit = match fit.as_str() {
             "cover" => ImageFit::Cover,
             "fill" => ImageFit::Fill,
             "none" => ImageFit::None,
-            _ => ImageFit::Contain,
+            "" | "contain" => ImageFit::Contain,
+            other => {
+                ui.style_warning(format!(
+                    "markup line {}: `fit`: `{other}` is not contain, cover, fill or none",
+                    element.line
+                ));
+                ImageFit::Contain
+            }
         };
         let options = ImageOptions::new(text)
             .fit(fit)

@@ -334,7 +334,9 @@ pub struct EditorLine {
     pub paragraph: usize,
     /// The offset in bytes where the line starts in its paragraph's text.
     pub start: usize,
-    /// The line's text. The last line of a paragraph that is followed by
+    /// The line's text, as far as the next line starts: the spaces it wraps
+    /// at and the line break after it are its last characters, though nothing
+    /// is drawn of them. The last line of a paragraph that is followed by
     /// another one ends in a line break.
     pub text: String,
     /// The line's box in logical pixels, in window coordinates.
@@ -443,7 +445,8 @@ pub struct ScrollState {
 #[non_exhaustive]
 pub enum Action {
     /// Gives the node keyboard focus, if it can take it. On a collection row
-    /// it selects the row and focuses the collection.
+    /// it selects the row and focuses the collection. A row of an open menu or
+    /// list is highlighted, and what opened it keeps the focus.
     Focus,
     /// Does what a click on the node does, such as pressing a button or
     /// toggling a check box.

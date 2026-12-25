@@ -290,7 +290,8 @@ fn months_width(count: usize) -> f32 {
 /// that can be picked, and moves with the buttons beside its name and
 /// with the keys. The keys are the arrows by day and week, Page Up and
 /// Page Down by month, Home and End to the ends of the week, and Enter or
-/// Space to pick. Today is marked only when [`Calendar::today`] tells
+/// Space to pick. Today is marked, and is the value of its day for assistive
+/// technology, only when [`Calendar::today`] tells
 /// it, because the framework has no clock.
 #[track_caller]
 pub(crate) fn calendar<'a, M: 'static>(
@@ -823,6 +824,8 @@ fn calendar_week<M: 'static>(grid: &mut Ui<'_, M>, month: &Month, index: usize, 
                     control: kinds::day(
                         date,
                         day_name(context, month, date, mark),
+                        (month.today == Some(date))
+                            .then(|| context.tr("glassmere-calendar-today", &[])),
                         row,
                         column,
                         mark != Mark::None,

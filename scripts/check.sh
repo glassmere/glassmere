@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# What ci.yml checks that needs only the stable toolchain and the Linux packages
+# The main checks of ci.yml, with the stable toolchain and the Linux packages
 # of README.md ("Building"), in one command, so that a push does not find out
 # what this machine could have said first.
 #
@@ -7,8 +7,9 @@
 #
 # Left to CI: the MSRV, bare-metal and WebAssembly builds (other toolchains and
 # targets), the smoke runs and the GPU tests (a display and an adapter), the
-# release-profile tests (a second full build), and cargo-deny, mdbook and
-# scripts/check-template.sh (tools of their own).
+# release-profile tests (a second full build), the benchmark scenarios, the
+# builds with single features or without default features, and cargo-deny,
+# mdbook and scripts/check-template.sh (tools of their own).
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."

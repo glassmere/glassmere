@@ -181,6 +181,7 @@ pub const BUILTIN_MESSAGES: &[(&str, &str)] = &[
     ("glassmere-calendar-title", "{ $month } { $year }"),
     ("glassmere-calendar-previous", "Previous month"),
     ("glassmere-calendar-next", "Next month"),
+    ("glassmere-calendar-today", "Today"),
     ("glassmere-calendar-range-start", "{ $date }, range start"),
     ("glassmere-calendar-range-end", "{ $date }, range end"),
     (

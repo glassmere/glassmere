@@ -351,3 +351,12 @@ fn the_frameworks_own_controls_speak_the_installed_language() {
     assert_eq!(close.description.as_deref(), Some("Zavřít"));
     assert!(context.missing_messages().is_empty());
 }
+
+/// The parser panics on this; a catalog edited by hand must not end the
+/// application.
+#[test]
+fn a_broken_unicode_escape_is_an_error_and_not_a_panic() {
+    let mut messages = FluentMessages::new("en", "en").unwrap();
+    let error = messages.add("en", "a = {\"x\\u00é\"}\nok = fine\n");
+    assert_eq!(error.map_err(|error| error.locale), Err("en".to_owned()));
+}

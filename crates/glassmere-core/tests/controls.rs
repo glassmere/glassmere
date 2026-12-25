@@ -450,6 +450,25 @@ fn slider_drag_keys_and_accessibility_snap_and_clamp() {
     assert_eq!(app.context.captured(), None);
 }
 
+/// It shows where each step led at once, so the next one goes on from there,
+/// however slow the frames are.
+#[test]
+fn a_slider_takes_every_step_that_comes_within_a_frame() {
+    let mut app = Driven::new(ROOT, Volume { value: -5.0 }, volume_view);
+    let id = app.context.find(&["slider"]).unwrap();
+    app.context.action(id, Action::Focus);
+    app.frame();
+    for repeat in [false, true, true] {
+        app.context.event(Event::KeyDown {
+            key: Key::ArrowRight,
+            modifiers: Modifiers::default(),
+            repeat,
+        });
+    }
+    app.frame();
+    assert_eq!(app.state().value, 1.0);
+}
+
 struct Pick {
     selected: usize,
     entries: Vec<String>,
@@ -762,5 +781,153 @@ fn a_menu_shows_every_item_where_the_window_has_room_and_scrolls_where_not() {
             assert!(app.context.action(owner, Action::Collapse));
             app.frame();
         }
+    }
+}
+
+/// A wheel distance that is no number moves nothing: it does not step the
+/// slider that has the pointer and the keyboard.
+#[test]
+fn a_wheel_turn_that_is_no_number_does_not_step_a_slider() {
+    let mut app = Driven::new(Size::new(300.0, 100.0), 50.0_f64, |value, ui| {
+        ui.keyed("volume", |ui| {
+            ui.slider(
+                "Volume",
+                *value,
+                0.0..=100.0,
+                1.0,
+                on(|state: &mut f64, value: f64| *state = value),
+            );
+        });
+    });
+    let id = app.context.find(&["volume"]).unwrap();
+    let bounds = app.context.node(id).unwrap().bounds;
+    support::click(
+        &mut app.context,
+        Point {
+            x: bounds.x + bounds.width / 2.0,
+            y: bounds.y + bounds.height / 2.0,
+        },
+    );
+    app.frame();
+    let before = *app.state();
+    for delta_y in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        app.context.event(Event::Scroll {
+            delta_x: 0.0,
+            delta_y,
+            modifiers: Modifiers::default(),
+        });
+        app.frame();
+        assert!((*app.state() - before).abs() < 1e-9, "{delta_y}");
+    }
+}
+
+/// From a maximum that no step lands on, one step down is the last number a
+/// step does land on: 0 to 10 by 3 goes from 10 to 9.
+#[test]
+fn a_step_down_from_a_maximum_off_the_steps_goes_to_the_last_step() {
+    let view = |value: &f64, ui: &mut Ui<'_, Msg<f64>>| {
+        ui.keyed("slider", |ui| {
+            ui.slider(
+                "Volume",
+                *value,
+                0.0..=10.0,
+                3.0,
+                on(|state: &mut f64, value: f64| *state = value),
+            );
+        });
+    };
+    for step in [Some(Key::ArrowDown), Some(Key::ArrowLeft), None] {
+        for (from, to) in [(10.0, 9.0), (9.0, 6.0)] {
+            let mut app = Driven::new(ROOT, from, view);
+            let id = app.context.find(&["slider"]).unwrap();
+            app.context.action(id, Action::Focus);
+            match step {
+                Some(step) => key(&mut app.context, step),
+                None => {
+                    app.context.action(id, Action::Decrement);
+                }
+            }
+            app.frame();
+            assert!(
+                (*app.state() - to).abs() < 1e-9,
+                "{step:?} from {from}: {}",
+                app.state()
+            );
+        }
+    }
+}
+
+/// Assistive technology may set both ends before the next frame. Each message
+/// holds the whole range, so the second one has to know of the first.
+#[test]
+fn both_ends_of_a_range_slider_set_before_a_frame_are_kept() {
+    let set = |numbers: [(&str, f64); 2]| {
+        let mut app = Driven::new(ROOT, (3.0, 7.0), |range: &(f64, f64), ui| {
+            ui.keyed("range", |ui| {
+                ui.range_slider(
+                    "Price",
+                    range.0..=range.1,
+                    0.0..=10.0,
+                    1.0,
+                    on(
+                        |state: &mut (f64, f64), range: std::ops::RangeInclusive<f64>| {
+                            *state = (*range.start(), *range.end());
+                        },
+                    ),
+                );
+            });
+        });
+        for (thumb, number) in numbers {
+            let id = app.context.find(&["range", thumb]).unwrap();
+            assert!(app.context.action(id, Action::SetNumber(number)));
+        }
+        app.frame();
+        *app.state()
+    };
+    assert_eq!(set([("$minimum", 5.0), ("$maximum", 9.0)]), (5.0, 9.0));
+    // They still cannot pass each other.
+    assert_eq!(set([("$minimum", 6.0), ("$maximum", 4.0)]), (6.0, 6.0));
+    assert_eq!(set([("$maximum", 4.0), ("$minimum", 6.0)]), (4.0, 4.0));
+}
+
+/// Two thumbs on top of each other at an end of the track: the press takes the
+/// one that can leave it, wherever on them it lands.
+#[test]
+fn thumbs_stacked_at_an_end_of_a_range_slider_can_be_dragged_away() {
+    for (end, offset) in [(0.0, -2.0_f32), (0.0, 0.0), (10.0, 2.0), (10.0, 0.0)] {
+        let mut app = Driven::new(ROOT, (end, end), |range: &(f64, f64), ui| {
+            ui.keyed("range", |ui| {
+                ui.range_slider(
+                    "Price",
+                    range.0..=range.1,
+                    0.0..=10.0,
+                    1.0,
+                    on(
+                        |state: &mut (f64, f64), range: std::ops::RangeInclusive<f64>| {
+                            *state = (*range.start(), *range.end());
+                        },
+                    ),
+                );
+            });
+        });
+        let id = app.context.find(&["range", "$minimum"]).unwrap();
+        let bounds = app.context.node(id).unwrap().bounds;
+        let track = glassmere_core::kernel::slider_track(bounds);
+        let at = |value: f32| Point {
+            x: track.x + track.width * value / 10.0,
+            y: bounds.y + bounds.height - 4.0,
+        };
+        let mut press = at(end as f32);
+        press.x += offset;
+        app.context.event(Event::pointer_moved(press));
+        app.context.event(Event::pointer_down());
+        app.context.event(Event::pointer_moved(at(5.0)));
+        app.context.event(Event::pointer_up());
+        app.frame();
+        let (low, high) = *app.state();
+        assert!(
+            (high - low - 5.0).abs() < 1e-9,
+            "{end} {offset}: {low}..{high}"
+        );
     }
 }

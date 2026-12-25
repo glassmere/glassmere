@@ -53,16 +53,19 @@ pub(crate) struct Month {
     /// The day the pointer was over when the keys last moved the cursor,
     /// which the pointer then has to leave before it is followed again.
     pub parked: Option<Date>,
+    /// Whether a selection or input has put the months where they are, which
+    /// today and the minimum then no longer do.
+    pub settled: bool,
     pub today: Option<Date>,
     pub min: Option<Date>,
     pub max: Option<Date>,
     pub first: Weekday,
 }
 
-/// What a calendar keeps between declarations: where the cursor is and which
-/// months are on show, the selection it was moved from, and the first day of
-/// an unfinished range. A different selection is the application moving it,
-/// and the cursor follows.
+/// What a calendar goes on from at its next declaration: where the cursor is
+/// and which months are on show, the selection it was moved from, and the
+/// first day of an unfinished range. A different selection is the application
+/// moving it, and the cursor follows.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct View {
     pub cursor: Date,
@@ -70,6 +73,7 @@ pub(crate) struct View {
     pub seen: Option<DateRange>,
     pub anchor: Option<Date>,
     pub parked: Option<Date>,
+    pub settled: bool,
 }
 
 fn clamp(date: Date, min: Option<Date>, max: Option<Date>) -> Date {
@@ -102,6 +106,7 @@ impl Month {
             ranged: false,
             anchor: None,
             parked: None,
+            settled: false,
             today,
             min,
             max,
@@ -134,15 +139,17 @@ impl Month {
     }
 
     /// The months for `view`, or for the selection, today, the minimum or a
-    /// fixed date, in that order, when there is none or the selection has
-    /// changed since. A selection that still holds the cursor leaves it where
-    /// it is: a range just picked holds the day it was picked at.
+    /// fixed date, in that order, when there is none or another day has been
+    /// selected since. A selection that still holds the cursor leaves it where
+    /// it is: a range just picked holds the day it was picked at. So does a
+    /// cleared one, which names no day to go to.
     pub fn placed(self, view: Option<View>) -> Self {
         let kept = view.filter(|view| {
-            view.seen == self.selected
-                || self
-                    .selected
-                    .is_some_and(|range| range.contains(view.cursor))
+            view.settled
+                && (view.seen == self.selected
+                    || self
+                        .selected
+                        .is_none_or(|range| range.contains(view.cursor)))
         });
         let cursor = kept.map_or_else(
             || {
@@ -160,11 +167,18 @@ impl Month {
             (None, Some(view)) if covers(view.page, self.count, cursor) => view.page,
             (None, _) => cursor.first_of_month(),
         };
+        // An unfinished range gives way to another selection, and to limits
+        // that have since disabled the day it starts at.
+        let anchor = kept
+            .filter(|view| view.seen == self.selected)
+            .and_then(|view| view.anchor)
+            .filter(|anchor| self.enabled(*anchor));
         let mut month = Self {
             cursor,
             page,
-            anchor: kept.and_then(|view| view.anchor),
+            anchor,
             parked: kept.and_then(|view| view.parked),
+            settled: self.selected.is_some() || kept.is_some(),
             ..self
         };
         // A page the application chose may leave the cursor out of sight.
@@ -210,6 +224,7 @@ impl Month {
             seen: self.selected,
             anchor: self.anchor,
             parked: self.parked,
+            settled: self.settled,
         }
     }
 

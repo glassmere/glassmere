@@ -144,12 +144,15 @@ enum Dialog {
 }
 
 /// A flat list of the whole tree, which is searched from the back: the root,
-/// then the popovers, then the panels.
+/// then the popovers, then the panels. The popovers open from the page, so a
+/// modal dialog lies over them and they stay where they are in the tree.
 fn flat(context: &Context) -> Vec<NodeId> {
     let mut order = Vec::new();
     context.order(context.root, &mut order);
-    for popover in context.popovers() {
-        context.order(popover, &mut order);
+    if context.top_modal().is_none() {
+        for popover in context.popovers() {
+            context.order(popover, &mut order);
+        }
     }
     for panel in context.popup_panels() {
         context.order(panel, &mut order);
@@ -1286,6 +1289,9 @@ fn what_reached_an_area_waits_for_the_next_declaration_only_while_the_area_is_th
     }
     assert_eq!(waiting(&context), [gone, kept]);
     // What reached an area that is gone has nobody to be answered by.
-    context.run(WINDOW, &mut MonospaceMeasurer, |ui| area(ui, "kept"));
+    // Declared as an app declares: `run` keeps nothing for an area.
+    context.declare::<()>(WINDOW, &mut MonospaceMeasurer, &mut Vec::new(), |ui| {
+        area(ui, "kept");
+    });
     assert_eq!(waiting(&context), [kept]);
 }

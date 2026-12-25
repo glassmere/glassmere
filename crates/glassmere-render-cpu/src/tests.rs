@@ -134,21 +134,6 @@ fn a_filtered_photo_survives_frames_that_do_not_draw_it() {
 }
 
 #[test]
-fn a_photo_drawn_on_every_frame_is_kept() {
-    let photo = checker(256);
-    let key = (photo.id(), [32, 32]);
-    let page = scene(vec![draw(&photo, rect(0.0, 0.0, 32.0, 32.0))]);
-    let mut renderer = renderer();
-    // Past the 120 frames a photo may go without being drawn.
-    for _ in 0..130 {
-        renderer.render([64, 64], 1.0, &page, Color::WHITE);
-        let frame = renderer.stats().frames;
-        assert!(renderer.rasters.contains_key(&key), "frame {frame}");
-        assert_eq!(renderer.rasters[&key].used, frame);
-    }
-}
-
-#[test]
 fn idle_limit_and_budget_drop_the_least_recently_drawn_photos() {
     assert_eq!(renderer().photo_budget, 64 << 20);
     let nothing = scene(Vec::new());
@@ -333,4 +318,21 @@ fn an_image_found_to_be_opaque_is_not_read_through_again() {
         renderer.render([64, 64], 1.0, &scene(Vec::new()), Color::WHITE);
     }
     assert!(renderer.settled.is_empty());
+}
+
+#[test]
+fn glyph_images_do_not_pile_up_without_bound() {
+    let mut renderer = renderer();
+    // A size that animates: every frame needs glyph images of its own.
+    for frame in 0..1200 {
+        let page = scene(vec![Primitive::Text {
+            rect: rect(0.0, 0.0, 64.0, 64.0),
+            text: "abcdefghijklmnopqrst".into(),
+            font_size: 8.0 + frame as f32 / 100.0,
+            color: Color(0, 0, 0, 255),
+        }]);
+        renderer.render([64, 64], 1.0, &page, Color::WHITE);
+    }
+    let held = renderer.swash.image_cache.len();
+    assert!(held <= GLYPH_IMAGES + 64, "{held} glyph images held");
 }

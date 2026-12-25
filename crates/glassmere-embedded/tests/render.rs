@@ -762,3 +762,22 @@ fn square_quads_that_abut_leave_no_seam() {
         assert_eq!(at(x, 5), [255; 3], "column {x}");
     }
 }
+
+/// The origin a path without a leading move starts at is none of its points,
+/// and what it encloses can be all that a clip shows.
+#[test]
+fn a_path_without_a_leading_move_shows_in_a_clip_its_points_miss() {
+    let mut path = Path::new();
+    path.line_to(point(10.0, 90.0)).line_to(point(90.0, 60.0));
+    let scene = scene(vec![
+        Primitive::PushClip(rect(0.0, 0.0, 40.0, 40.0)),
+        Primitive::Path {
+            path,
+            fill: Some(Color(250, 200, 10, 255).into()),
+            stroke: None,
+        },
+        Primitive::PopClip,
+    ]);
+    let pixels = embedded(&scene, RenderOptions::default());
+    assert_eq!(pixels[(20 * WIDTH + 5) as usize], [250, 200, 10]);
+}

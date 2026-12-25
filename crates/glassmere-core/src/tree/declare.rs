@@ -95,6 +95,21 @@ impl Context {
         self.redeclare.looks
     }
 
+    /// What the host can change under a view, which no `Ui::memo` state
+    /// names: the theme and language, and what it says about the window.
+    pub(crate) fn hash_surroundings(&self, hasher: &mut impl core::hash::Hasher) {
+        use core::hash::Hash;
+        self.redeclare.looks.hash(hasher);
+        let window = &self.window;
+        window.window_info.maximized.hash(hasher);
+        window.window_info.focused.hash(hasher);
+        window.window_title.hash(hasher);
+        window.zoom.to_bits().hash(hasher);
+        matches!(self.config.direction, crate::Direction::Rtl).hash(hasher);
+        #[cfg(feature = "std")]
+        self.files.opened_files.hash(hasher);
+    }
+
     /// The hash the row `id` was last declared with, or zero.
     pub(crate) fn row_hash(&self, id: NodeId) -> u64 {
         self.declaration.row_hashes.get(&id).copied().unwrap_or(0)

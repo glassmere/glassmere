@@ -1,6 +1,7 @@
 #[path = "../../glassmere-core/tests/support/mod.rs"]
 mod support;
 
+use glassmere_core::Style;
 use glassmere_core::app::Action as Msg;
 use glassmere_core::kernel::{Control, Element, Kind, WidgetKey, WidgetKind};
 use glassmere_core::{
@@ -654,6 +655,8 @@ fn assistive_technology_sees_a_grid_of_named_cells_with_the_selection_marked() {
     assert_eq!(snapshot.semantics.role, Role::Grid);
     assert_eq!(snapshot.semantics.label, "Departure");
     assert!(snapshot.semantics.focusable);
+    // The selection is told by its cell; only a range has a value of its own.
+    assert_eq!(snapshot.value, None);
     assert_eq!(snapshot.collection.unwrap().columns, Some(7));
     // The weekday names and six weeks.
     assert_eq!(snapshot.children.len(), 7);
@@ -756,4 +759,102 @@ fn a_date_that_does_not_exist_is_read_as_the_nearest_that_does() {
     }
     assert_eq!(title(&app), "May 2026");
     assert!(!disabled(&app, day(&app, 2, 2)));
+}
+
+#[test]
+fn a_cleared_selection_leaves_the_month_on_show() {
+    let mut app = app(selected(date(2026, 9, 21)));
+    let next = center(&app.context, &["calendar", "$header", "$next"]);
+    click(&mut app.context, next);
+    app.frame();
+    let october = day(&app, 1, 3);
+    let point = app.context.node(october).unwrap().bounds;
+    click(
+        &mut app.context,
+        Point {
+            x: point.x + point.width / 2.0,
+            y: point.y + point.height / 2.0,
+        },
+    );
+    app.frame();
+    assert_eq!(title(&app), "October 2026");
+    app.state_mut().selected = None;
+    app.frame();
+    assert_eq!(title(&app), "October 2026");
+}
+
+#[test]
+fn an_untouched_calendar_keeps_the_month_when_its_selection_is_cleared() {
+    let mut app = app(selected(date(2026, 9, 21)));
+    app.state_mut().selected = None;
+    app.frame();
+    assert_eq!(title(&app), "September 2026");
+}
+
+#[test]
+fn a_selection_given_back_brings_its_month_back() {
+    let mut app = app(selected(date(2026, 9, 21)));
+    for (month, shown) in [(11, "November 2026"), (9, "September 2026")] {
+        app.state_mut().selected = Some(date(2026, month, 21));
+        app.frame();
+        assert_eq!(title(&app), shown);
+    }
+    // After input, too.
+    let next = center(&app.context, &["calendar", "$header", "$next"]);
+    click(&mut app.context, next);
+    app.frame();
+    for (month, shown) in [(12, "December 2026"), (9, "September 2026")] {
+        app.state_mut().selected = Some(date(2026, month, 21));
+        app.frame();
+        assert_eq!(title(&app), shown);
+    }
+}
+
+#[test]
+fn an_untouched_calendar_goes_to_a_today_that_arrives_later() {
+    let mut app = app(Dates::default());
+    app.state_mut().today = Some(date(2026, 9, 21));
+    app.frame();
+    assert_eq!(title(&app), "September 2026");
+}
+
+#[test]
+fn today_is_told_to_assistive_technology() {
+    let app = app(Dates {
+        selected: Some(date(2026, 9, 21)),
+        today: Some(date(2026, 9, 23)),
+        ..Dates::default()
+    });
+    let told: Vec<(String, String)> = (0..6)
+        .flat_map(|row| (0..7).map(move |column| (row, column)))
+        .filter_map(|(row, column)| {
+            let id = day(&app, row, column);
+            let value = app.context.node(id).unwrap().value.clone()?;
+            Some((name(&app, id), value))
+        })
+        .collect();
+    // Beside the name and not in it, which stays what finds the day.
+    assert_eq!(told, [("2026-09-23".into(), "Today".into())]);
+}
+
+#[test]
+fn the_arrows_turn_a_calendar_that_is_under_a_memo() {
+    let mut app = Driven::new(ROOT, selected(date(2026, 9, 21)), |state: &Dates, ui| {
+        ui.memo(&state.picks.len(), Style::default(), |ui| view(state, ui));
+    });
+    let memo = app.context.node(app.context.root()).unwrap().children[0];
+    let calendar = app.context.node(memo).unwrap().children[0];
+    let header = app.context.node(calendar).unwrap().children[0];
+    let next = *app.context.node(header).unwrap().children.last().unwrap();
+    let at = app.context.node(next).unwrap().bounds;
+    click(
+        &mut app.context,
+        Point {
+            x: at.x + 2.0,
+            y: at.y + 2.0,
+        },
+    );
+    app.frame();
+    let title = app.context.node(header).unwrap().children[1];
+    assert_eq!(name(&app, title), "October 2026");
 }

@@ -2,6 +2,7 @@
 //! focus between frames.
 use crate::{Length, NodeId, Style};
 use alloc::string::String;
+use alloc::vec::Vec;
 
 /// Focus behavior of a `Ui::focus_scope` group.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -102,9 +103,16 @@ impl DialogOptions {
     }
 }
 
+/// How many places a scope keeps to give the focus back to: as many dialogs
+/// can close at once, each with what had the focus in it.
+pub(crate) const RESTORE_TARGETS: usize = 16;
+
 /// Retained per-scope focus memory.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct ScopeState {
     pub last_focused: Option<NodeId>,
-    pub restore_to: Option<NodeId>,
+    /// What had the focus before the scope, the latest first and no more than
+    /// [`RESTORE_TARGETS`]. Once the scope is gone, the first of them that is
+    /// still there has it again.
+    pub restore_to: Vec<NodeId>,
 }

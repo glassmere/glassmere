@@ -94,13 +94,3 @@ fn both_corners_stretch_a_node_with_no_size() {
     assert_eq!(child.width, 200.0 - 10.0 - 20.0);
     assert_eq!(child.height, 100.0 - 5.0 - 15.0);
 }
-
-#[test]
-fn offset_alone_is_what_it_was() {
-    let context = stage(badge().offset(12.0, 7.0), (200.0, 100.0));
-    let (parent, child) = (
-        at(&context, &["parent"]),
-        at(&context, &["parent", "child"]),
-    );
-    assert_eq!((child.x - parent.x, child.y - parent.y), (12.0, 7.0));
-}

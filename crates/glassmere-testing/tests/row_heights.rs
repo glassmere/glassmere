@@ -392,14 +392,17 @@ fn heights_for_another_number_of_rows_are_misuse() {
     let mut model = Mixed::new(10);
     model.heights = Some(RowHeights::new((0..9).map(height_of)));
     let harness = lists(model);
-    // A release build reports the misuse where a debug build panics.
+    // A release build reports the misuse where a debug build panics. With its
+    // own message: the source of the assertion, which a failure prints
+    // otherwise, holds the text `should_panic` looks for.
     assert!(
         harness
             .context()
             .diagnostics()
             .iter()
             .any(|entry| entry.kind == DiagnosticKind::Misuse
-                && entry.message.contains("one entry per row"))
+                && entry.message.contains("one entry per row")),
+        "not reported"
     );
 }
 

@@ -91,8 +91,16 @@ pub(crate) fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
     // One per process, so that two instances closing at once do not write
     // the same temporary file.
     temporary.push(format!(".{}.tmp", std::process::id()));
-    std::fs::write(&temporary, text)?;
-    std::fs::rename(&temporary, path)
+    let written = std::fs::write(&temporary, text).and_then(|()| std::fs::rename(&temporary, path));
+    if written.is_err() {
+        // Named after this process, so no later write would take it over.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "cleanup after a failed write; that error is returned"
+        )]
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
 }
 
 /// A screen's rectangle, in physical pixels.
@@ -215,6 +223,19 @@ mod tests {
         std::fs::create_dir(&temporary).unwrap();
         assert!(write_atomically(&path, "next").is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "last");
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn a_write_that_cannot_replace_the_file_leaves_no_temporary_file() {
+        let directory =
+            std::env::temp_dir().join(format!("glassmere-atomic-held-{}", std::process::id()));
+        // A directory with something in it cannot be renamed over.
+        let path = directory.join("state");
+        std::fs::create_dir_all(path.join("held")).unwrap();
+        assert!(write_atomically(&path, "next").is_err());
+        let temporary = directory.join(format!("state.{}.tmp", std::process::id()));
+        assert!(!temporary.exists());
         std::fs::remove_dir_all(&directory).unwrap();
     }
 

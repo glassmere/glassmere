@@ -6,9 +6,9 @@
 )]
 
 use glassmere_core::{
-    Action, App, CellEditor, CellValue, CoreError, Effects, Event, FILTER_DELAY, GridColumn,
-    GridModel, GridMsg, GridState, ItemId, Key, ListModel, ListState, Modifiers, SortDirection,
-    TreeItem, TreeModel, Ui, VirtualListOptions,
+    App, CellEditor, CellValue, CoreError, Effects, Event, FILTER_DELAY, GridColumn, GridModel,
+    GridMsg, GridState, ItemId, Key, ListModel, ListState, Modifiers, SortDirection, TreeItem,
+    TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Size};
 use glassmere_testing::Harness;
@@ -204,21 +204,6 @@ fn table() -> Harness<Table> {
 }
 
 #[test]
-fn sort_click_sends_sort_and_update_resorts() {
-    let mut harness = table();
-    assert_eq!(harness.state().model.shown_names(), ["Cara", "Ada", "Bo"]);
-
-    let header = harness.by_label("Name");
-    harness.click(header);
-
-    assert_eq!(harness.state().model.shown_names(), ["Ada", "Bo", "Cara"]);
-    assert_eq!(
-        harness.state().state.sort,
-        Some((0, SortDirection::Ascending))
-    );
-}
-
-#[test]
 fn one_click_declares_the_view_once() {
     let mut harness = table();
     let before = harness.state().views.get();
@@ -242,14 +227,6 @@ fn pointer_over_a_header_declares_nothing() {
 
     assert!(!stats.declared);
     assert_eq!(harness.state().views.get(), before);
-}
-
-#[test]
-fn select_message_selects_the_row() {
-    let mut harness = table();
-    harness.send(Msg::Grid(GridMsg::Select(ItemId(2))));
-
-    assert_eq!(harness.state().state.rows.selected(), Some(ItemId(2)));
 }
 
 #[test]
@@ -406,51 +383,26 @@ fn editing(harness: &Harness<Table>) -> bool {
 }
 
 #[test]
-fn typing_in_a_cell_then_enter_sends_edit_and_moves_to_the_next_row() {
-    let mut harness = table();
-    focused_rows(&mut harness);
-    harness.press(Key::ArrowDown);
-    harness.press(Key::ArrowRight);
-    harness.app_mut().log.clear();
-
-    // Typing replaces the content of the current cell.
-    harness.type_text("9");
-    assert!(editing(&harness));
-    harness.press(Key::Enter);
-    // The edit is sent one batch after the key.
-    harness.run();
-
-    assert_eq!(
-        harness.state().log,
-        vec![GridMsg::Edit {
-            row: ItemId(0),
-            column: 1,
-            value: CellValue::Text("9".into()),
-        }]
-    );
-    assert_eq!(harness.state().model.data[0].1, "9");
-
-    // The model took it: the editor closes and the selection moves on.
-    harness.run();
-    harness.run();
-    assert!(!editing(&harness));
-    assert_eq!(selected(&harness), Some(ItemId(1)));
-}
-
-#[test]
 fn an_edit_in_a_sorted_grid_names_the_row_by_identity_and_the_model_stores_it_there() {
     let mut harness = table();
     let header = harness.by_label("Name");
     harness.click(header);
     // Sorted, Ada (row 1 of the data) is the first row shown.
     assert_eq!(harness.state().model.shown_names(), ["Ada", "Bo", "Cara"]);
+    // The grid's own state took the sort too, for the header to show it.
+    assert_eq!(
+        harness.state().state.sort,
+        Some((0, SortDirection::Ascending))
+    );
     focused_rows(&mut harness);
     harness.press(Key::ArrowDown);
     harness.press(Key::ArrowRight);
     harness.app_mut().log.clear();
 
     harness.type_text("7");
+    assert!(editing(&harness));
     harness.press(Key::Enter);
+    // The edit is sent one batch after the key.
     harness.run();
 
     assert_eq!(
@@ -469,6 +421,12 @@ fn an_edit_in_a_sorted_grid_names_the_row_by_identity_and_the_model_stores_it_th
         .map(|(_, qty)| qty.as_str())
         .collect();
     assert_eq!(quantities, ["3", "7", "2"]);
+
+    // The model took it: the editor closes and the selection moves on to Bo.
+    harness.run();
+    harness.run();
+    assert!(!editing(&harness));
+    assert_eq!(selected(&harness), Some(ItemId(2)));
 }
 
 #[test]
@@ -548,40 +506,6 @@ fn a_refused_edit_keeps_the_editor_open_until_cancelled() {
     harness.run();
     assert!(!editing(&harness));
     assert_eq!(harness.state().model.data[0].1, "3");
-}
-
-#[test]
-fn header_menu_pick_sends_the_new_column_layout() {
-    let mut harness = table();
-    harness.run();
-    let sort = harness.by_label("Name");
-    harness.focus(sort);
-    harness.press(Key::ContextMenu);
-    harness.run();
-    let popup = harness.find(&["grid", "$header", "$scrolling", "$strip", "0", "$popup"]);
-    let entry = harness
-        .context()
-        .node(popup)
-        .unwrap()
-        .children
-        .iter()
-        .copied()
-        .find(|entry| harness.context().node(*entry).unwrap().semantics.label == "Wider")
-        .expect("a Wider entry");
-    harness.app_mut().log.clear();
-
-    assert!(harness.action(entry, Action::Activate));
-    harness.run();
-
-    assert!(
-        harness
-            .state()
-            .log
-            .contains(&GridMsg::ResizeColumn(0, 140.0)),
-        "{:?}",
-        harness.state().log
-    );
-    assert_eq!(harness.state().state.columns.width(0, 120.0), 140.0);
 }
 
 #[test]

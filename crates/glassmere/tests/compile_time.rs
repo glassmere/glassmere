@@ -43,7 +43,7 @@ fn variables_and_nested_rules_are_accepted_while_compiling() {
     let danger_states = danger.states.as_ref().expect("its states");
     assert_eq!(
         danger_states.hover.background,
-        Some(Color::rgb(0xef, 0x44, 0x44))
+        Some(Color::rgb(0xc8, 0x1e, 0x1e))
     );
     assert_eq!(
         danger_states.disabled.foreground, states.disabled.foreground,

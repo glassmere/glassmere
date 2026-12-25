@@ -476,7 +476,16 @@ pub(crate) fn follow(
     let loaded: Vec<_> = context
         .watched_paths()
         .iter()
-        .filter_map(|path| Some((path.clone(), poller.settled(path, now)?)))
+        .filter_map(|path| {
+            let content = if stylesheet == Some(path) {
+                // A second look would find nothing new, so the file is read
+                // again when the sheet was.
+                (sheet || failed).then(|| read(path, look(path).1))?
+            } else {
+                poller.settled(path, now)?
+            };
+            Some((path.clone(), content))
+        })
         .collect();
     let read = !loaded.is_empty();
     let mut changed = false;
@@ -509,13 +518,17 @@ pub(crate) fn load_fresh(
         .collect();
     let mut loaded = false;
     for path in fresh {
-        if let Some(content) = poller.changed(&path) {
-            if let Err(error) = &content {
-                crate::report(format_args!("watched file not loaded: {error}"));
-            }
-            context.set_watched_file(&path, content);
-            loaded = true;
+        // The stylesheet may have recorded the file already. Its stamp is left
+        // alone, so that a change to it is still seen.
+        let content = (!poller.seen.contains_key(&path))
+            .then(|| poller.changed(&path))
+            .flatten()
+            .unwrap_or_else(|| read(&path, look(&path).1));
+        if let Err(error) = &content {
+            crate::report(format_args!("watched file not loaded: {error}"));
         }
+        context.set_watched_file(&path, content);
+        loaded = true;
     }
     if loaded {
         schedule.activity(now);

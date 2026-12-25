@@ -229,8 +229,15 @@ impl Context {
         if changed {
             self.census.resized |= old_bounds.width != bounds.width;
             // The node is repainted, and where its shadow fell before.
-            let reach = node_shadow(&self.config.theme, node).map(|shadow| shadow_reach(&shadow));
-            let painted = reach.map_or(node.clip, |reach| grown(node.clip, reach));
+            let shadow = node_shadow(&self.config.theme, node).map(|shadow| shadow_reach(&shadow));
+            // A focused scroll area's ring is drawn around it, outside its clip.
+            let ring = (node.kind == Kind::Scroll && self.focus.current == Some(id)).then(|| {
+                node.style
+                    .focus_ring
+                    .map_or(2.0, |ring| ring.width.max(0.0))
+            });
+            let reach = shadow.unwrap_or(0.0).max(ring.unwrap_or(0.0));
+            let painted = grown(node.clip, reach);
             // A node painted from its corner that only moved, in sight or
             // out of it as it was, keeps its paint: its chunk is put into
             // the scene at the new corner. No kind painted so scrolls.
@@ -256,7 +263,7 @@ impl Context {
             } else {
                 node.paint_cache.take()
             };
-            self.add_damage(grown(old_clip, reach.unwrap_or(0.0)));
+            self.add_damage(grown(old_clip, reach));
             self.add_damage(painted);
             // Most of what a scroll moves is out of view, with nothing
             // painted to drop.
@@ -308,10 +315,7 @@ impl Context {
         clip: Rect,
         old_width: f32,
     ) {
-        let selected = children
-            .iter()
-            .copied()
-            .find(|child| self.nodes[child].control.tab().is_some_and(|(_, on)| on));
+        let selected = self.shown_tab(children);
         let before = selected.map(|tab| self.nodes[&tab].layout_rect);
         let node = &self.nodes[&id];
         let bounds = node.bounds;
@@ -544,8 +548,13 @@ fn place_popup(
         .clamp(0.0, (viewport.width - node.bounds.width).max(0.0));
     if beside.is_none() && node.bounds.y + node.bounds.height > viewport.height {
         let above = anchored.map_or(origin.y, |anchor| anchor.y);
-        node.bounds.y = (above - node.bounds.height).max(0.0);
+        node.bounds.y = above - node.bounds.height;
     }
+    // An owner can be left outside the window, by a resize for one.
+    node.bounds.y = node
+        .bounds
+        .y
+        .clamp(0.0, (viewport.height - node.bounds.height).max(0.0));
 }
 
 /// What a scrolling tab strip shows of its tabs: its box, less the panel menu

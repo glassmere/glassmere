@@ -45,7 +45,7 @@ impl Application {
             }
         }
         for notification in self.context.take_notifications() {
-            let name = self.options.app_id.as_ref().map(|_| &*self.options.title);
+            let name = self.options.notification_name();
             platform::notify(notification, &self.options.resolved_app_id(), name);
         }
         // Only a menu the view declared differently comes out of the context,
@@ -242,6 +242,9 @@ impl Application {
         caption.set_close(pixels(self.context.close_button()));
         let seen = caption.take_input();
         for event in seen {
+            if !caption_reaches(event, self.blocked) {
+                continue;
+            }
             match event {
                 glassmere_win32::CaptionInput::Hover(x, y) => self.caption_pointer(x, y, scale),
                 // Read here, after the client's own messages: a pointer that
@@ -284,5 +287,32 @@ pub(crate) fn frame_shadow(window: &winit::window::Window) {
     if let Ok(RawWindowHandle::Win32(handle)) = window.window_handle().map(|handle| handle.as_raw())
     {
         glassmere_win32::frame_shadow(isize::from(handle.hwnd));
+    }
+}
+
+/// Whether what Windows saw over a caption button is for the window.
+#[cfg(windows)]
+fn caption_reaches(event: glassmere_win32::CaptionInput, blocked: bool) -> bool {
+    // Leaving is let through: it only takes a hover away.
+    !blocked || event == glassmere_win32::CaptionInput::Left
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use glassmere_win32::CaptionInput;
+
+    #[test]
+    fn a_blocked_window_hears_no_caption_presses() {
+        for input in [
+            CaptionInput::Hover(1, 1),
+            CaptionInput::Down(1, 1),
+            CaptionInput::Up(1, 1),
+        ] {
+            assert!(caption_reaches(input, false));
+            assert!(!caption_reaches(input, true), "{input:?}");
+        }
+        // Leaving only takes the hover away.
+        assert!(caption_reaches(CaptionInput::Left, true));
     }
 }

@@ -161,7 +161,7 @@ impl Application {
                     if focus_window {
                         state.window.focus_window();
                     }
-                    state.window.request_redraw();
+                    self.request_redraw();
                 }
             }
             accesskit_winit::WindowEvent::AccessibilityDeactivated => {}
@@ -170,6 +170,13 @@ impl Application {
 
     pub(crate) fn new_events(&mut self, cause: StartCause) {
         self.poll_os_drag();
+        if self
+            .redraw_asked
+            .get()
+            .is_some_and(|at| at.elapsed() >= super::UNDRAWN_AFTER)
+        {
+            self.turn_due.set(true);
+        }
         // Whatever woke the loop: input arriving faster than the frames must
         // not hold back the animation.
         if self.frame_due.is_some_and(|at| Instant::now() >= at) {
@@ -257,9 +264,7 @@ impl Application {
                 self.accessibility_requested = true;
                 state.resize();
                 state.window.request_redraw();
-                self.track_window();
             }
-            WindowEvent::Moved(_) => self.track_window(),
             WindowEvent::RedrawRequested => {
                 if let Err(error) = self.redraw(event_loop) {
                     self.fail(error);
@@ -355,7 +360,14 @@ impl Application {
             }
         }
         if input::window_focus(&mut self.context, &mut self.restore_focus, focused) {
-            state.window.request_redraw();
+            self.request_redraw();
+            if !focused {
+                // What a field sends when it is left comes before the press
+                // on another window that took the focus: that window may be
+                // drawn first, and what was typed is for what it shows still.
+                self.turn();
+                self.turn_while(|context| context.event_waits(&Event::FocusLost));
+            }
         }
     }
 

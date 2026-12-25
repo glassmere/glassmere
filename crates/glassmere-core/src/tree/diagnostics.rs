@@ -13,9 +13,9 @@ use alloc::vec::Vec;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum DiagnosticKind {
-    /// A container removes some children and creates as many new ones, frame
-    /// after frame, which loses focus, scroll and editing state: their keys are
-    /// not stable.
+    /// A container removes some children and creates as many new ones in their
+    /// places, frame after frame, which loses focus, scroll and editing state:
+    /// their keys are not stable.
     UnstableIds,
     /// Layout runs every frame without moving anything.
     Relayout,
@@ -68,7 +68,7 @@ pub struct FrameDiagnostic {
 }
 
 /// Consecutive frames in which a container removed some children and created
-/// as many before it is reported.
+/// as many in their places before it is reported.
 pub const UNSTABLE_ID_FRAMES: u8 = 8;
 /// Consecutive frames in which layout ran and moved nothing.
 pub const RELAYOUT_FRAMES: u32 = 30;
@@ -236,23 +236,43 @@ impl Context {
     }
 
     /// After a parent's children were reconciled: wholesale replacement and size.
-    pub(super) fn diagnose_children(&mut self, parent: NodeId, created: usize, removed: usize) {
+    pub(super) fn diagnose_children(
+        &mut self,
+        parent: NodeId,
+        old: &[NodeId],
+        created: usize,
+        removed: usize,
+    ) {
         if !self.diagnostic.enabled {
             return;
         }
+        // The same number of children leaving and arriving, a new one where
+        // an old one was, again and again, is what a key built from changing
+        // data looks like. A log that drops its oldest row for a new one
+        // loses it at one end and gets the other at the other end.
+        let recreated = created > 0
+            && created == removed
+            && self.nodes.get(&parent).is_some_and(|node| {
+                let mut places = old.iter().zip(&node.children);
+                places.any(|(was, is)| !self.nodes.contains_key(was) && !old.contains(is))
+            });
+        // Rows that new ones push out of a live list's view are still in its
+        // model.
+        let pushed = self.list_anchor(parent).is_some_and(|anchor| anchor.pushed);
         let Some(node) = self.nodes.get_mut(&parent) else {
             return;
         };
         let count = node.children.len();
-        // The same number of children leaving and arriving, again and again,
-        // is what a key built from changing data looks like.
-        node.churn = if created > 0 && created == removed {
+        // A virtual collection drops and adds rows as it scrolls.
+        let virtualized = node.kind == Kind::Collection;
+        let offset = node.scroll.offset;
+        let scrolled = virtualized && core::mem::replace(&mut node.churn_at, offset) != offset;
+        node.churn = if recreated && !scrolled && !pushed {
             node.churn.saturating_add(1)
         } else {
             0
         };
         let churn = node.churn;
-        let virtualized = node.kind == Kind::Collection;
         if churn == UNSTABLE_ID_FRAMES {
             self.diagnose(
                 DiagnosticKind::UnstableIds,
@@ -346,8 +366,8 @@ impl Context {
                 cause,
                 format!(
                     "Layout ran in each of the last {RELAYOUT_FRAMES} frames without moving \
-                     anything. A text or layout style here changes every frame but always \
-                     measures the same; give it a fixed size or stop redeclaring it."
+                     anything. A wrapped text or a layout style here changes every frame but \
+                     always measures the same; do not wrap a short text, or change it less often."
                 ),
             );
         }

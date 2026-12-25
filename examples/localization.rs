@@ -135,7 +135,11 @@ impl App for Localization {
             });
             ui.row(Style::default().gap(8.0), |ui| {
                 ui.button(Button::new(ui.tr("add")).on_click(Msg::Add));
-                ui.button(Button::new(ui.tr("remove")).on_click(Msg::Remove));
+                ui.button(
+                    Button::new(ui.tr("remove"))
+                        .enabled(self.count > 0)
+                        .on_click(Msg::Remove),
+                );
             });
             // `tr!` checks the key and its arguments against locales/en.ftl while compiling.
             ui.label(tr!(ui, "files", count = self.count));
@@ -308,5 +312,14 @@ mod tests {
         assert!(page_scroll(&harness) > 0.0);
         // The editor keeps its height, whatever the window.
         assert_eq!(text_height(&harness), text_height(&localization(SIZE)));
+    }
+
+    #[test]
+    fn there_is_nothing_to_remove_without_a_file() {
+        let mut harness = localization(SIZE);
+        harness.send(Msg::Remove);
+        harness.send(Msg::Remove);
+        let remove = harness.by_label("Remove a file");
+        assert!(harness.context().node(remove).unwrap().semantics.disabled);
     }
 }

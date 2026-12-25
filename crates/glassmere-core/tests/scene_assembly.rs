@@ -4,7 +4,7 @@
 
 use glassmere_core::{
     Action, Button, Context, CustomWidget, Effect, Event, FrameStats, Key, Label, Length,
-    Modifiers, MonospaceMeasurer, NodeId, Style, TOOLTIP_DELAY, Transform, Transition, Ui,
+    Modifiers, MonospaceMeasurer, NodeId, Shadow, Style, TOOLTIP_DELAY, Transform, Transition, Ui,
     WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::{
@@ -703,3 +703,38 @@ const RECORDED_ASKS: [(usize, usize, bool); 6] = [
     (3, 5, true),
     (1, 2, true),
 ];
+
+#[test]
+fn a_shadow_taken_away_is_damaged_where_it_fell() {
+    let view = |shadow: bool| {
+        move |ui: &mut Ui<'_>| {
+            ui.keyed("card", |ui| {
+                let mut style = Style::default().width(Length::Px(100.0));
+                if shadow {
+                    style = style.shadow(Shadow::new(Color(0, 0, 0, 120), 6.0));
+                }
+                ui.label(Label::new("card").style(style));
+            });
+        }
+    };
+    let mut context = Context::new();
+    frame(&mut context, view(true));
+    let card = context
+        .node(context.find(&["card"]).unwrap())
+        .unwrap()
+        .bounds;
+    frame(&mut context, view(false));
+    // Three standard deviations below the card.
+    let below = Point {
+        x: card.x + card.width / 2.0,
+        y: card.y + card.height + 15.0,
+    };
+    assert!(
+        context
+            .damage_regions()
+            .iter()
+            .any(|region| region.contains(below)),
+        "{:?}",
+        context.damage_regions()
+    );
+}

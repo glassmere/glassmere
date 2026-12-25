@@ -422,6 +422,15 @@ impl AppOptions {
             })
             .unwrap_or_else(|| "glassmere".to_owned())
     }
+
+    /// The name notifications are registered under, when the application
+    /// chose its own `app_id`.
+    fn notification_name(&self) -> Option<&str> {
+        self.app_id
+            .as_ref()
+            .filter(|id| !id.is_empty())
+            .map(|_| &*self.title)
+    }
 }
 
 /// Whether the inspector is on in a build whose debug assertions are

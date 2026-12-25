@@ -27,7 +27,10 @@ pub(crate) struct Requests {
     pub zoom: (u64, f32),
     pub messages: (u64, Option<Rc<dyn Messages>>),
     pub format: (u64, Option<Rc<dyn LocaleFormat>>),
-    pub bindings: Vec<(String, Option<Shortcut>)>,
+    /// Every command rebound, the latest for each, with the number of times
+    /// one was asked: every window's context applies them, as it does the
+    /// theme.
+    pub bindings: (u64, Vec<(String, Option<Shortcut>)>),
     pub clip: Option<Clip>,
     /// What is aimed at one window waits here until that window's batch
     /// applies it: the window whose input sent the message `update` is
@@ -229,8 +232,8 @@ impl<M: 'static> Effects<'_, M> {
     /// [`choose_files`] (whose dialog is parented to it). Without it each
     /// goes to the window whose input sent the message `update` is handling,
     /// or to the main window, `WindowId::MAIN`, for a message that came from a
-    /// task, a channel or `AppDriver::send`. Theme, messages and format
-    /// reach every window and are not aimed.
+    /// task, a channel or `AppDriver::send`. Theme, zoom, messages, format
+    /// and key bindings reach every window and are not aimed.
     ///
     /// [`toast`]: Effects::toast
     /// [`toast_with`]: Effects::toast_with
@@ -286,9 +289,13 @@ impl<M: 'static> Effects<'_, M> {
         requests.format = (requests.format.0 + 1, format.map(Rc::from));
     }
 
-    /// Binds a command to other keys; `None` unbinds it.
+    /// Binds a command to other keys in every window; `None` unbinds it.
     pub fn set_binding(&mut self, id: impl Into<String>, shortcut: Option<Shortcut>) {
-        self.requests().bindings.push((id.into(), shortcut));
+        let id = id.into();
+        let (asked, bindings) = &mut self.requests().bindings;
+        *asked += 1;
+        bindings.retain(|(bound, _)| *bound != id);
+        bindings.push((id, shortcut));
     }
 
     /// Puts something on the clipboard.
@@ -323,8 +330,9 @@ impl<M: 'static> Effects<'_, M> {
     /// a form or a panel, focuses what it holds: the text of a code editor,
     /// rich editor or text area with the key, or else the first widget inside
     /// that Tab would reach, skipping hidden and disabled ones. A focusable
-    /// widget with the key wins over a container with it. A key that names
-    /// nothing focusable leaves the focus where it is.
+    /// widget with the key wins over a container with it, and of several alike
+    /// the one declared first. A key that names nothing focusable leaves the
+    /// focus where it is.
     pub fn request_focus(&mut self, key: impl Into<String>) {
         let window = self.target();
         self.requests().focus.push((window, key.into()));

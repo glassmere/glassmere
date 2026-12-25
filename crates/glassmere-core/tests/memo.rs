@@ -1,9 +1,16 @@
 mod support;
 
+use glassmere_core::app::Action;
 use glassmere_core::{
-    Button, Context, DialogOptions, Event, Length, Menu, MenuEntry, MonospaceMeasurer, Style, Ui,
+    Axis, Button, ComboBox, Command, Context, CustomWidget, DialogOptions, Event, FormField,
+    GridColumn, GridModel, GridState, ItemId, Key, Length, ListModel, ListState, Menu, MenuEntry,
+    MenuItem, Modifiers, MonospaceMeasurer, NumberOptions, PropertyGridOptions, PropertyGridState,
+    Semantics, Shortcut, SortDirection, SplitOptions, Style, StyleSheet, Theme, Ui,
+    VirtualListOptions, WidgetBuilder, WidgetInput, WindowInfo,
 };
-use glassmere_scene::{Point, Size};
+#[cfg(feature = "std")]
+use glassmere_core::{CodeEditorOptions, TextDocument};
+use glassmere_scene::{Color, Point, Size};
 use std::cell::Cell;
 use support::{Driven, act, on};
 
@@ -360,4 +367,490 @@ fn nest(state: &NestState, ui: &mut Ui<'_, glassmere_core::app::Action<NestState
             });
         })
     });
+}
+
+/// A view in a memo whose state never changes: only what the framework knows
+/// of can have it declared again.
+fn memo_of(ui: &mut Ui<'_, Action<()>>, content: impl FnOnce(&mut Ui<'_, Action<()>>)) {
+    ui.keyed("m", |ui| {
+        ui.memo(&(), Style::default().width(Length::Percent(1.0)), content);
+    });
+}
+
+#[test]
+fn a_menu_and_a_drop_down_in_a_memo_open_and_close() {
+    let mut driven = Driven::new(ROOT, (), |(), ui| {
+        memo_of(ui, |ui| {
+            ui.keyed("theme", |ui| {
+                ui.combo_box(ComboBox::new("Theme"), 0, &["Dark", "Light"], |_| {
+                    act(|()| {})
+                });
+            });
+            ui.keyed("area", |ui| {
+                ui.context_menu(
+                    &[MenuItem::new("Delete")],
+                    Style::default(),
+                    |_| act(|()| {}),
+                    |ui| ui.label("right click me"),
+                );
+            });
+        });
+    });
+    let escape = |driven: &mut Driven<()>| {
+        driven.context.event(Event::KeyDown {
+            key: Key::Escape,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+        driven.frame();
+    };
+    click(&mut driven.context, &["m", "theme"]);
+    driven.frame();
+    let list = ["m", "theme", "$popup"];
+    assert!(driven.context.find(&list).is_some(), "the list opened");
+    escape(&mut driven);
+    assert!(driven.context.find(&list).is_none(), "and closed");
+
+    let area = driven.context.find(&["m", "area"]).unwrap();
+    let bounds = driven.context.node(area).unwrap().bounds;
+    driven.context.event(Event::ContextMenu(Point {
+        x: bounds.x + 5.0,
+        y: bounds.y + 5.0,
+    }));
+    driven.frame();
+    let menu = ["m", "area", "$popup"];
+    assert!(driven.context.find(&menu).is_some(), "the menu opened");
+    escape(&mut driven);
+    assert!(driven.context.find(&menu).is_none(), "and closed");
+}
+
+#[test]
+fn a_memo_in_a_disabled_part_disables_what_it_holds() {
+    let mut driven = Driven::new(ROOT, true, |on: &bool, ui| {
+        ui.enabled(*on, |ui| {
+            ui.keyed("m", |ui| {
+                ui.memo(&(), Style::default(), |ui| {
+                    ui.keyed("go", |ui| ui.button(Button::new("Go")));
+                });
+            });
+        });
+    });
+    for on in [false, true] {
+        *driven.state_mut() = on;
+        driven.frame();
+        let go = driven.context.find(&["m", "go"]).unwrap();
+        assert_eq!(driven.context.node(go).unwrap().semantics.disabled, !on);
+    }
+}
+
+#[test]
+fn a_memo_is_declared_again_for_a_new_theme_or_style_sheet() {
+    let mut context = Context::new();
+    let view = |ui: &mut Ui<'_, ()>| {
+        ui.keyed("m", |ui| {
+            ui.memo(&(), Style::default(), |ui| {
+                let style = ui.class("box").background(ui.theme().accent);
+                ui.keyed("box", |ui| ui.column(style, |_| {}));
+            });
+        });
+    };
+    let style = |context: &Context| {
+        let id = context.find(&["m", "box"]).unwrap();
+        context.details(id).unwrap().style
+    };
+    context.run(ROOT, &mut MonospaceMeasurer, view);
+    let mut theme = Theme::light();
+    theme.accent = Color(1, 2, 3, 255);
+    context.set_theme(theme);
+    context.run(ROOT, &mut MonospaceMeasurer, view);
+    assert_eq!(style(&context).background, Some(Color(1, 2, 3, 255)));
+    let mut sheet = StyleSheet::default();
+    sheet.insert("box", Style::default().height(Length::Px(7.0)));
+    context.set_stylesheet(sheet);
+    context.run(ROOT, &mut MonospaceMeasurer, view);
+    assert_eq!(style(&context).height, Length::Px(7.0));
+}
+
+struct Thousand;
+
+impl ListModel for Thousand {
+    fn len(&self) -> usize {
+        1000
+    }
+    fn item_id(&self, index: usize) -> ItemId {
+        ItemId(index as u64)
+    }
+    fn index_of(&self, id: ItemId) -> Option<usize> {
+        Some(id.0 as usize)
+    }
+    fn label(&self, index: usize) -> String {
+        format!("Row {index}")
+    }
+}
+
+#[test]
+fn a_virtual_list_in_a_memo_shows_the_rows_it_is_scrolled_to() {
+    let mut driven = Driven::new(ROOT, (), |(), ui| {
+        memo_of(ui, |ui| {
+            ui.keyed("list", |ui| {
+                let options = VirtualListOptions {
+                    height: 300.0,
+                    row_height: 30.0,
+                    ..Default::default()
+                };
+                ui.virtual_list(&Thousand, &ListState::default(), options, |_| act(|()| {}));
+            });
+        });
+    });
+    driven
+        .context
+        .event(Event::pointer_moved(Point { x: 50.0, y: 50.0 }));
+    driven.context.event(Event::scroll(0.0, 3000.0));
+    driven.frame();
+    assert!(driven.context.find(&["m", "list", "item-100"]).is_some());
+}
+
+#[test]
+fn what_is_responsive_in_a_memo_learns_its_width() {
+    let context = frames(|ui| {
+        ui.keyed("m", |ui| {
+            ui.memo(&(), Style::default().width(Length::Px(300.0)), |ui| {
+                let style = Style::default().width(Length::Percent(1.0));
+                ui.responsive(style, |ui, width| ui.label(format!("width {width}")));
+            });
+        });
+    });
+    assert!(labels(&context).contains(&"width 300".to_owned()));
+}
+
+struct Names(Vec<GridColumn>);
+
+impl ListModel for Names {
+    fn len(&self) -> usize {
+        1000
+    }
+    fn item_id(&self, index: usize) -> ItemId {
+        ItemId(index as u64)
+    }
+    fn index_of(&self, id: ItemId) -> Option<usize> {
+        Some(id.0 as usize)
+    }
+    fn label(&self, index: usize) -> String {
+        format!("Row {index}")
+    }
+}
+
+impl GridModel for Names {
+    fn columns(&self) -> &[GridColumn] {
+        &self.0
+    }
+    fn cell(&self, row: usize, _: usize) -> String {
+        format!("Cell {row}")
+    }
+    fn sort(&mut self, _: usize, _: SortDirection) -> bool {
+        false
+    }
+}
+
+#[test]
+fn a_data_grid_in_a_memo_shows_the_rows_it_is_scrolled_to() {
+    let names = Names(vec![GridColumn {
+        label: "Name".into(),
+        width: 100.0,
+        sortable: false,
+        editor: None,
+        filterable: false,
+    }]);
+    let mut driven = Driven::new(ROOT, (), move |(), ui| {
+        memo_of(ui, |ui| {
+            ui.keyed("grid", |ui| {
+                let options = VirtualListOptions::default();
+                ui.data_grid(&names, &GridState::default(), options, |_| act(|()| {}));
+            });
+        });
+    });
+    driven
+        .context
+        .event(Event::pointer_moved(Point { x: 50.0, y: 100.0 }));
+    driven.context.event(Event::scroll(0.0, 3000.0));
+    driven.frame();
+    assert!(
+        driven
+            .context
+            .find(&["m", "grid", "$rows", "item-100"])
+            .is_some()
+    );
+}
+
+/// Frames a view in one memo until it has what it needs to settle.
+fn settled(view: impl Fn(&mut Ui<'_, Action<()>>) + 'static) -> Driven<()> {
+    let mut driven = Driven::new(ROOT, (), move |(), ui| memo_of(ui, |ui| view(ui)));
+    driven.frame();
+    driven.frame();
+    driven
+}
+
+fn says(driven: &Driven<()>, label: &str) -> bool {
+    labels(&driven.context).contains(&label.to_owned())
+}
+
+#[test]
+fn a_memo_that_read_a_hover_is_declared_again_when_it_changes() {
+    let mut driven = settled(|ui| {
+        let hovered = ui.keyed("b", |ui| {
+            ui.button(Button::new("b").style(Style::button().width(Length::Px(100.0))))
+                .hovered()
+        });
+        ui.label(if hovered { "over" } else { "away" });
+    });
+    let at = support::center(&driven.context, &["m", "b"]);
+    driven.context.event(Event::pointer_moved(at));
+    driven.frame();
+    assert!(says(&driven, "over"));
+    driven
+        .context
+        .event(Event::pointer_moved(Point { x: 390.0, y: 390.0 }));
+    driven.frame();
+    assert!(says(&driven, "away"));
+}
+
+#[test]
+fn a_memo_follows_what_the_host_says_about_the_window() {
+    let mut driven = settled(|ui| {
+        ui.keyed("buttons", |ui| ui.window_buttons(|_| act(|()| {})));
+        ui.resize_frame(4.0);
+    });
+    let glyph = |context: &Context| {
+        let path = ["m", "buttons", "maximize"];
+        context.details(context.find(&path).unwrap()).unwrap().text
+    };
+    let restored = glyph(&driven.context);
+    driven.context.set_window_info(WindowInfo {
+        maximized: true,
+        focused: true,
+    });
+    driven.frame();
+    assert_ne!(glyph(&driven.context), restored);
+    assert!(driven.context.stats().removed >= 8, "the edges went");
+    driven.context.set_window_info(WindowInfo::default());
+    driven.frame();
+    assert_eq!(glyph(&driven.context), restored);
+    assert!(driven.context.stats().created >= 8, "and came back");
+}
+
+#[test]
+fn a_memo_shows_the_shortcut_a_command_was_bound_to() {
+    let mut driven = settled(|ui| {
+        let save = Command::new("Save", Some(Shortcut::primary('s')));
+        let hint = ui.command(&save).shortcut.unwrap().to_string();
+        ui.label(hint);
+    });
+    driven
+        .context
+        .set_binding("Save", Some(Shortcut::primary('e')));
+    driven.frame();
+    assert!(says(&driven, &Shortcut::primary('e').to_string()));
+}
+
+#[test]
+fn a_memo_that_asked_for_another_frame_is_declared_in_it() {
+    let frames = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = frames.clone();
+    let _driven = settled(move |ui| {
+        seen.set(seen.get() + 1);
+        ui.request_redraw();
+    });
+    assert_eq!(frames.get(), 3);
+}
+
+#[cfg(feature = "std")]
+#[test]
+fn a_code_editor_in_a_memo_declares_the_lines_it_is_scrolled_to() {
+    let text: String = (0..500).map(|line| format!("line{line}\n")).collect();
+    let document = TextDocument::from_text(&text);
+    let mut driven = settled(move |ui| {
+        let options = CodeEditorOptions {
+            style: Style::default()
+                .width(Length::Px(300.0))
+                .height(Length::Px(200.0)),
+            ..CodeEditorOptions::default()
+        };
+        ui.keyed("code", |ui| {
+            ui.code_editor(&document, options, |_| act(|()| {}));
+        });
+    });
+    driven
+        .context
+        .event(Event::pointer_moved(Point { x: 100.0, y: 100.0 }));
+    driven.context.event(Event::scroll(0.0, 4000.0));
+    driven.frame();
+    driven.frame();
+    assert!(
+        driven
+            .context
+            .scene()
+            .primitives
+            .iter()
+            .any(|p| format!("{p:?}").contains("line210"))
+    );
+}
+
+#[test]
+fn a_memo_in_a_form_field_takes_the_fields_error() {
+    let mut driven = Driven::new(ROOT, None::<String>, |error, ui| {
+        ui.keyed("field", |ui| {
+            let field = FormField::new("Name").error(error.clone());
+            ui.form_field(field, |ui| {
+                ui.keyed("m", |ui| {
+                    ui.memo(&(), Style::default(), |ui| {
+                        ui.keyed("input", |ui| {
+                            ui.text_input("", "", |_| act(|_: &mut Option<String>| {}));
+                        });
+                    });
+                });
+            });
+        });
+    });
+    driven.frame();
+    driven.send(|error| *error = Some("Enter a name".into()));
+    driven.frame();
+    let input = driven.context.find(&["field", "m", "input"]).unwrap();
+    let described = driven.context.node(input).unwrap().description;
+    assert_eq!(described.as_deref(), Some("Enter a name"));
+}
+
+#[test]
+fn a_property_grid_in_a_memo_declares_the_rows_it_is_scrolled_to() {
+    let mut driven = settled(|ui| {
+        let options = PropertyGridOptions::new("Many").height(200.0);
+        ui.keyed("grid", |ui| {
+            let state = PropertyGridState::default();
+            ui.property_grid(
+                &state,
+                options,
+                |_| act(|()| {}),
+                |grid| {
+                    for index in 0..200 {
+                        grid.number(&format!("Value {index}"), 1.0, NumberOptions::default());
+                    }
+                },
+            );
+        });
+    });
+    driven
+        .context
+        .event(Event::pointer_moved(Point { x: 100.0, y: 100.0 }));
+    driven.context.event(Event::scroll(0.0, 3000.0));
+    driven.frame();
+    driven.frame();
+    assert!(says(&driven, "Value 60"));
+}
+
+#[test]
+fn a_memo_is_not_declared_again_for_a_resize() {
+    let mut context = Context::new();
+    let mut declare = |width: f32| {
+        context.run(Size::new(width, 200.0), &mut MonospaceMeasurer, |ui| {
+            ui.keyed("m", |ui| {
+                ui.memo(&(), Style::default(), |ui| {
+                    ui.label("kept");
+                });
+            });
+        })
+    };
+    declare(400.0);
+    assert_eq!(declare(500.0).skipped, 1);
+}
+
+/// A custom widget that fills its row and says how wide it was told it is.
+fn ruler(ui: &mut Ui<'_, Action<()>>) {
+    let style = Style::default().width(Length::Percent(1.0));
+    ui.keyed("ruler", |ui| {
+        ui.widget(
+            style,
+            WidgetBuilder::new(|input: &WidgetInput| CustomWidget {
+                size: Size::new(10.0, 10.0),
+                semantics: Semantics {
+                    label: format!("{} wide", input.size.width),
+                    ..Semantics::default()
+                },
+                ..CustomWidget::default()
+            }),
+        );
+    });
+}
+
+/// The ruler, memoized or not, in a column whose width is the state's.
+fn told_size(memoized: bool) {
+    let wider = std::rc::Rc::new(Cell::new(false));
+    let shown = wider.clone();
+    let mut driven = Driven::new(ROOT, (), move |(), ui| {
+        let width = if shown.get() { 300.0 } else { 200.0 };
+        ui.column(Style::default().width(Length::Px(width)), |ui| {
+            if memoized {
+                memo_of(ui, ruler);
+            } else {
+                ruler(ui);
+            }
+        });
+    });
+    for (wide, label) in [(false, "200 wide"), (true, "300 wide")] {
+        if wide {
+            wider.set(true);
+            driven.state_mut();
+        }
+        driven.frame();
+        driven.frame();
+        assert!(says(&driven, label), "memoized: {memoized}, {label}");
+    }
+    assert!(!driven.frame().declared, "and it is settled");
+}
+
+#[test]
+fn a_custom_widget_learns_the_size_layout_gives_it_without_input() {
+    told_size(false);
+    told_size(true);
+}
+
+/// Its minimums are lowered while it is too small for them, and the memo is
+/// kept while they are not.
+#[test]
+fn a_split_in_a_memo_follows_the_size_layout_gives_it() {
+    let ran = std::rc::Rc::new(Cell::new(false));
+    let runs = ran.clone();
+    let mut driven = Driven::new(ROOT, 400.0, move |width: &f32, ui| {
+        let full = Style::default().width(Length::Percent(1.0));
+        let split = |ui: &mut Ui<'_, Action<f32>>| {
+            let options = SplitOptions {
+                min_first: 200.0,
+                min_second: 100.0,
+                style: full.clone().height(Length::Px(50.0)),
+                ..SplitOptions::default()
+            };
+            ui.keyed("split", |ui| {
+                ui.split(
+                    0.0,
+                    Axis::Horizontal,
+                    options,
+                    on(|_, _| {}),
+                    |_| {},
+                    |_| {},
+                );
+            });
+        };
+        ui.keyed("page", |ui| {
+            ui.column(Style::default().width(Length::Px(*width)), |ui| {
+                ui.keyed("m", |ui| runs.set(ui.memo(&(), full.clone(), split)));
+            });
+        });
+    });
+    for (width, first) in [(400.0, 200.0), (156.0, 100.0), (350.0, 200.0)] {
+        *driven.state_mut() = width;
+        while driven.frame().declared {}
+        let pane = support::bounds(&driven.context, &["page", "m", "split", "$first"]);
+        assert_eq!(pane.width, first, "in {width}");
+    }
+    driven.state_mut();
+    driven.frame();
+    assert!(!ran.get());
 }

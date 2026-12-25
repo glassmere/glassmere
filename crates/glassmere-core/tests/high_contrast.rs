@@ -85,3 +85,15 @@ fn a_request_to_set_the_theme_is_ignored_while_high_contrast_is_on() {
     app.frame();
     assert_eq!(app.context.theme().name, "light");
 }
+
+#[test]
+fn switching_high_contrast_damages_the_borders_it_adds_and_removes() {
+    let mut context = Context::new();
+    run(&mut context);
+    run(&mut context);
+    for on in [true, false] {
+        context.set_high_contrast(on);
+        run(&mut context);
+        assert!(!context.damage_regions().is_empty(), "turned {on}");
+    }
+}

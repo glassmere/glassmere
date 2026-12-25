@@ -171,7 +171,8 @@ impl NumberOptions {
     /// Sets the smallest and largest value. A `max` below `min` is raised to
     /// `min`.
     pub fn range(mut self, min: f64, max: f64) -> Self {
-        (self.min, self.max) = (min, max.max(min));
+        // Not `max.max(min)`, which closes a range whose `max` is NaN.
+        (self.min, self.max) = (min, if max < min { min } else { max });
         self
     }
 
@@ -252,7 +253,7 @@ impl NumberOptions {
         if !value.is_finite() {
             return origin.min(self.max);
         }
-        let snapped = if self.step > 0.0 {
+        let snapped = if self.step > 0.0 && self.step.is_finite() {
             origin + ((value - origin) / self.step).round() * self.step
         } else {
             value
@@ -734,7 +735,8 @@ pub(crate) struct PopupState {
 }
 
 /// `value` clamped to `min..=max` and snapped to the nearest `step` from
-/// `min`; a value that is not finite is `min`.
+/// `min`; a value that is not finite is `min`, and a `step` that is not finite
+/// and positive snaps nothing.
 #[must_use]
 pub fn slider_value(value: f64, min: f64, max: f64, step: f64) -> f64 {
     let value = if value.is_finite() { value } else { min };
@@ -743,6 +745,9 @@ pub fn slider_value(value: f64, min: f64, max: f64, step: f64) -> f64 {
     }
     if value >= max {
         return max;
+    }
+    if !(step > 0.0 && step.is_finite()) {
+        return value;
     }
     (min + ((value - min) / step).round() * step).clamp(min, max)
 }
@@ -753,7 +758,12 @@ pub fn slider_value(value: f64, min: f64, max: f64, step: f64) -> f64 {
 pub fn step_decimals(step: f64) -> usize {
     let mut scaled = step;
     for decimals in 0..6 {
-        if (scaled - scaled.round()).abs() < 1e-6 * scaled.abs().max(1.0) {
+        // Loose enough for the rounding error of a sum or of an `f32`, and
+        // capped, so that a large value keeps its fraction. A number that
+        // still rounds to 0 needs more decimals, unless it is so small that
+        // it is nothing but such an error.
+        let whole = (scaled - scaled.round()).abs() < (1e-6 * scaled.abs().max(1.0)).min(0.1);
+        if whole && (scaled.round() != 0.0 || step.abs() < 1e-9) {
             return decimals;
         }
         scaled *= 10.0;

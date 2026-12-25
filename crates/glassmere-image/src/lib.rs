@@ -27,6 +27,9 @@
 //!   draw nothing for it.
 //! - An animation is kept only while its frames add up to 32 MiB; past that
 //!   it is its first frame, as a still image.
+//! - An SVG shows only the images it holds as `data:` URLs. A file or an
+//!   address that it names is never read, and draws nothing, and so does a
+//!   raster image over the limits of a raster file.
 //! - A decoder that panics on a damaged file gives an `Err` for that file, and
 //!   the [`Loader`] goes on with the next one.
 #![warn(missing_docs)]
@@ -368,33 +371,41 @@ fn animation(bytes: &[u8], format: image::ImageFormat) -> Option<Image> {
     use image::{ImageDecoder, ImageFormat};
     // These decoders start without the limits `ImageReader` applies, and a
     // picture too big for two of its frames cannot be kept anyway.
-    fn bounded(decoder: &mut impl ImageDecoder) -> Option<()> {
+    // Also returns what the frames are turned and converted by.
+    fn bounded(decoder: &mut impl ImageDecoder) -> Option<Metadata> {
         decoder.set_limits(limits()).ok()?;
         let (width, height) = decoder.dimensions();
-        animation_fits(width, height).then_some(())
+        animation_fits(width, height).then_some(())?;
+        // Metadata that cannot be read must not cost the animation.
+        Some((
+            decoder
+                .orientation()
+                .unwrap_or(image::metadata::Orientation::NoTransforms),
+            decoder.icc_profile().ok().flatten(),
+        ))
     }
     let input = std::io::Cursor::new(bytes);
     match format {
         ImageFormat::Gif => {
             let mut decoder = GifDecoder::new(input).ok()?;
-            bounded(&mut decoder)?;
+            let metadata = bounded(&mut decoder)?;
             // A GIF counts the repeats after the first play.
-            frames(decoder, 1)
+            frames(decoder, 1, metadata)
         }
         ImageFormat::WebP => {
             let mut decoder = WebPDecoder::new(input).ok()?;
-            bounded(&mut decoder)?;
+            let metadata = bounded(&mut decoder)?;
             if decoder.has_animation() {
-                frames(decoder, 0)
+                frames(decoder, 0, metadata)
             } else {
                 None
             }
         }
         ImageFormat::Png => {
             let mut decoder = PngDecoder::new(input).ok()?;
-            bounded(&mut decoder)?;
+            let metadata = bounded(&mut decoder)?;
             if decoder.is_apng().ok()? {
-                frames(decoder.apng().ok()?, 0)
+                frames(decoder.apng().ok()?, 0, metadata)
             } else {
                 None
             }
@@ -403,9 +414,16 @@ fn animation(bytes: &[u8], format: image::ImageFormat) -> Option<Image> {
     }
 }
 
+/// The orientation and the ICC profile of an animation.
+type Metadata = (image::metadata::Orientation, Option<Vec<u8>>);
+
 /// Decodes frames until they add up past the cap. `plays_added` is how many
 /// plays the format's loop count leaves out.
-fn frames<'a>(decoder: impl image::AnimationDecoder<'a>, plays_added: u32) -> Option<Image> {
+fn frames<'a>(
+    decoder: impl image::AnimationDecoder<'a>,
+    plays_added: u32,
+    (orientation, mut profile): Metadata,
+) -> Option<Image> {
     use image::metadata::LoopCount;
     let loops = match decoder.loop_count() {
         LoopCount::Infinite => None,
@@ -428,6 +446,16 @@ fn frames<'a>(decoder: impl image::AnimationDecoder<'a>, plays_added: u32) -> Op
         if bytes > MAX_ANIMATION_BYTES {
             return None;
         }
+        let mut picture = DynamicImage::ImageRgba8(buffer);
+        if let Some(icc) = &profile {
+            match to_srgb(&picture, icc) {
+                Some(converted) => picture = converted,
+                // No frame needs it if this one does not.
+                None => profile = None,
+            }
+        }
+        picture.apply_orientation(orientation);
+        let buffer = picture.into_rgba8();
         let (width, height) = buffer.dimensions();
         let image = Image::from_rgba8(width, height, buffer.into_raw())?;
         frames.push(ImageFrame { image, delay });
@@ -512,9 +540,19 @@ fn svg(bytes: &[u8]) -> Result<Image, ImageError> {
                     Err(_) => {}
                 }
             }
-            default(mime, data, options, resolvers)
+            // `resvg` decodes a raster image when it draws it, with no limit.
+            match default(mime, data, options, resolvers) {
+                Some(
+                    usvg::ImageKind::JPEG(data)
+                    | usvg::ImageKind::PNG(data)
+                    | usvg::ImageKind::GIF(data)
+                    | usvg::ImageKind::WEBP(data),
+                ) if !embedded_fits(&data) => None,
+                image => image,
+            }
         }),
-        ..usvg::ImageHrefResolver::default()
+        // An SVG is untrusted: what it names outside itself is never read.
+        resolve_string: Box::new(|_, _, _| None),
     };
     let resolvers = usvg::Resolvers {
         image_href,
@@ -531,6 +569,16 @@ fn svg(bytes: &[u8]) -> Result<Image, ImageError> {
         return Err(too_deep());
     }
     Ok(Image::from_vector(Svg(tree)))
+}
+
+/// Whether a raster image inside an SVG is within the limits of one in a file.
+/// One whose header cannot be read is left to `resvg`, which draws nothing for it.
+fn embedded_fits(bytes: &[u8]) -> bool {
+    image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()
+        .and_then(|reader| reader.into_dimensions().ok())
+        .is_none_or(|(width, height)| fits(width, height, 4))
 }
 
 fn too_deep() -> ImageError {

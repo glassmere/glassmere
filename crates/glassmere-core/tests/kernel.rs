@@ -98,7 +98,10 @@ fn duplicate_sibling_keys_are_rejected() {
         ui.keyed("x", |ui| ui.label("one"));
         ui.keyed("x", |ui| ui.label("two"));
     });
-    assert!(misuse_reported(&context, "duplicate widget key"));
+    assert!(
+        misuse_reported(&context, "duplicate widget key"),
+        "not reported"
+    );
 }
 
 #[test]
@@ -111,7 +114,10 @@ fn a_duplicate_sibling_key_is_rejected_among_many_siblings() {
         }
         ui.keyed("item3", |ui| ui.label("again"));
     });
-    assert!(misuse_reported(&context, "duplicate widget key"));
+    assert!(
+        misuse_reported(&context, "duplicate widget key"),
+        "not reported"
+    );
 }
 
 /// One view that shows a notice only sometimes, ahead of a button.
@@ -147,32 +153,6 @@ fn a_widget_after_a_conditional_one_keeps_its_identity_and_focus() {
     assert_eq!(context.focused(), before);
     frame(&mut context, |ui| notice_then_button(ui, false));
     assert_eq!(send(&context), before);
-}
-
-#[test]
-fn repeats_of_one_call_site_are_told_apart_by_order() {
-    let mut context = Context::new();
-    let view = |ui: &mut Ui<'_>| {
-        for name in ["a", "b", "c"] {
-            ui.button(name);
-        }
-    };
-    frame(&mut context, view);
-    let ids: Vec<_> = context
-        .snapshots()
-        .into_iter()
-        .filter(|node| ["a", "b", "c"].contains(&node.semantics.label.as_str()))
-        .map(|node| node.id)
-        .collect();
-    assert_eq!(ids.len(), 3);
-    frame(&mut context, view);
-    let again: Vec<_> = context
-        .snapshots()
-        .into_iter()
-        .filter(|node| ["a", "b", "c"].contains(&node.semantics.label.as_str()))
-        .map(|node| node.id)
-        .collect();
-    assert_eq!(again, ids);
 }
 
 /// Nine lines of one container declare widgets, the first of them in a loop

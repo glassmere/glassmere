@@ -1,7 +1,7 @@
 //! Where an effect goes when an app has several windows, and what queues.
 use glassmere_core::{
-    App, AppDriver, Button, Clip, Context, Effects, Event, FileRequest, MonospaceMeasurer, Pacing,
-    Style, Toast, Ui, WindowCommand, WindowId,
+    App, AppDriver, Button, Clip, Command, Context, Effects, Event, FileRequest, MonospaceMeasurer,
+    Pacing, Shortcut, Style, Toast, Ui, WindowCommand, WindowId, WindowRequest,
 };
 use glassmere_scene::{Point, Size};
 use std::path::PathBuf;
@@ -30,6 +30,13 @@ enum Win {
     TwoDialogs,
     Pasted(&'static str),
     Chosen(&'static str),
+    /// Moves the "save" command to Ctrl+K.
+    Rebind,
+    Saved,
+    /// Opens a window, whose id is then `SECOND`.
+    Open,
+    /// Opens a window and closes it again before the host has seen it.
+    OpenAndClose,
 }
 
 #[derive(Default)]
@@ -84,6 +91,15 @@ impl App for Wins {
                 effects.choose_files(two, |_| Win::Chosen("second"));
             }
             Win::Pasted(name) | Win::Chosen(name) => self.log.push(name),
+            Win::Rebind => effects.set_binding("save", Some(Shortcut::primary('k'))),
+            Win::Saved => self.log.push("saved"),
+            Win::Open => {
+                effects.open_window(WindowRequest::default());
+            }
+            Win::OpenAndClose => {
+                let window = effects.open_window(WindowRequest::default());
+                effects.close_window(window);
+            }
         }
     }
 
@@ -94,6 +110,8 @@ impl App for Wins {
 
     fn view(&self, ui: &mut Ui<'_, Win>) {
         ui.keyed("go", |ui| ui.button(Button::new("go").on_click(Win::Go)));
+        let save = Command::with_id("save", "Save", Some(Shortcut::primary('s')));
+        ui.command_button(&save, Win::Saved);
         // Taking focus away from what it clicked, it cannot be what focuses "go".
         ui.keyed("ask", |ui| {
             ui.button(
@@ -263,19 +281,10 @@ fn a_close_the_app_asked_for_is_not_asked_about() {
 }
 
 #[test]
-fn what_is_aimed_at_a_window_that_closed_is_dropped() {
-    let mut rig = Rig::new();
-    rig.driver.send(Win::Aim(WindowId(9)));
-    rig.frame(MAIN);
-    assert_eq!(rig.driver.awaiting(), [WindowId(9)]);
-    rig.driver.window_closed(&mut rig.app, WindowId(9));
-    assert!(rig.driver.awaiting().is_empty());
-}
-
-#[test]
 fn nothing_aimed_at_a_window_that_closed_is_kept_to_ask_for_it_or_to_answer_it() {
     let mut rig = Rig::new();
     rig.driver.send(Win::AimEverything(GONE));
+    rig.driver.send(Win::Aim(GONE));
     rig.frame(MAIN);
     assert_eq!(rig.driver.awaiting(), [GONE]);
     rig.driver.window_closed(&mut rig.app, GONE);
@@ -325,4 +334,49 @@ fn two_file_dialogs_in_one_batch_are_put_up_one_after_the_other() {
     rig.context(MAIN).set_chosen_files(Vec::new());
     rig.frame(MAIN);
     assert_eq!(rig.app.log, ["first", "second"]);
+}
+
+#[test]
+fn a_binding_reaches_every_window_as_the_theme_does() {
+    let mut rig = Rig::new();
+    rig.driver.send(Win::Rebind);
+    rig.frame(MAIN);
+    rig.frame(SECOND);
+    // And a window opened afterwards.
+    rig.windows.push((GONE, Context::new(), Pacing::default()));
+    rig.frame(GONE);
+    for window in [SECOND, GONE] {
+        rig.context(window)
+            .event(Event::Shortcut(Shortcut::primary('k')));
+        rig.frame(window);
+    }
+    assert_eq!(rig.app.log, ["saved", "saved"]);
+}
+
+#[test]
+fn what_is_aimed_at_a_window_after_it_closed_is_dropped_too() {
+    let mut rig = Rig::new();
+    rig.driver.send(Win::Open);
+    rig.frame(MAIN);
+    let _ = rig.driver.take_windows();
+    // While it is open, what is aimed at it waits for its frame.
+    rig.driver.send(Win::Aim(SECOND));
+    rig.frame(MAIN);
+    let _ = rig.driver.take_windows();
+    assert_eq!(rig.driver.awaiting(), [SECOND]);
+    rig.driver.window_closed(&mut rig.app, SECOND);
+    rig.driver.send(Win::AimEverything(SECOND));
+    rig.driver.send(Win::Aim(SECOND));
+    rig.frame(MAIN);
+    let _ = rig.driver.take_windows();
+    assert!(rig.driver.awaiting().is_empty());
+}
+
+#[test]
+fn a_window_closed_before_the_host_opened_it_is_not_opened() {
+    let mut rig = Rig::new();
+    rig.driver.send(Win::OpenAndClose);
+    rig.frame(MAIN);
+    let (opened, _) = rig.driver.take_windows();
+    assert!(opened.is_empty(), "{opened:?}");
 }

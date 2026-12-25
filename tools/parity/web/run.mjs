@@ -16,7 +16,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const outAt = args.indexOf('--out');
 const out = outAt >= 0 ? args[outAt + 1] : join(here, '..', 'out', 'web');
-const only = args.filter((a, i) => !a.startsWith('--') && i !== outAt + 1);
+const only = args.filter((a, i) => !a.startsWith('--') && (outAt < 0 || i !== outAt + 1));
 mkdirSync(out, { recursive: true });
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

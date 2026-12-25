@@ -69,3 +69,47 @@ fn more_decimals_than_a_number_can_use_are_cut_to_a_hundred_and_never_panic() {
     let hundred = NumberOptions::default().decimals(100).format(1.5);
     assert_eq!(hundred.len(), "1.".len() + 100);
 }
+
+#[test]
+fn an_infinite_step_snaps_nothing() {
+    let options = NumberOptions::default().step(f64::INFINITY);
+    assert_eq!(options.constrain(5.0), 5.0);
+}
+
+#[test]
+fn a_slider_value_without_a_step_is_only_clamped() {
+    for step in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        let value = glassmere_core::kernel::slider_value(5.0, 0.0, 10.0, step);
+        assert_eq!(value, 5.0, "{step}");
+    }
+}
+
+#[test]
+fn a_bound_of_a_range_that_is_not_a_number_leaves_that_side_open() {
+    let options = NumberOptions::default().range(0.0, f64::NAN);
+    assert_eq!(options.constrain(5.0), 5.0);
+}
+
+#[test]
+fn a_caption_keeps_the_fraction_of_a_large_value_and_drops_rounding_errors() {
+    use glassmere_core::kernel::step_decimals;
+
+    assert_eq!(step_decimals(1_234_567.5), 1);
+    // The middle of -0.3 to 0.3 in steps of 0.1, and 10.1 reached from -100
+    // in steps of 0.1 from an `f32`.
+    assert_eq!(step_decimals(5.55e-17), 0);
+    assert_eq!(step_decimals(-5.55e-17), 0);
+    assert_eq!(step_decimals(10.100_001_6), 1);
+    // A small step is not written as 0: it has its decimals, up to the six.
+    for step in [1e-6, 1e-7, 2.5e-7] {
+        assert_eq!(step_decimals(step), 6, "{step}");
+    }
+    // Below any step there is only the rounding error.
+    assert_eq!(step_decimals(1e-12), 0);
+    assert_eq!(step_decimals(1e-300), 0);
+    for (step, decimals) in [(0.0, 0), (1.0, 0), (25.0, 0), (0.05, 2), (1.0 / 3.0, 6)] {
+        assert_eq!(step_decimals(step), decimals, "{step}");
+    }
+    assert_eq!(step_decimals(f64::from(0.1_f32)), 1);
+    assert_eq!(step_decimals(f64::from(1000.1_f32)), 1);
+}

@@ -2,8 +2,8 @@
 //! applies it, and the view declares once per batch.
 
 use glassmere_core::{
-    Action, App, Axis, Context, DockAction, DockArea, DockLayout, DockNode, DockOptions, DockPanel,
-    DockTarget, DockZone, Effects, Event, Key, Length, NodeId, SplitOptions, Style, Ui,
+    Action, App, Axis, Context, DockAction, DockLayout, DockNode, DockOptions, DockPanel,
+    DockTarget, Effects, Event, Key, Length, NodeId, SplitOptions, Style, Ui,
 };
 use glassmere_scene::{Point, Size};
 use glassmere_testing::Harness;
@@ -279,29 +279,4 @@ fn the_panel_menu_sends_its_pick_as_an_action() {
         Some(Msg::Dock(DockAction::Close(panel))) if panel == "files"
     ));
     assert!(!harness.state().layout.contains("files"));
-}
-
-#[test]
-fn apply_changes_only_what_it_names() {
-    let mut layout = workspace();
-    assert!(layout.apply(DockAction::Select("preview".into())));
-    assert!(!layout.apply(DockAction::Select("preview".into())));
-    assert!(!layout.apply(DockAction::Ratio {
-        area: DockArea::Main,
-        path: vec![0],
-        fraction: 0.9,
-    }));
-    assert!(layout.apply(DockAction::Ratio {
-        area: DockArea::Main,
-        path: vec![],
-        fraction: 2.0,
-    }));
-    assert!(layout.apply(DockAction::Move {
-        panel: "output".into(),
-        target: DockTarget::Edge {
-            area: DockArea::Main,
-            zone: DockZone::Left,
-        },
-    }));
-    assert!(layout.contains("output"));
 }

@@ -113,7 +113,8 @@ impl Desktop {
     fn window_at(&self, at: (f64, f64), except: Option<WindowKey>) -> Option<WindowKey> {
         self.windows
             .iter()
-            .filter(|(key, _)| Some(**key) != except)
+            // A window blocked by a modal dialog takes no drop either.
+            .filter(|(key, _)| Some(**key) != except && !self.blocked(**key))
             .find(|(_, app)| app.covers(at))
             .map(|(key, _)| *key)
     }

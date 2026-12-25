@@ -4,14 +4,14 @@
 
 use super::details::details;
 use super::rows::{EventRows, FrameRows, Rows};
-use super::{ACCENT, Inspector, InspectorMsg, MUTED, PANEL_HEIGHT_INSET};
+use super::{Inspector, InspectorMsg, orange};
 use crate::model::{ExportStatus, InspectorModel, Tab};
 use crate::record::{FrameRecord, GpuSnapshot, millis};
 use glassmere_core::{Button, Label};
 use glassmere_core::{
     Length, NodeId, StateKind, Style, TextOverflow, TextWrap, Ui, VirtualListOptions,
 };
-use glassmere_scene::{Affine, Color};
+use glassmere_scene::Affine;
 use std::fmt::Display;
 use std::time::Duration;
 
@@ -72,7 +72,7 @@ impl Inspector {
         )
         .style(Style {
             font_size: Some(13.0),
-            foreground: Some(MUTED),
+            foreground: Some(ui.theme().text_muted),
             width: Length::Percent(1.0),
             wrap: TextWrap::Word,
             ..Style::default()
@@ -87,7 +87,7 @@ impl Inspector {
                         &self.tree,
                         options,
                         InspectorMsg::Tree,
-                        |ui, rows, index, _| {
+                        |ui, rows, index, selected| {
                             let node = rows.node(index);
                             let changed = !node.details.changed.is_empty();
                             let style = Style {
@@ -97,18 +97,21 @@ impl Inspector {
                                 shrink: 1.0,
                                 padding: ROW_PADDING,
                                 font_size: Some(13.0),
-                                foreground: changed.then_some(Color::rgb(255, 196, 96)),
+                                foreground: (changed && !selected).then(|| orange(ui.theme())),
                                 ..Style::default()
                             };
                             row_label(ui, "label", rows.text(index), style);
                         },
                     );
                 });
+                // The padding keeps the text clear of the scrollbar.
                 let side = Style::default()
                     .gap(4.0)
-                    .width(Length::Px(width - tree_width - 12.0));
+                    .padding(6.0)
+                    .width(Length::Px(width - tree_width - 12.0))
+                    .height(Length::Px(list_height));
                 ui.keyed("details", |ui| {
-                    ui.column(side, |ui| match selected.and_then(|id| model.node(id)) {
+                    ui.scroll(side, |ui| match selected.and_then(|id| model.node(id)) {
                         Some(node) => details(ui, model, node),
                         None => ui.keyed("hint", |ui| ui.label(hint)),
                     });
@@ -137,9 +140,9 @@ impl Inspector {
                 &self.events,
                 options,
                 InspectorMsg::Events,
-                |ui, rows, index, _| {
+                |ui, rows, index, selected| {
                     let event = &rows.0[index];
-                    let shade = if event.handled { Color::WHITE } else { MUTED };
+                    let muted = !event.handled && !selected;
                     let text = format!(
                         "f{:<6} {} {}",
                         event.frame,
@@ -147,7 +150,7 @@ impl Inspector {
                         event.description
                     );
                     let style = Style {
-                        foreground: Some(shade),
+                        foreground: muted.then(|| ui.theme().text_muted),
                         padding: ROW_PADDING,
                         ..mono.clone()
                     };
@@ -217,7 +220,7 @@ impl Inspector {
                         };
                         let style = Style {
                             font_size: Some(13.0),
-                            foreground: Some(MUTED),
+                            foreground: Some(ui.theme().text_muted),
                             width: Length::Percent(1.0),
                             ..Style::default()
                         };
@@ -225,7 +228,7 @@ impl Inspector {
                     }
                     ui.keyed("columns", |ui| {
                         ui.label(Label::new(FrameRecord::SUMMARY_HEADER).style(Style {
-                            foreground: Some(MUTED),
+                            foreground: Some(ui.theme().text_muted),
                             padding: ROW_PADDING,
                             ..mono.clone()
                         }));
@@ -276,7 +279,7 @@ pub(super) fn diagnostics_tab(
         ui.keyed("none", |ui| {
             ui.label(
                 Label::new("No framework diagnostics. Checks run in debug builds.").style(Style {
-                    foreground: Some(MUTED),
+                    foreground: Some(ui.theme().text_muted),
                     ..mono.clone()
                 }),
             );
@@ -322,7 +325,7 @@ pub(super) fn diagnostics_tab(
                 });
                 let message = Label::new(entry.message.clone()).style(Style {
                     font_size: Some(12.0),
-                    foreground: Some(MUTED),
+                    foreground: Some(ui.theme().text_muted),
                     width: Length::Percent(1.0),
                     wrap: TextWrap::Word,
                     ..Style::default()
@@ -341,18 +344,19 @@ pub(super) fn scene_tab(
     list_height: f32,
 ) {
     // A body of a height of its own, so that the layers fill what the memory
-    // lines, wrapped as many lines as the width makes them, leave.
+    // lines, wrapped as many lines as the width makes them, leave. Where that is
+    // next to nothing, both scroll.
     ui.keyed("scene", |ui| {
         let body = Style::default()
             .width(Length::Percent(1.0))
             .height(Length::Px(list_height));
-        ui.column(body, |ui| scene_body(ui, model, mono));
+        ui.scroll(body, |ui| scene_body(ui, model, mono));
     });
 }
 
 fn scene_body(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Style) {
     let memory = &model.memory;
-    let kb = |bytes: usize| format!("{:.1} kB", bytes as f64 / 1024.0);
+    let kb = |bytes: usize| format!("{:.1} KiB", bytes as f64 / 1024.0);
     for (index, line) in [
         format!(
             "{}  ·  {} flat  ·  {} of text and keys",
@@ -384,7 +388,11 @@ fn scene_body(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Styl
     {
         ui.keyed(format!("memory-{index}"), |ui| {
             ui.label(Label::new(line).style(Style {
-                foreground: Some(if index == 4 { MUTED } else { ACCENT }),
+                foreground: Some(if index == 4 {
+                    ui.theme().text_muted
+                } else {
+                    ui.theme().accent
+                }),
                 width: Length::Percent(1.0),
                 wrap: TextWrap::Word,
                 ..mono.clone()
@@ -398,7 +406,7 @@ fn scene_body(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Styl
                     "No layers in the last scene. One is made by an opacity or a transform.",
                 )
                 .style(Style {
-                    foreground: Some(MUTED),
+                    foreground: Some(ui.theme().text_muted),
                     ..mono.clone()
                 }),
             );
@@ -412,7 +420,8 @@ fn scene_body(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Styl
                 gap: 2.0,
                 ..Style::default()
             }
-            .flex(1.0),
+            .flex(1.0)
+            .min_height(Length::Px(80.0)),
             |ui| {
                 for (index, layer) in model.layers.iter().enumerate() {
                     let moved = layer.transform != Affine::IDENTITY;
@@ -437,7 +446,12 @@ fn scene_body(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Styl
 
 /// The reactive store: what it holds, what each derived value read, and what
 /// moved last. Empty until the window calls `Ui::observe`.
-pub(super) fn state_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Style) {
+pub(super) fn state_tab(
+    ui: &mut Ui<'_, InspectorMsg>,
+    model: &InspectorModel,
+    mono: &Style,
+    list_height: f32,
+) {
     if model.state.is_empty() {
         ui.keyed("none", |ui| {
             ui.label(
@@ -445,7 +459,7 @@ pub(super) fn state_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, m
                     "No reactive store observed. Call Ui::observe(&store) in the window's view.",
                 )
                 .style(Style {
-                    foreground: Some(MUTED),
+                    foreground: Some(ui.theme().text_muted),
                     ..mono.clone()
                 }),
             );
@@ -468,7 +482,7 @@ pub(super) fn state_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, m
         ui.scroll(
             Style {
                 width: Length::Percent(1.0),
-                height: Length::Px((model.viewport.height - 132.0 - PANEL_HEIGHT_INSET).max(120.0)),
+                height: Length::Px(list_height),
                 gap: 2.0,
                 ..Style::default()
             },
@@ -502,7 +516,11 @@ pub(super) fn state_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, m
                     let changed = node.changed_at == newest && newest > 0;
                     ui.keyed(format!("state-{index}"), |ui| {
                         ui.label(Label::new(row).style(Style {
-                            foreground: Some(if changed { ACCENT } else { MUTED }),
+                            foreground: Some(if changed {
+                                ui.theme().accent
+                            } else {
+                                ui.theme().text_muted
+                            }),
                             wrap: TextWrap::Word,
                             ..mono.clone()
                         }));
@@ -565,10 +583,27 @@ fn bar_row(
     });
 }
 
-pub(super) fn gpu_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Style) {
+pub(super) fn gpu_tab(
+    ui: &mut Ui<'_, InspectorMsg>,
+    model: &InspectorModel,
+    mono: &Style,
+    list_height: f32,
+) {
+    // The padding keeps the bars and their numbers clear of the scrollbar.
+    let body = Style::default()
+        .gap(12.0)
+        .padding(6.0)
+        .width(Length::Percent(1.0))
+        .height(Length::Px(list_height));
+    ui.keyed("gpu", |ui| {
+        ui.scroll(body, |ui| gpu_body(ui, model, mono));
+    });
+}
+
+fn gpu_body(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Style) {
     let muted = Style {
         font_size: Some(13.0),
-        foreground: Some(MUTED),
+        foreground: Some(ui.theme().text_muted),
         ..Style::default()
     };
     let Some(gpu) = &model.gpu else {
@@ -617,16 +652,19 @@ fn gpu_time(
 ) {
     let timed: Vec<Duration> = model.frames.iter().filter_map(|frame| frame.gpu).collect();
     if gpu.timestamps {
-        let average =
-            timed.iter().sum::<Duration>().as_secs_f64() * 1000.0 / timed.len().max(1) as f64;
+        let times = timed.last().map_or_else(
+            || "no frame timed yet".to_owned(),
+            |last| {
+                let average = millis(timed.iter().sum()) / timed.len() as f64;
+                format!(
+                    "last {:.2} ms  ·  average {average:.2} ms over {}",
+                    millis(*last),
+                    counted(timed.len(), "frame")
+                )
+            },
+        );
         ui.keyed("time", |ui| {
-            ui.label(format!(
-                "GPU frame time  ·  last {}  ·  average {average:.2} ms over {}",
-                timed
-                    .last()
-                    .map_or_else(|| "-".to_owned(), |last| format!("{:.2} ms", millis(*last))),
-                counted(timed.len(), "frame")
-            ));
+            ui.label(format!("GPU frame time  ·  {times}"));
         });
     } else {
         let note = Label::new(

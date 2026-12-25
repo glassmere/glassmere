@@ -1,7 +1,7 @@
 use glassmere_render_wgpu::{CustomDraw, RenderFrame, Renderer, TextSystem, wgpu};
 use glassmere_scene::{
-    Affine, Brush, Color, Corners, Dash, Fill, FillRule, FontFamily, GradientStop, Image, Path,
-    Point, Primitive, Rect, Scene, Size, Stroke, TextMeasurer, TextSpan, TextStyle, TextWrap,
+    Affine, Brush, Cap, Color, Corners, Dash, Fill, FillRule, FontFamily, GradientStop, Image,
+    Path, Point, Primitive, Rect, Scene, Size, Stroke, TextMeasurer, TextSpan, TextStyle, TextWrap,
     VectorImage,
 };
 
@@ -1145,6 +1145,105 @@ fn a_square_quad_thinner_than_a_pixel_does_not_vanish() {
 
 #[test]
 #[ignore = "requires a graphics adapter"]
+fn a_gradient_thinner_than_a_pixel_does_not_vanish() {
+    let mut gpu = Gpu::new();
+    // Neither holds the centre of a pixel.
+    let lines = [rect(30.6, 10.0, 0.4, 40.0), rect(50.0, 30.6, 40.0, 0.4)].map(|area| {
+        Primitive::Gradient {
+            rect: area,
+            radius: 0.0,
+            from: point(0.0, 0.0),
+            to: point(1.0, 1.0),
+            stops: vec![stop(0.0, RED), stop(1.0, RED)],
+            radial: false,
+        }
+    });
+    let pixels = gpu.render(1.0, &lines, true);
+    for (name, x, y) in [("upright", 30, 20), ("flat", 70, 30)] {
+        let green = pixels[(y * SIDE + x) * 4 + 1];
+        assert!((60..230).contains(&green), "{name}: {green}");
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn a_path_with_no_move_is_drawn_whole_from_the_origin() {
+    let mut gpu = Gpu::new();
+    let mut path = Path::new();
+    path.line_to(point(100.0, 100.0));
+    let pixels = gpu.render(
+        1.0,
+        &[Primitive::Path {
+            path,
+            fill: None,
+            stroke: Some(Stroke {
+                width: 8.0,
+                color: RED,
+                ..Stroke::default()
+            }),
+        }],
+        true,
+    );
+    assert_pixel(&pixels, 20, 20, [255, 0, 0]);
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn a_dot_on_a_stroke_does_not_cut_a_hole_in_it() {
+    let mut gpu = Gpu::new();
+    for cap in [Cap::Square, Cap::Round] {
+        let mut path = Path::new();
+        path.move_to(point(20.0, 40.0)).line_to(point(108.0, 40.0));
+        path.move_to(point(60.0, 40.0)).close();
+        let pixels = gpu.render(
+            1.0,
+            &[Primitive::Path {
+                path,
+                fill: None,
+                stroke: Some(Stroke {
+                    width: 20.0,
+                    color: RED,
+                    cap,
+                    ..Stroke::default()
+                }),
+            }],
+            true,
+        );
+        for (x, y) in [(60, 40), (55, 35), (65, 45)] {
+            assert_pixel(&pixels, x, y, [255, 0, 0]);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn a_mitre_of_a_hairline_is_not_cut_off() {
+    let mut gpu = Gpu::new();
+    let mut path = Path::new();
+    path.move_to(point(20.0, 60.5))
+        .line_to(point(80.0, 64.5))
+        .line_to(point(20.0, 68.5));
+    let pixels = gpu.render(
+        1.0,
+        &[Primitive::Path {
+            path,
+            fill: None,
+            stroke: Some(Stroke {
+                width: 0.1,
+                color: RED,
+                miter_limit: 20.0,
+                ..Stroke::default()
+            }),
+        }],
+        true,
+    );
+    // Drawn a pixel wide, its mitre runs seven pixels past the point.
+    let green = pixels[(64 * SIDE + 84) * 4 + 1];
+    assert!(green < 254, "{green}");
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
 fn square_images_that_abut_leave_no_seam() {
     let mut gpu = Gpu::new();
     let white = raster(4, 4, |_, _| [255, 255, 255, 255]);
@@ -1802,8 +1901,28 @@ fn linear_gradient_mixes_its_stops_in_linear_light() {
     }
 }
 
-/// `from` is the middle and `to` the far corner, both in the rectangle's own
-/// units, so the ramp ends where the corner is.
+/// The CPU renderer keeps the ramp's end inside it, so of stops that sit
+/// together at the end the first is what shows past it.
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn past_the_end_of_a_ramp_is_the_colour_at_its_end() {
+    let mut gpu = Gpu::new();
+    let green = Color::rgb(0, 255, 0);
+    let pixels = gpu.render(
+        1.0,
+        &[Primitive::Gradient {
+            rect: rect(24.0, 24.0, 80.0, 40.0),
+            radius: 0.0,
+            from: point(0.0, 0.0),
+            to: point(0.5, 0.0),
+            stops: vec![stop(0.0, RED), stop(1.0, green), stop(1.0, BLUE)],
+            radial: false,
+        }],
+        true,
+    );
+    assert_pixel(&pixels, 90, 44, [0, 255, 0]);
+}
+
 #[test]
 #[ignore = "requires a graphics adapter"]
 fn square_gradients_and_hard_shadows_tile_as_square_quads_do() {
@@ -1844,6 +1963,8 @@ fn square_gradients_and_hard_shadows_tile_as_square_quads_do() {
     }
 }
 
+/// `from` is the middle and `to` the far corner, both in the rectangle's own
+/// units, so the ramp ends where the corner is.
 #[test]
 #[ignore = "requires a graphics adapter"]
 fn radial_gradient_runs_from_its_centre_to_the_far_corner() {
@@ -2290,6 +2411,78 @@ fn custom_draws_where_it_is_told_and_an_unknown_id_draws_nothing() {
     assert_pixel(&pixels, 33, 41, red);
     assert_pixel(&pixels, 70, 45, blue);
     assert_eq!(seen.lock().unwrap().len(), 2);
+}
+
+/// Glyphs stay reserved until the atlas is trimmed, and a frame that fails
+/// draws nothing to trim after.
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn a_frame_after_one_that_filled_the_glyph_atlas_draws_its_text() {
+    // An atlas this small holds a handful of large glyphs.
+    let limits = wgpu::Limits {
+        max_texture_dimension_2d: 256,
+        ..wgpu::Limits::default()
+    };
+    let mut gpu = Gpu::request(wgpu::Features::empty(), limits);
+    let letter = |letter: char, font_size| Primitive::Text {
+        rect: rect(0.0, 0.0, 128.0, 128.0),
+        text: letter.to_string(),
+        font_size,
+        color: Color(0, 0, 0, 255),
+    };
+    let scene = Scene {
+        size: Size::new(128.0, 128.0),
+        primitives: ('A'..='Z').map(|c| letter(c, 100.0)).collect(),
+    };
+    let view = gpu
+        .texture
+        .create_view(&wgpu::TextureViewDescriptor::default());
+    let size = [SIDE as u32; 2];
+    let filled = gpu.renderer.render(
+        &gpu.device,
+        &gpu.queue,
+        &view,
+        size,
+        1.0,
+        &scene,
+        Color::WHITE,
+    );
+    assert!(filled.is_err(), "the atlas holds every letter");
+    // Fails inside `render` while the letters of the last frame are reserved.
+    let pixels = gpu.render(1.0, &[letter('a', 90.0)], true);
+    assert!(pixels.chunks(4).any(|pixel| pixel[0] < 64), "no ink");
+}
+
+/// A callback is not part of what damage tracks, so registering one redraws
+/// the next frame whole.
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn a_custom_draw_registered_later_shows_outside_the_damage() {
+    let mut gpu = Gpu::new();
+    let scene = [
+        quad(rect(0.0, 0.0, 128.0, 128.0), RED),
+        Primitive::Custom {
+            rect: rect(32.0, 40.0, 48.0, 24.0),
+            id: 7,
+        },
+    ];
+    let corner = [rect(0.0, 0.0, 4.0, 4.0)];
+    gpu.damaged(1.0, &scene, true, &corner);
+    let mut pipeline = None;
+    gpu.renderer.set_custom_draw(
+        7,
+        Some(Box::new(move |draw: CustomDraw<'_>| {
+            let pipeline = pipeline.get_or_insert_with(|| solid_pipeline(draw.device));
+            draw.pass.set_pipeline(pipeline);
+            draw.pass.draw(0..3, 0..1);
+        })),
+    );
+    let pixels = gpu.damaged(1.0, &scene, false, &corner);
+    assert_pixel(&pixels, 40, 50, [0, 255, 0]);
+    // Forgotten again, what it drew does not stay on the canvas.
+    gpu.renderer.set_custom_draw(7, None);
+    let pixels = gpu.damaged(1.0, &scene, false, &corner);
+    assert_pixel(&pixels, 40, 50, [255, 0, 0]);
 }
 
 /// A damaged rectangle is cleared before it is drawn again. Without that,

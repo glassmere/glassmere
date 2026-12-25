@@ -771,3 +771,51 @@ fn an_image_error_says_what_failed_and_keeps_the_cause() {
     assert_eq!(ImageError::Empty.to_string(), "empty image");
     assert_eq!(ImageError::TooLarge("big".into()).to_string(), "big");
 }
+
+/// `png` with the chunk of `kind` from `from` put after its header.
+fn with_chunk(png: &[u8], from: &[u8], kind: &[u8; 4]) -> Vec<u8> {
+    let (_, data) = png_chunks(from)
+        .into_iter()
+        .find(|(found, _)| found == kind)
+        .unwrap();
+    // The signature and the 25 bytes of IHDR.
+    let mut bytes = png[..33].to_vec();
+    bytes.extend(png_chunk(kind, &data));
+    bytes.extend(&png[33..]);
+    bytes
+}
+
+#[test]
+fn an_animation_is_converted_and_turned_as_a_still_is() {
+    let orange = Rgba([200, 100, 50, 255]);
+    let animated = animated_png(&[(orange, 40), (orange, 40)], 0);
+    let profile = encode_png(
+        &[0; 4],
+        (1, 1),
+        ExtendedColorType::Rgba8,
+        Some(&display_p3()),
+    );
+    let converted = decode(&with_chunk(&animated, &profile, b"iCCP")).unwrap();
+    assert_eq!(converted.frames().len(), 2);
+    for pixel in first_pixels(&converted) {
+        assert_close(&pixel[..3], &p3_to_srgb([200, 100, 50]));
+    }
+
+    let turned = tagged(ImageFormat::Png, 6, 1);
+    let turned = decode(&with_chunk(&animated, &turned, b"eXIf")).unwrap();
+    assert_eq!(turned.size(), glassmere_scene::Size::new(2.0, 3.0));
+    assert_eq!(turned.frames().len(), 2);
+}
+
+#[test]
+fn an_exif_block_that_cannot_be_read_does_not_cost_the_animation() {
+    let orange = Rgba([200, 100, 50, 255]);
+    let mut webp = animated_webp(&frame_image(orange), (3, 2), &[40], 2, 0);
+    // It says it is longer than the file.
+    webp.extend(*b"EXIF");
+    webp.extend(1000_u32.to_le_bytes());
+    webp.extend([0; 2]);
+    let size = u32::try_from(webp.len() - 8).unwrap();
+    webp[4..8].copy_from_slice(&size.to_le_bytes());
+    assert_eq!(decode(&webp).unwrap().frames().len(), 2);
+}

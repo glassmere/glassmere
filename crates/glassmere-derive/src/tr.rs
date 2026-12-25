@@ -6,6 +6,7 @@ use proc_macro2::{Span, TokenStream};
 use quote::quote;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use syn::ext::IdentExt;
 use syn::parse::{Parse, ParseStream};
 use syn::{Error, Expr, Ident, LitStr, Token};
 
@@ -22,7 +23,8 @@ impl Parse for Call {
         let key = input.parse()?;
         let mut args = Vec::new();
         while input.parse::<Option<Token![,]>>()?.is_some() && !input.is_empty() {
-            let name: Ident = input.parse()?;
+            // A Fluent variable may be named like a keyword, as `type`.
+            let name = input.call(Ident::parse_any)?.unraw();
             input.parse::<Token![=]>()?;
             args.push((name, input.parse()?));
         }
@@ -44,12 +46,19 @@ fn catalog_in(directory: &Path, manifest: &str) -> Option<PathBuf> {
     let mut inside = false;
     for line in manifest.lines().map(str::trim) {
         if line.starts_with('[') {
-            inside = line == "[package.metadata.glassmere]";
+            let header = line.split('#').next().unwrap_or_default().trim_end();
+            inside = header == "[package.metadata.glassmere]";
         } else if inside
             && let Some(value) = line.strip_prefix("messages")
             && let Some(path) = value.trim_start().strip_prefix('=')
         {
-            return Some(directory.join(path.trim().trim_matches('"')));
+            let path = path.trim();
+            // A comment may follow the string.
+            let path = match path.chars().next() {
+                Some(quote @ ('"' | '\'')) => path[1..].split(quote).next().unwrap_or_default(),
+                _ => path,
+            };
+            return Some(directory.join(path));
         }
     }
     None
@@ -195,6 +204,16 @@ pub fn expand(call: Call) -> syn::Result<TokenStream> {
     }
     let names = args.iter().map(|(name, _)| name.to_string());
     let values = args.iter().map(|(_, value)| value);
+    // `*ui.tr_args(..)` would be read as `*(ui.tr_args(..))`.
+    let ui = match &ui {
+        Expr::Path(_)
+        | Expr::Field(_)
+        | Expr::MethodCall(_)
+        | Expr::Call(_)
+        | Expr::Index(_)
+        | Expr::Paren(_) => quote! { #ui },
+        _ => quote! { (#ui) },
+    };
     Ok(quote! {{
         #tracked
         #ui.tr_args(#key, &[#((#names, ::core::convert::Into::into(#values))),*])
@@ -299,5 +318,38 @@ name = \"x\"
             ),
             None
         );
+    }
+
+    fn expanded(call: &str) -> String {
+        expand(syn::parse_str(call).expect("a call"))
+            .expect("the crate names no catalog")
+            .to_string()
+    }
+
+    #[test]
+    fn an_argument_may_be_named_by_a_keyword() {
+        let catalog = "kind = A { $type }\n";
+        for call in [r#"ui, "kind", type = 1"#, r#"ui, "kind", r#type = 1"#] {
+            assert_eq!(checked(call, catalog), Ok(()), "{call}");
+            assert!(expanded(call).contains("(\"type\""), "{call}");
+        }
+    }
+
+    /// `*ui.tr_args(..)` would call on `ui` and dereference the text.
+    #[test]
+    fn the_ui_may_be_any_expression() {
+        assert!(expanded(r#"*ui, "k""#).contains("(* ui) . tr_args"));
+        assert!(expanded(r#"self.ui, "k""#).contains("self . ui . tr_args"));
+    }
+
+    #[test]
+    fn the_manifest_entry_may_be_written_any_way_toml_allows_a_string() {
+        let named = Some(Path::new("app").join("en.ftl"));
+        for manifest in [
+            "[package.metadata.glassmere] # catalogs\nmessages = \"en.ftl\" # default\n",
+            "[package.metadata.glassmere]\nmessages = 'en.ftl'\n",
+        ] {
+            assert_eq!(catalog_in(Path::new("app"), manifest), named, "{manifest}");
+        }
     }
 }

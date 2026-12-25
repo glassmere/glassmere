@@ -45,7 +45,8 @@ function Save-Window($Window, [string]$Name) {
 # How many pixels of a saved screenshot, sampled every fourth in each direction,
 # are exactly this colour.
 function Get-PixelCount([string]$Path, [int]$Red, [int]$Green, [int]$Blue) {
-    $bitmap = New-Object System.Drawing.Bitmap -ArgumentList @($Path)
+    # .NET resolves a relative path against the process directory, not Set-Location.
+    $bitmap = New-Object System.Drawing.Bitmap -ArgumentList @((Join-Path (Get-Location) $Path))
     try {
         $count = 0
         for ($y = 0; $y -lt $bitmap.Height; $y += 4) {
@@ -97,6 +98,7 @@ try {
     $null = Wait-Element $window "Theming $([char]0x00B7) dark theme"
     Start-Sleep -Seconds 1
     Save-Window $window 'theming-dark-reloaded'
+    if ($process.HasExited -and $process.ExitCode -ne 0) { throw "The app exited with code $($process.ExitCode)" }
     Write-Output 'THEMING_OK'
 } finally {
     [System.IO.File]::WriteAllText($stylesheet, $original)

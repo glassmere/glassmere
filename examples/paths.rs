@@ -40,10 +40,11 @@ fn filled(path: Path, fill: Fill) -> Primitive {
     }
 }
 
-fn sampler() -> CustomWidget {
+/// The shapes; `ink` draws what should show like text does.
+fn sampler(ink: Color) -> CustomWidget {
     let mut primitives = Vec::new();
     joins_and_caps(&mut primitives);
-    dashes(&mut primitives);
+    dashes(&mut primitives, ink);
     fill_rules(&mut primitives);
     gradients(&mut primitives);
     CustomWidget {
@@ -81,7 +82,7 @@ fn joins_and_caps(primitives: &mut Vec<Primitive>) {
     }
 }
 
-fn dashes(primitives: &mut Vec<Primitive>) {
+fn dashes(primitives: &mut Vec<Primitive>, ink: Color) {
     // A curve in dashes with round ends, and a ring of dots.
     let mut wave = Path::new();
     wave.move_to(at(20.0, 120.0))
@@ -106,7 +107,7 @@ fn dashes(primitives: &mut Vec<Primitive>) {
         ring,
         Stroke {
             width: 6.0,
-            color: Color::WHITE,
+            color: ink,
             cap: Cap::Round,
             // A dash of no length is a dot where the caps are round.
             dash: Some(Dash::new([0.0, 12.0])),
@@ -219,7 +220,8 @@ impl App for Paths {
                         ..Style::default()
                     }),
                 );
-                ui.widget(Style::default(), WidgetBuilder::new(|_| sampler()));
+                let ink = ui.theme().text;
+                ui.widget(Style::default(), WidgetBuilder::new(move |_| sampler(ink)));
             },
         );
     }
@@ -242,6 +244,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 #[path = "support/small_window.rs"]
 mod small_window;
+
+#[cfg(test)]
+#[path = "support/light_theme.rs"]
+mod light_theme;
 
 #[cfg(test)]
 mod tests {
@@ -268,5 +274,25 @@ mod tests {
     #[test]
     fn a_small_window_scrolls_to_the_sampler() {
         assert_page_reachable(&mut Harness::app(SMALL, Paths), SMALL);
+    }
+
+    #[test]
+    fn every_stroke_shows_under_the_light_theme() {
+        let mut harness = Harness::app(Size::new(340.0, 460.0), crate::light_theme::Light(Paths));
+        harness.run();
+        let window = glassmere::Theme::light().window;
+        let mut strokes = 0;
+        for primitive in &harness.context().scene().primitives {
+            if let Primitive::Path {
+                stroke: Some(stroke),
+                ..
+            } = primitive
+            {
+                let ratio = stroke.color.contrast_ratio(window);
+                assert!(ratio >= 1.2, "{:?} on {window:?}", stroke.color);
+                strokes += 1;
+            }
+        }
+        assert!(strokes > 0, "the sampler strokes its paths");
     }
 }

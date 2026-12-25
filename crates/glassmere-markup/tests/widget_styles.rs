@@ -120,38 +120,16 @@ fn a_background_changes_the_paint_of_each_of_the_six() {
     }
 }
 
-/// A style property is laid over the default look of a checkbox, which has the padding of a
-/// button.
+/// As docs/markup.md says: 24 by 24, and a side the style leaves out stays 24.
 #[test]
-fn a_style_property_of_a_checkbox_is_laid_over_the_default_look() {
-    // `Style::button()` gives the box its padding: a background alone leaves the size as it was.
+fn a_spinner_is_24_square_where_its_style_gives_no_size() {
     let size = |properties: &str| {
-        let harness = show(&source("checkbox", properties), ShowOptions::default());
-        harness
-            .context()
-            .node(harness.by_label("Box"))
-            .unwrap()
-            .bounds
+        let bounds = styled_bounds("spinner", properties);
+        (bounds.width, bounds.height)
     };
-    assert_eq!(size(""), size("background: #12ab34"));
-    assert_eq!(size("width: 300").width, 300.0);
-    assert_eq!(size("width: 300").height, size("").height);
-}
-
-/// A spinner given a style without a size is as large as the one without a style.
-#[test]
-fn a_spinner_with_a_style_but_no_size_keeps_the_default_size() {
-    let size = |properties: &str| {
-        let harness = show(&source("spinner", properties), ShowOptions::default());
-        harness
-            .context()
-            .node(harness.by_label("Busy"))
-            .unwrap()
-            .bounds
-    };
-    assert_eq!(size("background: #12ab34"), size(""));
-    assert_eq!(size("").width, 24.0);
-    assert_eq!(size("width: 40; height: 30").width, 40.0);
+    assert_eq!(size("background: #12ab34"), (24.0, 24.0));
+    assert_eq!(size("width: 40"), (40.0, 24.0));
+    assert_eq!(size("height: 30"), (24.0, 30.0));
 }
 
 /// The ring is a shadow of the selected element's own style.

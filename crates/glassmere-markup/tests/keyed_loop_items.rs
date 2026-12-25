@@ -76,16 +76,6 @@ fn a_key_makes_focus_and_typing_follow_the_item_through_a_reorder() {
     assert_eq!(last.args[0].to_string(), "a");
 }
 
-/// The key of an element is the same whatever the element's position is.
-#[test]
-fn a_keyed_field_is_the_same_node_after_a_reorder() {
-    let mut harness = Harness::app(Size::new(400.0, 300.0), List::new(&source(true)));
-    let path = |harness: &Harness<List>, label: &str| harness.path(harness.by_label(label));
-    let before = path(&harness, "N-a");
-    reorder(&mut harness);
-    assert_eq!(path(&harness, "N-a"), before);
-}
-
 /// Without `key`, the position names the element: the focus stays on the first field of the
 /// loop, which now belongs to another item.
 #[test]

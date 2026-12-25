@@ -147,4 +147,4 @@ the GPU and missed on the CPU.
 | `stability.growth` | Post-warm-up live memory growth | - | 1 MiB | - | NOT_MEASURED | - |
 | `stability.headless.growth` | Heap growth over the sampled steps of every headless scenario | 657385385 bytes | 0 bytes | - | TARGET_NOT_MET | medium |
 
-93 targets: BLOCKED_BY_PLATFORM 4, NOT_MEASURED 29, STRETCH_TARGET_MET 3, TARGET_MET 36, TARGET_NOT_MET 21.
+93 targets: BLOCKED_BY_PLATFORM 4, NOT_MEASURED 29, STRETCH_TARGET_MET 3, TARGET_MET 38, TARGET_NOT_MET 19.

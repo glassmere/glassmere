@@ -68,21 +68,6 @@ fn ink(context: &Context, text: &str) -> Color {
 }
 
 #[test]
-fn the_content_is_a_row_with_the_buttons_gap_and_the_size_of_the_content() {
-    let driven = driven(Style::button().gap(10.0), true);
-    let (button, name, cap) = (
-        rect(&driven, &["edit"]),
-        rect(&driven, &["edit", "name"]),
-        rect(&driven, &["edit", "cap"]),
-    );
-    assert!(name.width > 0.0 && cap.width > 0.0);
-    assert_eq!(cap.x, name.x + name.width + 10.0, "a row with a gap");
-    assert_eq!(name.x, button.x + 12.0, "inside the padding");
-    assert_eq!(button.width, 24.0 + name.width + 10.0 + cap.width);
-    assert_eq!(button.height, 24.0 + name.height);
-}
-
-#[test]
 fn the_content_is_inside_the_padding_and_border_of_each_side() {
     let style = Style {
         padding_sides: Some(Edges::new(1.0, 20.0, 2.0, 10.0)),

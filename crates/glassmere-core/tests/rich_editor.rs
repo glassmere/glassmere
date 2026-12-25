@@ -2,13 +2,13 @@ mod support;
 
 use glassmere_core::app::Action;
 use glassmere_core::{
-    App, AppDriver, Block, BlockKind, Context, EditorCommand, Effects, Event, Key, Length,
-    Modifiers, MonospaceMeasurer, RichDocument, RichEditorOptions, RichOp, RichPosition, Role,
-    Style, TextEdit, TextMove, Ui,
+    App, AppDriver, Block, BlockKind, Context, EditorCommand, Effects, Event, Key, Length, Mark,
+    Modifiers, MonospaceMeasurer, NumberOptions, PointerButton, RichDocument, RichEditorOptions,
+    RichOp, RichPosition, Role, Style, TextEdit, TextMove, Ui,
 };
 use glassmere_scene::{Point, Primitive, Size, TextGeometry, TextMeasurer, TextSpan, TextStyle};
 use std::time::Duration;
-use support::{Driven, click, labelled, on};
+use support::{Driven, center, click, labelled, on};
 
 const ROOT: Size = Size::new(640.0, 480.0);
 const ADVANCE: f32 = 16.0 * 0.6;
@@ -394,6 +394,82 @@ fn the_toolbar_formats_shows_state_and_returns_focus_to_the_text() {
     assert_eq!(app.state().document.block_kind(), BlockKind::Paragraph);
 }
 
+/// Assistive technology presses a button without moving the focus first, so
+/// it is the toolbar that takes the focus from the field.
+#[test]
+fn a_toolbar_button_pressed_from_a_number_field_sends_what_was_typed_there() {
+    let text = Block::new(BlockKind::Paragraph, "make me bold");
+    let state = (RichDocument::from_blocks(vec![text]), 1.0);
+    let mut app = Driven::new(ROOT, state, |state: &(RichDocument, f64), ui| {
+        ui.keyed("size", |ui| {
+            let sent = on(|s: &mut (RichDocument, f64), value: f64| s.1 = value);
+            ui.number_input("Size", state.1, NumberOptions::default(), sent);
+        });
+        let options = RichEditorOptions {
+            toolbar: true,
+            ..RichEditorOptions::default()
+        };
+        ui.keyed("editor", |ui| {
+            let op = on(|s: &mut (RichDocument, f64), op: RichOp| s.0.apply(op));
+            ui.rich_editor(&state.0, options, op);
+        });
+    });
+    app.state_mut().0.select_all();
+    app.frame();
+    let field = app.context.find(&["size", "$field"]).unwrap();
+    app.context.action(field, glassmere_core::Action::Focus);
+    app.context.event(Event::Text(TextEdit::SelectAll));
+    insert(&mut app.context, "5");
+    let bold = app
+        .context
+        .find(&["editor", "$toolbar", "$mark-B"])
+        .unwrap();
+    app.context.action(bold, glassmere_core::Action::Activate);
+    app.frame();
+    app.frame();
+    let (document, size) = app.state();
+    assert!(document.blocks()[0].runs[0].marks.bold);
+    assert_eq!(*size, 5.0);
+}
+
+#[test]
+fn what_is_typed_right_after_the_key_that_presses_a_toolbar_button_goes_to_the_text() {
+    for frames in [true, false] {
+        let mut app = started(RichDocument::from_blocks(vec![Block::default()]));
+        app.state_mut().toolbar = true;
+        app.frame();
+        let bold = app.context.find(&["editor", "$toolbar", "$mark-B"]);
+        app.context
+            .action(bold.unwrap(), glassmere_core::Action::Focus);
+        app.frame();
+        key(&mut app.context, Key::Enter, false);
+        if frames {
+            app.frame();
+        }
+        insert(&mut app.context, "now");
+        app.frame();
+        app.frame();
+        let run = &app.state().document.blocks()[0].runs[0];
+        assert_eq!((run.text.as_str(), run.marks.bold), ("now", true));
+    }
+}
+
+/// The click gives the keyboard back to the text, and Tab moves it on.
+#[test]
+fn tab_right_after_a_click_on_the_toolbar_leaves_the_text() {
+    let mut app = started(RichDocument::from_blocks(vec![Block::default()]));
+    app.state_mut().toolbar = true;
+    app.frame();
+    let bold = center(&app.context, &["editor", "$toolbar", "$mark-B"]);
+    click(&mut app.context, bold);
+    key(&mut app.context, Key::Tab, false);
+    app.frame();
+    app.frame();
+    assert!(app.state().document.marks().has(Mark::Bold));
+    let area = app.context.find(&["editor", "$area"]);
+    assert_ne!(app.context.focused(), area);
+}
+
 #[test]
 fn a_toolbar_press_never_takes_the_focus_from_the_text() {
     let mut app = started(RichDocument::from_blocks(vec![Block::new(
@@ -625,6 +701,40 @@ fn a_drag_held_below_the_editor_scrolls_it_by_the_clock_and_extends_the_selectio
     assert_eq!(first(&app), stopped);
 }
 
+/// The clock alone moves the view: a caret put on a line that the edge cuts is
+/// not scrolled into view as well, which took a line with every frame.
+#[test]
+fn a_drag_held_below_the_editor_scrolls_as_far_at_every_frame_rate() {
+    for tick in [4, 20, 100] {
+        let blocks = (0..60)
+            .map(|n| Block::new(BlockKind::Paragraph, &format!("paragraph {n}")))
+            .collect();
+        let mut app = started(RichDocument::from_blocks(blocks));
+        app.context.event(Event::pointer_moved(cell(0, 2)));
+        app.context.event(Event::pointer_down());
+        // Ten pixels past the text, where 220 are scrolled in a second.
+        app.context
+            .event(Event::pointer_moved(Point { x: 100.0, y: 298.0 }));
+        for now in (0..=1000).step_by(tick) {
+            app.context.set_now(Duration::from_millis(now));
+            app.frame();
+        }
+        let first = app.context.scene().primitives.iter();
+        let (number, top) = first
+            .filter_map(|primitive| match primitive {
+                Primitive::RichText { spans, rect, .. } => {
+                    let number = spans[0].text.strip_prefix("paragraph ")?;
+                    Some((number.parse::<f32>().unwrap(), rect.y))
+                }
+                _ => None,
+            })
+            .next()
+            .unwrap();
+        let scrolled = number * (LINE + 10.0) - (top - PADDING);
+        assert!((scrolled - 220.0).abs() < 1.0, "{tick} ms: {scrolled}");
+    }
+}
+
 #[test]
 fn visual_moves_queued_before_a_frame_start_where_the_one_before_them_leads() {
     let long = "x".repeat(COLUMNS * 3 + 10);
@@ -829,4 +939,166 @@ fn a_rich_editor_that_loses_the_keyboard_or_turns_read_only_drops_its_compositio
     app.frame();
     assert!(!app.context.composing_text());
     assert!(!drawn(&app.context));
+}
+
+/// A single click puts the caret at the nearer side of a letter; a double one
+/// takes the word of the letter whichever half of it was hit.
+#[test]
+fn a_double_click_takes_the_word_of_the_letter_under_the_pointer() {
+    for (column, word) in [
+        (0.25, "alpha"),
+        (4.75, "alpha"),
+        (5.25, " "),
+        (5.75, " "),
+        (6.25, "("),
+        (6.75, "("),
+        (7.25, "beta"),
+        (10.75, "beta"),
+        (11.25, ")"),
+        (11.75, ")"),
+        // Past the end of the line, where a line break follows.
+        (30.0, ")"),
+    ] {
+        let block = Block::new(BlockKind::Paragraph, "alpha (beta)\n\n");
+        let mut app = started(RichDocument::from_blocks(vec![block]));
+        for _ in 0..2 {
+            let x = PADDING + column * ADVANCE;
+            click(&mut app.context, Point { x, ..cell(0, 0) });
+            app.frame();
+        }
+        assert_eq!(app.state().document.selected_text(), word, "{column}");
+    }
+}
+
+#[test]
+fn a_drag_after_a_double_click_keeps_the_word_and_shift_takes_none() {
+    let mut app = started(RichDocument::from_blocks(vec![Block::new(
+        BlockKind::Paragraph,
+        "alpha beta gamma",
+    )]));
+    app.context.set_now(Duration::from_secs(10));
+    click(&mut app.context, cell(0, 8));
+    app.context.set_now(Duration::from_millis(10_100));
+    app.context.event(Event::pointer_moved(cell(0, 8)));
+    app.context.event(Event::pointer_down());
+    app.frame();
+    for (column, expected) in [(8, "beta"), (2, "pha beta"), (13, "beta ga")] {
+        app.context.event(Event::pointer_moved(cell(0, column)));
+        app.frame();
+        assert_eq!(app.state().document.selected_text(), expected);
+    }
+    app.context.event(Event::pointer_up());
+
+    app.context.set_now(Duration::from_secs(20));
+    click(&mut app.context, cell(0, 0));
+    app.frame();
+    for at in [1_u64, 2] {
+        app.context
+            .set_now(Duration::from_millis(20_000 + at * 100));
+        app.context.event(Event::pointer_moved(cell(0, 8)));
+        app.context.event(Event::PointerDown {
+            button: PointerButton::Primary,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        });
+        app.context.event(Event::pointer_up());
+        app.frame();
+        assert_eq!(app.state().document.selected_text(), "alpha be");
+    }
+}
+
+#[test]
+fn a_click_starts_a_new_column_for_the_vertical_keys() {
+    let long = "x".repeat(30);
+    let mut app = started(RichDocument::from_blocks(vec![
+        Block::new(BlockKind::Paragraph, &long),
+        Block::new(BlockKind::Paragraph, &long),
+    ]));
+    click(&mut app.context, cell(0, 20));
+    app.frame();
+    key(&mut app.context, Key::ArrowDown, false);
+    app.frame();
+    assert_eq!(app.state().document.cursor(), at(1, 20));
+    click(&mut app.context, cell(1, 3));
+    app.frame();
+    key(&mut app.context, Key::ArrowUp, false);
+    app.frame();
+    assert_eq!(app.state().document.cursor(), at(0, 3));
+}
+
+#[test]
+fn a_click_past_a_wrapped_line_shows_the_caret_on_it_though_the_offset_is_the_same() {
+    let long = "x".repeat(COLUMNS * 2);
+    let mut app = started(RichDocument::from_blocks(vec![Block::new(
+        BlockKind::Paragraph,
+        &long,
+    )]));
+    let start_of_second = Point {
+        x: PADDING + 1.0,
+        y: PADDING + LINE + 4.0,
+    };
+    let past_first = Point {
+        x: 395.0,
+        y: PADDING + 4.0,
+    };
+    click(&mut app.context, start_of_second);
+    app.frame();
+    assert_eq!(app.state().document.cursor(), at(0, COLUMNS));
+    app.context.set_now(Duration::from_secs(10));
+    click(&mut app.context, past_first);
+    app.frame();
+    assert_eq!(app.state().document.cursor(), at(0, COLUMNS));
+    let caret = app.context.ime_cursor_rect().unwrap();
+    assert!((caret.y - PADDING).abs() < 0.5, "{caret:?}");
+}
+
+#[test]
+fn an_edit_brings_an_unmoved_caret_back_into_view() {
+    let blocks = (0..40)
+        .map(|n| Block::new(BlockKind::Paragraph, &format!("line {n}")))
+        .collect();
+    let mut app = started(RichDocument::from_blocks(blocks));
+    click(&mut app.context, cell(0, 0));
+    app.frame();
+    app.context.event(Event::scroll(0.0, 10_000.0));
+    app.frame();
+    assert!(
+        app.context
+            .ime_cursor_rect()
+            .is_none_or(|caret| caret.height == 0.0)
+    );
+    key(&mut app.context, Key::Delete, false);
+    app.frame();
+    let caret = app.context.ime_cursor_rect().unwrap();
+    assert!((caret.y - PADDING).abs() < 0.5, "{caret:?}");
+}
+
+#[test]
+fn a_selected_block_end_is_marked_after_its_text() {
+    let mut app = started(RichDocument::from_blocks(vec![
+        Block::new(BlockKind::Paragraph, "abcd"),
+        Block::new(BlockKind::Paragraph, "efgh"),
+    ]));
+    click(&mut app.context, cell(0, 0));
+    app.frame();
+    app.state_mut().document.set_cursor(at(0, 4), false);
+    app.state_mut().document.set_cursor(at(1, 1), true);
+    app.frame();
+    let highlight = app.context.theme().highlight;
+    let first = app
+        .context
+        .scene()
+        .primitives
+        .iter()
+        .find_map(|primitive| match primitive {
+            Primitive::Quad { rect, color, .. } if *color == highlight => Some(*rect),
+            _ => None,
+        })
+        .unwrap();
+    assert!(
+        (first.x - (PADDING + 4.0 * ADVANCE)).abs() < 0.5,
+        "{first:?}"
+    );
 }

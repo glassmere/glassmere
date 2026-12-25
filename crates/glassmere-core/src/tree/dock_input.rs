@@ -222,10 +222,15 @@ impl Context {
             }
             Event::KeyDown {
                 key: Key::Escape, ..
-            } if self.dock_dragging() => {
-                self.pointer.dock_drag = None;
-                self.pending |= Dirty::PAINT;
-                Some(true)
+            } => {
+                // A press that has not become a drag is forgotten, and the key
+                // goes on to whatever else takes it.
+                let dragging = self.dock_dragging();
+                if self.pointer.dock_drag.take().is_some() && dragging {
+                    self.pending |= Dirty::PAINT;
+                    return Some(true);
+                }
+                None
             }
             Event::PointerDown { .. } => {
                 let point = self.pointer.position?;
@@ -295,6 +300,25 @@ impl Context {
         }
     }
 
+    /// Ends a tab drag whose dock or tab the view no longer declares, or
+    /// whose dock a modal dialog covers.
+    pub(super) fn repair_dock_drag(&mut self) {
+        let Some(drag) = &self.pointer.dock_drag else {
+            return;
+        };
+        let mut order = Vec::new();
+        if self.attached(drag.dock) {
+            self.order(drag.dock, &mut order);
+        }
+        let there = order.iter().any(|id| {
+            matches!(&self.nodes[id].control, Control::DockGroup { panels, .. } if panels.contains(&drag.panel))
+        });
+        if !there || self.under_dialog(drag.dock) {
+            self.pointer.dock_drag = None;
+            self.overlay_damage();
+        }
+    }
+
     fn overlay_damage(&mut self) {
         let viewport = self.nodes[&self.root].bounds;
         self.add_damage(viewport);
@@ -361,23 +385,15 @@ impl Context {
         }
         let mut order = Vec::new();
         self.order(dock, &mut order);
-        let on_compass = shown.filter(|id| {
-            self.nodes.get(id).is_some_and(|node| {
-                let float = matches!(node.control, Control::DockGroup { float: true, .. });
-                compass(node.bounds, float)
-                    .iter()
-                    .any(|(_, rect)| rect.contains(point))
-            })
-        });
-        let group = on_compass.or_else(|| {
-            order.into_iter().rev().find(|id| {
-                let node = &self.nodes[id];
-                node.kind == Kind::DockGroup && node.clip.contains(point)
-            })
-        });
-        if let Some((zone, _)) = edges(bounds)
-            .into_iter()
-            .find(|(_, rect)| rect.contains(point))
+        let on_compass = shown.filter(|id| self.compass_zone(*id, point).is_some());
+        let group = on_compass.or_else(|| self.group_under(&order, point));
+        // A group's indicators are painted over the edge indicators and over
+        // its own strip, so they are hit first.
+        let indicator = group.and_then(|group| self.compass_zone(group, point));
+        if indicator.is_none()
+            && let Some((zone, _)) = edges(bounds)
+                .into_iter()
+                .find(|(_, rect)| rect.contains(point))
         {
             let zone_on_screen = zone;
             let zone = zone.for_layout(node.resolved.rtl());
@@ -390,6 +406,15 @@ impl Context {
             );
         }
         let Some(group) = group else {
+            // Between the groups of a tree, such as on a divider, there is no
+            // indicator either. A tree with no group takes the panel itself.
+            let in_tree = order.iter().any(|id| {
+                let control = &self.nodes[id].control;
+                matches!(control, Control::DockGroup { float: false, .. })
+            });
+            if in_tree {
+                return (None, loose());
+            }
             let inside = DockTarget::Edge {
                 area,
                 zone: DockZone::Center,
@@ -397,12 +422,7 @@ impl Context {
             return (None, Some((inside, bounds)));
         };
         let node = &self.nodes[&group];
-        let Control::DockGroup {
-            panels,
-            slots,
-            float,
-        } = &node.control
-        else {
+        let Control::DockGroup { panels, slots, .. } = &node.control else {
             return (None, None);
         };
         let Some(anchor) = panels.first().cloned() else {
@@ -415,14 +435,14 @@ impl Context {
                 self.nodes[tabs].child_by_key(&self.nodes, &WidgetKey::Named("$strip".into()))
             })
             .map(|strip| &self.nodes[strip]);
-        if let Some(strip) = strip.filter(|strip| strip.bounds.contains(point)) {
+        if indicator.is_none()
+            && let Some(strip) = strip.filter(|strip| strip.bounds.contains(point))
+        {
             let (index, bar) = self.tab_drop(strip, slots, panels, point);
             return (Some(group), Some((DockTarget::Tab { anchor, index }, bar)));
         }
-        let target = compass(node.bounds, *float)
-            .into_iter()
-            .find(|(_, rect)| rect.contains(point))
-            .map(|(zone_on_screen, _)| {
+        let target = indicator
+            .map(|zone_on_screen| {
                 let zone = zone_on_screen.for_layout(node.resolved.rtl());
                 (
                     DockTarget::Group { anchor, zone },
@@ -431,6 +451,31 @@ impl Context {
             })
             .or_else(loose);
         (Some(group), target)
+    }
+
+    /// The topmost group at `point`, of those in paint `order`. A floating
+    /// group's frame stands for its group, so nothing behind it is a target.
+    fn group_under(&self, order: &[NodeId], point: Point) -> Option<NodeId> {
+        let top = *order.iter().rev().find(|id| {
+            let node = &self.nodes[*id];
+            matches!(node.kind, Kind::DockGroup | Kind::DockFloat) && node.clip.contains(point)
+        })?;
+        let node = &self.nodes[&top];
+        if node.kind == Kind::DockGroup {
+            return Some(top);
+        }
+        let group = |id: &NodeId| self.nodes[id].kind == Kind::DockGroup;
+        node.children.iter().copied().find(group)
+    }
+
+    /// The drop indicator of `group` at `point`.
+    fn compass_zone(&self, group: NodeId, point: Point) -> Option<DockZone> {
+        let node = self.nodes.get(&group)?;
+        let float = matches!(node.control, Control::DockGroup { float: true, .. });
+        compass(node.bounds, float)
+            .into_iter()
+            .find(|(_, rect)| rect.contains(point))
+            .map(|(zone, _)| zone)
     }
 
     /// Where a tab dragged to `point` over a tab strip would be inserted, and
@@ -560,30 +605,33 @@ impl Context {
             family: theme.font_family.clone(),
             ..TextStyle::default()
         };
-        let measured = measurer.measure_styled(&drag.title, &style, None);
-        let rect = Rect {
-            x: pointer.x + 14.0,
-            y: pointer.y + 14.0,
-            width: measured.width + 16.0,
-            height: measured.height + 12.0,
-        };
-        painted.push(rect);
-        scene.primitives.push(Primitive::Quad {
-            rect,
-            color: theme.popup,
-            radius: 6.0,
-        });
-        scene.primitives.push(Primitive::StyledText {
-            rect: Rect {
-                x: rect.x + 8.0,
-                y: rect.y + 6.0,
-                width: measured.width,
-                height: measured.height,
-            },
-            text: drag.title.clone(),
-            style,
-            color: theme.text,
-        });
+        // Outside the window there is no place to draw the label at.
+        if let Some(pointer) = self.pointer.position {
+            let measured = measurer.measure_styled(&drag.title, &style, None);
+            let rect = Rect {
+                x: pointer.x + 14.0,
+                y: pointer.y + 14.0,
+                width: measured.width + 16.0,
+                height: measured.height + 12.0,
+            };
+            painted.push(rect);
+            scene.primitives.push(Primitive::Quad {
+                rect,
+                color: theme.popup,
+                radius: 6.0,
+            });
+            scene.primitives.push(Primitive::StyledText {
+                rect: Rect {
+                    x: rect.x + 8.0,
+                    y: rect.y + 6.0,
+                    width: measured.width,
+                    height: measured.height,
+                },
+                text: drag.title.clone(),
+                style,
+                color: theme.text,
+            });
+        }
         for rect in painted {
             self.painted_overlay(rect);
         }

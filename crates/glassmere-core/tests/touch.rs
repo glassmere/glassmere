@@ -7,13 +7,14 @@ use glassmere_core::{
     WidgetBuilder, WidgetInput,
 };
 use glassmere_core::{
-    Context, DiagnosticKind, DropKind, Event, ItemId, Label, Length, ListModel, ListState,
-    MenuItem, MonospaceMeasurer, Style, TextEdit, TouchPhase, Ui, VirtualListOptions,
+    Context, DiagnosticKind, DropKind, Event, GridMsg, ItemId, Label, Length, ListModel, ListState,
+    MenuItem, MonospaceMeasurer, NumberOptions, Style, TextEdit, TouchPhase, Ui,
+    VirtualListOptions,
 };
 use glassmere_scene::{Point, Primitive, Rect, Size};
 use glassmere_widgets::UiWidgets;
 use std::time::Duration;
-use support::{Driven, act, center, heard_down, heard_moved, heard_up, on};
+use support::{Driven, act, center, click, heard_down, heard_moved, heard_up, on};
 
 const ROOT: Size = Size::new(600.0, 500.0);
 
@@ -530,6 +531,35 @@ fn a_rest_or_a_second_tap_in_text_selects_a_word_and_the_drag_extends_it() {
     assert_eq!(driven.state().typed, "one beta gamma");
 }
 
+/// The rest moves the keyboard by the clock, and no event follows it.
+#[test]
+fn a_finger_that_rests_in_a_field_has_the_one_before_send_its_number() {
+    type Both = (f64, String);
+    let mut driven = Driven::new(ROOT, (1.0, "words".into()), |state: &Both, ui| {
+        ui.keyed("number", |ui| {
+            let set = on(|state: &mut Both, number: f64| state.0 = number);
+            ui.number_input("Number", state.0, NumberOptions::default(), set);
+        });
+        ui.keyed("text", |ui| {
+            let set = on(|state: &mut Both, text: String| state.1 = text);
+            ui.text_input("Text", &state.1, set);
+        });
+    });
+    let number = center(&driven.context, &["number", "$field"]);
+    click(&mut driven.context, number);
+    for edit in [TextEdit::SelectAll, TextEdit::Insert("5".into())] {
+        driven.context.event(Event::Text(edit));
+    }
+    let text = center(&driven.context, &["text"]);
+    touch(&mut driven.context, 1, TouchPhase::Started, text);
+    driven.frame();
+    assert_eq!(driven.state().0, 1.0, "it may still pan");
+    driven.context.set_now(Duration::from_millis(600));
+    driven.frame();
+    assert_eq!(driven.context.focused(), driven.context.find(&["text"]));
+    assert_eq!(driven.state().0, 5.0);
+}
+
 #[test]
 fn a_resting_press_opens_the_context_menu_and_does_not_click() {
     let mut driven = Driven::new(ROOT, Page::default(), page);
@@ -565,6 +595,48 @@ fn a_resting_press_opens_the_context_menu_and_does_not_click() {
     touch(&mut driven.context, 2, TouchPhase::Ended, item);
     driven.frame();
     assert_eq!(driven.state().menu, Some(1));
+}
+
+/// The menu acts on the row under the finger, and what was selected before is
+/// another one.
+#[test]
+fn a_resting_press_on_a_row_selects_it_for_the_menu_it_opens() {
+    let state = (ListState::default(), None);
+    let mut driven = Driven::new(ROOT, state, |state: &(ListState, Option<ItemId>), ui| {
+        let delete = on(|s: &mut (ListState, Option<ItemId>), _: usize| s.1 = s.0.selected());
+        ui.keyed("menu", |ui| {
+            ui.context_menu(&[MenuItem::new("Delete")], Style::default(), delete, |ui| {
+                ui.keyed("list", |ui| {
+                    let select = on(|s: &mut (ListState, Option<ItemId>), what: GridMsg| {
+                        if let GridMsg::Select(id) = what {
+                            s.0.select(Some(id));
+                        }
+                    });
+                    ui.virtual_list(&Many, &state.0, VirtualListOptions::default(), select);
+                });
+            });
+        });
+    });
+    let row = |context: &Context, index: usize| {
+        center(context, &["menu", "list", &format!("item-{index}")])
+    };
+    let first = row(&driven.context, 1);
+    tap(&mut driven.context, 1, first, 0);
+    driven.frame();
+    assert_eq!(driven.state().0.selected(), Some(ItemId(1)));
+    let other = row(&driven.context, 3);
+    touch(&mut driven.context, 2, TouchPhase::Started, other);
+    driven.frame();
+    driven.context.set_now(Duration::from_secs(1));
+    driven.frame();
+    touch(&mut driven.context, 2, TouchPhase::Ended, other);
+    driven.frame();
+    assert_eq!(driven.state().0.selected(), Some(ItemId(3)));
+    let delete = support::labelled(&driven.context, glassmere_core::Role::MenuItem, "Delete");
+    let delete = at(delete.x + 5.0, delete.y + delete.height / 2.0);
+    tap(&mut driven.context, 3, delete, 2000);
+    driven.frame();
+    assert_eq!(driven.state().1, Some(ItemId(3)));
 }
 
 const NOTE: &str = "Order 4711 shipped";
@@ -782,6 +854,52 @@ fn a_pan_that_leaves_the_scroll_area_it_started_in_still_moves_it() {
         driven.frame();
     }
     assert!(offset(&driven.context) > 150.0, "and it flings on");
+}
+
+/// The list came to lie where the finger had gone down, and took the rest of
+/// the pan and the fling.
+#[test]
+fn a_pan_of_a_page_goes_on_past_a_list_in_it() {
+    let mut driven = Driven::new(ROOT, (), |_: &(), ui| {
+        ui.keyed("page", |ui| {
+            ui.scroll(sized(400.0, 500.0), |ui| {
+                ui.spacer(sized(300.0, 400.0).shrink(0.0));
+                ui.keyed("list", |ui| {
+                    ui.scroll(sized(300.0, 200.0).shrink(0.0), |ui| {
+                        ui.spacer(sized(200.0, 2000.0).shrink(0.0));
+                    });
+                });
+                ui.spacer(sized(300.0, 3000.0).shrink(0.0));
+            });
+        });
+    });
+    let offsets = |driven: &Driven<()>| {
+        [&["page"][..], &["page", "list"]].map(|path| {
+            let id = driven.context.find(path).unwrap();
+            driven.context.node(id).unwrap().scroll.unwrap().offset
+        })
+    };
+    driven.context.set_now(Duration::ZERO);
+    touch(
+        &mut driven.context,
+        1,
+        TouchPhase::Started,
+        at(100.0, 350.0),
+    );
+    for step in 1..=15u8 {
+        let now = Duration::from_millis(u64::from(step) * 10);
+        driven.context.set_now(now);
+        let to = at(100.0, 350.0 - 20.0 * f32::from(step));
+        touch(&mut driven.context, 1, TouchPhase::Moved, to);
+        driven.frame();
+    }
+    assert_eq!(offsets(&driven), [300.0, 0.0]);
+    touch(&mut driven.context, 1, TouchPhase::Ended, at(100.0, 50.0));
+    driven.context.set_now(Duration::from_millis(400));
+    driven.frame();
+    let [page, list] = offsets(&driven);
+    assert!(page > 500.0, "{page}");
+    assert_eq!(list, 0.0);
 }
 
 #[derive(Default)]
@@ -1399,4 +1517,416 @@ fn what_lies_under_a_toast_hears_nothing_of_the_pointer() {
     driven.frame();
     let heard = &driven.state().heard;
     assert!(heard.is_empty(), "{heard:?}");
+}
+
+/// A finger that stops before it lifts throws nothing: the speed is that of
+/// its last moves, and there are none while it rests.
+#[test]
+fn a_finger_that_rested_before_lifting_does_not_fling() {
+    let mut context = Context::new();
+    let view = |ui: &mut Ui<'_>| {
+        ui.keyed("list", |ui| {
+            ui.scroll(sized(300.0, 200.0), |ui| {
+                ui.keyed("tall", |ui| ui.column(sized(200.0, 3000.0), |_| {}));
+            });
+        });
+    };
+    let frame = |context: &mut Context| {
+        context.run(ROOT, &mut MonospaceMeasurer, view);
+    };
+    context.set_now(Duration::ZERO);
+    frame(&mut context);
+    touch(&mut context, 1, TouchPhase::Started, at(100.0, 150.0));
+    for step in 1..=5_u8 {
+        context.set_now(Duration::from_millis(u64::from(step) * 10));
+        let to = at(100.0, 150.0 - f32::from(step) * 20.0);
+        touch(&mut context, 1, TouchPhase::Moved, to);
+    }
+    context.set_now(Duration::from_secs(1));
+    touch(&mut context, 1, TouchPhase::Ended, at(100.0, 50.0));
+    frame(&mut context);
+    let tall = |context: &Context| {
+        let id = context.find(&["list", "tall"]).unwrap();
+        context.node(id).unwrap().bounds.y
+    };
+    let rested = tall(&context);
+    context.set_now(Duration::from_millis(1100));
+    frame(&mut context);
+    assert!((tall(&context) - rested).abs() < 0.1, "it flung");
+}
+
+/// Two taps on two widgets are no double tap, however near they land: the
+/// field tapped second keeps its caret and selects no word.
+#[test]
+fn taps_on_two_widgets_are_not_a_double_tap() {
+    let mut app = Driven::new(ROOT, String::from("hello world"), |text, ui| {
+        ui.keyed("button", |ui| {
+            ui.button(Button::new("Above").style(sized(100.0, 20.0)));
+        });
+        ui.keyed("field", |ui| {
+            ui.column(sized(200.0, 40.0), |ui| {
+                ui.text_input(
+                    "Greeting",
+                    text,
+                    on(|state: &mut String, text: String| *state = text),
+                );
+            });
+        });
+    });
+    let bounds = |app: &Driven<String>, key: &str| {
+        let id = app.context.find(&[key]).unwrap();
+        app.context.node(id).unwrap().bounds
+    };
+    let button = bounds(&app, "button");
+    let above = at(20.0, button.y + button.height - 2.0);
+    let below = at(20.0, bounds(&app, "field").y + 10.0);
+    for point in [above, below] {
+        touch(&mut app.context, 1, TouchPhase::Started, point);
+        touch(&mut app.context, 1, TouchPhase::Ended, point);
+        app.frame();
+    }
+    app.context.event(Event::Text(TextEdit::Insert("X".into())));
+    app.frame();
+    // The word stays: what was typed went in at the caret.
+    assert_eq!(
+        app.state().len(),
+        "hello world".len() + 1,
+        "{}",
+        app.state()
+    );
+}
+
+/// Where a finger lands says what it taps: lifted a little further on, over
+/// the field that was tapped before, it still taps the button alone.
+#[test]
+fn a_tap_that_ends_over_a_field_tapped_before_is_not_its_double_tap() {
+    let mut app = Driven::new(ROOT, String::from("hello world"), |text, ui| {
+        ui.keyed("button", |ui| {
+            ui.button(Button::new("Above").style(sized(100.0, 20.0)));
+        });
+        ui.keyed("field", |ui| {
+            ui.text_input(
+                "Greeting",
+                text,
+                on(|state: &mut String, text: String| *state = text),
+            );
+        });
+    });
+    let button = app.context.find(&["button"]).unwrap();
+    let field = app.context.find(&["field"]).unwrap();
+    let top = app.context.node(field).unwrap().bounds.y;
+    let edge = app.context.node(button).unwrap().bounds;
+    let (above, below) = (at(20.0, edge.y + edge.height - 1.0), at(20.0, top + 1.0));
+    touch(&mut app.context, 1, TouchPhase::Started, below);
+    touch(&mut app.context, 1, TouchPhase::Ended, below);
+    app.frame();
+    assert_eq!(app.context.focused(), Some(field));
+    touch(&mut app.context, 1, TouchPhase::Started, above);
+    touch(&mut app.context, 1, TouchPhase::Ended, below);
+    app.frame();
+    assert_eq!(app.context.focused(), Some(button));
+}
+
+#[test]
+fn a_double_tap_on_the_start_of_a_word_selects_that_word() {
+    let mut driven = Driven::new(ROOT, String::from("hello world"), |value: &String, ui| {
+        ui.keyed("name", |ui| {
+            ui.column(sized(300.0, 40.0), |ui| {
+                ui.text_input("Name", value, on(|s: &mut String, text: String| *s = text));
+            });
+        });
+    });
+    driven.frame();
+    let field = driven.context.find(&["name"]).unwrap();
+    let field = driven.context.node(field).unwrap().bounds;
+    // Find the caret at the start of "world", and press just right of it.
+    driven.context.event(Event::pointer_moved(at(
+        field.x + field.width / 2.0,
+        field.y + 10.0,
+    )));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
+    driven.context.event(Event::Text(TextEdit::Select {
+        anchor: 6,
+        cursor: 6,
+    }));
+    driven.frame();
+    let caret = driven.context.ime_cursor_rect().unwrap();
+    let on_w = at(caret.x + 1.0, caret.y + caret.height / 2.0);
+    for seconds in [10_000, 10_100] {
+        driven.context.set_now(Duration::from_millis(seconds));
+        touch(&mut driven.context, 1, TouchPhase::Started, on_w);
+        touch(&mut driven.context, 1, TouchPhase::Ended, on_w);
+    }
+    driven
+        .context
+        .event(Event::Text(TextEdit::Insert("there".into())));
+    driven.frame();
+    assert_eq!(driven.state(), "hello there");
+}
+
+#[derive(Default)]
+struct Held {
+    off: bool,
+    clicks: usize,
+    dropped: usize,
+}
+
+fn held(state: &Held, ui: &mut Ui<'_, Action<Held>>) {
+    ui.keyed("button", |ui| {
+        ui.enabled(!state.off, |ui| {
+            ui.button(
+                Button::new("Tap")
+                    .style(sized(100.0, 40.0))
+                    .on_click(act(|s: &mut Held| s.clicks += 1)),
+            );
+        });
+    });
+    ui.keyed("card", |ui| {
+        ui.enabled(!state.off, |ui| {
+            ui.drag_source(
+                sized(100.0, 60.0),
+                DragSourceBuilder::new("Card", DragPayload::Text("card".into())),
+                |ui| ui.label("Card"),
+            );
+        });
+    });
+    ui.keyed("bin", |ui| {
+        ui.drop_target(
+            sized(100.0, 60.0),
+            DropTargetBuilder::new("Bin", DropKind::Text)
+                .on_drop(on(|s: &mut Held, _: DragPayload| s.dropped += 1)),
+            |_| {},
+        );
+    });
+}
+
+#[test]
+fn what_a_declaration_disables_under_a_finger_is_let_go_of_at_once() {
+    let mut driven = Driven::new(ROOT, Held::default(), held);
+    let button = driven.context.find(&["button"]).unwrap();
+    let at_button = center(&driven.context, &["button"]);
+    touch(&mut driven.context, 1, TouchPhase::Started, at_button);
+    assert!(driven.context.pressed(button));
+    driven.state_mut().off = true;
+    driven.frame();
+    assert!(!driven.context.pressed(button));
+    // The press is over, as the mouse's is: enabled again, the lift that
+    // follows clicks nothing.
+    driven.state_mut().off = false;
+    driven.frame();
+    touch(&mut driven.context, 1, TouchPhase::Ended, at_button);
+    driven.frame();
+    assert_eq!(driven.state().clicks, 0);
+
+    let card = center(&driven.context, &["card"]);
+    let bin = center(&driven.context, &["bin"]);
+    driven.context.set_now(Duration::from_secs(10));
+    touch(&mut driven.context, 2, TouchPhase::Started, card);
+    driven.context.set_now(Duration::from_millis(10_500));
+    driven.frame();
+    touch(&mut driven.context, 2, TouchPhase::Moved, bin);
+    driven.state_mut().off = true;
+    driven.frame();
+    driven.state_mut().off = false;
+    driven.frame();
+    touch(&mut driven.context, 2, TouchPhase::Ended, bin);
+    driven.frame();
+    assert_eq!(driven.state().dropped, 0, "the drag ended with its source");
+}
+
+/// A finger gives the keyboard when it lifts or rests, and what it came down
+/// on may not take it any more by then.
+#[test]
+fn a_finger_gives_no_keyboard_to_what_was_disabled_or_hidden_under_it() {
+    for change in ["none", "disabled", "hidden"] {
+        for lifts in [true, false] {
+            let mut driven = Driven::new(ROOT, "none", |change: &&str, ui| {
+                let style = sized(100.0, 40.0).hidden(*change == "hidden");
+                let button = Button::new("Tap").enabled(*change != "disabled");
+                ui.keyed("tap", |ui| ui.button(button.style(style)));
+            });
+            let button = driven.context.find(&["tap"]);
+            let place = center(&driven.context, &["tap"]);
+            touch(&mut driven.context, 1, TouchPhase::Started, place);
+            *driven.state_mut() = change;
+            driven.frame();
+            if lifts {
+                touch(&mut driven.context, 1, TouchPhase::Ended, place);
+            } else {
+                driven.context.set_now(Duration::from_secs(1));
+                driven.frame();
+            }
+            let given = button.filter(|_| change == "none");
+            assert_eq!(driven.context.focused(), given, "{change}, lifts: {lifts}");
+        }
+    }
+}
+
+/// As a mouse held past the edge does: the clock scrolls the field on while
+/// the finger rests there.
+#[test]
+fn a_selecting_finger_held_past_a_field_keeps_scrolling_it() {
+    let text = "alpha beta gamma delta ".repeat(20);
+    let mut driven = Driven::new(
+        ROOT,
+        Field {
+            typed: text.clone(),
+        },
+        field,
+    );
+    let id = driven.context.find(&["field"]).unwrap();
+    let bounds = driven.context.node(id).unwrap().bounds;
+    let middle = bounds.y + bounds.height / 2.0;
+    let selected = |context: &Context| context.node(id).unwrap().text_selection.unwrap().cursor;
+    driven.context.set_now(Duration::ZERO);
+    touch(
+        &mut driven.context,
+        1,
+        TouchPhase::Started,
+        at(bounds.x + bounds.width - 12.0, middle),
+    );
+    driven.context.set_now(Duration::from_millis(600));
+    driven.frame();
+    touch(
+        &mut driven.context,
+        1,
+        TouchPhase::Moved,
+        at(bounds.x - 8.0, middle),
+    );
+    driven.frame();
+    let held = selected(&driven.context);
+    for tick in 1..30 {
+        assert!(driven.context.next_wake().is_some(), "tick {tick}");
+        driven
+            .context
+            .set_now(Duration::from_millis(600 + tick * 50));
+        driven.frame();
+    }
+    assert!(selected(&driven.context) < held, "{held}");
+    touch(
+        &mut driven.context,
+        1,
+        TouchPhase::Ended,
+        at(bounds.x - 8.0, middle),
+    );
+    driven.frame();
+    let ended = selected(&driven.context);
+    driven.context.set_now(Duration::from_secs(5));
+    driven.frame();
+    assert_eq!(selected(&driven.context), ended);
+}
+
+#[test]
+fn a_divider_that_has_not_moved_sends_nothing() {
+    let mut driven = Driven::new(ROOT, Vec::<f32>::new(), |_, ui| {
+        // The minimum holds the first pane wider than its share, so the
+        // press is off the share's own place.
+        ui.split(
+            0.0,
+            glassmere_core::Axis::Horizontal,
+            glassmere_core::SplitOptions::default(),
+            |ratio| act(move |sent: &mut Vec<f32>| sent.push(ratio)),
+            |ui| ui.label("first"),
+            |ui| ui.label("second"),
+        );
+    });
+    driven.frame();
+    let divider = support::labelled(&driven.context, glassmere_core::Role::Splitter, "Splitter");
+    let on_it = at(divider.x + 3.0, divider.y + 3.0);
+
+    driven.context.event(Event::pointer_moved(on_it));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_moved(on_it));
+    driven.context.event(Event::pointer_up());
+    driven.frame();
+    touch(&mut driven.context, 1, TouchPhase::Started, on_it);
+    touch(&mut driven.context, 1, TouchPhase::Ended, on_it);
+    driven.frame();
+
+    assert_eq!(driven.state(), &Vec::<f32>::new());
+}
+
+#[derive(Default)]
+struct Asked {
+    open: bool,
+    sent: Vec<f64>,
+}
+
+fn asked(state: &Asked, ui: &mut Ui<'_, Action<Asked>>) {
+    ui.slider("Level", 0.0, 0.0..=100.0, 1.0, |value| {
+        act(move |s: &mut Asked| s.sent.push(value))
+    });
+    ui.dialog(
+        "ask",
+        state.open,
+        DialogOptions::default(),
+        |_| act(|_: &mut Asked| {}),
+        |ui| ui.label("Really?"),
+    );
+}
+
+#[test]
+fn a_dialog_that_opens_over_a_held_slider_takes_it_away() {
+    for finger in [false, true] {
+        let mut driven = Driven::new(ROOT, Asked::default(), asked);
+        driven.frame();
+        let slider = support::labelled(&driven.context, glassmere_core::Role::Slider, "Level");
+        let from = at(slider.x + 10.0, slider.y + slider.height / 2.0);
+        let to = at(from.x + 40.0, from.y);
+        let started = |context: &mut Context| {
+            if finger {
+                touch(context, 1, TouchPhase::Started, from);
+            } else {
+                context.event(Event::pointer_moved(from));
+                context.event(Event::pointer_down());
+            }
+        };
+        started(&mut driven.context);
+        driven.frame();
+        let before = driven.state().sent.len();
+        driven.state_mut().open = true;
+        driven.frame();
+        if finger {
+            touch(&mut driven.context, 1, TouchPhase::Moved, to);
+        } else {
+            driven.context.event(Event::pointer_moved(to));
+            assert_eq!(driven.context.captured(), None);
+        }
+        driven.frame();
+        assert_eq!(driven.state().sent.len(), before, "finger: {finger}");
+    }
+}
+
+/// An area hears a tap when the finger lifts, and the one that the dialog
+/// showed there heard this one.
+#[test]
+fn a_finger_that_is_down_when_a_modal_dialog_opens_taps_nothing_in_it() {
+    let mut driven = Driven::new(ROOT, (true, 0), |state: &(bool, usize), ui| {
+        let options = DialogOptions::default();
+        ui.dialog(
+            "ask",
+            state.0,
+            options,
+            |_| act(|_| {}),
+            |ui| {
+                ui.keyed("area", |ui| {
+                    let area = AreaBuilder::new(EventArea::pointer());
+                    let area = area.on_event(|_| Some(act(|s: &mut (bool, usize)| s.1 += 1)));
+                    ui.event_area(sized(100.0, 100.0), area, |ui| ui.label("Here"));
+                });
+            },
+        );
+    });
+    driven.frame();
+    let there = support::labelled(&driven.context, glassmere_core::Role::Label, "Here");
+    let there = at(there.x + 1.0, there.y + 1.0);
+    driven.state_mut().0 = false;
+    driven.frame();
+    touch(&mut driven.context, 1, TouchPhase::Started, there);
+    driven.state_mut().0 = true;
+    driven.frame();
+    touch(&mut driven.context, 1, TouchPhase::Ended, there);
+    driven.frame();
+    assert_eq!(driven.state().1, 0);
 }

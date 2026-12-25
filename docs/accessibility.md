@@ -21,7 +21,7 @@ pub struct Semantics {
 }
 ```
 
-Built-in controls fill this in. A button's label is its text, a slider reports its value and range, a list reports its rows and which is selected, a toast is a live region so it is announced without stealing focus, a modal dialog is reported as modal, traps focus and keeps the commands and shortcuts outside it from firing.
+Built-in controls fill this in. A button's label is its text, a slider reports its value and range, a list reports its rows and which is selected, a toast is a live region so it is announced without stealing focus, a modal dialog is reported as modal, traps focus and keeps the commands and shortcuts outside it from firing; an action on what it covers is refused.
 
 An enabled button, text field, check box, radio button, slider, combo box, menu button or tab that ends up with no name, or with only symbols for one, and has no tooltip, is reported as an `Inaccessible` diagnostic, with the path to the node. Diagnostics are on in debug builds. That is the check that catches an icon button before a user does.
 

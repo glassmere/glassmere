@@ -33,11 +33,14 @@ function Start-Probe([string]$Arguments) {
     @($process, $process.StandardOutput.ReadToEndAsync(), $process.StandardError.ReadToEndAsync())
 }
 
+# Returns the exit code, or 'killed' for a probe that did not end when closed.
 function Close-Probe([System.Diagnostics.Process]$Process) {
+    $killed = $false
     if (-not $Process.HasExited) {
         $null = $Process.CloseMainWindow()
-        if (-not $Process.WaitForExit(5000)) { $Process.Kill() }
+        if (-not $Process.WaitForExit(5000)) { $Process.Kill(); $Process.WaitForExit(); $killed = $true }
     }
+    if ($killed) { 'killed' } else { $Process.ExitCode }
     $Process.Dispose()
 }
 
@@ -51,7 +54,7 @@ try {
     }
     Write-Output $output.Trim()
     Write-Output 'PASS: worker updates wake the idle event loop and the handle requests shutdown'
-} finally { Close-Probe $wakeProbe }
+} finally { $null = Close-Probe $wakeProbe }
 if ($WakeupOnly) { return }
 
 function Wait-Element($Root, [string]$Name) {
@@ -148,4 +151,6 @@ try {
         } finally { $bitmap.Dispose() }
     }
     Write-Output 'PASS: native UI Automation tree, stable IDs, labels, disabled state, built-in/custom activation, ScrollIntoView, and keyboard scrolling'
-} finally { Close-Probe $accessibilityProbe }
+} finally { $ended = Close-Probe $accessibilityProbe }
+# A panic after the last check, or a crash on close, is not a pass.
+if ($ended -ne 0) { throw "The app did not end cleanly when its window was closed: $ended" }

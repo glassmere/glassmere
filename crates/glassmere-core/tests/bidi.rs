@@ -641,3 +641,124 @@ fn a_line_that_starts_with_hebrew_can_be_forced_to_read_left_to_right() {
     app.frame();
     assert!(caret_x(&app.context) > start);
 }
+
+/// Without Shift an arrow collapses a selection to its edge on that side of
+/// the screen, in the editors with a document as in a text field.
+#[test]
+fn an_arrow_collapses_a_right_to_left_selection_to_the_edge_on_its_side() {
+    struct State {
+        area: TextDocument,
+        rich: RichDocument,
+    }
+    let hebrew = "\u{5d0}\u{5d1}\u{5d2}\u{5d3}";
+    let mut app = Driven::new(
+        ROOT,
+        State {
+            area: TextDocument::from_text(hebrew),
+            rich: RichDocument::from_blocks(vec![Block::new(BlockKind::Paragraph, hebrew)]),
+        },
+        |state, ui| {
+            ui.keyed("area", |ui| {
+                ui.code_editor(
+                    &state.area,
+                    CodeEditorOptions {
+                        style: Style::default().height(Length::Px(100.0)),
+                        ..CodeEditorOptions::default()
+                    },
+                    on(|s: &mut State, op: TextOp| s.area.apply(op)),
+                );
+            });
+            ui.keyed("rich", |ui| {
+                ui.rich_editor(
+                    &state.rich,
+                    RichEditorOptions::default(),
+                    on(|s: &mut State, op: RichOp| s.rich.apply(op)),
+                );
+            });
+        },
+    );
+    app.frame();
+    for (path, left) in [
+        ("area", true),
+        ("area", false),
+        ("rich", true),
+        ("rich", false),
+    ] {
+        let id = app.context.find(&[path, "$area"]).unwrap();
+        app.context.action(id, glassmere_core::Action::Focus);
+        // Logical offsets 1..3 of a right-to-left line: the left edge on
+        // screen is the later one.
+        app.state_mut().area.set_selection(1, 3);
+        app.state_mut().rich.set_cursor(
+            RichPosition {
+                block: 0,
+                offset: 2,
+            },
+            false,
+        );
+        app.state_mut().rich.set_cursor(
+            RichPosition {
+                block: 0,
+                offset: 6,
+            },
+            true,
+        );
+        app.frame();
+        let arrow = if left {
+            Key::ArrowLeft
+        } else {
+            Key::ArrowRight
+        };
+        key(&mut app.context, arrow, false);
+        app.frame();
+        if path == "area" {
+            let expected = if left { 3 } else { 1 };
+            assert_eq!(app.state().area.primary().cursor, expected, "left {left}");
+            assert!(app.state().area.primary().is_caret());
+        } else {
+            let expected = if left { 6 } else { 2 };
+            assert_eq!(app.state().rich.cursor().offset, expected, "left {left}");
+            assert_eq!(app.state().rich.anchor(), app.state().rich.cursor());
+        }
+    }
+}
+
+/// Offset 4 of the mixed line is drawn in two places: the caret goes to the one
+/// pressed, also when the cursor is at that offset already.
+#[test]
+fn a_press_on_the_other_side_of_a_direction_boundary_moves_the_caret_there() {
+    let mut app = Driven::new(ROOT, TextDocument::from_text(MIXED), |document, ui| {
+        ui.keyed("area", |ui| {
+            ui.code_editor(
+                document,
+                CodeEditorOptions {
+                    style: Style::default()
+                        .width(Length::Px(600.0))
+                        .height(Length::Px(100.0))
+                        .padding(8.0),
+                    font_size: 16.0,
+                    line_numbers: false,
+                    ..CodeEditorOptions::default()
+                },
+                on(|d: &mut TextDocument, op: TextOp| d.apply(op)),
+            );
+        });
+    });
+    app.frame();
+    let advance = 16.0 * 0.6;
+    let press = |app: &mut Driven<TextDocument>, column: f32, seconds| {
+        app.context.set_now(Duration::from_secs(seconds));
+        click(
+            &mut app.context,
+            Point {
+                x: 8.0 + column * advance,
+                y: 12.0,
+            },
+        );
+        app.frame();
+        assert_eq!(app.state().primary().cursor, 4);
+        app.context.ime_cursor_rect().unwrap().x - 8.0
+    };
+    assert!((press(&mut app, 3.9, 10) - 4.0 * advance).abs() < 0.5);
+    assert!((press(&mut app, 7.9, 20) - 8.0 * advance).abs() < 0.5);
+}

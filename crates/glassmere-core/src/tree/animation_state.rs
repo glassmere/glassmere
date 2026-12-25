@@ -3,6 +3,7 @@
 //! subtree while its exit effect runs. `displayed` is asked once per node
 //! when it is painted and answers with what to draw this frame.
 
+use super::paint::{grown, moved};
 use super::*;
 use crate::animation::{Shown, lerp_rect};
 use crate::{Easing, Effect, Transform, Transition};
@@ -237,7 +238,12 @@ impl NodeAnim {
 pub(super) struct Ghost {
     primitives: Vec<Primitive>,
     bounds: Rect,
+    /// What cuts the subtree from outside, and what it draws into before the
+    /// ghost's own transform.
     clip: Rect,
+    area: Rect,
+    /// The layers its ancestors drew it in, outermost first.
+    around: Vec<(Rect, f32, Affine)>,
     effect: Effect,
     start: Duration,
 }
@@ -256,6 +262,9 @@ impl Context {
         if self.config.reduced_motion != reduced {
             self.config.reduced_motion = reduced;
             self.animation.ghosts.clear();
+            // Keyframes hold or leave their last frame, so a node can be
+            // drawn somewhere else than where the last frame left it.
+            self.damage_scene();
             for node in self.nodes.values_mut() {
                 node.paint_cache = None;
             }
@@ -279,6 +288,12 @@ impl Context {
             || !self.animation.ghosts.is_empty()
             || self.host.redraw_requested
             || self.flinging()
+            // Queued by the frame itself, as by a dialog that took the focus
+            // from a field: the next batch sends it.
+            || !self.dispatch.queued.is_empty()
+            // Changed after the view ran, as by the button of a toast.
+            || self.redeclare.view_stale
+            || !self.dispatch.early.is_empty()
     }
 
     /// Marks last frame's animated nodes dirty so this frame re-evaluates them.
@@ -288,18 +303,6 @@ impl Context {
         }
         if !self.animation.ghosts.is_empty() {
             self.pending |= Dirty::PAINT;
-            // A ghost is clipped before its layer is transformed, so whatever
-            // it draws, moved or faded, lands inside its clip. That includes
-            // the frame it ends on: it was drawn there last time.
-            let clips: Vec<_> = self
-                .animation
-                .ghosts
-                .iter()
-                .map(|ghost| ghost.clip)
-                .collect();
-            for clip in clips {
-                self.add_damage(clip);
-            }
         }
     }
 
@@ -401,19 +404,64 @@ impl Context {
         let mut primitives = Vec::new();
         self.paint(id).append_to(&mut primitives);
         let node = &self.nodes[&id];
+        let clip = self.clip_around(node);
+        let mut area = self.layer_bounds(node);
+        // Its own layer, which comes before anything else it draws, moves it
+        // off its box; what an unclipped node draws is not bounded by either.
+        let layer = match primitives.as_slice() {
+            [Primitive::PushLayer { transform, .. }, ..] => Some(*transform),
+            [
+                Primitive::PushClip(strip),
+                Primitive::PushLayer { transform, .. },
+                ..,
+            ] if *strip != node.bounds => Some(*transform),
+            _ => None,
+        };
+        if let Some(transform) = layer {
+            area = moved(transform, area).unwrap_or(clip);
+        }
+        if node.unclipped() {
+            area = clip;
+        }
+        let around = self.layers_around(node);
         self.animation.ghosts.push(Ghost {
             primitives,
             bounds: node.bounds,
-            clip: node.clip,
+            clip,
+            area,
+            around,
             effect,
             start: self.now,
         });
         self.pending |= Dirty::PAINT;
     }
 
+    /// The layers `node` is drawn inside of, outermost first, each as its
+    /// ancestor rests: a ghost is painted outside the tree, and has to bring
+    /// them along.
+    fn layers_around(&self, node: &Node) -> Vec<(Rect, f32, Affine)> {
+        let mut layers = Vec::new();
+        let mut inner = node;
+        while let Some(id) = inner
+            .parent
+            .filter(|_| !matches!(inner.kind, Kind::Popup | Kind::Popover))
+        {
+            inner = &self.nodes[&id];
+            let shown = self.appearance(id, inner);
+            let affine = shown.transform.to_affine(inner.bounds);
+            if let Some((opacity, affine)) = layer_for(shown.opacity, affine) {
+                layers.push((self.layer_bounds(inner), opacity, affine));
+            }
+        }
+        layers.reverse();
+        layers
+    }
+
     /// Paints ghosts after normal content and drops the finished ones.
     pub(super) fn paint_ghosts(&mut self, scene: &mut Scene) {
         let now = self.now;
+        let window = self.nodes[&self.root].bounds;
+        let mut drawn = Vec::new();
         self.animation.ghosts.retain(|ghost| {
             let (progress, finished) = ghost
                 .effect
@@ -424,17 +472,37 @@ impl Context {
             }
             let opacity = crate::animation::lerp(1.0, ghost.effect.opacity, progress);
             let transform = Transform::IDENTITY.lerp(ghost.effect.transform, progress);
+            let transform = transform.to_affine(ghost.bounds);
+            let area = moved(transform, ghost.area).map(|area| grown(area, 1.0));
+            let mut area = area.map_or(ghost.clip, |area| ghost.clip.intersect(area));
+            for &(bounds, opacity, transform) in &ghost.around {
+                scene.primitives.push(Primitive::PushLayer {
+                    bounds,
+                    opacity,
+                    transform,
+                });
+            }
+            for &(_, _, transform) in ghost.around.iter().rev() {
+                area = moved(transform, area)
+                    .map_or(window, |area| window.intersect(grown(area, 1.0)));
+            }
+            drawn.push(area);
             scene.primitives.push(Primitive::PushClip(ghost.clip));
             scene.primitives.push(Primitive::PushLayer {
-                bounds: ghost.bounds,
+                bounds: ghost.area,
                 opacity,
-                transform: transform.to_affine(ghost.bounds),
+                transform,
             });
             scene.primitives.extend(ghost.primitives.iter().cloned());
             scene.primitives.push(Primitive::PopLayer);
             scene.primitives.push(Primitive::PopClip);
+            let pops = ghost.around.iter().map(|_| Primitive::PopLayer);
+            scene.primitives.extend(pops);
             true
         });
+        for rect in drawn {
+            self.painted_overlay(rect);
+        }
     }
 }
 

@@ -465,13 +465,17 @@ fn a_memo_keeps_what_it_held_and_declares_what_its_key_changed() {
     // The content of a kept subtree is not asked for, so it stays what the
     // last declaration made it.
     for (key, step, shown, ran) in [
-        (1, 0, 0, 1),
-        (1, 1, 0, 1),
-        (2, 1, 1, 2),
-        (2, 0, 1, 2),
-        (3, 0, 0, 3),
+        (1, 0, 0, 2),
+        (1, 1, 0, 2),
+        (2, 1, 1, 4),
+        (2, 0, 1, 4),
+        (3, 0, 0, 6),
     ] {
-        run(&mut context, |ui| memoized(ui, key, step, &runs));
+        // Twice: the custom widget in the form is told a new size one frame
+        // after layout gave it, which declares the memo once more.
+        for _ in 0..2 {
+            run(&mut context, |ui| memoized(ui, key, step, &runs));
+        }
         let mut fresh = Context::new();
         run(&mut fresh, |ui| memoized(ui, key, shown, &Cell::new(0)));
         assert_eq!(

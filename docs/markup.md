@@ -41,7 +41,7 @@ An element is its kind, an optional `.class` from the stylesheet, optional text,
 | `tabs` holding `tab "Title" { }` | | `selected`, `bind` | `on-select` |
 | `collapsible` | heading | `open`, `bind` | `on-toggle` |
 
-Every element except a `tab` also takes `enabled`, `tooltip` and `key`. A `tab` shows only its text and what is inside it. A use of a component takes `key` and the parameters of its component; `enabled` and `tooltip` have no meaning of their own there.
+Every element except a `tab` also takes `enabled`, `tooltip` and `key`. A `tab` shows only its text and what is inside it. A use of a component takes `key` and the parameters of its component; `enabled` and `tooltip` have no meaning of their own there. A property written twice takes the last. What has no effect (a class or child elements on a use of a component, its first parameter given as text too, `key`, `enabled` or `tooltip` on a `tab`) is reported in `Context::style_warnings`.
 
 A class or style property is the widget's style for `checkbox`, `radio` and `spinner`, in place of its default one. Style properties written on a `checkbox` or a `radio` are laid over a button's style, so `background` alone keeps its padding; a `spinner` takes the style in place of 24 by 24, and a width or height the style leaves out stays 24. A `slider`, `tabs` and `tab` have no style of their own, so when the element has a class, a style property or the designer's ring, it is declared inside a box that carries the style: around the slider, around the tab strip and page of `tabs`, and around the content of a `tab` (which is declared only while that tab is shown). Without any of them no box is added.
 
@@ -84,7 +84,7 @@ impl App for Counter {
 }
 ```
 
-`on-click: name` sends a `MarkupEvent` called `name`, and `on-click: remove(item.id)` one with an argument. `bind: path` shows the value at `path` and sends an event that `Values::apply` stores back there.
+`on-click: name` sends a `MarkupEvent` called `name`, and `on-click: remove(item.id)` one with an argument. `bind: path` shows the value at `path` and sends an event that `Values::apply` stores back there. In a loop or a component, `bind: item.done` stores at the place in `Values` the item or parameter was read from, such as `todos.2.done`; a value that is worked out, such as an index or an item of a list written in the file, has no such place, which `Context::style_warnings` reports.
 
 `LiveMarkup::new(path)` reads the file again whenever it changes (the host looks at it as it does at a stylesheet, see [styling](styling.md#stylesheets)) and keeps showing the last version that parsed, with the error above it. `Markup::parse(include_str!("counter.glass"))` is the same view with the file's text built into the binary, for a release. A markup view is one part of `App::view` like any other: it can sit beside widgets declared in Rust, and several files can be shown in one window, directly under one parent or each in a container of its own (`ui.column(..)`). The keys of a view's top-level elements begin with the file, line and column of the `show` call that declared it, so views declared by calls at different places do not share keys. Views declared by one call, such as `show` in a loop or in a helper that is called twice under the same parent, do, and a debug build panics with `duplicate widget key`; give each its own container, or call `show` from different places.
 

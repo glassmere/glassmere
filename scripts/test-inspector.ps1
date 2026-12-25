@@ -119,6 +119,7 @@ try {
     if ($count -lt 2) { throw 'The Events tab is selected but shows no events list' }
     Start-Sleep -Seconds 1
     Save-Window $inspector 'inspector-events'
+    if ($process.HasExited -and $process.ExitCode -ne 0) { throw "The app exited with code $($process.ExitCode)" }
     Write-Output 'INSPECTOR_OK'
 } finally {
     if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }

@@ -549,6 +549,8 @@ fn a_rich_block_is_built_as_before() {
             .clone()
             .weight(cosmic_text::Weight(style.weight.clamp(100, 900) ^ 1));
         expected.set_rich_text(runs, &unused, Shaping::Advanced, None);
+        // cosmic-text says a line feed ends its last line, though none does.
+        expected.lines[0].set_ending(cosmic_text::LineEnding::None);
         expected.shape_until_scroll(&mut fonts, false);
         same(&system.buffers[&key], &expected);
     }

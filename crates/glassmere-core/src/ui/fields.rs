@@ -358,7 +358,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// cell being edited: what was typed since the last declaration is
     /// written to `value`. A `number` makes it a number field, which the
     /// arrow keys, the wheel and assistive technology step: the caller reads
-    /// the steps with `take_steps`. Returns the field and whether `value`
+    /// the steps with `take_number`. Returns the field and whether `value`
     /// changed.
     #[track_caller]
     pub(crate) fn text_input_at(

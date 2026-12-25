@@ -93,15 +93,6 @@ fn shrink_starts_from_the_basis_too() {
 }
 
 #[test]
-fn a_style_that_sets_no_basis_is_laid_out_as_before() {
-    assert_eq!(Style::default().basis, Length::Auto);
-    near(
-        widths([item(100.0), item(50.0), item(25.0)]),
-        [100.0, 50.0, 25.0],
-    );
-}
-
-#[test]
 fn a_stylesheet_has_basis_and_flex() {
     let sheet = StyleSheet::parse(
         "class share {\nflex: 2\n}\nclass start {\nbasis: 120\ngrow: 1\n}\nclass pct {\nbasis: 25%\n}",

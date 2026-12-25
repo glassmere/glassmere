@@ -49,8 +49,110 @@ impl Application {
 
     pub(crate) fn request_redraw(&self) {
         if let Some(state) = &self.state {
-            state.window.request_redraw();
+            // A window without a size, as a minimized one on Windows, cannot
+            // be drawn, but what woke it still has to reach `update`.
+            let size = state.window.inner_size();
+            if size.width == 0 || size.height == 0 {
+                self.turn_due.set(true);
+            } else {
+                if self.redraw_asked.get().is_none() {
+                    self.redraw_asked.set(Some(Instant::now()));
+                }
+                state.window.request_redraw();
+            }
         }
+    }
+
+    /// Runs the turn that is due without a redraw, if there is one. No frame
+    /// follows it, so assistive technology hears of it here.
+    pub(crate) fn undrawn_turn(&mut self) -> bool {
+        let ran = self.turn_due.get() && self.turn();
+        if ran {
+            self.publish();
+        }
+        ran
+    }
+
+    /// Tells assistive technology what was declared since it last heard.
+    fn publish(&mut self) {
+        let Some(state) = self.state.as_mut() else {
+            return;
+        };
+        let scale = state.scale();
+        if self.accessibility_requested
+            && let Some(adapter) = &mut state.accessibility
+        {
+            adapter.update_if_active(|| {
+                accessibility::tree(&self.context, &self.options.title, scale)
+            });
+            self.accessibility_requested = false;
+        }
+    }
+
+    /// The frame of a window that cannot be drawn, or whose messages go before
+    /// another window's or before the next key: the view declares, so
+    /// messages, timers and requests go on, and nothing is presented. Says
+    /// whether there was a window to run it for.
+    pub(crate) fn turn(&mut self) -> bool {
+        self.turn_due.set(false);
+        self.redraw_asked.set(None);
+        let Some(state) = self.state.as_mut() else {
+            return false;
+        };
+        // The size it was last drawn at, or was to open at.
+        let size = if self.logical_size == Size::default() {
+            self.options.size
+        } else {
+            self.logical_size
+        };
+        self.context.set_now(self.started.elapsed());
+        self.images.deliver(&mut self.context);
+        let renderer = state.renderer.clone();
+        let mut shared = renderer.borrow_mut();
+        let stats = self
+            .view
+            .frame(&mut self.context, size, shared.renderer.text_system());
+        state.pending_scene |= stats.scene_rebuilt;
+        self.accessibility_requested |= stats.scene_rebuilt;
+        self.hand_over();
+        true
+    }
+
+    /// Runs turns for as long as `waits` says so of the context. Two let
+    /// through what waits; the bound keeps a mistake there from hanging the
+    /// application.
+    pub(crate) fn turn_while(&mut self, waits: impl Fn(&Context) -> bool) {
+        for _ in 0..8 {
+            if !waits(&self.context) || !self.turn() {
+                break;
+            }
+        }
+    }
+
+    /// Carries what a frame left for the desktop: the clipboard, new
+    /// diagnostics and the images to load.
+    fn hand_over(&mut self) {
+        if let Some(clip) = self.context.take_clip() {
+            self.clipboard.borrow_mut().write_clip(clip);
+        }
+        if self.context.take_paste_request() {
+            let clip = self.clipboard.borrow_mut().read_clip();
+            self.context.set_clip(clip);
+        }
+        // Each new framework diagnostic is printed once, unless the kernel's
+        // `tracing` event for it is collected; the inspector (F12) lists them
+        // with their nodes. They are collected in debug builds.
+        let diagnostics = self.context.diagnostics();
+        for entry in diagnostics.iter().skip(self.diagnostics_seen) {
+            if !tracing::enabled!(target: "glassmere::diagnostics", tracing::Level::WARN) {
+                crate::report(format_args!(
+                    "glassmere diagnostic: {:?} at `{}`: {}",
+                    entry.kind, entry.path, entry.message
+                ));
+            }
+        }
+        self.diagnostics_seen = diagnostics.len();
+        self.images.request(&mut self.context, false);
     }
 
     pub(crate) fn set_overlay(&mut self, overlay: Vec<Primitive>) {
@@ -92,6 +194,7 @@ impl Application {
     }
 
     pub(super) fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
+        self.redraw_asked.set(None);
         self.follow_zoom();
         self.contrast.follow(&mut self.context);
         let Some(state) = self.state.as_mut() else {
@@ -99,8 +202,12 @@ impl Application {
         };
         let size = state.window.inner_size();
         if size.width == 0 || size.height == 0 {
+            // Assistive technology may ask for a minimized window's content.
+            self.publish();
             return Ok(());
         }
+        // This frame is the turn that was due.
+        self.turn_due.set(false);
         let frame_started = Instant::now();
         let _frame_span = tracing::trace_span!("glassmere.frame").entered();
         let scale = state.scale() as f32;
@@ -145,32 +252,16 @@ impl Application {
             &mut self.families_seen,
             shared.renderer.text_system(),
         );
-        if let Some(clip) = self.context.take_clip() {
-            self.clipboard.borrow_mut().write_clip(clip);
-        }
-        if self.context.take_paste_request() {
-            let clip = self.clipboard.borrow_mut().read_clip();
-            self.context.set_clip(clip);
-        }
-        // Each new framework diagnostic is printed once, unless the kernel's
-        // `tracing` event for it is collected; the inspector (F12) lists them
-        // with their nodes. They are collected in debug builds.
-        let diagnostics = self.context.diagnostics();
-        for entry in diagnostics.iter().skip(self.diagnostics_seen) {
-            if !tracing::enabled!(target: "glassmere::diagnostics", tracing::Level::WARN) {
-                crate::report(format_args!(
-                    "glassmere diagnostic: {:?} at `{}`: {}",
-                    entry.kind, entry.path, entry.message
-                ));
-            }
-        }
-        self.diagnostics_seen = diagnostics.len();
-        self.images.request(&mut self.context, false);
+        self.hand_over();
         // Files asked for the first time load right away; the next frame shows them.
         let now = Instant::now();
         if hot::load_fresh(&mut self.poller, &mut self.schedule, &mut self.context, now) {
-            state.window.request_redraw();
+            self.request_redraw();
         }
+        // Publish semantics before surface acquisition: a timeout or occlusion
+        // must not prevent assistive technologies receiving current state.
+        self.accessibility_requested |= stats.scene_rebuilt;
+        self.publish();
         self.present_frame(
             event_loop,
             &mut shared,
@@ -181,7 +272,7 @@ impl Application {
         )
     }
 
-    /// Publishes the declared frame to the platform, presents it and counts it.
+    /// Presents the declared frame and counts it.
     fn present_frame(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -200,16 +291,6 @@ impl Application {
         // must not consume a scene update before its GPU data has been prepared.
         let carried = state.pending_scene;
         state.pending_scene |= scene_changed;
-        // Publish semantics before surface acquisition: a timeout or occlusion
-        // must not prevent assistive technologies receiving current state.
-        if (scene_changed || self.accessibility_requested)
-            && let Some(adapter) = &mut state.accessibility
-        {
-            adapter.update_if_active(|| {
-                accessibility::tree(&self.context, &self.options.title, f64::from(scale))
-            });
-            self.accessibility_requested = false;
-        }
         if self.frames == 0 {
             diagnostics::checkpoint("first_layout", state.device());
         }
@@ -458,10 +539,6 @@ impl Application {
     }
 }
 
-/// Whether a frame may redraw only the damage of its own declaration. A scene
-/// change that an earlier frame did not draw (`carried`: that frame was
-/// skipped or has to be retried) is in no declaration's damage, and the
-/// renderer's canvas does not hold it: that frame redraws everything.
 /// What a frame of this window is cleared to.
 pub(super) fn clear_colour(options: &AppOptions, context: &Context) -> Color {
     options
@@ -470,6 +547,10 @@ pub(super) fn clear_colour(options: &AppOptions, context: &Context) -> Color {
         .unwrap_or(context.theme().window)
 }
 
+/// Whether a frame may redraw only the damage of its own declaration. A scene
+/// change that an earlier frame did not draw (`carried`: that frame was
+/// skipped or has to be retried) is in no declaration's damage, and the
+/// renderer's canvas does not hold it: that frame redraws everything.
 fn partial_redraw(
     scene_changed: bool,
     carried: bool,

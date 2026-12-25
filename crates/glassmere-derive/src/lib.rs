@@ -279,7 +279,10 @@ fn expand(input: &DeriveInput) -> syn::Result<Tokens> {
         }
         let (carried, row) = message_row(field, &options, &message)?;
         if let Some((variant, ty, arm)) = carried {
-            variants.push(quote! { #variant(#ty) });
+            // For a crate that denies `missing_docs`.
+            let ident = field.ident.iter();
+            let doc = format!("A new value of the `{}` field.", quote! { #(#ident)* });
+            variants.push(quote! { #[doc = #doc] #variant(#ty) });
             arms.push(arm);
         }
         push_row(&mut message_groups, &current, row);
@@ -403,7 +406,13 @@ fn variant_name(ident: &syn::Ident) -> syn::Ident {
             }
         })
         .collect();
-    format_ident!("{}", camel)
+    // `__`, `_1` and `self_` leave nothing that can name a variant.
+    let starts = camel.starts_with(|first: char| !first.is_numeric());
+    if starts && camel != "Self" {
+        format_ident!("{}", camel)
+    } else {
+        format_ident!("Field{}", camel)
+    }
 }
 
 /// A message variant, the type it carries and the `apply` arm that stores it.
@@ -473,7 +482,7 @@ impl<'a> Editor<'a> {
             Some(inner) => (inner, true),
             None => (&field.ty, false),
         };
-        let kind = match inner {
+        let kind = match ungrouped(inner) {
             Type::Path(path) => path
                 .path
                 .segments
@@ -520,7 +529,7 @@ impl<'a> Editor<'a> {
         let (message, variant, ident, ty) =
             (self.message, &self.variant, self.ident, &self.field.ty);
         let (name, send) = (&self.name, self.send());
-        let Type::Path(path) = ty else {
+        let Type::Path(path) = ungrouped(ty) else {
             return Err(Error::new_spanned(
                 ty,
                 "`flatten` needs a path to a struct that derives Properties",
@@ -572,7 +581,8 @@ impl<'a> Editor<'a> {
 
     fn custom(&self, with: &Path) -> Tokens {
         let (ident, name, send) = (self.ident, &self.name, self.send());
-        quote! { grid.custom(#name, |ui, label| #with(ui, label, &__first.#ident, #send)); }
+        // The closure's names must not hide a `with` function of that name.
+        quote! { grid.custom(#name, |__ui, __label| #with(__ui, __label, &__first.#ident, #send)); }
     }
 
     /// `min`, `max`, `step`, `decimals` and `suffix` are for number fields only.
@@ -814,9 +824,19 @@ impl<'a> Editor<'a> {
     }
 }
 
+/// The type itself: one that a `macro_rules!` passed in arrives in an
+/// invisible group.
+fn ungrouped(ty: &Type) -> &Type {
+    match ty {
+        Type::Group(group) => ungrouped(&group.elem),
+        Type::Paren(paren) => ungrouped(&paren.elem),
+        ty => ty,
+    }
+}
+
 /// `T` of `Option<T>`.
 fn option_inner(ty: &Type) -> Option<&Type> {
-    let Type::Path(path) = ty else {
+    let Type::Path(path) = ungrouped(ty) else {
         return None;
     };
     let segment = path.path.segments.last()?;
@@ -1042,5 +1062,57 @@ mod tests {
             choice(parse_quote! { enum Side { #[property(group = "x")] Left } }),
             "unknown property option; a variant takes name"
         );
+    }
+
+    /// `with = label` must call the function, not the closure's parameter.
+    #[test]
+    fn a_custom_editor_may_be_named_like_a_parameter_of_its_closure() {
+        let code = expand(&parse_quote! {
+            struct Card { #[property(with = label)] title: String }
+        })
+        .unwrap()
+        .to_string();
+        assert!(code.contains("label (__ui , __label ,"), "{code}");
+    }
+
+    /// A crate that denies `missing_docs` must be able to use the derive.
+    #[test]
+    fn every_message_variant_is_documented() {
+        let code = expand(&parse_quote! {
+            struct Card { title: String, #[property(flatten)] shadow: Shadow }
+        })
+        .unwrap()
+        .to_string();
+        assert!(code.contains("field.\"] Title (String)"), "{code}");
+        assert!(code.contains("field.\"] Shadow (ShadowMsg)"), "{code}");
+    }
+
+    /// A field type that a `macro_rules!` passed in arrives in an invisible group.
+    #[test]
+    fn a_type_from_a_declarative_macro_keeps_its_editor() {
+        let mut input: DeriveInput = parse_quote! { struct Card { on: bool, size: Option<u8> } };
+        let Data::Struct(data) = &mut input.data else {
+            panic!("a struct");
+        };
+        for field in &mut data.fields {
+            field.ty = Type::Group(syn::TypeGroup {
+                attrs: Vec::new(),
+                group_token: syn::token::Group::default(),
+                elem: Box::new(field.ty.clone()),
+            });
+        }
+        let code = expand(&input).unwrap().to_string();
+        assert!(code.contains("bool_with"), "{code}");
+        assert!(code.contains("number_with"), "{code}");
+    }
+
+    #[test]
+    fn a_field_whose_name_leaves_no_variant_name_gets_one() {
+        let code = expand(&parse_quote! { struct Card { __: bool, _1: bool, self_: bool } })
+            .unwrap()
+            .to_string();
+        for variant in ["Field (bool)", "Field1 (bool)", "FieldSelf (bool)"] {
+            assert!(code.contains(variant), "{variant}: {code}");
+        }
     }
 }

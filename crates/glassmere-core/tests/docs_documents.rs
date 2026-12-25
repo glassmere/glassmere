@@ -307,15 +307,15 @@ fn selections_and_positions_follow_their_docs() {
     assert_eq!(document.offset(9, 9), 5);
 }
 
-/// Cut returns what copy gives, which is the primary caret's line when nothing
-/// is selected, and removes the line of every caret.
+/// Cut returns what copy gives, which is the line of every caret when nothing
+/// is selected, and removes those lines.
 #[test]
 fn cut_removes_the_line_of_every_caret() {
     let mut document = TextDocument::from_text("aa\nbb\ncc");
     document.set_selection(0, 0);
     document.add_selection(3, 3);
-    assert_eq!(document.copy_text(), "bb\n");
-    assert_eq!(document.cut(), "bb\n");
+    assert_eq!(document.copy_text(), "aa\nbb\n");
+    assert_eq!(document.cut(), "aa\nbb\n");
     assert_eq!(document.text(), "cc");
 
     let mut document = TextDocument::from_text("aa\nbb\ncc");

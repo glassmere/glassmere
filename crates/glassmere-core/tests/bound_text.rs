@@ -6,11 +6,11 @@ use glassmere_core::{
     Action, App, AppDriver, Button, Context, Effects, Event, FrameStats, Key, Length, Memo,
     Modifiers, MonospaceMeasurer, Signal, Store, Style, TextEdit, TextSource, TouchPhase, Ui,
 };
-use glassmere_scene::{Point, Size};
+use glassmere_scene::{Point, Primitive, Size};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
-use support::turn;
+use support::{Host, center, turn};
 
 const SIZE: Size = Size::new(400.0, 300.0);
 
@@ -376,4 +376,182 @@ fn a_touch_pan_and_its_fling_over_a_scroll_area_leave_a_covered_view_alone() {
     }
     assert!(offset(&rig) > panned, "it flung");
     assert_eq!(rig.app.views.get(), before, "the view ran during the fling");
+}
+
+/// A name, and beside it a button whose hover the view reads.
+struct Beside {
+    name: Signal<String>,
+    hovered: Cell<bool>,
+}
+
+impl App for Beside {
+    type Message = ();
+
+    fn update(&mut self, (): (), _: &mut Effects<'_, ()>) {}
+
+    fn view(&self, ui: &mut Ui<'_, ()>) {
+        ui.keyed("person", |ui| {
+            ui.row(Style::default(), |ui| {
+                ui.bound_label(&self.name);
+                let button = Button::new("Edit").on_click(());
+                let button = ui.keyed("edit", |ui| ui.button(button));
+                self.hovered.set(button.hovered());
+            });
+        });
+    }
+
+    fn view_state(&self) -> Option<u64> {
+        Some(0)
+    }
+}
+
+#[test]
+fn a_label_that_grows_and_pushes_a_button_from_under_the_pointer_tells_the_view() {
+    let _turn = turn();
+    let mut app = Beside {
+        name: Store::new().signal("name", "Ada".to_string()),
+        hovered: Cell::new(false),
+    };
+    let mut driver = AppDriver::new(|| true);
+    let mut context = Context::new();
+    let mut settle = |app: &mut Beside, context: &mut Context| {
+        driver.frame(app, context, SIZE, &mut MonospaceMeasurer);
+        while context.animating() {
+            driver.frame(app, context, SIZE, &mut MonospaceMeasurer);
+        }
+    };
+    settle(&mut app, &mut context);
+    let middle = center(&context, &["person", "edit"]);
+    context.event(Event::pointer_moved(middle));
+    settle(&mut app, &mut context);
+    assert!(app.hovered.get());
+    app.name.set("Grace Hopper".to_string());
+    settle(&mut app, &mut context);
+    assert_eq!(context.hovered(), None, "the button is further right");
+    assert!(!app.hovered.get(), "and the view knows");
+}
+
+/// A name, and beside it a part that is told how much room it has.
+struct Room {
+    name: Signal<String>,
+    told: Cell<f32>,
+}
+
+impl App for Room {
+    type Message = &'static str;
+
+    fn update(&mut self, name: &'static str, _: &mut Effects<'_, &'static str>) {
+        self.name.set(name.to_string());
+    }
+
+    fn view(&self, ui: &mut Ui<'_, &'static str>) {
+        ui.keyed("row", |ui| {
+            ui.row(Style::default().width(Length::Percent(1.0)), |ui| {
+                ui.bound_label(&self.name);
+                let style = Style::default().grow(1.0);
+                ui.keyed("part", |ui| {
+                    self.told.set(ui.responsive(style, |_, _| {}));
+                });
+            });
+        });
+    }
+
+    fn view_state(&self) -> Option<u64> {
+        Some(0)
+    }
+}
+
+#[test]
+fn a_part_beside_a_label_that_changes_in_every_frame_learns_the_room_left_at_last() {
+    let _turn = turn();
+    for changes in 1..=8 {
+        let app = Room {
+            name: Store::new().signal("name", "Ada".to_string()),
+            told: Cell::new(0.0),
+        };
+        let mut host = Host::new(app, SIZE);
+        let settle = |host: &mut Host<Room>| {
+            while host.context.animating() {
+                host.frame();
+            }
+        };
+        host.frame();
+        settle(&mut host);
+        for name in ["Grace Hopper", "Ada"].iter().cycle().take(changes) {
+            host.send(name);
+            host.frame();
+        }
+        settle(&mut host);
+        let room = support::bounds(&host.context, &["row", "part"]).width;
+        assert_eq!(host.app.told.get(), room, "after {changes} changes");
+    }
+}
+
+fn text_of(primitive: &Primitive) -> Option<String> {
+    match primitive {
+        Primitive::Text { text, .. } | Primitive::StyledText { text, .. } => Some(text.clone()),
+        _ => None,
+    }
+}
+
+/// A text in a view that scrolls, and that a message replaces.
+struct Log(Signal<String>);
+
+impl App for Log {
+    type Message = &'static str;
+
+    fn update(&mut self, text: &'static str, _: &mut Effects<'_, &'static str>) {
+        self.0.set(text.to_string());
+    }
+
+    fn view(&self, ui: &mut Ui<'_, &'static str>) {
+        ui.keyed("log", |ui| {
+            ui.scroll(Style::default().height(Length::Px(80.0)), |ui| {
+                ui.column(Style::default().width(Length::Px(100.0)), |ui| {
+                    ui.bound_label(&self.0);
+                });
+            });
+        });
+    }
+
+    fn view_state(&self) -> Option<u64> {
+        Some(0)
+    }
+}
+
+fn log(text: &str) -> Host<Log> {
+    let mut host = Host::new(Log(Store::new().signal("log", text.to_string())), SIZE);
+    host.frame();
+    host
+}
+
+#[test]
+fn a_view_whose_bound_text_no_longer_scrolls_loses_the_focus_and_its_ring() {
+    let _turn = turn();
+    let mut host = log("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
+    let view = host.context.find(&["log"]).unwrap();
+    assert!(host.context.action(view, Action::Focus));
+    host.frame();
+    assert_eq!(host.context.focused(), Some(view));
+    host.send("one\ntwo");
+    host.frame();
+    assert_eq!(host.context.focused(), None);
+    let ring = Point { x: 1.0, y: 40.0 };
+    let mut damage = host.context.damage_regions().iter();
+    assert!(damage.any(|region| region.contains(ring)));
+}
+
+#[test]
+fn a_bound_text_that_becomes_one_overlong_line_ends_with_an_ellipsis() {
+    let _turn = turn();
+    let mut host = log("one\ntwo");
+    for (text, drawn) in [
+        ("The quick brown fox jumps", "The quick…"),
+        ("The quick brown fox\njumps", "The quick brown fox\njumps"),
+    ] {
+        host.send(text);
+        host.frame();
+        let mut texts = host.context.scene().primitives.iter().filter_map(text_of);
+        assert_eq!(texts.next().as_deref(), Some(drawn));
+    }
 }
