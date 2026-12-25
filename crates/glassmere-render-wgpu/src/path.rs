@@ -5,10 +5,11 @@
 
 use glassmere_scene::{Cap, Dash, FillRule, Join, Path, Point, Rect, Segment, Stroke};
 use lyon_tessellation::geom::{CubicBezierSegment, QuadraticBezierSegment, Segment as Curve};
-use lyon_tessellation::path::Path as LyonPath;
+use lyon_tessellation::path::{Path as LyonPath, Polygon};
 use lyon_tessellation::{
     BuffersBuilder, FillOptions, FillTessellator, FillVertex, VertexBuffers, math,
 };
+use std::f32::consts::{FRAC_PI_2, TAU};
 
 /// A corner of a triangle in logical coordinates, and how much of a pixel
 /// there the shape covers.
@@ -25,6 +26,8 @@ struct Stop {
 
 /// How far a flattened curve may stray from the real one, in device pixels.
 const TOLERANCE: f32 = 0.2;
+/// How close to an edge a point counts as on it, in device pixels.
+const SNAP: f32 = 0.05;
 /// The most arc pieces one round join or cap is cut into.
 const MAX_ARC_PIECES: usize = 1024;
 
@@ -274,7 +277,7 @@ fn polylines(path: &Path, half: f32, pixel: f32) -> Vec<(Vec<Stop>, bool)> {
             Segment::Quad(ctrl, to) => {
                 let (ctrl, to) = (point(ctrl), point(to));
                 let curve = QuadraticBezierSegment { from, ctrl, to };
-                curve_to(&mut current, &curve, half, pixel);
+                curve_to(&mut current, &curve, Vec::new(), half, pixel);
             }
             Segment::Cubic(ctrl1, ctrl2, to) => {
                 let curve = CubicBezierSegment {
@@ -283,7 +286,16 @@ fn polylines(path: &Path, half: f32, pixel: f32) -> Vec<(Vec<Stop>, bool)> {
                     ctrl2: point(ctrl2),
                     to: point(to),
                 };
-                curve_to(&mut current, &curve, half, pixel);
+                let mut bends = Vec::new();
+                let size = curve.fast_bounding_box().size();
+                curve.for_each_inflection_t(&mut |t| {
+                    // Where it hardly moves, its direction is only rounding.
+                    let speed = curve.derivative(t).length();
+                    if speed > 1.0e-3 * (size.width + size.height) {
+                        bends.push((t, curve.sample(t)));
+                    }
+                });
+                curve_to(&mut current, &curve, bends, half, pixel);
             }
             Segment::Close => {
                 line_to(&mut current, start);
@@ -328,8 +340,15 @@ fn line_to(stops: &mut Vec<Stop>, to: Point) {
 
 /// Adds the pieces of a curve to a polyline. None of them turns further than a
 /// piece of an arc `half` away from it may: at a tip there are several with no
-/// length.
-fn curve_to(stops: &mut Vec<Stop>, curve: &impl Curve<Scalar = f32>, half: f32, pixel: f32) {
+/// length. One ends at each of `ends` as well, which is where the curve begins
+/// to bend the other way: its direction goes no further.
+fn curve_to(
+    stops: &mut Vec<Stop>,
+    curve: &impl Curve<Scalar = f32>,
+    mut ends: Vec<(f32, math::Point)>,
+    half: f32,
+    pixel: f32,
+) {
     // A curve has no direction at a cusp, nor at an end that is a control point
     // as well: it has that of the points beside it.
     let normal = |t: f32| {
@@ -354,12 +373,25 @@ fn curve_to(stops: &mut Vec<Stop>, curve: &impl Curve<Scalar = f32>, half: f32, 
     };
     last.normals[1] = from;
     curve.for_each_flattened_with_t(TOLERANCE * pixel, &mut |line, t| {
-        let to = normal(t.end).unwrap_or(from);
-        let turn = cross(from, to).atan2(from.x * to.x + from.y * to.y);
+        ends.push((t.end, line.to));
+    });
+    ends.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (mut start, mut begin) = (0.0, curve.from());
+    for (stop, end) in ends {
+        let to = normal(stop).unwrap_or(from);
+        let mut turn = cross(from, to).atan2(from.x * to.x + from.y * to.y);
+        // More than half way round looks like less the other way. How the
+        // direction changes in the middle tells which it is.
+        let [first, middle, last] =
+            [start, (start + stop) / 2.0, stop].map(|t| curve.derivative(t));
+        let way = middle.cross(last - first);
+        if turn.abs() > FRAC_PI_2 && turn * way < 0.0 {
+            turn += TAU.copysign(way);
+        }
         let pieces = arc_pieces(half, turn, pixel);
         for piece in 1..=pieces {
             let part = piece as f32 / pieces as f32;
-            let at = line.sample(part);
+            let at = begin.lerp(end, part);
             let normal = if piece == pieces {
                 to
             } else {
@@ -370,8 +402,8 @@ fn curve_to(stops: &mut Vec<Stop>, curve: &impl Curve<Scalar = f32>, half: f32, 
                 normals: [normal; 2],
             });
         }
-        from = to;
-    });
+        (from, start, begin) = (to, stop, end);
+    }
 }
 
 /// The length of all the polylines, a closed one with the side that closes it.
@@ -750,323 +782,164 @@ fn offset(
     out
 }
 
-/// The edges of rings by the rows of the shape they cross, so that how many
-/// times the rings wind around a point is counted from one row's edges.
-struct Edges {
-    top: f32,
-    row: f32,
-    rows: Vec<Vec<(Point, Point)>>,
-}
-
-impl Edges {
-    fn new(rings: &[Vec<Point>]) -> Self {
-        let count: usize = rings.iter().map(Vec::len).sum();
-        let (mut top, mut bottom) = (f32::INFINITY, f32::NEG_INFINITY);
-        for point in rings.iter().flatten() {
-            top = top.min(point.y);
-            bottom = bottom.max(point.y);
-        }
-        let rows = ((count as f32).sqrt().ceil() as usize).max(1);
-        let row = ((bottom - top) / rows as f32).max(f32::MIN_POSITIVE);
-        let mut edges = Self {
-            top,
-            row,
-            rows: vec![Vec::new(); rows],
-        };
-        for ring in rings {
-            for (index, a) in ring.iter().enumerate() {
-                let b = ring[(index + 1) % ring.len()];
-                let (first, last) = (edges.index(a.y.min(b.y)), edges.index(a.y.max(b.y)));
-                for row in &mut edges.rows[first..=last] {
-                    row.push((*a, b));
-                }
-            }
-        }
-        edges
+/// Triangles that cover what `rings` do by `rule`.
+fn triangles(rings: &[Vec<Point>], rule: FillRule, pixel: f32) -> VertexBuffers<Point, u32> {
+    // Far from zero there are too few numbers to compute with.
+    let origin = rings
+        .first()
+        .and_then(|ring| ring.first().copied())
+        .unwrap_or_default();
+    let mut path = LyonPath::builder();
+    for ring in rings {
+        path.add_polygon(Polygon {
+            points: &ring
+                .iter()
+                .map(|at| math::point(at.x - origin.x, at.y - origin.y))
+                .collect::<Vec<_>>(),
+            closed: true,
+        });
     }
-
-    fn index(&self, y: f32) -> usize {
-        (((y - self.top) / self.row).max(0.0) as usize).min(self.rows.len() - 1)
-    }
-
-    /// Whether `rule` takes the point as inside.
-    fn covers(&self, point: Point, rule: FillRule) -> bool {
-        let winding = self.winding(point);
-        match rule {
-            FillRule::EvenOdd => winding % 2 != 0,
-            _ => winding != 0,
-        }
-    }
-
-    /// Counter-clockwise positive, in the sense `left` points inward.
-    fn winding(&self, point: Point) -> i32 {
-        let mut winding = 0;
-        for (a, b) in &self.rows[self.index(point.y)] {
-            let side = (b.x - a.x) * (point.y - a.y) - (point.x - a.x) * (b.y - a.y);
-            if a.y <= point.y {
-                if b.y > point.y && side > 0.0 {
-                    winding += 1;
-                }
-            } else if b.y <= point.y && side < 0.0 {
-                winding -= 1;
-            }
-        }
-        winding
-    }
-}
-
-/// The rings with a point added wherever one of their edges crosses
-/// another, so that along each edge between two points the shape stays on
-/// the same sides of it; `None` when no edge crosses another.
-fn split_at_crossings(rings: &[Vec<Point>]) -> Option<Vec<Vec<Point>>> {
-    // The common shapes, a circle or a rounded rectangle, need no search.
-    if let [ring] = rings
-        && convex(ring)
-    {
-        return None;
-    }
-    // Swept along x, so that each edge is only tried against those its
-    // span overlaps: a long row of dashes is not every edge against every other.
-    let mut spans: Vec<(f32, f32, Point, Point, usize)> = rings
-        .iter()
-        .flat_map(|ring| (0..ring.len()).map(|index| (ring[index], ring[(index + 1) % ring.len()])))
-        .enumerate()
-        .map(|(index, (a, b))| (a.x.min(b.x), a.x.max(b.x), a, b, index))
-        .collect();
-    spans.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-    let mut cuts: Vec<(usize, f32)> = Vec::new();
-    for (place, &(_, right, a, b, first)) in spans.iter().enumerate() {
-        let (top, bottom) = (a.y.min(b.y), a.y.max(b.y));
-        for &(left, _, c, d, second) in &spans[place + 1..] {
-            if left > right {
-                break;
-            }
-            // Edges that meet end to end do not cross.
-            if c.y.max(d.y) < top || c.y.min(d.y) > bottom || a == d || b == c || a == c || b == d {
-                continue;
-            }
-            if let Some(t) = crossing(a, b, c, d) {
-                cuts.push((first, t));
-            }
-            if let Some(t) = crossing(c, d, a, b) {
-                cuts.push((second, t));
-            }
-        }
-    }
-    if cuts.is_empty() {
-        return None;
-    }
-    cuts.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-    let mut cuts = cuts.into_iter().peekable();
-    let mut edge = 0;
-    Some(
-        rings
-            .iter()
-            .map(|ring| {
-                let mut out = Vec::with_capacity(ring.len());
-                for (index, &a) in ring.iter().enumerate() {
-                    let b = ring[(index + 1) % ring.len()];
-                    out.push(a);
-                    while let Some((_, t)) = cuts.next_if(|cut| cut.0 == edge) {
-                        let point = along(a, sub(b, a), t);
-                        if out.last() != Some(&point) && point != b {
-                            out.push(point);
-                        }
-                    }
-                    edge += 1;
-                }
-                out
-            })
-            .collect(),
-    )
-}
-
-/// Whether the ring turns one way only and goes round once, which no ring
-/// whose edges cross does: along it, x and y each change direction twice.
-fn convex(ring: &[Point]) -> bool {
-    let count = ring.len();
-    let (mut turn, mut across, mut down) = (0.0f32, 0, 0);
-    let (mut last_dx, mut last_dy) = (0.0f32, 0.0f32);
-    // Twice round, counting on the second: the first finds the directions
-    // the last edges left.
-    for index in 0..2 * count {
-        let (a, b, c) = (
-            ring[index % count],
-            ring[(index + 1) % count],
-            ring[(index + 2) % count],
-        );
-        let (ab, bc) = (sub(b, a), sub(c, b));
-        let cross = ab.x * bc.y - ab.y * bc.x;
-        if cross * turn < 0.0 {
-            return false;
-        }
-        if cross != 0.0 {
-            turn = cross;
-        }
-        let counting = index >= count;
-        if ab.x != 0.0 {
-            across += usize::from(counting && ab.x * last_dx < 0.0);
-            last_dx = ab.x;
-        }
-        if ab.y != 0.0 {
-            down += usize::from(counting && ab.y * last_dy < 0.0);
-            last_dy = ab.y;
-        }
-    }
-    across <= 2 && down <= 2
-}
-
-/// How far along `a` to `b` the segment `c` to `d` crosses it, if it does
-/// somewhere between the ends of the first and on or between those of the
-/// second.
-fn crossing(a: Point, b: Point, c: Point, d: Point) -> Option<f32> {
-    let (ab, cd, ac) = (sub(b, a), sub(d, c), sub(c, a));
-    let denominator = ab.x * cd.y - ab.y * cd.x;
-    if denominator == 0.0 {
-        return None;
-    }
-    let t = (ac.x * cd.y - ac.y * cd.x) / denominator;
-    let u = (ac.x * ab.y - ac.y * ab.x) / denominator;
-    (t > 0.0 && t < 1.0 && (0.0..=1.0).contains(&u)).then_some(t)
-}
-
-/// The inner and outer fringe corners of where each edge of `ring` starts
-/// and ends, half a pixel either side of the outline, given the side of each
-/// edge its outside is on.
-fn offsets(
-    ring: &[Point],
-    sides: &[f32],
-    half: f32,
-    starts: &mut Vec<(Point, Point)>,
-    ends: &mut Vec<(Point, Point)>,
-) {
-    let count = ring.len();
-    starts.clear();
-    ends.clear();
-    for (index, point) in ring.iter().enumerate() {
-        let before = (index + count - 1) % count;
-        let (incoming, outgoing) = (
-            left(ring[before], *point),
-            left(*point, ring[(index + 1) % count]),
-        );
-        let sum = Point {
-            x: incoming.x + outgoing.x,
-            y: incoming.y + outgoing.y,
-        };
-        let cosine = incoming.x * outgoing.x + incoming.y * outgoing.y;
-        // Half a pixel from both edges, limited at sharp corners.
-        let reach = half / (1.0 + cosine).max(0.25);
-        // Where an edge crosses another the outside can change sides:
-        // each part then ends offset its own way, along its own normal.
-        if sides[before] * sides[index] < 0.0 {
-            ends.push((
-                along(*point, incoming, -half * sides[before]),
-                along(*point, incoming, half * sides[before]),
-            ));
-            starts.push((
-                along(*point, outgoing, -half * sides[index]),
-                along(*point, outgoing, half * sides[index]),
-            ));
-            continue;
-        }
-        let side = if sides[before] == sides[index] {
-            sides[index]
-        } else {
-            sides[before] + sides[index]
-        };
-        let shared = (
-            along(*point, sum, -reach * side),
-            along(*point, sum, reach * side),
-        );
-        ends.push(shared);
-        starts.push(shared);
-    }
-    // Each edge runs from its start at its first point to its end at
-    // the next, where the end of an edge is listed with that point.
-    ends.rotate_left(1);
-}
-
-/// Fills closed rings by `rule`. Each edge with the shape on one
-/// side only gets the fringe on the other.
-fn fill_rings(rings: &[Vec<Point>], rule: FillRule, pixel: f32, out: &mut Vec<Corner>) {
-    let half = pixel / 2.0;
-    // An edge that crosses another has the shape on different sides of it
-    // before and after, so each part is fringed on its own.
-    let split = split_at_crossings(rings);
-    let rings = split.as_deref().unwrap_or(rings);
-    let edges = Edges::new(rings);
-    let mut inner_path = LyonPath::builder();
-    let mut sides = Vec::new();
-    // The offset fill and fringe corners, inside and outside, of where
-    // each edge starts and ends.
-    let mut starts = Vec::new();
-    let mut ends = Vec::new();
-    let mut fringe = Vec::new();
-    for ring in rings.iter().filter(|ring| ring.len() >= 3) {
-        let count = ring.len();
-        // Along the left normal: 1 when the outside is that way, -1 when
-        // it is the other, 0 when the shape is on both sides.
-        sides.clear();
-        sides.extend((0..count).map(|index| {
-            let (a, b) = (ring[index], ring[(index + 1) % count]);
-            let middle = Point {
-                x: (a.x + b.x) / 2.0,
-                y: (a.y + b.y) / 2.0,
-            };
-            let normal = left(a, b);
-            let filled = |by: f32| edges.covers(along(middle, normal, by), rule);
-            match (filled(half / 2.0), filled(-half / 2.0)) {
-                (false, true) => 1.0,
-                (true, false) => -1.0,
-                _ => 0.0,
-            }
-        }));
-        offsets(ring, &sides, half, &mut starts, &mut ends);
-        inner_path.begin(math::point(starts[0].0.x, starts[0].0.y));
-        for at in 0..count {
-            let (end, next) = (ends[at].0, starts[(at + 1) % count].0);
-            inner_path.line_to(math::point(end.x, end.y));
-            if next != end {
-                inner_path.line_to(math::point(next.x, next.y));
-            }
-        }
-        inner_path.end(true);
-        for at in 0..count {
-            if sides[at] == 0.0 {
-                continue;
-            }
-            let ((inner, outer), (inner_end, outer_end)) = (starts[at], ends[at]);
-            fringe.extend([
-                (inner, 1.0),
-                (outer, 0.0),
-                (outer_end, 0.0),
-                (inner, 1.0),
-                (outer_end, 0.0),
-                (inner_end, 1.0),
-            ]);
-        }
-    }
-    let mut buffers: VertexBuffers<Point, u32> = VertexBuffers::new();
+    let rule = match rule {
+        FillRule::EvenOdd => lyon_tessellation::FillRule::EvenOdd,
+        _ => lyon_tessellation::FillRule::NonZero,
+    };
+    let mut mesh = VertexBuffers::new();
     let filled = FillTessellator::new().tessellate_path(
-        &inner_path.build(),
-        &FillOptions::default().with_fill_rule(match rule {
-            FillRule::EvenOdd => lyon_tessellation::FillRule::EvenOdd,
-            _ => lyon_tessellation::FillRule::NonZero,
-        }),
-        &mut BuffersBuilder::new(&mut buffers, |vertex: FillVertex| {
+        &path.build(),
+        // lyon takes points half its tolerance from an edge to be on it.
+        &FillOptions::tolerance(2.0 * SNAP * pixel).with_fill_rule(rule),
+        &mut BuffersBuilder::new(&mut mesh, |vertex: FillVertex| {
             let at = vertex.position();
-            Point { x: at.x, y: at.y }
+            Point {
+                x: origin.x + at.x,
+                y: origin.y + at.y,
+            }
         }),
     );
-    if filled.is_ok() {
-        out.extend(
-            buffers
-                .indices
-                .iter()
-                .map(|index| (buffers.vertices[*index as usize], 1.0)),
-        );
+    if filled.is_err() {
+        mesh.clear();
     }
-    out.extend(fringe);
+    mesh
+}
+
+/// The outline of the triangles: rings that cross nothing, with what the
+/// triangles cover on their left.
+fn outline(mesh: &VertexBuffers<Point, u32>) -> Vec<Vec<Point>> {
+    const NONE: u32 = u32::MAX;
+    // Side n goes from corner n % 3 of triangle n / 3 to the next.
+    let corners = &mesh.indices;
+    let after = |side: usize| if side % 3 == 2 { side - 2 } else { side + 1 };
+    let mut sides: Vec<(u32, u32, u32)> = (0..corners.len())
+        .map(|side| {
+            let (a, b) = (corners[side], corners[after(side)]);
+            (a.min(b), a.max(b), side as u32)
+        })
+        .collect();
+    sides.sort_unstable();
+    // The side of another triangle that is the same edge.
+    let mut across = vec![NONE; sides.len()];
+    for same in sides.chunk_by(|first, second| (first.0, first.1) == (second.0, second.1)) {
+        for pair in same.chunks_exact(2) {
+            across[pair[0].2 as usize] = pair[1].2;
+            across[pair[1].2 as usize] = pair[0].2;
+        }
+    }
+    let mut rings = Vec::new();
+    let mut walked = vec![false; sides.len()];
+    for first in 0..sides.len() {
+        if across[first] != NONE || walked[first] {
+            continue;
+        }
+        let mut ring = Vec::new();
+        // Twice the area of the triangles along the ring, on its left.
+        let mut area = 0.0;
+        let (mut side, mut from) = (first, corners[first]);
+        loop {
+            walked[side] = true;
+            let third = corners[after(after(side))];
+            let to = if corners[side] == from {
+                corners[after(side)]
+            } else {
+                corners[side]
+            };
+            let [a, b, c] = [from, to, third].map(|corner| mesh.vertices[corner as usize]);
+            ring.push(a);
+            area += (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+            // From triangle to triangle round the point, to the next side that
+            // is not between two of them.
+            loop {
+                side = if corners[side] == to {
+                    after(after(side))
+                } else {
+                    after(side)
+                };
+                if across[side] == NONE {
+                    break;
+                }
+                side = across[side] as usize;
+            }
+            from = to;
+            if side == first {
+                break;
+            }
+        }
+        if area < 0.0 {
+            ring.reverse();
+        }
+        rings.push(ring);
+    }
+    rings
+}
+
+/// Fills closed rings by `rule`, with a fringe along the outline of them all.
+fn fill_rings(rings: &[Vec<Point>], rule: FillRule, pixel: f32, out: &mut Vec<Corner>) {
+    let half = pixel / 2.0;
+    let mut inner = Vec::new();
+    for mut ring in outline(&triangles(rings, rule, pixel)) {
+        // Sides this short have no direction to speak of.
+        let close = |a: Point, b: Point| length(a, b) < SNAP * pixel;
+        ring.dedup_by(|at, before| close(*at, *before));
+        while ring.len() > 1 && close(ring[0], ring[ring.len() - 1]) {
+            ring.pop();
+        }
+        let count = ring.len();
+        if count < 3 {
+            continue;
+        }
+        // The corners of the fringe inside and outside of each point.
+        let corners: Vec<(Point, Point)> = (0..count)
+            .map(|index| {
+                let at = ring[index];
+                let (incoming, outgoing) = (
+                    left(ring[(index + count - 1) % count], at),
+                    left(at, ring[(index + 1) % count]),
+                );
+                let sum = Point {
+                    x: incoming.x + outgoing.x,
+                    y: incoming.y + outgoing.y,
+                };
+                let cosine = incoming.x * outgoing.x + incoming.y * outgoing.y;
+                // Half a pixel from both sides, limited at sharp corners.
+                let reach = half / (1.0 + cosine).max(0.25);
+                (along(at, sum, reach), along(at, sum, -reach))
+            })
+            .collect();
+        for (index, &(inside, outside)) in corners.iter().enumerate() {
+            let (inside_end, outside_end) = corners[(index + 1) % count];
+            out.extend([
+                (inside, 1.0),
+                (outside, 0.0),
+                (outside_end, 0.0),
+                (inside, 1.0),
+                (outside_end, 0.0),
+                (inside_end, 1.0),
+            ]);
+        }
+        inner.push(corners.into_iter().map(|(inside, _)| inside).collect());
+    }
+    let mesh = triangles(&inner, FillRule::NonZero, pixel);
+    let corner = |index: &u32| (mesh.vertices[*index as usize], 1.0);
+    out.extend(mesh.indices.iter().map(corner));
 }
 
 #[cfg(test)]
