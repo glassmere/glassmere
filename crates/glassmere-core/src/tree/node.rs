@@ -493,6 +493,17 @@ impl Node {
                     )))
     }
 
+    /// Whether this is the title bar a view draws, or a button of it.
+    pub(super) fn caption(&self) -> bool {
+        matches!(
+            self.control,
+            Control::TitleBar
+                | Control::MinimizeButton
+                | Control::MaximizeButton
+                | Control::CloseButton
+        )
+    }
+
     /// Whether this is an edge or corner of the window, to resize it by.
     pub(super) fn resize_grip(&self) -> bool {
         matches!(self.control, Control::ResizeGrip(_))

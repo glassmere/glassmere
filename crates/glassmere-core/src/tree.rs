@@ -255,6 +255,9 @@ struct PaintState {
     painted_overlays: Vec<Rect>,
     /// The panels of the menus in the last scene.
     painted_panels: Vec<NodeId>,
+    /// Where the title bars and caption buttons are that the scrims of the
+    /// modal dialogs in the last scene keep off.
+    captions: Vec<Rect>,
     geometry_dirty: bool,
     /// A node was hidden or shown by the last bounds walk, so what the user
     /// was focused on or holding may no longer be there to be.
@@ -296,6 +299,7 @@ impl Default for PaintState {
             transformed: HashMap::default(),
             painted_overlays: Vec::new(),
             painted_panels: Vec::new(),
+            captions: Vec::new(),
             geometry_dirty: false,
             hidden_changed: false,
             has_unclipped: false,
@@ -615,6 +619,9 @@ struct WindowState {
     /// than their rectangles, because they are found when the tree is
     /// reconciled and only laid out after.
     caption_buttons: [Option<NodeId>; 3],
+    /// Every title bar the view draws and every caption button, in the order
+    /// they were made: what a modal dialog leaves free.
+    captions: Vec<NodeId>,
     resizing: bool,
     /// How much bigger than the system's scale the host draws the window;
     /// see `Context::zoom`.
@@ -633,6 +640,7 @@ impl Default for WindowState {
             size: Size::default(),
             last_title_press: None,
             caption_buttons: [None; 3],
+            captions: Vec::new(),
             resizing: false,
             zoom: 1.0,
             zoom_applied: 0,
