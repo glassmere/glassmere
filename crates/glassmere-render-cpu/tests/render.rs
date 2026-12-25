@@ -1232,6 +1232,181 @@ fn joins_turn_the_corner_mitred_bevelled_or_round() {
     assert!(pixel(&with(Join::Bevel), 5, 5)[0] > 150);
 }
 
+/// The path of one curve with one or two control points, and the pixels that a
+/// pen `width` wide passes over on its way along it, without those at the edges.
+fn curve(points: &[(f32, f32)], width: f32) -> (Path, Vec<(usize, usize)>) {
+    let at = |index: usize| Point {
+        x: points[index].0,
+        y: points[index].1,
+    };
+    let mut path = Path::new();
+    path.move_to(at(0));
+    match points.len() {
+        3 => path.quad_to(at(1), at(2)),
+        _ => path.cubic_to(at(1), at(2), at(3)),
+    };
+    // In cells a quarter of a pixel wide.
+    let mut passed = vec![[false; 4 * SIDE]; 4 * SIDE];
+    for step in 0..=4000 {
+        let t = step as f32 / 4000.0;
+        let mut left = points.to_vec();
+        let between = |a: f32, b: f32| a + (b - a) * t;
+        while left.len() > 2 {
+            left = left
+                .windows(2)
+                .map(|pair| (between(pair[0].0, pair[1].0), between(pair[0].1, pair[1].1)))
+                .collect();
+        }
+        let (a, b) = (left[0], left[1]);
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        for side in -100..=100 {
+            let side = side as f32 / 200.0 * width / dx.hypot(dy);
+            let x = between(a.0, b.0) - dy * side;
+            let y = between(a.1, b.1) + dx * side;
+            let row = passed.get_mut((4.0 * y) as usize);
+            if let Some(cell) = row.and_then(|row| row.get_mut((4.0 * x) as usize)) {
+                *cell = true;
+            }
+        }
+    }
+    let inside = |&(x, y): &(usize, usize)| {
+        passed[4 * y - 4..4 * y + 8]
+            .iter()
+            .all(|row| !row[4 * x - 4..4 * x + 8].contains(&false))
+    };
+    // Those at the edge of the picture have what is outside of it as well.
+    let pixels = (2..SIDE - 2).flat_map(|y| (2..SIDE - 2).map(move |x| (x, y)));
+    (path, pixels.filter(inside).collect())
+}
+
+#[test]
+fn a_stroke_wider_than_its_curve_has_no_holes() {
+    for (points, width) in [
+        (&[(38.0, 39.0), (28.0, 16.0), (27.0, 20.0)][..], 30.0),
+        (
+            &[(28.0, 28.0), (40.0, 34.0), (13.0, 33.0), (30.0, 37.0)],
+            30.0,
+        ),
+        // It nearly stops where it turns back.
+        (
+            &[(34.0, 17.0), (25.0, 42.0), (25.0, 42.0), (35.0, 14.0)],
+            20.0,
+        ),
+    ] {
+        let (path, passed) = curve(points, width);
+        let pixels = stroked(
+            path,
+            Stroke {
+                width,
+                color: BLUE,
+                ..Stroke::default()
+            },
+        );
+        for (x, y) in passed {
+            let drawn = pixel(&pixels, x, y);
+            assert!(
+                drawn == [0, 0, 255, 255],
+                "{points:?}: {drawn:?} at {x} {y}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_stroke_wider_than_its_circle_fills_it() {
+    let square = Rect {
+        x: 26.0,
+        y: 26.0,
+        width: 12.0,
+        height: 12.0,
+    };
+    let pixels = stroked(
+        Path::rounded_rect(square, 6.0),
+        Stroke {
+            width: 20.0,
+            color: BLUE,
+            ..Stroke::default()
+        },
+    );
+    // 16 round the middle, but for the edge.
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            if (x as f32 - 31.5).hypot(y as f32 - 31.5) < 15.0 {
+                assert_eq!(pixel(&pixels, x, y), [0, 0, 255, 255], "at {x} {y}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_hairline_that_turns_back_on_its_curve_reaches_the_tip() {
+    // To 32 across and back.
+    let (path, _) = curve(&[(8.0, 32.0), (56.0, 32.0), (8.0, 32.0)], 1.0);
+    let pixels = stroked(
+        path,
+        Stroke {
+            width: 0.3,
+            color: BLUE,
+            ..Stroke::default()
+        },
+    );
+    for x in 9..31 {
+        assert_ne!(pixel(&pixels, x, 32), WHITE, "at {x}");
+    }
+}
+
+#[test]
+fn a_stroke_whose_width_is_not_one_draws_nothing() {
+    for width in [0.0, -0.4, f32::NAN, f32::INFINITY] {
+        let pixels = stroked(
+            polyline(&[(8.0, 32.0), (56.0, 32.0)]),
+            Stroke {
+                width,
+                color: BLUE,
+                ..Stroke::default()
+            },
+        );
+        assert!(pixels.iter().all(|byte| *byte == 255), "{width}");
+    }
+}
+
+#[test]
+fn a_square_cap_does_not_bend_the_curve_it_is_on() {
+    // One that ends with a line, either way round.
+    let there = || {
+        let (mut path, _) = curve(&[(12.0, 48.0), (12.0, 24.0), (40.0, 16.0)], 8.0);
+        path.line_to(Point { x: 52.0, y: 20.0 });
+        path
+    };
+    let back = || {
+        let mut path = polyline(&[(52.0, 20.0), (40.0, 16.0)]);
+        path.quad_to(Point { x: 12.0, y: 24.0 }, Point { x: 12.0, y: 48.0 });
+        path
+    };
+    for path in [there, back] {
+        let with = |cap| {
+            stroked(
+                path(),
+                Stroke {
+                    width: 8.0,
+                    color: BLUE,
+                    cap,
+                    ..Stroke::default()
+                },
+            )
+        };
+        let (butt, square) = (with(Cap::Butt), with(Cap::Square));
+        for y in 0..48 {
+            for x in 0..48 {
+                assert_near(pixel(&square, x, y), pixel(&butt, x, y));
+            }
+        }
+        // The cap itself.
+        assert_near(pixel(&square, 9, 50), [0, 0, 255, 255]);
+        assert_near(pixel(&square, 14, 50), [0, 0, 255, 255]);
+    }
+}
+
 #[test]
 fn a_dash_alternates_ink_and_gap_and_starts_where_the_offset_says() {
     let line = || polyline(&[(4.0, 32.0), (60.0, 32.0)]);
