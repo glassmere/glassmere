@@ -13,8 +13,10 @@ impl Context {
     /// example, so the widget's message is sent in the next batch.
     pub fn action(&mut self, target: NodeId, action: Action) -> bool {
         // Parked content is not there to act on, whatever the host was told,
-        // and neither is what a modal dialog covers.
-        if !self.attached(target) || self.under_dialog(target) {
+        // and neither is what a modal dialog covers. It leaves the caption
+        // buttons to be pressed, but keeps the focus.
+        let pressed = |id| matches!(action, Action::Activate) && self.nodes[&id].caption();
+        if !self.attached(target) || self.under_dialog(target) && !pressed(target) {
             return false;
         }
         let focus = matches!(action, Action::Focus);

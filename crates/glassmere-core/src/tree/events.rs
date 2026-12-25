@@ -187,6 +187,9 @@ impl Context {
                     }
                 }
         });
+        // A modal dialog leaves a caption button beneath it to be pressed, of
+        // which nothing else down there hears.
+        let captured = self.pointer.captured.filter(|id| !self.under_dialog(*id));
         let (carried, target) = match event {
             // Only the primary button holds anything: another one goes to
             // what is under the pointer and leaves the held press alone.
@@ -207,7 +210,7 @@ impl Context {
             Event::PointerUp { button, modifiers } => {
                 let held = if primary {
                     self.pointer.pressed_on = None;
-                    started.or(self.pointer.captured)
+                    started.or(captured)
                 } else {
                     None
                 };
@@ -228,9 +231,7 @@ impl Context {
                     position: *position,
                     modifiers: *modifiers,
                 }),
-                started
-                    .or(self.pointer.captured)
-                    .or_else(|| self.deepest_at(*position)),
+                started.or(captured).or_else(|| self.deepest_at(*position)),
             ),
             Event::Scroll {
                 delta_x,
@@ -278,7 +279,8 @@ impl Context {
     /// pixels, or `None` if nothing there takes it. The search follows reverse
     /// paint order and the clips of the ancestors: open popup panels and
     /// popovers come first, then the rest of the tree. A modal dialog is hit
-    /// itself instead of what lies behind it, and nothing inside a capturing
+    /// itself instead of what lies behind it, but for a title bar that the
+    /// view draws and its caption buttons, and nothing inside a capturing
     /// area that consumes pointer events is hit at all, unless the area is on
     /// a widget of the application's own.
     pub fn hit_test(&self, position: Point) -> Option<NodeId> {
@@ -294,7 +296,26 @@ impl Context {
         {
             return None;
         }
-        self.topmost_at(position, |node| node.takes_pointer() || self.covers(node))
+        let hit = self.topmost_at(position, |node| node.takes_pointer() || self.covers(node))?;
+        Some(self.caption_under(hit, position).unwrap_or(hit))
+    }
+
+    /// The title bar, or the button of it, that lies at `point` under `scrim`,
+    /// the layer of a modal dialog: a dialog leaves the one a view draws as
+    /// usable as the system's. What else the bar holds is blocked, so there
+    /// it is the bar that is pressed.
+    fn caption_under(&self, scrim: NodeId, point: Point) -> Option<NodeId> {
+        let modal = |node: &Node| matches!(node.control, Control::Dialog { modal: true, .. });
+        if self.window.captions.is_empty() || !modal(&self.nodes[&scrim]) {
+            return None;
+        }
+        let under = self.topmost_at(point, |node| {
+            !modal(node) && (node.takes_pointer() || self.covers(node))
+        })?;
+        // What a widget of the bar opened, such as a popover, is in the bar
+        // only by its place in the tree.
+        let at = |id: &NodeId| self.nodes[id].caption() && self.nodes[id].clip.contains(point);
+        self.path_to(under).into_iter().rev().find(at)
     }
 
     /// The last node, in painting order, whose clip holds `point` and that
@@ -909,10 +930,14 @@ impl Context {
     }
 
     /// A press captures and focuses what is under the pointer. One in an open
-    /// menu leaves the focus where it is: the menu has the keyboard.
+    /// menu leaves the focus where it is: the menu has the keyboard. So does
+    /// one on the frame of the window, as on the system's.
     fn press_at_pointer(&mut self) {
         self.pointer.captured = self.pointer.hovered;
-        if !self.pointer.hovered.is_some_and(|id| self.in_menu(id)) {
+        if !self.pointer.hovered.is_some_and(|id| {
+            let node = &self.nodes[&id];
+            node.caption() || node.resize_grip() || self.in_menu(id)
+        }) {
             self.focus.current = self
                 .pointer
                 .hovered

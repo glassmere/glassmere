@@ -97,6 +97,11 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// Whatever is declared inside it keeps working, because a press that
     /// lands on a control there is that control's.
     ///
+    /// A modal dialog leaves the bar clear, as it would the system's: it is
+    /// not dimmed, it moves the window, and the
+    /// [`window_buttons`](Self::window_buttons) work. What else is in it waits
+    /// until the dialog closes.
+    ///
     /// ```
     /// use glassmere_core::{Style, WindowCommand};
     /// # use glassmere_core::{Context, MonospaceMeasurer};

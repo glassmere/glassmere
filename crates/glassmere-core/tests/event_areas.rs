@@ -1518,6 +1518,55 @@ fn a_modal_dialog_that_opens_ends_a_press_beneath_it() {
     }
 }
 
+/// The dialog leaves the caption buttons to be pressed, and what is around
+/// them beneath it hears no more of that than of any other press.
+#[test]
+fn an_area_beneath_a_modal_dialog_hears_nothing_of_a_press_on_a_caption_button() {
+    let state = Seen {
+        outer_area: EventArea::pointer(),
+        ..Seen::default()
+    };
+    let mut driven = Driven::new(ROOT, state, |state, ui| {
+        ui.keyed("outer", |ui| {
+            ui.event_area(
+                Style::default(),
+                AreaBuilder::new(state.outer_area).on_event(outer_event),
+                |ui| {
+                    ui.keyed("bar", |ui| {
+                        ui.title_bar(Style::default(), |ui| {
+                            ui.window_buttons(|_| act(|s: &mut Seen| s.clicks += 1));
+                        });
+                    });
+                },
+            );
+        });
+        ui.dialog(
+            "ask",
+            true,
+            DialogOptions::default(),
+            |_| act(|_| {}),
+            |_| {},
+        );
+    });
+    let bar = driven.context.find(&["outer", "bar"]).unwrap();
+    let bar = driven.context.node(bar).unwrap().bounds;
+    let close = Point {
+        x: bar.x + bar.width - 10.0,
+        y: bar.y + bar.height / 2.0,
+    };
+    click(&mut driven.context, close);
+    // Nor of one that moves while it is held.
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_moved(Point {
+        x: close.x + 1.0,
+        ..close
+    }));
+    driven.context.event(Event::pointer_up());
+    driven.frame();
+    assert_eq!(driven.state().clicks, 2);
+    assert_eq!(driven.state().outer, []);
+}
+
 #[test]
 fn an_area_the_press_did_not_reach_hears_no_end_when_the_focus_is_lost() {
     for modal in [false, true] {
