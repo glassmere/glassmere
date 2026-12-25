@@ -495,6 +495,10 @@ pub(crate) struct Overlays {
     tooltip: Option<(NodeId, overlay_input::Dwell)>,
     /// When a tooltip last went because its widget was left.
     tooltip_left: Option<Duration>,
+    /// Has a long popup declare every row, for the test that compares it with
+    /// one that does not.
+    #[cfg(test)]
+    whole_popups: bool,
 }
 
 /// What keys and presses leave between events, apart from the focus, the

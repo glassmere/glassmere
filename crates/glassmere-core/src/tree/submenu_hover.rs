@@ -64,6 +64,10 @@ impl Context {
             return;
         }
         self.overlays.menu_dwell = None;
+        // A menu that scrolled has another row under the pointer by now.
+        if self.pointer.hovered != Some(dwell.row) && !self.touch_pressed(dwell.row) {
+            return;
+        }
         let Some((owner, index)) = self.row_place(dwell.row) else {
             return;
         };

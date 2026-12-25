@@ -395,6 +395,7 @@ pub enum Control {
         hint: String,
         /// Room at the start, as for the other items of its menu.
         lead: f32,
+        index: usize,
     },
     /// A button the keyboard skips because the field beside it has the keys.
     Stepper,

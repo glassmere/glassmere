@@ -252,13 +252,9 @@ impl Context {
         self.census.preparing = found;
         if let Some(popup) = self.overlays.popup
             && popup.reveal_highlight
-            && let Some(panel) = self
-                .nodes
-                .get(&popup.owner)
-                .and_then(|node| node.children.first())
-            && let Some(choice) = self.nodes[panel].children.get(popup.highlighted).copied()
+            && let Some(row) = self.highlighted_row(popup)
         {
-            self.scroll_into_view(choice);
+            self.scroll_into_view(row);
             self.overlays.popup.as_mut().unwrap().reveal_highlight = false;
         }
     }
