@@ -176,9 +176,18 @@ impl Panes {
     }
 
     fn toolbar(&self, ui: &mut Ui<'_, Msg>, muted: &Style) {
+        let theme = ui.theme();
+        // Beside its button, and bare, which takes the style exactly: square
+        // corners and no shadow.
         let share_popover = PopoverOptions {
+            placement: TooltipPlacement::After,
             width: Length::Px(340.0),
-            ..PopoverOptions::default()
+            style: Style::default()
+                .background(theme.popup)
+                .padding(12.0)
+                .border(1.0)
+                .border_color(theme.popup_border),
+            ..PopoverOptions::bare()
         };
         let toolbar = Style::default()
             .gap(8.0)

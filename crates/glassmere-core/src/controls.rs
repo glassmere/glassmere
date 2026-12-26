@@ -565,7 +565,12 @@ pub enum Control {
     ContextMenu {
         items: Vec<MenuItem>,
     },
-    Popover,
+    Popover {
+        /// Drawn with nothing its style does not ask for.
+        bare: bool,
+        /// The side of its anchor it prefers.
+        placement: crate::TooltipPlacement,
+    },
     Choice {
         /// Written along the end edge, such as a shortcut.
         hint: String,

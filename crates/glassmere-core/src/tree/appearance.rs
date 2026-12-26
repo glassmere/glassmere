@@ -135,7 +135,7 @@ impl Context {
             | Kind::RichEditor
             | Kind::ComboBox
             | Kind::MenuButton => Some(theme.control),
-            Kind::Popup | Kind::Popover => Some(theme.popup),
+            Kind::Popup | Kind::Popover => (!node.bare()).then_some(theme.popup),
             Kind::Widget => match &node.control {
                 Control::Widget(widget) => widget.background(theme, node.enabled, hovered, pressed),
                 _ => None,
