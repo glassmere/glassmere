@@ -1,9 +1,9 @@
 mod support;
 
 use glassmere_core::{
-    Action, CodeEditorOptions, Command, CommandPalette, Context, Date, DialogOptions, Event,
-    FocusScope, Key, Length, Menu, MenuEntry, MenuItem, Modifiers, MonospaceMeasurer,
-    PopoverOptions, Role, Shortcut, ShortcutKey, Style, TextDocument, TextEdit, Ui,
+    Action, Button, CodeEditorOptions, Command, CommandPalette, Context, Date, DialogOptions,
+    Event, FocusScope, Key, Length, Menu, MenuEntry, MenuItem, Modifiers, MonospaceMeasurer,
+    PopoverOptions, Role, Shortcut, ShortcutKey, Style, TextDocument, TextEdit, TextInput, Ui,
 };
 use glassmere_scene::{Point, Size};
 use glassmere_widgets::UiWidgets;
@@ -1739,5 +1739,166 @@ fn a_shortcut_that_waited_behind_the_key_that_opened_a_popup_goes_to_the_popup()
     key(&mut driven.context, Key::Enter);
     driven.frame();
     assert_eq!(driven.state().picked, [17]);
+    assert!(driven.state().ran.is_empty());
+}
+
+#[derive(Default)]
+struct Covered {
+    dialog: bool,
+    /// Whether the dialog holds a field and a button, or nothing to focus.
+    fields: bool,
+    ran: Vec<&'static str>,
+    picked: Vec<usize>,
+    name: String,
+}
+
+fn covered_page(state: &Covered, ui: &mut Ui<'_, Handler<Covered>>) {
+    let pick = || on(|s: &mut Covered, index: usize| s.picked.push(index));
+    let items = [MenuItem::new("One"), MenuItem::new("Two")];
+    ui.keyed("menu", |ui| {
+        ui.menu("Menu", &items, pick());
+    });
+    ui.context_menu(&items, Style::default(), pick(), |ui| {
+        ui.label("Right-click me");
+    });
+    ui.dialog(
+        "dialog",
+        state.dialog,
+        DialogOptions::new("Sure?"),
+        on(|s: &mut Covered, open: bool| s.dialog = open),
+        |ui| {
+            for (id, pressed) in [("ok", Key::Enter), ("next", Key::ArrowDown)] {
+                let command = Command::with_id(id, id, Some(bare(pressed))).while_editing();
+                ui.keyed(id, |ui| {
+                    let style = Style::button().focusable(state.fields);
+                    let button = Button::new(id).command(&command).style(style);
+                    ui.button(button.on_click(act(move |s: &mut Covered| s.ran.push(id))));
+                });
+            }
+            if state.fields {
+                let name = on(|s: &mut Covered, name: String| s.name = name);
+                let submit = act(|s: &mut Covered| s.ran.push("submit"));
+                ui.keyed("name", |ui| {
+                    ui.text_input(TextInput::new("Name").on_submit(submit), &state.name, name);
+                });
+            }
+        },
+    );
+}
+
+/// The page with a menu open and a modal dialog that appeared over it.
+fn covered(context_menu: bool, fields: bool) -> Driven<Covered> {
+    let state = Covered {
+        fields,
+        ..Covered::default()
+    };
+    let mut driven = Driven::new(ROOT, state, covered_page);
+    if context_menu {
+        let label = labelled(&driven.context, Role::Label, "Right-click me");
+        driven.context.event(Event::ContextMenu(Point {
+            x: label.x + 4.0,
+            y: label.y + 4.0,
+        }));
+    } else {
+        let menu = driven.context.find(&["menu"]).unwrap();
+        driven.context.action(menu, Action::Focus);
+        key(&mut driven.context, Key::Enter);
+    }
+    driven.frame();
+    assert!(support::shows(&driven.context, "Two"), "the menu is open");
+    driven.send(|s| s.dialog = true);
+    driven.frame();
+    driven.frame();
+    assert!(
+        !support::shows(&driven.context, "Two"),
+        "the dialog closed it"
+    );
+    driven
+}
+
+#[test]
+fn a_menu_behind_a_modal_dialog_takes_no_key_from_it() {
+    for (context_menu, fields) in [(false, false), (false, true), (true, false), (true, true)] {
+        let case = format!("context menu {context_menu}, fields {fields}");
+        for (pressed, id) in [(Key::Enter, "ok"), (Key::ArrowDown, "next")] {
+            let mut driven = covered(context_menu, fields);
+            let taken = driven.context.event(Event::Shortcut(bare(pressed)));
+            driven.frame();
+            assert!(taken, "{case}: {id}");
+            assert_eq!(driven.state().ran, [id], "{case}");
+            assert!(driven.state().picked.is_empty(), "{case}");
+        }
+        // Escape, which no command has, is the dialog's.
+        let mut driven = covered(context_menu, fields);
+        assert!(
+            !driven.context.event(Event::Shortcut(bare(Key::Escape))),
+            "{case}"
+        );
+        key(&mut driven.context, Key::Escape);
+        driven.frame();
+        assert!(!driven.state().dialog, "{case}");
+    }
+}
+
+#[test]
+fn a_key_press_behind_no_shortcut_goes_to_the_dialog_over_a_menu() {
+    for context_menu in [false, true] {
+        let mut driven = covered(context_menu, true);
+        let field = named(&driven.context, "Name");
+        driven.context.action(field, Action::Focus);
+        driven.frame();
+        key(&mut driven.context, Key::ArrowDown);
+        key(&mut driven.context, Key::Enter);
+        driven.frame();
+        assert_eq!(
+            driven.state().ran,
+            ["submit"],
+            "context menu {context_menu}"
+        );
+        assert!(
+            driven.state().picked.is_empty(),
+            "context menu {context_menu}"
+        );
+    }
+}
+
+#[test]
+fn the_menu_bar_gets_left_and_right_before_a_command() {
+    let mut driven = Driven::new(ROOT, Keys::default(), |_, ui| {
+        bound(
+            ui,
+            &[
+                ("left", bare(Key::ArrowLeft)),
+                ("right", bare(Key::ArrowRight)),
+            ],
+        );
+        let item = |id| MenuEntry::Command(Command::with_id(id, id, None));
+        ui.menu_bar(&Menu::new([
+            MenuEntry::submenu("File", [item("a")]),
+            MenuEntry::submenu("Edit", [item("b")]),
+        ]));
+    });
+    let bar = driven
+        .context
+        .node(named(&driven.context, "File"))
+        .unwrap()
+        .bounds;
+    let at = Point {
+        x: bar.x + bar.width / 2.0,
+        y: bar.y + bar.height / 2.0,
+    };
+    driven.context.event(Event::pointer_moved(at));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
+    driven.frame();
+    let item = |driven: &Driven<Keys>| {
+        let shown = |label| support::shows(&driven.context, label);
+        (shown("a"), shown("b"))
+    };
+    assert_eq!(item(&driven), (true, false));
+    assert!(!press(&mut driven, Key::ArrowRight));
+    assert_eq!(item(&driven), (false, true));
+    assert!(!press(&mut driven, Key::ArrowLeft));
+    assert_eq!(item(&driven), (true, false));
     assert!(driven.state().ran.is_empty());
 }
