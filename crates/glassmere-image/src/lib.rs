@@ -588,7 +588,7 @@ fn svg(bytes: &[u8]) -> Result<Image, ImageError> {
         .map_err(|_| ImageError::Svg(Box::new(usvg::Error::NotAnUtf8Str)))?;
     let steps = Steps::new();
     let mut styled = None;
-    let (xml, levels) = parse_checked(text, &mut styled, &steps, MAX_SVG_DEPTH)?;
+    let (xml, levels) = parse_checked(text, &mut styled, &steps, 1, MAX_SVG_DEPTH)?;
     // An SVG in an `<image>` is converted by `usvg` inside the conversion of the
     // one around it, so it gets the same checks, and the levels of the SVGs
     // around it count against it.
@@ -597,10 +597,15 @@ fn svg(bytes: &[u8]) -> Result<Image, ImageError> {
     let default = usvg::ImageHrefResolver::default_data_resolver();
     let image_href = usvg::ImageHrefResolver {
         resolve_data: Box::new(|mime, data, options, resolvers| {
+            // The file is refused, so no more of it is worth any work.
+            if refused.get().is_some() {
+                return None;
+            }
             if let Ok(text) = std::str::from_utf8(&data) {
                 let left = MAX_SVG_DEPTH.saturating_sub(held.load(Ordering::Relaxed));
                 let mut styled = None;
-                match parse_checked(text, &mut styled, &steps, left).map(|(_, own)| own) {
+                // `usvg` parses it once more after the check, so it pays for two.
+                match parse_checked(text, &mut styled, &steps, 2, left).map(|(_, own)| own) {
                     Ok(own) => {
                         held.fetch_add(own, Ordering::Relaxed);
                         let data = styled.map_or(data, |text| Arc::new(text.into_bytes()));
@@ -676,14 +681,17 @@ fn too_long() -> ImageError {
 /// parser recurses, then the depth of what the elements refer to, which is at
 /// most `limit`. Returns the document and that depth. Style sheets are applied
 /// before, and the text with what they say in the elements is left in `styled`.
-/// What that takes, and what the converter will, comes out of `steps`.
+/// What that takes, for the `parses` that the text gets in all, and what the
+/// converter will, comes out of `steps`.
 fn parse_checked<'a>(
     text: &'a str,
     styled: &'a mut Option<String>,
     steps: &Steps,
+    parses: u64,
     limit: u32,
 ) -> Result<(roxmltree::Document<'a>, u32), ImageError> {
     let parsing = parser_steps(text.as_bytes()).ok_or_else(too_deep)?;
+    let parsing = parsing.saturating_mul(parses);
     if !steps.take(usize::try_from(parsing).unwrap_or(usize::MAX)) {
         return Err(too_long());
     }

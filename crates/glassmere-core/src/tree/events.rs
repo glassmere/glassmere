@@ -401,6 +401,7 @@ impl Context {
             event,
             Event::KeyDown { .. } | Event::Text(_) | Event::Shortcut(_)
         );
+        let modality_before = self.focus.keyboard_modality;
         if pointer {
             self.set_keyboard_modality(false);
         }
@@ -417,7 +418,67 @@ impl Context {
         if keyboard && handled {
             self.set_keyboard_modality(true);
         }
-        handled
+        // A frame is wanted for what only a region or the view's reading of
+        // the modality tells apart.
+        let entered_or_left = self.sync_inside();
+        let modality =
+            self.redeclare.view_reads_modality && self.focus.keyboard_modality != modality_before;
+        handled || entered_or_left || modality
+    }
+
+    /// Looks again at which watched nodes the pointer is inside, and queues
+    /// the enter or leave of an area with an `on_hover`. Whether one of those,
+    /// or one the view reads, was entered or left.
+    pub(super) fn sync_inside(&mut self) -> bool {
+        if self.watch.watched.is_empty() && self.watch.inside.is_empty() {
+            return false;
+        }
+        let now: Vec<NodeId> = self
+            .watch
+            .watched
+            .iter()
+            .copied()
+            .filter(|id| self.pointer_inside(*id))
+            .collect();
+        let before = core::mem::replace(&mut self.watch.inside, now);
+        let mut queued = false;
+        for id in Interaction::moved(&before, &self.watch.inside).collect::<Vec<_>>() {
+            let area = self.nodes.get(&id);
+            if area.is_some_and(|node| matches!(node.control, Control::HoverArea(_))) {
+                let inside = self.watch.inside.contains(&id);
+                self.dispatch.queued.push_back((id, Queued::Hover(inside)));
+                self.stale_unless_handled(id);
+                queued = true;
+            }
+        }
+        queued || self.read_moved(&before, &self.watch.inside)
+    }
+
+    /// Whether the pointer is over `id` or anything inside it, what floats
+    /// over the page from there included, and not through something that
+    /// covers it.
+    fn pointer_inside(&self, id: NodeId) -> bool {
+        let (Some(point), Some(node)) = (self.pointer.position, self.nodes.get(&id)) else {
+            return false;
+        };
+        if !node.enabled || node.hidden {
+            return false;
+        }
+        let over = self.pointer.hovered.filter(|over| {
+            self.nodes
+                .get(over)
+                .is_some_and(|over| over.clip.contains(point))
+        });
+        match over {
+            Some(over) if self.within(over, id) => true,
+            // Nothing takes the pointer here, or what does is around the node:
+            // it is over the node where the node is and nothing covers it.
+            over => {
+                node.clip.contains(point)
+                    && over.is_none_or(|over| self.within(id, over))
+                    && self.within(id, self.layer_at(point))
+            }
+        }
     }
 
     /// Whether [`Self::event`] would keep `event` for a later turn: it comes
@@ -439,7 +500,9 @@ impl Context {
             || self.ahead_of_command(event))
             && match event {
                 // A host goes on with a key or a gesture that nothing takes.
-                Event::Shortcut(shortcut) => self.shortcut_target(shortcut).is_some(),
+                Event::Shortcut(shortcut) => {
+                    !self.popup_takes(shortcut) && self.shortcut_target(shortcut).is_some()
+                }
                 Event::Command(command) => self.command_target(command).is_some(),
                 Event::Zoom(_) | Event::Rotate(_) => false,
                 _ => true,
@@ -579,6 +642,23 @@ impl Context {
                         repeat: false,
                     }
                 }
+                // It was a command's when it came, and the popup that what
+                // came before it opened has it now: the host, told that it was
+                // taken, sends no key press.
+                Event::Shortcut(
+                    ref shortcut @ crate::Shortcut {
+                        key: crate::ShortcutKey::Named(key),
+                        shift,
+                        ..
+                    },
+                ) if self.popup_takes(shortcut) => Event::KeyDown {
+                    key,
+                    modifiers: Modifiers {
+                        shift,
+                        ..Modifiers::default()
+                    },
+                    repeat: false,
+                },
                 event => event,
             };
             self.event(event);
@@ -893,6 +973,13 @@ impl Context {
         if let Some(handled) = self.dock_event(event) {
             return Some(handled);
         }
+        // An open popup has the keys it uses, ahead of the text or the rows
+        // that kept the focus under it, as under a context menu.
+        if let Event::KeyDown { key, .. } = *event
+            && let Some(handled) = self.popup_key(key)
+        {
+            return Some(handled);
+        }
         if let Some(handled) = self.rich_editor_event(event) {
             return Some(handled);
         }
@@ -909,6 +996,9 @@ impl Context {
             );
         }
         if let Event::Shortcut(shortcut) = event {
+            if self.popup_takes(shortcut) {
+                return Some(false);
+            }
             return Some(match self.shortcut_target(shortcut) {
                 Some(id) => self.activate(id),
                 None => self.widget_shortcut(shortcut),

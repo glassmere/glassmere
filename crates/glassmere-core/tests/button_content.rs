@@ -5,8 +5,8 @@ mod support;
 
 use glassmere_core::app::Action;
 use glassmere_core::{
-    Button, Command, Context, Edges, Event, Justify, Key, Length, PopoverOptions, Role, Shortcut,
-    Style, Theme, Ui,
+    Button, Command, Context, Edges, Event, Justify, Key, Label, Length, PopoverOptions, Role,
+    Shortcut, Style, Theme, Ui,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use support::{Driven, act, bounds, center, click, key, misuse_reported};
@@ -519,4 +519,100 @@ fn it_keeps_that_size_while_a_popover_anchored_to_it_is_open() {
         driven.frame();
         assert_eq!(bar_rects(&driven), closed, "{command}");
     }
+}
+
+#[test]
+fn a_named_group_is_one_node_with_its_name_and_no_children() {
+    let driven = Driven::new(ROOT, Page::default(), |_, ui: &mut Ui<'_, Msg>| {
+        ui.keyed("card", |ui| {
+            ui.named_group("Revenue: 12 EUR", Style::default(), |ui| {
+                ui.keyed("title", |ui| ui.label("Revenue"));
+                ui.keyed("value", |ui| ui.label("12 EUR"));
+            });
+        });
+    });
+    let context = &driven.context;
+    let card = context.find(&["card"]).unwrap();
+    let node = context.node(card).unwrap();
+    assert_eq!(node.semantics.role, Role::Label);
+    assert_eq!(node.semantics.label, "Revenue: 12 EUR");
+    assert!(!node.semantics.focusable);
+    assert!(node.children.is_empty(), "the content is presentational");
+    let names: Vec<_> = context
+        .snapshots()
+        .into_iter()
+        .map(|n| n.semantics.label)
+        .collect();
+    assert!(
+        !names.iter().any(|n| n == "Revenue" || n == "12 EUR"),
+        "{names:?}"
+    );
+    // Laid out as a column: the value under the title.
+    let (title, value) = (
+        rect(&driven, &["card", "title"]),
+        rect(&driven, &["card", "value"]),
+    );
+    assert!(value.y >= title.y + title.height);
+}
+
+#[test]
+fn a_popover_inside_a_named_group_stays_reported() {
+    let driven = Driven::new(ROOT, Page::default(), |_, ui: &mut Ui<'_, Msg>| {
+        ui.named_group("Card", Style::default(), |ui| {
+            ui.label("Title");
+            ui.popover(
+                true,
+                PopoverOptions::default(),
+                |_| act(|_: &mut Page| {}),
+                |ui| ui.label("Inside"),
+            );
+        });
+    });
+    let names: Vec<_> = driven
+        .context
+        .snapshots()
+        .into_iter()
+        .map(|n| n.semantics.label)
+        .collect();
+    assert!(names.iter().any(|n| n == "Inside"), "{names:?}");
+    assert!(!names.iter().any(|n| n == "Title"), "{names:?}");
+}
+
+#[test]
+#[should_panic(expected = "`named_group`")]
+fn a_widget_that_takes_input_inside_a_named_group_is_a_misuse() {
+    let mut context = Context::new();
+    context.set_misuse_panics(true);
+    context.run(
+        ROOT,
+        &mut glassmere_core::MonospaceMeasurer,
+        |ui: &mut Ui<'_>| {
+            ui.named_group("Card", Style::default(), |ui| {
+                ui.button(Button::new("Inner"));
+            });
+        },
+    );
+}
+
+#[test]
+fn a_presentational_label_is_drawn_and_not_reported() {
+    let driven = Driven::new(ROOT, Page::default(), |_, ui: &mut Ui<'_, Msg>| {
+        ui.keyed("shown", |ui| {
+            ui.label(Label::new("Decoration").presentational());
+        });
+        ui.keyed("selectable", |ui| {
+            ui.label(Label::new("Read me").presentational().selectable());
+        });
+    });
+    assert!(rect(&driven, &["shown"]).width > 0.0);
+    let _ = ink(&driven.context, "Decoration");
+    let names: Vec<_> = driven
+        .context
+        .snapshots()
+        .into_iter()
+        .map(|n| n.semantics.label)
+        .collect();
+    assert!(!names.iter().any(|n| n == "Decoration"), "{names:?}");
+    // Text that can be selected takes input, so it is reported whatever it says.
+    assert!(names.iter().any(|n| n == "Read me"), "{names:?}");
 }

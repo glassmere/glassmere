@@ -1,10 +1,10 @@
 mod support;
 
 use glassmere_core::{
-    Action, Axis, Button, Context, CustomWidget, DialogOptions, Event, FocusRing, FocusScope,
-    ItemId, Key, Label, Length, ListModel, ListState, Modifiers, MonospaceMeasurer, Role,
-    Semantics, SplitOptions, Style, TextEdit, TextInput, Ui, VirtualListOptions, WidgetBuilder,
-    WidgetInput,
+    Action, Axis, Button, Context, CustomWidget, Date, DialogOptions, Event, FocusRing, FocusScope,
+    ItemId, Key, Label, Length, ListModel, ListState, Modifiers, MonospaceMeasurer, NumberOptions,
+    Role, Semantics, SplitOptions, Style, TextEdit, TextInput, Ui, VirtualListOptions,
+    WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use glassmere_widgets::UiWidgets;
@@ -1506,4 +1506,377 @@ fn tab_goes_on_from_a_radio_button_that_is_not_the_chosen_one() {
         app.frame();
         assert_eq!(app.context.focused(), app.context.find(&[to]), "{shift}");
     }
+}
+
+/// What `form` shows and records.
+#[derive(Default)]
+struct Filled {
+    name: String,
+    quantity: f64,
+    sent: u32,
+    day: Option<Date>,
+    subscribed: bool,
+}
+
+fn fields_scope() -> FocusScope {
+    FocusScope {
+        fields: true,
+        ..FocusScope::default()
+    }
+}
+
+/// One field per row, with what is not a field between them.
+fn form(state: &Filled, ui: &mut Ui<'_, Handler<Filled>>) {
+    ui.keyed("form", |ui| {
+        ui.focus_scope(fields_scope(), Style::default(), |ui| {
+            ui.keyed("name", |ui| {
+                ui.text_input("Name", &state.name, on(|s: &mut Filled, v| s.name = v));
+            });
+            ui.keyed("secret", |ui| {
+                ui.text_input(
+                    TextInput::new("Password").password_with_reveal(),
+                    "",
+                    on(|_: &mut Filled, _: String| ()),
+                );
+            });
+            ui.keyed("quantity", |ui| {
+                ui.number_input(
+                    "Quantity",
+                    state.quantity,
+                    NumberOptions::default(),
+                    on(|s: &mut Filled, v| s.quantity = v),
+                );
+            });
+            ui.keyed("between", |ui| ui.button("Not a field"));
+            ui.keyed("off", |ui| {
+                ui.enabled(false, |ui| {
+                    ui.text_input("Off", "", on(|_: &mut Filled, _: String| ()));
+                });
+            });
+            ui.keyed("gone", |ui| {
+                ui.text_input(
+                    TextInput::new("Hidden").style(Style::default().hidden(true)),
+                    "",
+                    on(|_: &mut Filled, _: String| ()),
+                );
+            });
+            ui.keyed("search", |ui| {
+                ui.text_input(
+                    TextInput::new("Search").on_submit(act(|s: &mut Filled| s.sent += 1)),
+                    "",
+                    on(|_: &mut Filled, _: String| ()),
+                );
+            });
+            ui.keyed("colour", |ui| {
+                ui.combo_box(
+                    "Colour",
+                    0,
+                    &["Red", "Blue"],
+                    on(|_: &mut Filled, _: usize| ()),
+                );
+            });
+            ui.keyed("news", |ui| {
+                ui.checkbox(
+                    "News",
+                    state.subscribed,
+                    on(|s: &mut Filled, v| s.subscribed = v),
+                );
+            });
+            ui.keyed("dark", |ui| {
+                ui.switch("Dark", false, on(|_: &mut Filled, _: bool| ()));
+            });
+            ui.keyed("born", |ui| {
+                ui.date_input("Born", state.day, on(|s: &mut Filled, v| s.day = v));
+            });
+            ui.keyed("due", |ui| {
+                ui.date_picker("Due", None, on(|_: &mut Filled, _: Date| ()));
+            });
+            ui.keyed("last", |ui| {
+                ui.text_input("Last", "", on(|_: &mut Filled, _: String| ()));
+            });
+        });
+    });
+}
+
+fn filled() -> Driven<Filled> {
+    Driven::new(Size::new(600.0, 800.0), Filled::default(), form)
+}
+
+fn focus_field(driven: &mut Driven<Filled>, path: &[&str]) {
+    let id = driven.context.find(path).unwrap();
+    driven.context.action(id, Action::Focus);
+    driven.frame();
+}
+
+/// The key of the field that has the focus: a number or date field's text is
+/// one level in, under `$field`.
+fn focused_field(context: &Context) -> String {
+    let Some(mut id) = context.focused() else {
+        return "none".into();
+    };
+    if context.details(id).is_some_and(|d| d.key == "$field") {
+        id = context.node(id).unwrap().parent.unwrap();
+    }
+    context.details(id).unwrap().key
+}
+
+fn press(driven: &mut Driven<Filled>, pressed: Key) -> String {
+    key(&mut driven.context, pressed);
+    driven.frame();
+    focused_field(&driven.context)
+}
+
+fn shift_press(driven: &mut Driven<Filled>, pressed: Key) -> String {
+    driven.context.event(Event::KeyDown {
+        key: pressed,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
+        repeat: false,
+    });
+    driven.frame();
+    focused_field(&driven.context)
+}
+
+#[test]
+fn enter_moves_to_the_next_field_in_tab_order_and_shift_enter_back() {
+    let mut driven = filled();
+    focus_field(&mut driven, &["form", "name"]);
+    assert_eq!(press(&mut driven, Key::Enter), "secret");
+    // Past the reveal button.
+    assert_eq!(press(&mut driven, Key::Enter), "quantity");
+    // Past the steppers, a button, a disabled and a hidden field.
+    assert_eq!(press(&mut driven, Key::Enter), "search");
+    focus_field(&mut driven, &["form", "quantity", "$field"]);
+    assert_eq!(shift_press(&mut driven, Key::Enter), "secret");
+    assert_eq!(shift_press(&mut driven, Key::Enter), "name");
+    assert_eq!(shift_press(&mut driven, Key::Enter), "name");
+}
+
+#[test]
+fn enter_stays_on_a_field_that_submits_and_on_the_last_field() {
+    let mut driven = filled();
+    focus_field(&mut driven, &["form", "search"]);
+    assert_eq!(press(&mut driven, Key::Enter), "search");
+    assert_eq!(driven.state().sent, 1);
+    focus_field(&mut driven, &["form", "last"]);
+    assert_eq!(press(&mut driven, Key::Enter), "last");
+}
+
+#[test]
+fn enter_commits_a_number_and_a_date_before_moving() {
+    let mut driven = filled();
+    focus_field(&mut driven, &["form", "quantity", "$field"]);
+    driven.context.event(Event::Text(TextEdit::SelectAll));
+    driven
+        .context
+        .event(Event::Text(TextEdit::Insert("7".into())));
+    assert_eq!(press(&mut driven, Key::Enter), "search");
+    assert_eq!(driven.state().quantity, 7.0);
+    focus_field(&mut driven, &["form", "born", "$field"]);
+    driven
+        .context
+        .event(Event::Text(TextEdit::Insert("2026-09-21".into())));
+    driven.frame();
+    // The calendar button beside it is no field.
+    assert_eq!(press(&mut driven, Key::Enter), "due");
+    assert_eq!(driven.state().day, Date::new(2026, 9, 21));
+}
+
+#[test]
+fn up_and_down_move_to_the_field_above_and_below_and_leave_left_and_right_to_the_caret() {
+    let mut driven = filled();
+    focus_field(&mut driven, &["form", "name"]);
+    assert_eq!(press(&mut driven, Key::ArrowDown), "secret");
+    assert_eq!(press(&mut driven, Key::ArrowUp), "name");
+    assert_eq!(press(&mut driven, Key::ArrowUp), "name");
+    assert_eq!(press(&mut driven, Key::ArrowRight), "name");
+    assert_eq!(press(&mut driven, Key::ArrowLeft), "name");
+    // Not with a modifier.
+    assert_eq!(shift_press(&mut driven, Key::ArrowDown), "name");
+    focus_field(&mut driven, &["form", "search"]);
+    assert_eq!(press(&mut driven, Key::ArrowDown), "colour");
+}
+
+#[test]
+fn fields_keep_the_keys_of_their_own() {
+    let mut driven = filled();
+    // A number field steps.
+    focus_field(&mut driven, &["form", "quantity", "$field"]);
+    assert_eq!(press(&mut driven, Key::ArrowUp), "quantity");
+    assert_eq!(driven.state().quantity, 1.0);
+    // A combo box opens, and its list takes the arrows and Enter.
+    focus_field(&mut driven, &["form", "colour"]);
+    assert_eq!(press(&mut driven, Key::Enter), "colour");
+    assert_eq!(press(&mut driven, Key::ArrowDown), "colour");
+    assert_eq!(press(&mut driven, Key::Enter), "colour");
+    // A check box toggles, a date picker opens.
+    focus_field(&mut driven, &["form", "news"]);
+    assert_eq!(press(&mut driven, Key::Enter), "news");
+    assert!(driven.state().subscribed);
+    focus_field(&mut driven, &["form", "due"]);
+    assert_eq!(press(&mut driven, Key::Enter), "due");
+    assert!(driven.context.find(&["form", "due", "$popup"]).is_some());
+}
+
+#[test]
+fn a_held_enter_moves_once() {
+    let mut driven = filled();
+    focus_field(&mut driven, &["form", "name"]);
+    for repeat in [false, true, true, true] {
+        driven.context.event(Event::KeyDown {
+            key: Key::Enter,
+            modifiers: Modifiers::default(),
+            repeat,
+        });
+        driven.frame();
+    }
+    assert_eq!(focused_field(&driven.context), "secret");
+    focus_field(&mut driven, &["form", "search"]);
+    driven.context.event(Event::KeyDown {
+        key: Key::Enter,
+        modifiers: Modifiers::default(),
+        repeat: true,
+    });
+    driven.frame();
+    assert_eq!(driven.state().sent, 0);
+}
+
+#[test]
+fn nothing_moves_while_an_input_method_composes() {
+    let mut driven = filled();
+    focus_field(&mut driven, &["form", "name"]);
+    driven.context.event(Event::Text(TextEdit::Preedit {
+        text: "\u{306b}".into(),
+        selection: None,
+    }));
+    driven.frame();
+    assert_eq!(press(&mut driven, Key::Enter), "name");
+    assert_eq!(press(&mut driven, Key::ArrowDown), "name");
+}
+
+#[test]
+fn a_suggestion_picked_with_enter_does_not_move_and_the_list_keeps_the_arrows() {
+    let view = |_: &(), ui: &mut Ui<'_, Handler<()>>| {
+        ui.keyed("form", |ui| {
+            ui.focus_scope(fields_scope(), Style::default(), |ui| {
+                ui.keyed("city", |ui| {
+                    ui.autocomplete("City", "", &["Bratislava", "Brno"], on(|_: &mut (), _| ()));
+                });
+                ui.keyed("next", |ui| {
+                    ui.text_input("Next", "", on(|_: &mut (), _: String| ()));
+                });
+            });
+        });
+    };
+    let mut driven = Driven::new(ROOT, (), view);
+    let city = driven.context.find(&["form", "city"]).unwrap();
+    driven.context.action(city, Action::Focus);
+    driven.frame();
+    driven
+        .context
+        .event(Event::Text(TextEdit::Insert("Br".into())));
+    driven.frame();
+    for (pressed, label) in [
+        (Key::ArrowDown, "city"),
+        (Key::ArrowUp, "city"),
+        (Key::Enter, "city"),
+        // Nothing is highlighted any more: Enter is the form's.
+        (Key::Enter, "next"),
+    ] {
+        key(&mut driven.context, pressed);
+        driven.frame();
+        assert_eq!(focused_field(&driven.context), label, "{pressed:?}");
+    }
+}
+
+#[test]
+fn a_multi_line_editor_and_a_trapping_scope_keep_the_keys_inside() {
+    let view = |_: &(), ui: &mut Ui<'_, Handler<()>>| {
+        ui.keyed("form", |ui| {
+            ui.focus_scope(fields_scope(), Style::default(), |ui| {
+                ui.keyed("trap", |ui| {
+                    let trap = FocusScope {
+                        trap: true,
+                        ..FocusScope::default()
+                    };
+                    ui.focus_scope(trap, Style::default(), |ui| {
+                        ui.keyed("inside", |ui| {
+                            ui.text_input("Inside", "", on(|_: &mut (), _: String| ()));
+                        });
+                        // A scope with `fields` decides for what is in it.
+                        ui.keyed("inner", |ui| {
+                            ui.focus_scope(fields_scope(), Style::default(), |ui| {
+                                ui.keyed("a", |ui| {
+                                    ui.text_input("A", "", on(|_: &mut (), _: String| ()));
+                                });
+                            });
+                        });
+                    });
+                });
+                ui.keyed("outside", |ui| {
+                    ui.text_input("Outside", "", on(|_: &mut (), _: String| ()));
+                });
+            });
+        });
+    };
+    let mut driven = Driven::new(ROOT, (), view);
+    let inside = driven.context.find(&["form", "trap", "inside"]).unwrap();
+    driven.context.action(inside, Action::Focus);
+    driven.frame();
+    for (pressed, label) in [
+        (Key::Enter, "a"),
+        // The inner scope has one field: neither it nor the trap is left.
+        (Key::Enter, "a"),
+        (Key::ArrowDown, "a"),
+    ] {
+        key(&mut driven.context, pressed);
+        driven.frame();
+        assert_eq!(focused_field(&driven.context), label, "{pressed:?}");
+    }
+    driven.context.action(inside, Action::Focus);
+    driven.frame();
+    for (pressed, label) in [(Key::Enter, "a"), (Key::Enter, "a")] {
+        key(&mut driven.context, pressed);
+        driven.frame();
+        assert_eq!(focused_field(&driven.context), label);
+    }
+}
+
+#[test]
+fn a_field_moved_to_by_key_is_scrolled_into_view() {
+    let view = |_: &(), ui: &mut Ui<'_, Handler<()>>| {
+        ui.keyed("view", |ui| {
+            let size = Style::default()
+                .width(Length::Px(300.0))
+                .height(Length::Px(60.0));
+            ui.scroll(size, |ui| {
+                ui.keyed("form", |ui| {
+                    ui.focus_scope(fields_scope(), Style::default(), |ui| {
+                        for index in 0..10 {
+                            ui.keyed(index.to_string(), |ui| {
+                                ui.text_input(
+                                    format!("Field {index}"),
+                                    "",
+                                    on(|_: &mut (), _: String| ()),
+                                );
+                            });
+                        }
+                    });
+                });
+            });
+        });
+    };
+    let mut driven = Driven::new(ROOT, (), view);
+    let first = driven.context.find(&["view", "form", "0"]).unwrap();
+    driven.context.action(first, Action::Focus);
+    for _ in 0..5 {
+        key(&mut driven.context, Key::Enter);
+        driven.frame();
+    }
+    let id = driven.context.focused().unwrap();
+    let node = driven.context.node(id).unwrap();
+    assert_eq!(focused_field(&driven.context), "5");
+    assert!(node.clip.height >= node.bounds.height);
 }

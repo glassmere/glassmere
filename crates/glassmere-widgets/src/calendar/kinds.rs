@@ -681,6 +681,9 @@ impl WidgetKind for DatePickerField {
     /// Escape closes the popup, Tab closes it and moves on, and the rest
     /// are the calendar's.
     fn popup_key(&self, cx: &mut InputCx<'_>, key: Key) -> Option<bool> {
+        if !self.popup_claims(key) {
+            return None;
+        }
         match key {
             Key::Escape => Some(cx.close_popup()),
             Key::Tab => {
@@ -692,6 +695,24 @@ impl WidgetKind for DatePickerField {
                 cx.forward_key(grid, key)
             }
         }
+    }
+
+    fn popup_claims(&self, key: Key) -> bool {
+        matches!(
+            key,
+            Key::Escape
+                | Key::Tab
+                | Key::Enter
+                | Key::Space
+                | Key::ArrowUp
+                | Key::ArrowDown
+                | Key::ArrowLeft
+                | Key::ArrowRight
+                | Key::PageUp
+                | Key::PageDown
+                | Key::Home
+                | Key::End
+        )
     }
 
     /// Alt+Down opens the calendar.

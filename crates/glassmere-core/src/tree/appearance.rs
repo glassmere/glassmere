@@ -28,7 +28,7 @@ impl Context {
         let mut transform = node.style.transform;
         if node.kind == Kind::Button {
             if !node.enabled {
-                background = Some(theme.control_disabled);
+                background = Some(disabled_fill(node.style.background, theme));
             } else if pressed || hovered {
                 // An opaque background of the style's own is shaded rather
                 // than replaced: the text colour was chosen to be read on it.
@@ -69,7 +69,7 @@ impl Context {
             foreground = theme.text;
         }
         if !node.enabled {
-            foreground = theme.text_disabled;
+            foreground = disabled_ink(node, background, theme);
         }
         foreground = self.content_ink_of(node).unwrap_or(foreground);
         if let Some(states) = &node.style.states {
@@ -135,7 +135,7 @@ impl Context {
             | Kind::RichEditor
             | Kind::ComboBox
             | Kind::MenuButton => Some(theme.control),
-            Kind::Popup | Kind::Popover => Some(theme.popup),
+            Kind::Popup | Kind::Popover => (!node.bare()).then_some(theme.popup),
             Kind::Widget => match &node.control {
                 Control::Widget(widget) => widget.background(theme, node.enabled, hovered, pressed),
                 _ => None,
@@ -146,6 +146,45 @@ impl Context {
             }
             _ => None,
         }
+    }
+}
+
+/// The fill of a disabled button: its style's own background half way to
+/// `control_disabled`, at the opacity it had. A transparent one is left alone.
+fn disabled_fill(own: Option<Color>, theme: &crate::Theme) -> Color {
+    match own {
+        Some(own) if own.3 == 0 => own,
+        Some(own) => {
+            let faded = crate::animation::lerp_color(own, theme.control_disabled, 0.5);
+            Color(faded.0, faded.1, faded.2, own.3)
+        }
+        None => theme.control_disabled,
+    }
+}
+
+/// The ink of a disabled node that shows `fill`: `text_disabled`, but on a
+/// button with a background of its own only where it can be seen.
+/// It can vanish into a faded colour (1:1 on the dark theme's accent); there
+/// the ink is whichever of the theme's two shows. Not when `on_disabled`
+/// replaces the fill, which was chosen with `text_disabled` on it.
+fn disabled_ink(node: &Node, fill: Option<Color>, theme: &crate::Theme) -> Color {
+    let replaced = node
+        .style
+        .states
+        .as_ref()
+        .is_some_and(|states| states.disabled.background.is_some());
+    let own = node.kind == Kind::Button && node.style.background.is_some_and(|own| own.3 > 0);
+    let Some(fill) = fill.filter(|_| own && !replaced) else {
+        return theme.text_disabled;
+    };
+    let seen = crate::contrast::over(fill, theme.window);
+    let ratio = |ink: &Color| ink.contrast_ratio(seen);
+    if ratio(&theme.text_disabled) >= crate::contrast::MIN_NON_TEXT_CONTRAST {
+        theme.text_disabled
+    } else if ratio(&theme.window) > ratio(&theme.text) {
+        theme.window
+    } else {
+        theme.text
     }
 }
 

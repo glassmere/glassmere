@@ -4,7 +4,7 @@ mod support;
 
 use glassmere_core::app::Action;
 use glassmere_core::{
-    Block, BlockKind, Button, Command, Context, Length, NodeSnapshot, RichDocument,
+    Block, BlockKind, Button, Command, Context, Length, NodeSnapshot, Paint, RichDocument,
     RichEditorOptions, Role, Style, Theme, Ui,
 };
 use glassmere_scene::{Color, Primitive, Size};
@@ -207,5 +207,71 @@ fn the_rich_editors_toolbar_buttons_have_names_and_say_whether_they_are_on() {
             button.description.as_ref(),
             "what the tooltip says"
         );
+    }
+}
+
+/// Half way to the theme's disabled fill, as opaque as it was.
+fn faded(own: Color, theme: &Theme) -> Color {
+    let half = |a: u8, b: u8| ((f32::from(a) + f32::from(b)) / 2.0).round() as u8;
+    let to = theme.control_disabled;
+    Color(
+        half(own.0, to.0),
+        half(own.1, to.1),
+        half(own.2, to.2),
+        own.3,
+    )
+}
+
+#[test]
+fn a_disabled_button_keeps_a_background_of_its_own() {
+    for theme in [
+        Theme::dark(),
+        Theme::light(),
+        Theme::high_contrast(),
+        Theme::high_contrast_light(),
+    ] {
+        let accent = theme.accent;
+        let glass = Color(220, 38, 38, 120);
+        let old = theme.control_disabled;
+        let mut driven = Driven::new(ROOT, (), move |(), ui: &mut Ui<'_, Action<()>>| {
+            for (key, style) in [
+                ("accent", Style::button().background(accent)),
+                ("glass", Style::button().background(glass)),
+                ("clear", Style::button().background(Color::TRANSPARENT)),
+                ("plain", Style::button()),
+                (
+                    "old",
+                    Style::button()
+                        .background(accent)
+                        .on_disabled(Paint::background(old)),
+                ),
+            ] {
+                ui.keyed(key, |ui| {
+                    ui.button(Button::new(key).style(style).enabled(false))
+                });
+            }
+        });
+        driven.context.set_theme(theme.clone());
+        driven.frame();
+        let context = &driven.context;
+        let name = &theme.name;
+        assert_eq!(fill(context, &["accent"]), faded(accent, &theme), "{name}");
+        assert_eq!(fill(context, &["glass"]), faded(glass, &theme), "{name}");
+        // A transparent button stays transparent: nothing is filled.
+        let clear = node(context, &["clear"]).bounds;
+        assert!(
+            !context.scene().primitives.iter().any(
+                |primitive| matches!(primitive, Primitive::Quad { rect, .. } if *rect == clear)
+            ),
+            "{name}"
+        );
+        assert_eq!(ink(context, "clear"), theme.text_disabled, "{name}");
+        assert_eq!(fill(context, &["plain"]), old, "{name}");
+        assert_eq!(ink(context, "plain"), theme.text_disabled, "{name}");
+        assert_eq!(fill(context, &["old"]), old, "{name}");
+        assert_eq!(ink(context, "old"), theme.text_disabled, "{name}");
+        // The name can still be read on the faded accent.
+        let ratio = ink(context, "accent").contrast_ratio(fill(context, &["accent"]));
+        assert!(ratio >= 3.0, "{name}: {ratio:.2}:1");
     }
 }
