@@ -4,7 +4,15 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a breaking change raises the minor version; see [API stability](docs/api-stability.md).
 
-## [Unreleased]
+## [0.2.3] - 2026-12-26
+
+The API only grows in this release, but a literal of `FocusScope`, `DialogOptions` or `PopoverOptions` that names every field needs the new ones or `..Default::default()`. These changes in behaviour need no edit to compile, but an application or its tests may notice them; the entries are under Changed and Fixed:
+
+- No shortcut runs while a menu, context menu, drop-down list or date picker is open.
+- A disabled button with a background of its own keeps it, half mixed with the grey.
+- The scrim of a modal dialog fades with the effects of its panel.
+- Arrow keys in a `FocusScope` with `arrows` may move to another widget than before where widths differ.
+- On Windows with Direct3D 12, windows are presented through DirectComposition.
 
 ### Added
 
@@ -1053,7 +1061,8 @@ First release. What does not work yet is listed in [docs/limitations.md](docs/li
 - `AppOptions::gpu` and `Primitive::Custom` hand a rectangle to an application's own wgpu drawing.
 - `Primitive::Path`: filled and stroked shapes of lines and curves, tessellated by lyon on the GPU and rasterized by tiny-skia on the CPU.
 
-[Unreleased]: https://github.com/glassmere/glassmere/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/glassmere/glassmere/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/glassmere/glassmere/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/glassmere/glassmere/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/glassmere/glassmere/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/glassmere/glassmere/compare/v0.1.9...v0.2.0
