@@ -270,6 +270,12 @@ impl Theming {
             ui.label(Label::new("Typed classes and state overrides in Rust").style(bold));
             ui.row(Style::default().gap(12.0).wrap_items(true), |ui| {
                 ui.button(Button::new("Outlined action").style(outlined));
+                // A disabled button keeps its own background, faded.
+                ui.button(
+                    Button::new("Disabled accent")
+                        .enabled(false)
+                        .style(Style::button().background(theme.accent)),
+                );
                 ui.text_input(TextInput::new("Name").style(field), &self.name, Msg::Name);
             });
             ui.checkbox("Notifications", self.notify, Msg::Notify);
