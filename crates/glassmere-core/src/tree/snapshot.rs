@@ -61,7 +61,7 @@ impl Context {
             let ancestor = &self.nodes[&id];
             if ancestor.control.presents_content() {
                 parent = Some(id);
-            } else if parent == Some(id) && ancestor.control == Control::Presentational {
+            } else if parent == Some(id) && ancestor.control.presentational_text() {
                 parent = ancestor.parent;
             }
             if matches!(ancestor.kind, Kind::Popup | Kind::Popover) {
@@ -77,7 +77,7 @@ impl Context {
     /// of. A popover or popup anchored to one is not part of it.
     fn reports(&self, parent: &Node, child: NodeId) -> bool {
         let child = &self.nodes[&child];
-        child.control != Control::Presentational
+        !child.control.presentational_text()
             && (!parent.control.presents_content()
                 || matches!(child.kind, Kind::Popup | Kind::Popover))
     }

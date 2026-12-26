@@ -796,6 +796,45 @@ impl<'a, M: 'static> Ui<'a, M> {
         (self.measure)(text, style, None)
     }
 
+    /// `text` whole if it fits in `width`, else cut to what fits with `…` at
+    /// the end that [`TextCut`](crate::TextCut) names, for text you paint
+    /// yourself with `Primitive::StyledText`. A label does this by itself.
+    ///
+    /// ```
+    /// use glassmere_core::TextCut;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// let style = ui.text_style();
+    /// let shown = ui.cut_text("/var/log/app/today.log", &style, 120.0, TextCut::Start);
+    /// assert!(shown.starts_with('\u{2026}') && shown.ends_with(".log"));
+    /// # });
+    /// ```
+    ///
+    /// The cut falls between grapheme clusters. Text with a line break is
+    /// returned as it is. A width that not even `…` fits in, which includes
+    /// zero, a negative number and NaN, gives `…` alone, and empty text
+    /// stays empty.
+    ///
+    /// The result is kept for as long as each declaration asks for it again
+    /// with the same text, style, width and cut, so asking for hundreds of
+    /// texts every time costs a lookup each.
+    #[must_use]
+    pub fn cut_text(
+        &self,
+        text: &str,
+        style: &glassmere_scene::TextStyle,
+        width: f32,
+        cut: crate::TextCut,
+    ) -> String {
+        self.context
+            .cuts
+            .borrow_mut()
+            .cut(text, style, width, cut, self.context.frame, |text| {
+                (self.measure)(text, style, None).width
+            })
+    }
+
     /// How big `text` is when it wraps at `width`.
     #[must_use]
     pub fn measure_text_wrapped(
@@ -1143,12 +1182,14 @@ impl<'a, M: 'static> Ui<'a, M> {
             custom: None,
             tooltip: None,
             field: None,
-            control: if label.selectable {
-                Control::SelectableText
-            } else if label.presentational {
-                Control::Presentational
-            } else {
-                Control::None
+            control: match (label.cut, label.selectable) {
+                (crate::TextCut::Start, selectable) => Control::CutStart {
+                    selectable,
+                    presentational: label.presentational && !selectable,
+                },
+                (_, true) => Control::SelectableText,
+                (_, false) if label.presentational => Control::Presentational,
+                (_, false) => Control::None,
             },
         });
     }
@@ -1742,7 +1783,9 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// A vertical group whose children form a focus region: Tab cycles inside
     /// when `scope.trap` is set, focus returns to the previously focused node
     /// when a `scope.restore` group disappears, and re-entering by Tab lands on
-    /// the last focused child. `scope.arrows` adds geometric arrow-key navigation.
+    /// the last focused child. `scope.arrows` adds geometric arrow-key navigation,
+    /// and `scope.fields` moves between the fields of a form with Enter and Up
+    /// and Down.
     #[track_caller]
     pub fn focus_scope(
         &mut self,

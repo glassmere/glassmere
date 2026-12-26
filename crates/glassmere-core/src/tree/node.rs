@@ -62,6 +62,9 @@ pub(super) struct Node {
     /// The slot of what this node sends, in the handler slab of the `App`
     /// driving the context.
     pub(super) handler: Option<u32>,
+    /// Whether `handler` holds a message for Enter, which then stays with the
+    /// field instead of moving on: see `FocusScope::fields`.
+    pub(super) submits: bool,
     /// Whether the view read this node's hover or focus when it last
     /// declared it, and whether the declaration running now has. A change in
     /// an observed state declares again; in any other it only repaints.
@@ -104,6 +107,7 @@ impl Node {
             bounds: Rect::default(),
             clip: Rect::default(),
             scroll: ScrollState::default(),
+            submits: false,
             custom: None,
             paint_cache: None,
             anim: None,
@@ -421,7 +425,7 @@ impl Node {
                     | Kind::RichEditor
             ) || matches!(&self.control, Control::Widget(widget) if widget.focus_stop())
                 || matches!(self.control, Control::RichText { links: 1.., .. })
-                || matches!(self.control, Control::SelectableText)
+                || self.control.selectable_text()
                 || self
                     .custom
                     .as_ref()
@@ -440,7 +444,7 @@ impl Node {
 
     /// Text that is selected and copied but never edited.
     pub(super) fn read_only(&self) -> bool {
-        matches!(self.control, Control::SelectableText)
+        self.control.selectable_text()
     }
 
     /// A text area, code editor or rich editor whose text cannot be changed.

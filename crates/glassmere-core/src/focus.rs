@@ -19,6 +19,26 @@ pub struct FocusScope {
     pub arrows: bool,
     /// When the scope appears, focus moves to its first focusable control.
     pub autofocus: bool,
+    /// Keys that move between the fields of a form, independent of `arrows`.
+    /// A field is what is filled in: a single-line text field (also a
+    /// password, number, autocomplete, time or date field), a combo box, a
+    /// date picker, a check box and a switch.
+    ///
+    /// Enter in a single-line text field moves to the next field of the scope
+    /// in Tab order, and Shift+Enter to the previous one. A field with an
+    /// `on_submit` message keeps Enter, and so does the last field (the first,
+    /// for Shift+Enter). Up and Down move to the nearest field above or below;
+    /// Left and Right stay with the caret. A number field keeps Up and Down,
+    /// which step it, and an autocomplete field keeps Down, which opens its
+    /// list. A combo box, date picker, check box and switch keep all their
+    /// keys, as does a text area, an open list or popup, and an input method
+    /// that is composing. A held Enter moves or submits once.
+    ///
+    /// Leaving a field this way is like leaving it with Tab: a number or date
+    /// field commits what was typed. Disabled and hidden fields are skipped,
+    /// the nearest enclosing scope that has `fields` decides, and a dialog,
+    /// popover or trapping scope inside it is not left.
+    pub fields: bool,
 }
 
 /// Presentation of a `Ui::dialog`. Modal dialogs paint a scrim, block pointer
