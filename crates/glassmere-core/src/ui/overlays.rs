@@ -302,8 +302,8 @@ impl<M: 'static> Ui<'_, M> {
     }
 
     /// An anchored, non-modal panel below the previously declared widget, or
-    /// on the side [`PopoverOptions::placement`] asks for, shown while `open`. Focus moves inside on open and returns to the
-    /// anchor on close; Escape or a press outside the panel and its anchor
+    /// on the side [`PopoverOptions::placement`] asks for, shown while `open`.
+    /// Focus moves inside on open and returns to the anchor on close; Escape or a press outside the panel and its anchor
     /// sends `on_open(false)`. A modal dialog that opens over the popover,
     /// which its content may declare, covers it as it does the page and leaves
     /// it open. The anchor keeps the size it has while the popover is closed.

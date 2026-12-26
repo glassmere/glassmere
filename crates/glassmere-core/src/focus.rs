@@ -62,8 +62,9 @@ pub struct DialogOptions {
     /// assistive technology. [`width`](Self::width) applies, and the panel
     /// still keeps inside the window. [`DialogOptions::bare`] sets it.
     pub bare: bool,
-    /// Panel style, unless the dialog is [`bare`](Self::bare). A background left `None` takes the theme's `popup` colour,
-    /// and a radius or padding left at 0 takes 12 or 20 logical pixels, so
+    /// Panel style, unless the dialog is [`bare`](Self::bare). A background
+    /// left `None` takes the theme's `popup` colour, and a radius or padding
+    /// left at 0 takes 12 or 20 logical pixels, so
     /// 0 itself cannot be asked for. A shadow left `None` takes the theme's
     /// dialog shadow, and a `border` of 0 with no `border_color` gets a 1 px
     /// edge in the theme's `popup_border`; a shadow, a `border` or a
