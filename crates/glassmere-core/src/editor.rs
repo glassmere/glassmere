@@ -187,6 +187,9 @@ pub(crate) struct Editor {
     /// A password field: every character is drawn as a bullet, and the
     /// geometry, so every offset into it, is of the bullets.
     pub masked: bool,
+    /// A label cut at the start shows `…` and the text from this byte on, and
+    /// the geometry is of that.
+    pub cut: Option<usize>,
     /// A password field whose text the user asked to see. It is the field's
     /// own state, like the caret: the application does not hear of it.
     pub revealed: bool,
@@ -194,6 +197,9 @@ pub(crate) struct Editor {
 
 /// What a password field draws for each character of its text.
 const BULLET: char = '\u{2022}';
+
+/// What stands for the hidden start of a label that is cut there.
+const CUT: &str = "\u{2026}";
 
 pub(crate) fn single_line(text: &str) -> String {
     text.chars().filter_map(single_line_char).collect()
@@ -308,6 +314,7 @@ impl Editor {
             visual: true,
             align_x: 0.0,
             masked: false,
+            cut: None,
             revealed: false,
         }
     }
@@ -357,6 +364,7 @@ impl Editor {
                 self.text = text.to_owned();
             }
             self.goal_x = None;
+            self.cut = None;
             self.selection = TextSelection {
                 anchor: boundary(&self.text, self.selection.anchor),
                 cursor: boundary(&self.text, self.selection.cursor),
@@ -392,7 +400,9 @@ impl Editor {
     /// The text as drawn and shaped: `display`, or its bullets.
     pub(crate) fn shown(&self) -> String {
         let display = self.display();
-        if self.masked {
+        if let Some(kept) = self.cut {
+            format!("{CUT}{}", display.get(kept..).unwrap_or_default())
+        } else if self.masked {
             display.graphemes(true).map(|_| BULLET).collect()
         } else {
             display
@@ -401,7 +411,9 @@ impl Editor {
 
     /// Where an offset into `display` falls in what is shown.
     pub(crate) fn shown_offset(&self, byte: usize) -> usize {
-        if self.masked {
+        if let Some(kept) = self.cut {
+            byte.checked_sub(kept).map_or(0, |past| past + CUT.len())
+        } else if self.masked {
             self.display()[..byte].graphemes(true).count() * BULLET.len_utf8()
         } else {
             byte
@@ -409,11 +421,21 @@ impl Editor {
     }
 
     pub(crate) fn shown_range(&self, range: Range<usize>) -> Range<usize> {
-        self.shown_offset(range.start)..self.shown_offset(range.end)
+        let mut end = self.shown_offset(range.end);
+        // A selection of hidden text alone is shown on the `…`.
+        if self.cut.is_some_and(|kept| range.start < kept) && !range.is_empty() {
+            end = end.max(CUT.len());
+        }
+        self.shown_offset(range.start)..end
     }
 
     /// The offset into `display` of an offset into what is shown.
     pub(crate) fn display_offset(&self, byte: usize) -> usize {
+        if let Some(kept) = self.cut {
+            return byte
+                .checked_sub(CUT.len())
+                .map_or(0, |past| (kept + past).min(self.display().len()));
+        }
         if !self.masked {
             return byte;
         }
@@ -446,11 +468,15 @@ impl Editor {
     }
 
     /// What assistive technology reads: the text as shown, its shaping and
-    /// the selection in the offsets of that text. A password gives nothing,
+    /// the selection in the offsets of that text. A password gives nothing, a
+    /// label cut at the start leaves its whole text to the node's name,
     /// and so does a field that has not been shaped for what it shows.
     pub(crate) fn readable(&self) -> Option<(String, &TextGeometry, TextSelection)> {
         let shown = self.shown();
-        if self.masked || self.geometry_key.as_ref().is_none_or(|key| key.0 != shown) {
+        if self.masked
+            || self.cut.is_some()
+            || self.geometry_key.as_ref().is_none_or(|key| key.0 != shown)
+        {
             return None;
         }
         let selection = match self.composition_range() {
@@ -785,7 +811,7 @@ impl Editor {
         let horizontal = matches!(direction, TextMove::Left | TextMove::Right);
         let mut affinity = Affinity::Downstream;
         let cursor = match (direction, self.visual_step(right)) {
-            (TextMove::Start | TextMove::End, _) if self.wrapped => {
+            (TextMove::Start | TextMove::End, _) if self.wrapped && self.cut.is_none() => {
                 let end = direction == TextMove::End;
                 let (byte, side) =
                     self.geometry
@@ -913,7 +939,7 @@ impl Editor {
         let same = self.geometry_limit == limit
             && self.geometry_key.as_ref().is_some_and(|(text, known)| {
                 built.as_ref().is_none_or(|style| known == style)
-                    && if self.masked || self.composition.is_some() {
+                    && if self.masked || self.cut.is_some() || self.composition.is_some() {
                         *text == self.shown()
                     } else {
                         *text == self.text

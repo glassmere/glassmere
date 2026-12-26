@@ -3,6 +3,7 @@
 
 use super::paint::{grown, node_shadow, shadow_reach};
 use super::*;
+use crate::TooltipPlacement;
 
 /// How far a submenu's panel laps the row it opens beside.
 const LAP: f32 = 2.0;
@@ -159,7 +160,7 @@ impl Context {
         let floats = matches!(node.kind, Kind::Popup | Kind::Popover);
         let mut viewport = Rect::default();
         let (mut content_left, mut content_right, mut content_bottom) = (0.0, 0.0, 0.0);
-        let (mut beside, mut anchored) = (None, None);
+        let (mut beside, mut anchored, mut owner) = (None, None, None);
         // Only these kinds are placed by what is around them, which is read
         // before the node is taken to be changed. Every other node, which is
         // most of a tree, is looked up once.
@@ -176,6 +177,7 @@ impl Context {
             }
             beside = self.submenu_opener(around);
             anchored = self.popup_anchor(around);
+            owner = around.parent.map(|parent| self.nodes[&parent].bounds);
             node = live_mut(&mut self.nodes, id);
         }
         let layout_rect = laid_out(&self.layout, node);
@@ -186,7 +188,7 @@ impl Context {
         };
         let old_layout_rect = core::mem::replace(&mut node.layout_rect, layout_rect);
         let clip = if floats {
-            place_popup(node, anchored, beside, viewport, origin);
+            place_popup(node, anchored, beside, owner, viewport, origin);
             viewport
         } else {
             clip
@@ -512,11 +514,13 @@ fn fit_scroll(
 /// Moves a popup or popover whose box is laid out below its owner to where it
 /// opens: at its anchor, beside the submenu row that opened it, or below its
 /// owner, and then inside the window, flipping above when there is no room
-/// below. `origin` is where its owner's children start.
+/// below. A popover that prefers a side goes to that side of `owner`, its
+/// anchor. `origin` is where its owner's children start.
 fn place_popup(
     node: &mut Node,
     anchored: Option<Point>,
     beside: Option<Opener>,
+    owner: Option<Rect>,
     viewport: Rect,
     origin: Point,
 ) {
@@ -542,11 +546,25 @@ fn place_popup(
         node.bounds.x = at.x;
         node.bounds.y = at.y;
     }
+    let preferred = match (&node.control, owner) {
+        (Control::Popover { placement, .. }, Some(owner))
+            if *placement != TooltipPlacement::Auto =>
+        {
+            Some((*placement, owner))
+        }
+        _ => None,
+    };
+    if let Some((placement, owner)) = preferred {
+        place_beside(node, placement, owner, viewport);
+    }
     node.bounds.x = node
         .bounds
         .x
         .clamp(0.0, (viewport.width - node.bounds.width).max(0.0));
-    if beside.is_none() && node.bounds.y + node.bounds.height > viewport.height {
+    if beside.is_none()
+        && preferred.is_none()
+        && node.bounds.y + node.bounds.height > viewport.height
+    {
         let above = anchored.map_or(origin.y, |anchor| anchor.y);
         node.bounds.y = above - node.bounds.height;
     }
@@ -555,6 +573,41 @@ fn place_popup(
         .bounds
         .y
         .clamp(0.0, (viewport.height - node.bounds.height).max(0.0));
+}
+
+/// Moves a popover, which is laid out below its anchor `owner`, to the side
+/// of it that `placement` prefers, or to the opposite one when there is no
+/// room. The caller keeps it inside the window.
+fn place_beside(node: &mut Node, placement: TooltipPlacement, owner: Rect, viewport: Rect) {
+    let margin = node.style.margin;
+    let Rect {
+        y: below,
+        width,
+        height,
+        ..
+    } = node.bounds;
+    let above = owner.y - height - margin.bottom;
+    match placement {
+        TooltipPlacement::Auto => {}
+        TooltipPlacement::Below => {
+            if below + height > viewport.height {
+                node.bounds.y = above;
+            }
+        }
+        TooltipPlacement::Above => {
+            node.bounds.y = if above >= 0.0 { above } else { below };
+        }
+        TooltipPlacement::Before | TooltipPlacement::After => {
+            let left = owner.x - width - margin.right;
+            let right = owner.x + owner.width + margin.left;
+            let on_left = (placement == TooltipPlacement::Before) != node.resolved.rtl();
+            let fits_left = left >= 0.0;
+            let fits_right = right + width <= viewport.width;
+            let to_left = if on_left { fits_left } else { !fits_right };
+            node.bounds.x = if to_left { left } else { right };
+            node.bounds.y = owner.y;
+        }
+    }
 }
 
 /// What a scrolling tab strip shows of its tabs: its box, less the panel menu

@@ -146,7 +146,7 @@ fn a_style_sheet_makes_the_picture_that_usvg_makes_of_it() {
         assert_eq!(expected != plain, shows, "{sheet}");
         let applied = |text: &str| {
             let (mut styled, steps) = (None, Steps::new());
-            parse_checked(text, &mut styled, &steps, MAX_SVG_DEPTH).unwrap();
+            parse_checked(text, &mut styled, &steps, 1, MAX_SVG_DEPTH).unwrap();
             styled
         };
         let styled = applied(&text).unwrap_or(text);

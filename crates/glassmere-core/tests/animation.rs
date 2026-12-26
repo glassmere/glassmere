@@ -578,7 +578,8 @@ fn a_dialog_panel_with_an_exit_effect_fades_after_the_dialog_closes() {
     app.send(|s: &mut Confirm| s.open = false);
     frame_on(&mut app, 1000);
     frame_on(&mut app, 1050);
-    assert_eq!(layers(&app.context), 1);
+    // The scrim's and the panel's.
+    assert_eq!(layers(&app.context), 2);
     assert!(app.context.animating());
     balanced(&app.context);
     frame_on(&mut app, 1100);
@@ -987,4 +988,129 @@ fn a_ghost_stays_under_the_layers_its_ancestors_put_around_it() {
     assert!(damaged_at(&context, x, note.y + note.height / 2.0 + 10.0));
     frame_at(&mut context, 1300, view(false));
     assert!(damaged_at(&context, x, note.y + note.height / 2.0 + 10.0));
+}
+
+fn linear(effect: Effect) -> Effect {
+    Effect {
+        transition: Transition::new(100).easing(Easing::Linear),
+        ..effect
+    }
+}
+
+/// A modal dialog whose panel zooms in and out, fading from nothing.
+fn zooming(open: bool, effects: bool) -> impl FnOnce(&mut Ui<'_>) {
+    move |ui| {
+        let effect = linear(Effect {
+            opacity: 0.0,
+            ..Effect::zoom(0.5, 100)
+        });
+        let mut style = Style::default();
+        if effects {
+            style = style.enter(effect).exit(effect);
+        }
+        let options = DialogOptions::new("Sure?").style(style);
+        ui.dialog("confirm", open, options, |_| (), |ui| ui.label("body"));
+    }
+}
+
+/// How opaque each scrim in the scene is, the layers around it counted in,
+/// and that none of them moves it.
+fn scrims(context: &Context) -> Vec<f32> {
+    let scrim = context.theme().scrim;
+    let mut open = Vec::new();
+    let mut found = Vec::new();
+    for primitive in &context.scene().primitives {
+        match primitive {
+            Primitive::PushLayer {
+                opacity, transform, ..
+            } => open.push((*opacity, *transform)),
+            Primitive::PopLayer => {
+                open.pop();
+            }
+            Primitive::Quad { rect, color, .. }
+                if (rect.width, rect.height) == (ROOT.width, ROOT.height)
+                    && (color.0, color.1, color.2) == (scrim.0, scrim.1, scrim.2) =>
+            {
+                assert!(open.iter().all(|(_, transform)| transform.is_identity()));
+                let layers: f32 = open.iter().map(|(opacity, _)| opacity).product();
+                found.push(layers * f32::from(color.3) / f32::from(scrim.3));
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+/// The opacity of every layer of the scene.
+fn opacities(context: &Context) -> Vec<f32> {
+    let layers = context.scene().primitives.iter();
+    layers
+        .filter_map(|primitive| match primitive {
+            Primitive::PushLayer { opacity, .. } => Some(*opacity),
+            _ => None,
+        })
+        .collect()
+}
+
+fn scrim_is(context: &Context, expected: f32) {
+    let found = scrims(context);
+    assert!(
+        matches!(found[..], [one] if close(one, expected)),
+        "{found:?}, not {expected}"
+    );
+}
+
+#[test]
+fn the_scrim_fades_with_the_effects_of_its_panel_and_stays_where_it_is() {
+    let mut context = Context::new();
+    frame_at(&mut context, 0, zooming(true, true));
+    // Nothing of it is painted yet.
+    assert!(scrims(&context).is_empty());
+    frame_at(&mut context, 50, zooming(true, true));
+    scrim_is(&context, 0.5);
+    // The panel's layer alone: it is not faded a second time around it.
+    assert_eq!(opacities(&context), [0.5]);
+    frame_at(&mut context, 100, zooming(true, true));
+    scrim_is(&context, 1.0);
+    assert!(opacities(&context).is_empty());
+
+    frame_at(&mut context, 1000, zooming(false, true));
+    scrim_is(&context, 1.0);
+    frame_at(&mut context, 1050, zooming(false, true));
+    scrim_is(&context, 0.5);
+    balanced(&context);
+    // The scrim's ghost is under the panel's, over the page.
+    assert_eq!(opacities(&context), [0.5, 0.5]);
+    assert!(context.animating());
+    frame_at(&mut context, 1100, zooming(false, true));
+    assert!(scrims(&context).is_empty());
+    assert!(!context.animating());
+}
+
+#[test]
+fn a_dialog_reopened_while_it_leaves_has_one_scrim_that_goes_on_from_there() {
+    let mut context = Context::new();
+    frame_at(&mut context, 0, zooming(true, true));
+    frame_at(&mut context, 100, zooming(true, true));
+    frame_at(&mut context, 1000, zooming(false, true));
+    frame_at(&mut context, 1050, zooming(false, true));
+    frame_at(&mut context, 1050, zooming(true, true));
+    scrim_is(&context, 0.5);
+    frame_at(&mut context, 1100, zooming(true, true));
+    scrim_is(&context, 0.75);
+    frame_at(&mut context, 1150, zooming(true, true));
+    scrim_is(&context, 1.0);
+}
+
+#[test]
+fn the_scrim_comes_and_goes_at_once_without_effects_or_with_reduced_motion() {
+    for (effects, reduced) in [(false, false), (true, true)] {
+        let mut context = Context::new();
+        context.set_reduced_motion(reduced);
+        frame_at(&mut context, 0, zooming(true, effects));
+        scrim_is(&context, 1.0);
+        frame_at(&mut context, 1000, zooming(false, effects));
+        assert!(scrims(&context).is_empty());
+        assert!(!context.animating());
+    }
 }

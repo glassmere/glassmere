@@ -11,6 +11,11 @@ pub const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
 
 /// Which side of its widget a tooltip prefers. It flips to the opposite side
 /// when it would leave the window, and is always kept inside the window.
+///
+/// A popover takes it too, for its anchor
+/// ([`PopoverOptions::placement`]), and differs in two ways: beside the anchor
+/// it is level with the anchor's top edge and not centred on it, and the gap is
+/// the popover's `margin`, where a tooltip has a fixed one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TooltipPlacement {
     /// Below the widget, level with its start edge; above it when there is no
@@ -113,14 +118,49 @@ pub enum Axis {
 
 /// Presentation of a `Ui::popover`. [`Default`] gives a 280 px wide panel with
 /// the default panel style.
+///
+/// Build it with [`PopoverOptions::default`] or [`PopoverOptions::bare`] and
+/// `..`, so that a new field does not break it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PopoverOptions {
     /// Width of the panel, which replaces the `width` of [`style`](Self::style).
     /// The default is 280 logical pixels.
     pub width: Length,
-    /// Panel style. A background left `None` takes the theme's `popup` colour,
-    /// and a radius or padding left at 0 takes 8 or 12 logical pixels.
+    /// Panel style, unless the popover is [`bare`](Self::bare). A background
+    /// left `None` takes the theme's `popup` colour, a radius or padding left
+    /// at 0 takes 8 or 12 logical pixels, and the panel gets the theme's
+    /// popup shadow and edge where the style has none.
     pub style: Style,
+    /// Takes [`style`](Self::style) exactly: the panel gets no padding,
+    /// radius, background, edge or shadow that the style does not ask for, so
+    /// 0 is 0. [`width`](Self::width) applies. [`PopoverOptions::bare`] sets
+    /// it.
+    pub bare: bool,
+    /// Which side of its anchor the popover prefers. It flips to the opposite
+    /// side when there is no room and is always kept inside the window.
+    ///
+    /// [`Auto`](TooltipPlacement::Auto), the default, and
+    /// [`Below`](TooltipPlacement::Below) open below the anchor, level with
+    /// its start edge, and [`Above`](TooltipPlacement::Above) above it.
+    /// [`Before`](TooltipPlacement::Before) and
+    /// [`After`](TooltipPlacement::After) open beside it, level with its top
+    /// edge, and swap sides in a right-to-left window.
+    ///
+    /// The `margin` of [`style`](Self::style) on the side that faces the
+    /// anchor is the gap. Below the anchor its left (right-to-left: right)
+    /// margin shifts the panel as well, and `Above` follows it there. A
+    /// popover that `Auto` flips above its anchor has no gap.
+    ///
+    /// ```
+    /// use glassmere_core::{PopoverOptions, TooltipPlacement};
+    ///
+    /// let submenu = PopoverOptions {
+    ///     placement: TooltipPlacement::After,
+    ///     ..PopoverOptions::default()
+    /// };
+    /// assert!(!submenu.bare);
+    /// ```
+    pub placement: TooltipPlacement,
 }
 
 impl Default for PopoverOptions {
@@ -128,6 +168,30 @@ impl Default for PopoverOptions {
         Self {
             width: Length::Px(280.0),
             style: Style::default(),
+            bare: false,
+            placement: TooltipPlacement::Auto,
+        }
+    }
+}
+
+impl PopoverOptions {
+    /// The default with [`bare`](Self::bare) set: the panel shows what the
+    /// popover declares and nothing else.
+    ///
+    /// ```
+    /// use glassmere_core::{PopoverOptions, Style};
+    ///
+    /// let options = PopoverOptions {
+    ///     style: Style::default().radius(4.0),
+    ///     ..PopoverOptions::bare()
+    /// };
+    /// assert!(options.bare);
+    /// ```
+    #[must_use]
+    pub fn bare() -> Self {
+        Self {
+            bare: true,
+            ..Self::default()
         }
     }
 }

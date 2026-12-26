@@ -32,6 +32,16 @@ ui.code_editor(&self.document, CodeEditorOptions::default(), Msg::Edit);
 
 Rich editors shape every block when they first appear and when the width, font size or direction changes, and after that only the blocks an edit changed, though each change still compares every block. All blocks are shaped, not only the visible ones, so the cost of opening or resizing a document grows with its number of blocks. Paste is plain text, and links can be set from code but there is no link dialog.
 
+## Cutting text you paint
+
+A label cuts itself to its box ([Styling](styling.md) says how, and `Label::cut` picks which end gives way). Text painted with `Primitive::StyledText` is cut with `Ui::cut_text`:
+
+```rust,ignore
+let shown = ui.cut_text(path, &style, 240.0, TextCut::Start);
+```
+
+It returns the text whole if it fits the width, and else what fits with `…`, cut between grapheme clusters. Text with a line break comes back as it is. A width too narrow for the `…`, including zero, a negative number and NaN, gives `…` alone. Results are kept while each declaration asks again with the same text, style, width and cut, so it can be called for hundreds of texts every time. With `TextCut::Start` and no `TextStyle::base`, the paragraph direction is decided by what is left, which differs from the whole text only where the part cut off held the first strong character.
+
 ## Caret and IME
 
 IME preedit is shown inline and committed as one undo step; the host tells the platform where the caret is. The caret has affinity, so one offset can sit on either side of a direction boundary or a wrapped line. `AppOptions::caret_movement` (`CaretMovement::Visual` or `Logical`) chooses whether Left and Right follow the screen or reading order, and `Context::set_caret_movement` changes it at run time. A touch in an editor places the caret; there are no selection handles.

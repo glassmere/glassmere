@@ -1,9 +1,10 @@
 //! `text_overflow: Ellipsis`: a line that is wider than its box ends with `…`.
 use glassmere_core::{
-    Context, ItemId, Label, Length, ListModel, ListState, MonospaceMeasurer, Role, Style,
-    StyleSheet, TextOverflow, TextWrap, TreeItem, TreeModel, Ui, VirtualListOptions,
+    Context, Event, ItemId, Key, Label, Length, ListModel, ListState, Modifiers, MonospaceMeasurer,
+    Role, Style, StyleSheet, TextCut, TextOverflow, TextWrap, TreeItem, TreeModel, Ui,
+    VirtualListOptions,
 };
-use glassmere_scene::{Primitive, Size, TextGeometry, TextMeasurer, TextStyle};
+use glassmere_scene::{Point, Primitive, Rect, Size, TextGeometry, TextMeasurer, TextStyle};
 use unicode_segmentation::UnicodeSegmentation;
 
 const LONG: &str = "The quick brown fox jumps over the lazy dog";
@@ -312,4 +313,269 @@ fn a_line_in_a_tree_row_that_fills_the_row_ends_with_an_ellipsis_at_the_edge_of_
         drawn.iter().all(|text| text.ends_with('\u{2026}')),
         "{drawn:?}"
     );
+}
+
+const PATH: &str = "/home/ana/projects/glassmere/crates/core/src/tree/ellipsis.rs";
+
+fn show_cut(context: &mut Context, text: &str, style: Style, cut: TextCut, selectable: bool) {
+    let mut label = Label::new(text).style(style).cut(cut);
+    if selectable {
+        label = label.selectable();
+    }
+    context.run(
+        Size::new(900.0, 100.0),
+        &mut MonospaceMeasurer,
+        move |ui: &mut Ui<'_>| {
+            ui.keyed("label", |ui| ui.label(label.clone()));
+        },
+    );
+}
+
+fn wide(width: f32) -> Style {
+    Style::default().width(Length::Px(width))
+}
+
+#[test]
+fn cut_at_the_start_a_line_keeps_its_end_and_follows_the_box() {
+    let mut context = Context::new();
+    let mut lengths = Vec::new();
+    for room in [100.0, 220.0, 100.0] {
+        show_cut(&mut context, PATH, wide(room), TextCut::Start, false);
+        let shown = drawn(&context);
+        let kept = shown.strip_prefix('\u{2026}').expect(&shown);
+        assert!(PATH.ends_with(kept), "{shown}");
+        assert!(width(&shown) <= room + 0.01, "{shown}");
+        // The next character back would not have fitted.
+        let longer = format!("\u{2026}{}", &PATH[PATH.len() - kept.len() - 1..]);
+        assert!(width(&longer) > room, "{longer}");
+        lengths.push(shown.len());
+    }
+    assert!(lengths[1] > lengths[0] && lengths[2] == lengths[0]);
+    show_cut(&mut context, PATH, wide(900.0), TextCut::Start, false);
+    assert_eq!(drawn(&context), PATH);
+    // Exactly as wide as the text: nothing is cut.
+    show_cut(&mut context, PATH, wide(width(PATH)), TextCut::Start, false);
+    assert_eq!(drawn(&context), PATH);
+    let node = context.node(context.find(&["label"]).unwrap()).unwrap();
+    assert_eq!(node.semantics.label, PATH);
+}
+
+#[test]
+fn changing_the_cut_alone_cuts_again() {
+    let mut context = Context::new();
+    show_cut(&mut context, LONG, wide(100.0), TextCut::End, false);
+    assert!(drawn(&context).ends_with('\u{2026}'));
+    show_cut(&mut context, LONG, wide(100.0), TextCut::Start, false);
+    assert!(drawn(&context).starts_with('\u{2026}'));
+    show_cut(&mut context, LONG, wide(100.0), TextCut::End, false);
+    assert!(drawn(&context).ends_with('\u{2026}'));
+}
+
+#[test]
+fn a_label_that_clips_or_wraps_ignores_the_cut() {
+    for style in [
+        wide(100.0).text_overflow(TextOverflow::Clip),
+        wide(100.0).wrap(TextWrap::Word),
+    ] {
+        let mut context = Context::new();
+        show_cut(&mut context, LONG, style, TextCut::Start, false);
+        assert_eq!(drawn(&context), LONG);
+    }
+}
+
+#[test]
+fn a_right_to_left_line_loses_its_logical_start() {
+    let text = "\u{5d0}\u{5d1}\u{5d2}\u{5d3}\u{5d4}\u{5d5}\u{5d6}\u{5d7}\u{5d8}\u{5d9}";
+    let mut context = Context::new();
+    show_cut(&mut context, text, wide(48.0), TextCut::Start, false);
+    let shown = drawn(&context);
+    let kept = shown.strip_prefix('\u{2026}').expect(&shown);
+    assert!(!kept.is_empty() && text.ends_with(kept), "{shown}");
+}
+
+#[test]
+fn a_selectable_label_cut_at_the_start_selects_what_is_under_the_pointer() {
+    let mut context = Context::new();
+    // Ten cells: `…` and the last nine characters.
+    show_cut(&mut context, PATH, wide(96.0), TextCut::Start, true);
+    assert_eq!(drawn(&context), "\u{2026}lipsis.rs");
+    let bounds = context
+        .node(context.find(&["label"]).unwrap())
+        .unwrap()
+        .bounds;
+    let at = |cell: f32| Point {
+        x: bounds.x + cell * 9.6 + 1.0,
+        y: bounds.y + bounds.height / 2.0,
+    };
+    let highlight = |context: &Context| -> Vec<Rect> {
+        context
+            .scene()
+            .primitives
+            .iter()
+            .filter_map(|primitive| match primitive {
+                Primitive::Quad { rect, color, .. } if *color == context.theme().highlight => {
+                    Some(*rect)
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let drag = |context: &mut Context, from: Point, to: Point| {
+        context.event(Event::pointer_moved(from));
+        context.event(Event::pointer_down());
+        context.event(Event::pointer_moved(to));
+        context.event(Event::pointer_up());
+        show_cut(context, PATH, wide(96.0), TextCut::Start, true);
+    };
+    // The last two characters.
+    drag(&mut context, at(8.0), at(10.0));
+    assert_eq!(context.selected_text(), Some("rs"));
+    let rects = highlight(&context);
+    assert_eq!(rects.len(), 1, "{rects:?}");
+    assert!(
+        (rects[0].x - (bounds.x + 8.0 * 9.6)).abs() < 0.01,
+        "{rects:?}"
+    );
+    assert!((rects[0].width - 2.0 * 9.6).abs() < 0.01, "{rects:?}");
+    // Across the `…`: the hidden start is taken too, and the `…` shows it.
+    drag(&mut context, at(9.8), at(0.0));
+    assert_eq!(context.selected_text(), Some(PATH));
+    let rects = highlight(&context);
+    let width: f32 = rects.iter().map(|rect| rect.width).sum();
+    assert!((width - 10.0 * 9.6).abs() < 0.01, "{rects:?}");
+    // By the keyboard the caret walks the whole text, hidden part and all.
+    for (key, shift) in [(Key::Home, false), (Key::ArrowRight, true)] {
+        context.event(Event::KeyDown {
+            key,
+            modifiers: Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
+            repeat: false,
+        });
+    }
+    show_cut(&mut context, PATH, wide(96.0), TextCut::Start, true);
+    assert_eq!(context.selected_text(), Some("/"));
+    assert!((highlight(&context)[0].width - 9.6).abs() < 0.01);
+    // Shift and End take the whole line, whose end is all that is shaped.
+    context.event(Event::KeyDown {
+        key: Key::End,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
+        repeat: false,
+    });
+    show_cut(&mut context, PATH, wide(96.0), TextCut::Start, true);
+    assert_eq!(context.selected_text(), Some(PATH));
+    let node = context.node(context.find(&["label"]).unwrap()).unwrap();
+    assert_eq!(node.semantics.label, PATH);
+}
+
+/// What `cut_text` answers in a declaration.
+fn cut(context: &mut Context, text: &str, style: &TextStyle, room: f32, cut: TextCut) -> String {
+    let mut out = String::new();
+    context.run(
+        Size::new(500.0, 100.0),
+        &mut MonospaceMeasurer,
+        |ui: &mut Ui<'_>| out = ui.cut_text(text, style, room, cut),
+    );
+    out
+}
+
+#[test]
+fn cut_text_cuts_either_end_and_keeps_what_fits() {
+    let mut context = Context::new();
+    let style = TextStyle::default();
+    let mut ask = |text: &str, room: f32, end| cut(&mut context, text, &style, room, end);
+    let room = 5.0 * 9.6;
+    assert_eq!(ask("abcdefgh", room, TextCut::End), "abcd\u{2026}");
+    assert_eq!(ask("abcdefgh", room, TextCut::Start), "\u{2026}efgh");
+    assert_eq!(ask("abcde", room, TextCut::Start), "abcde");
+    assert_eq!(ask("", room, TextCut::Start), "");
+    assert_eq!(ask("", -1.0, TextCut::End), "");
+    assert_eq!(ask("abc", f32::INFINITY, TextCut::Start), "abc");
+    for room in [1.0, 0.0, -5.0, f32::NAN] {
+        assert_eq!(ask("abc", room, TextCut::Start), "\u{2026}", "{room}");
+        assert_eq!(ask("abc", room, TextCut::End), "\u{2026}", "{room}");
+    }
+    assert_eq!(ask("a long\nline", room, TextCut::Start), "a long\nline");
+    // Clusters stay whole: a flag is two code points, an accent combines.
+    let text = "abc\u{1f1f8}\u{1f1f0}e\u{301}e\u{301}";
+    assert_eq!(
+        ask(text, 4.0 * 9.6, TextCut::Start),
+        "\u{2026}\u{1f1f8}\u{1f1f0}e\u{301}e\u{301}"
+    );
+}
+
+#[test]
+fn cut_text_follows_the_style_and_the_width() {
+    let mut context = Context::new();
+    let small = TextStyle::default();
+    let big = TextStyle {
+        font_size: 32.0,
+        ..TextStyle::default()
+    };
+    let first = cut(&mut context, LONG, &small, 100.0, TextCut::End);
+    let bigger = cut(&mut context, LONG, &big, 100.0, TextCut::End);
+    assert!(bigger.len() < first.len(), "{first} then {bigger}");
+    assert_eq!(cut(&mut context, LONG, &small, 100.0, TextCut::End), first);
+    let wider = cut(&mut context, LONG, &small, 200.0, TextCut::End);
+    assert!(wider.len() > first.len());
+}
+
+/// Counts what is measured.
+struct Counting(usize);
+
+impl TextMeasurer for Counting {
+    fn measure_styled(&mut self, text: &str, style: &TextStyle, width: Option<f32>) -> Size {
+        self.0 += 1;
+        MonospaceMeasurer.measure_styled(text, style, width)
+    }
+
+    fn geometry(&mut self, text: &str, style: &TextStyle, width: Option<f32>) -> TextGeometry {
+        MonospaceMeasurer.geometry(text, style, width)
+    }
+}
+
+#[test]
+fn cut_text_is_worked_out_once_while_it_is_asked_for_every_time() {
+    let mut context = Context::new();
+    let mut measurer = Counting(0);
+    let mut declare = |ask: bool| {
+        let before = measurer.0;
+        context.run(Size::new(500.0, 100.0), &mut measurer, |ui: &mut Ui<'_>| {
+            if ask {
+                let style = ui.text_style();
+                assert!(!ui.cut_text(LONG, &style, 100.0, TextCut::Start).is_empty());
+            }
+        });
+        measurer.0 - before
+    };
+    assert!(declare(true) > 1);
+    assert_eq!(declare(true), 0);
+    assert_eq!(declare(true), 0);
+    // A declaration that does not ask lets go of it.
+    assert_eq!(declare(false), 0);
+    assert!(declare(true) > 1);
+}
+
+#[test]
+fn a_presentational_label_is_cut_at_the_start_too() {
+    let mut context = Context::new();
+    context.run(
+        Size::new(500.0, 100.0),
+        &mut MonospaceMeasurer,
+        |ui: &mut Ui<'_>| {
+            let cut = Label::new(LONG).cut(TextCut::Start).presentational();
+            ui.label(cut.style(wide(120.0)));
+        },
+    );
+    let shown = drawn(&context);
+    assert!(
+        shown.starts_with('…') && shown.ends_with("lazy dog"),
+        "{shown}"
+    );
+    let reported = context.snapshots();
+    assert!(reported.iter().all(|node| node.semantics.label != LONG));
 }

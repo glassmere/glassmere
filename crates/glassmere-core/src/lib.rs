@@ -102,8 +102,8 @@ pub use rich_text::{RichRun, RichText};
 pub use selection::{Indentation, Motion, Selection};
 pub use style::{
     Align, AutoEdges, AutoFlow, Cursor, Direction, Edges, FocusRing, Gradient, GridArea, Justify,
-    Length, Paint, ResolvedText, Shadow, StateStyles, Style, TextDecoration, TextOverflow, Track,
-    TrackSize,
+    Length, Paint, ResolvedText, Shadow, StateStyles, Style, TextCut, TextDecoration, TextOverflow,
+    Track, TrackSize,
 };
 pub use stylesheet::{StyleSheet, StyleSheetError};
 #[cfg(feature = "std")]
@@ -130,7 +130,8 @@ pub use tree::{
 pub use ui::{
     AppBar, AreaBuilder, Autocomplete, Button, ComboBox, CommandPalette, DockOptions, DockPanel,
     DragSourceBuilder, DropTargetBuilder, FormField, GestureBuilder, Label, Link, MenuButton,
-    PropertyGrid, Response, SplitOptions, Tab, TabStyle, TextInput, Ui, WindowButtons, suggest,
+    PropertyGrid, Region, Response, SplitOptions, Tab, TabStyle, TextInput, Ui, WindowButtons,
+    suggest,
 };
 pub use widget::{CustomWidget, GpuView, WidgetBuilder, WidgetInput};
 #[cfg(feature = "std")]

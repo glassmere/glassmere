@@ -62,6 +62,9 @@ pub(super) struct Node {
     /// The slot of what this node sends, in the handler slab of the `App`
     /// driving the context.
     pub(super) handler: Option<u32>,
+    /// Whether `handler` holds a message for Enter, which then stays with the
+    /// field instead of moving on: see `FocusScope::fields`.
+    pub(super) submits: bool,
     /// Whether the view read this node's hover or focus when it last
     /// declared it, and whether the declaration running now has. A change in
     /// an observed state declares again; in any other it only repaints.
@@ -104,6 +107,7 @@ impl Node {
             bounds: Rect::default(),
             clip: Rect::default(),
             scroll: ScrollState::default(),
+            submits: false,
             custom: None,
             paint_cache: None,
             anim: None,
@@ -421,11 +425,16 @@ impl Node {
                     | Kind::RichEditor
             ) || matches!(&self.control, Control::Widget(widget) if widget.focus_stop())
                 || matches!(self.control, Control::RichText { links: 1.., .. })
-                || matches!(self.control, Control::SelectableText)
+                || self.control.selectable_text()
                 || self
                     .custom
                     .as_ref()
                     .is_some_and(|widget| widget.semantics.focusable))
+    }
+
+    /// Whether the node is a popover drawn only as its style says.
+    pub(super) fn bare(&self) -> bool {
+        matches!(self.control, Control::Popover { bare: true, .. })
     }
 
     /// Its box does not cut off what is inside it: `Style::unclipped` on a
@@ -440,7 +449,7 @@ impl Node {
 
     /// Text that is selected and copied but never edited.
     pub(super) fn read_only(&self) -> bool {
-        matches!(self.control, Control::SelectableText)
+        self.control.selectable_text()
     }
 
     /// A text area, code editor or rich editor whose text cannot be changed.
@@ -568,6 +577,7 @@ impl Node {
     }
 
     /// The name a control carries itself, before a tooltip is considered.
+    #[expect(clippy::too_many_lines, reason = "two tables, one arm per control")]
     fn named(&self) -> Semantics {
         Semantics {
             role: match &self.control {
@@ -584,6 +594,9 @@ impl Node {
                 Control::Widget(widget) if widget.role().is_some() => {
                     widget.role().unwrap_or_default()
                 }
+                // Read out as plain text where `Group` is a generic container
+                // that platforms leave out, name and all.
+                Control::NamedGroup { .. } => Role::Label,
                 Control::FocusScope { toolbar: true, .. } => Role::Toolbar,
                 Control::StatusBar => Role::StatusBar,
                 Control::Sizer { .. } => Role::Splitter,
@@ -651,6 +664,7 @@ impl Node {
                 Control::Toast { label, .. } => label.clone(),
                 Control::Sizer { label, .. } => label.clone(),
                 Control::Reveal { name, .. } => name.clone(),
+                Control::NamedGroup { label } => label.clone(),
                 // The arrow after a menu button's text is drawn, not read:
                 // the role already says a menu opens. A button that is only
                 // the arrow keeps it, and is named by its tooltip.

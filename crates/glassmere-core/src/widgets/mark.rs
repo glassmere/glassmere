@@ -9,8 +9,13 @@ use glassmere_scene::{Primitive, Rect, Scene};
 /// edge, drawn rather than taken from a font, so that it is the same
 /// size set and unset and the same on every platform and renderer.
 pub fn paint_mark(cx: &PaintCx<'_>, round: bool, set: bool, scene: &mut Scene) {
+    paint_sized(cx, crate::ui::MARK, round, set, scene);
+}
+
+/// [`paint_mark`] with a box or ring `side` wide and tall. Its corners and
+/// lines keep their share of it.
+pub(super) fn paint_sized(cx: &PaintCx<'_>, side: f32, round: bool, set: bool, scene: &mut Scene) {
     let theme = cx.theme();
-    let side = crate::ui::MARK;
     let content = cx.content_box();
     let rect = Rect {
         x: if cx.rtl() {
@@ -31,7 +36,7 @@ pub fn paint_mark(cx: &PaintCx<'_>, round: bool, set: bool, scene: &mut Scene) {
             theme.control_disabled,
         )
     };
-    let radius = if round { side / 2.0 } else { 4.0 };
+    let radius = if round { side / 2.0 } else { side * 4.0 / 18.0 };
     if set && !round {
         scene.primitives.push(Primitive::Quad {
             rect,
@@ -50,7 +55,7 @@ pub fn paint_mark(cx: &PaintCx<'_>, round: bool, set: bool, scene: &mut Scene) {
             path,
             fill: None,
             stroke: Some(glassmere_scene::Stroke {
-                width: 2.0,
+                width: side / 9.0,
                 color: tick,
                 ..glassmere_scene::Stroke::default()
             }),
@@ -59,7 +64,7 @@ pub fn paint_mark(cx: &PaintCx<'_>, round: bool, set: bool, scene: &mut Scene) {
     }
     // A rim of one and a half pixels: the shape, and the same shape
     // inside it in whatever is behind the control.
-    let rim_width = 1.5;
+    let rim_width = side / 12.0;
     scene.primitives.push(Primitive::Path {
         path: rounded(
             Rect {

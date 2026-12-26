@@ -19,13 +19,27 @@ pub(super) enum MenuWidth {
     AtLeast(f32),
 }
 
-/// The size of the caption buttons [`Ui::window_buttons_with`] draws. The
-/// default is 46 logical pixels wide and 30 tall.
+/// The size and colours of the caption buttons [`Ui::window_buttons_with`]
+/// draws. The default is 46 logical pixels wide and 30 tall, in the colours
+/// of the theme.
+///
+/// ```
+/// use glassmere_core::{Paint, WindowButtons};
+/// # use glassmere_scene::Color;
+/// let buttons = WindowButtons::new()
+///     .normal(Paint::foreground(Color::rgb(200, 200, 200)))
+///     .hover(Paint::background(Color::rgb(60, 60, 60)));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[must_use]
 pub struct WindowButtons {
     pub(crate) width: f32,
     pub(crate) height: crate::Length,
+    normal: crate::Paint,
+    hover: crate::Paint,
+    pressed: crate::Paint,
+    close_hover: crate::Paint,
+    close_pressed: crate::Paint,
 }
 
 impl WindowButtons {
@@ -34,7 +48,44 @@ impl WindowButtons {
         Self {
             width: caption::WIDTH,
             height: crate::Length::Px(caption::HEIGHT),
+            normal: crate::Paint::default(),
+            hover: crate::Paint::default(),
+            pressed: crate::Paint::default(),
+            close_hover: crate::Paint::default(),
+            close_pressed: crate::Paint::default(),
         }
+    }
+
+    /// All three buttons at rest: by default no fill and the theme's text
+    /// colour. What `paint` leaves `None` stays as it is by default, here and
+    /// in the methods below.
+    pub fn normal(mut self, paint: crate::Paint) -> Self {
+        self.normal = paint;
+        self
+    }
+
+    /// The minimize and maximize buttons under the pointer.
+    pub fn hover(mut self, paint: crate::Paint) -> Self {
+        self.hover = paint;
+        self
+    }
+
+    /// The minimize and maximize buttons while held down.
+    pub fn pressed(mut self, paint: crate::Paint) -> Self {
+        self.pressed = paint;
+        self
+    }
+
+    /// The close button under the pointer: by default red, with a white mark.
+    pub fn close_hover(mut self, paint: crate::Paint) -> Self {
+        self.close_hover = paint;
+        self
+    }
+
+    /// The close button while held down.
+    pub fn close_pressed(mut self, paint: crate::Paint) -> Self {
+        self.close_pressed = paint;
+        self
     }
 
     /// How wide each of the three buttons is, in logical pixels.
@@ -213,12 +264,23 @@ impl<'a, M: 'static> Ui<'a, M> {
                 // Closing is the one that is dangerous, and every desktop
                 // says so the same way: red under the pointer, white on it.
                 let closing = matches!(command, crate::WindowCommand::Close);
-                let over = |background: Color| crate::Paint {
-                    background: Some(background),
-                    foreground: closing.then_some(Color::WHITE),
-                    ..crate::Paint::default()
+                let (over, down, fill, held) = if closing {
+                    (
+                        buttons.close_hover,
+                        buttons.close_pressed,
+                        caption::CLOSE_HOVER,
+                        caption::CLOSE_PRESSED,
+                    )
+                } else {
+                    (buttons.hover, buttons.pressed, hover, pressed)
                 };
-                let style = Style {
+                let state = |set: crate::Paint, background: Color| crate::Paint {
+                    background: set.background.or(Some(background)),
+                    foreground: set.foreground.or(closing.then_some(Color::WHITE)),
+                    ..set
+                };
+                let normal = buttons.normal;
+                let mut style = Style {
                     width: crate::Length::Px(buttons.width),
                     height: buttons.height,
                     // The glyph sits in the middle of the box, which is the
@@ -226,17 +288,15 @@ impl<'a, M: 'static> Ui<'a, M> {
                     justify_content: crate::Justify::Center,
                     align_items: crate::Align::Center,
                     padding: 0.0,
-                    radius: 0.0,
-                    background: Some(Color(0, 0, 0, 0)),
-                    foreground: Some(foreground),
+                    radius: normal.radius.unwrap_or(0.0),
+                    background: normal.background.or(Some(Color(0, 0, 0, 0))),
+                    foreground: normal.foreground.or(Some(foreground)),
                     ..Style::default()
                 }
-                .on_hover(over(if closing { caption::CLOSE_HOVER } else { hover }))
-                .on_pressed(over(if closing {
-                    caption::CLOSE_PRESSED
-                } else {
-                    pressed
-                }));
+                .on_hover(state(over, fill))
+                .on_pressed(state(down, held));
+                style.opacity = normal.opacity.unwrap_or(style.opacity);
+                style.transform = normal.transform.unwrap_or(style.transform);
                 ui.button_at(key, glyph, true, style);
                 ui.set_handler(handler(command));
                 // The glyph is what is drawn; the name is what is announced,

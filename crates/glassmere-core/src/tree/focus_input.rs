@@ -7,6 +7,23 @@ use super::*;
 use alloc::vec;
 use alloc::vec::Vec;
 
+/// How far apart two rectangles are along one axis, negative by as much as
+/// they overlap.
+fn gap(a: Rect, b: Rect, vertical: bool) -> f32 {
+    if vertical {
+        (b.y - (a.y + a.height)).max(a.y - (b.y + b.height))
+    } else {
+        (b.x - (a.x + a.width)).max(a.x - (b.x + b.width))
+    }
+}
+
+/// Whether neither of two rectangles is past the other along the axis, as
+/// widgets of one row are not above or below each other. Those that only
+/// touch may overlap by a rounding error.
+fn beside(a: Rect, b: Rect, vertical: bool) -> bool {
+    gap(a, b, vertical) < -0.5
+}
+
 impl Context {
     pub(crate) fn within(&self, id: NodeId, ancestor: NodeId) -> bool {
         let mut next = Some(id);
@@ -416,9 +433,6 @@ impl Context {
             Key::Home => candidates.first().copied(),
             Key::End => candidates.last().copied(),
             _ => {
-                let origin = self.nodes[&focused].bounds;
-                let center = |rect: Rect| (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
-                let (ox, oy) = center(origin);
                 // An arrow wants the nearest candidate, a page key the one a
                 // page away.
                 let wanted = if matches!(key, Key::PageUp | Key::PageDown) {
@@ -426,24 +440,7 @@ impl Context {
                 } else {
                     0.0
                 };
-                candidates
-                    .into_iter()
-                    .filter(|id| *id != focused)
-                    .filter_map(|id| {
-                        let (cx, cy) = center(self.nodes[&id].bounds);
-                        let (dx, dy) = (cx - ox, cy - oy);
-                        let (forward, sideways) = match key {
-                            Key::ArrowRight => (dx, dy),
-                            Key::ArrowLeft => (-dx, dy),
-                            Key::ArrowDown | Key::PageDown => (dy, dx),
-                            Key::ArrowUp | Key::PageUp => (-dy, dx),
-                            _ => return None,
-                        };
-                        (forward > 0.5)
-                            .then(|| (id, (forward - wanted).abs() + 2.0 * sideways.abs()))
-                    })
-                    .min_by(|a, b| a.1.total_cmp(&b.1))
-                    .map(|(id, _)| id)
+                self.nearest(candidates, focused, key, wanted)
             }
         };
         match best {
@@ -454,6 +451,133 @@ impl Context {
             None if matches!(key, Key::PageUp | Key::PageDown) => None,
             None => Some(false),
         }
+    }
+
+    /// The candidate in the key's direction from `from` that is nearest to
+    /// `wanted` logical pixels away, counting sideways distance double. That is
+    /// the gap between the two, so that a wide widget is as near as a narrow
+    /// one below the same edge; of two as near, the one whose middle is nearer.
+    /// Something beside `from` rather than past it counts from middle to
+    /// middle, or a neighbour a little taller would be nearer than the next row.
+    fn nearest(
+        &self,
+        candidates: Vec<NodeId>,
+        from: NodeId,
+        key: Key,
+        wanted: f32,
+    ) -> Option<NodeId> {
+        let center = |rect: Rect| (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
+        let origin = self.nodes[&from].bounds;
+        let (ox, oy) = center(origin);
+        let vertical = !matches!(key, Key::ArrowLeft | Key::ArrowRight);
+        candidates
+            .into_iter()
+            .filter(|id| *id != from)
+            .filter_map(|id| {
+                let bounds = self.nodes[&id].bounds;
+                let (cx, cy) = center(bounds);
+                let (dx, dy) = (cx - ox, cy - oy);
+                let (forward, sideways) = match key {
+                    Key::ArrowRight => (dx, dy),
+                    Key::ArrowLeft => (-dx, dy),
+                    Key::ArrowDown | Key::PageDown => (dy, dx),
+                    Key::ArrowUp | Key::PageUp => (-dy, dx),
+                    _ => return None,
+                };
+                let middle = sideways.abs();
+                let aside = if beside(origin, bounds, vertical) {
+                    middle
+                } else {
+                    gap(origin, bounds, !vertical).max(0.0)
+                };
+                let distance = (forward - wanted).abs() + 2.0 * aside;
+                (forward > 0.5).then_some((id, distance, middle))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.2.total_cmp(&b.2)))
+            .map(|(id, ..)| id)
+    }
+
+    /// Whether `FocusScope::fields` stops at `id`: it is something that is
+    /// filled in.
+    fn is_field(&self, id: NodeId) -> bool {
+        let node = &self.nodes[&id];
+        match node.kind {
+            Kind::TextInput => true,
+            // A combo box and a date picker. The button that opens a date
+            // field's calendar is a picker too, but what it fills in is the
+            // field beside it.
+            Kind::ComboBox => node.key != WidgetKey::named("$calendar"),
+            // Check boxes and switches.
+            Kind::Widget => matches!(&node.control, Control::Widget(widget)
+                if widget.role() == Some(Role::Checkbox)),
+            _ => false,
+        }
+    }
+
+    /// The focused single-line text field and the fields it moves between, in
+    /// Tab order, when the nearest scope with `fields` holds it. A dialog,
+    /// popover or trapping scope inside that one bounds them. `None` while an
+    /// input method composes, and in the editor of a grid cell, whose keys are
+    /// the grid's.
+    fn form_fields(&self) -> Option<(NodeId, Vec<NodeId>)> {
+        let focused = self.focus.current?;
+        let node = &self.nodes[&focused];
+        if node.kind != Kind::TextInput
+            || node.editor.as_ref().is_none_or(|editor| editor.composing())
+            || self.grid_of_editor(focused).is_some()
+        {
+            return None;
+        }
+        let mut boundary = None;
+        for scope in self.scopes_of(focused) {
+            let node = &self.nodes[&scope];
+            if boundary.is_none()
+                && (self.traps(scope) || matches!(node.kind, Kind::Dialog | Kind::Popover))
+            {
+                boundary = Some(scope);
+            }
+            if matches!(
+                node.control,
+                Control::FocusScope {
+                    scope: crate::FocusScope { fields: true, .. },
+                    ..
+                }
+            ) {
+                let mut fields = self.tab_candidates(boundary.unwrap_or(scope));
+                fields.retain(|id| self.is_field(*id));
+                return Some((focused, fields));
+            }
+        }
+        None
+    }
+
+    /// Enter in a field of a form: the next field, or with Shift the previous
+    /// one. `None` leaves the key to the field, as one that submits and the
+    /// last one do. A held key does nothing more, or it would run through the
+    /// form and then submit it over and over.
+    pub(super) fn field_enter(&mut self, shift: bool, repeat: bool) -> Option<bool> {
+        let (focused, fields) = self.form_fields()?;
+        if repeat {
+            return Some(false);
+        }
+        if self.nodes[&focused].submits {
+            return None;
+        }
+        let at = fields.iter().position(|id| *id == focused)?;
+        let next = if shift { at.checked_sub(1)? } else { at + 1 };
+        // Leaving commits what the field holds, as it does with Tab.
+        self.focus_control(*fields.get(next)?);
+        Some(true)
+    }
+
+    /// Up or Down in a field of a form: the nearest field that way.
+    fn field_arrow(&mut self, key: Key) -> Option<bool> {
+        let (focused, mut fields) = self.form_fields()?;
+        let bounds = self.nodes[&focused].bounds;
+        fields.retain(|id| !beside(bounds, self.nodes[id].bounds, true));
+        let next = self.nearest(fields, focused, key, 0.0)?;
+        self.focus_control(next);
+        Some(true)
     }
 
     /// How far a page key moves, in logical pixels: most of the height of the
@@ -489,6 +613,13 @@ impl Context {
                 }
                 self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
                 Some(true)
+            }
+            Event::KeyDown {
+                key: key @ (Key::ArrowUp | Key::ArrowDown),
+                modifiers,
+                ..
+            } if *modifiers == Modifiers::default() => {
+                self.field_arrow(*key).or_else(|| self.arrow_navigate(*key))
             }
             Event::KeyDown {
                 key:

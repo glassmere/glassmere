@@ -4,8 +4,8 @@
 use glassmere::UiWidgets;
 use glassmere::{
     Align, App, AppOptions, Button, Checkbox, Color, ColorPicker, Effects, FocusRing, Font,
-    FontFamily, Gradient, Label, Length, Paint, Shadow, Size, Style, Switch, TextInput, TextWrap,
-    Theme, Transition, Ui, run, zoom_step,
+    FontFamily, Gradient, KeyCap, Label, Length, Paint, Shadow, Size, Style, Switch, TextInput,
+    TextWrap, Theme, Transition, Ui, run, zoom_step,
 };
 use std::path::PathBuf;
 
@@ -270,6 +270,21 @@ impl Theming {
             ui.label(Label::new("Typed classes and state overrides in Rust").style(bold));
             ui.row(Style::default().gap(12.0).wrap_items(true), |ui| {
                 ui.button(Button::new("Outlined action").style(outlined));
+                // A disabled button keeps its own background, faded.
+                ui.button(
+                    Button::new("Disabled accent")
+                        .enabled(false)
+                        .style(Style::button().background(theme.accent)),
+                );
+                // A key cap with a border and a background of its own.
+                ui.key_cap(KeyCap::new("F2").style(Style {
+                    border: 2.0,
+                    border_color: Some(theme.accent),
+                    background: Some(theme.control),
+                    padding: 6.0,
+                    radius: 6.0,
+                    ..Style::default()
+                }));
                 ui.text_input(TextInput::new("Name").style(field), &self.name, Msg::Name);
             });
             ui.checkbox("Notifications", self.notify, Msg::Notify);

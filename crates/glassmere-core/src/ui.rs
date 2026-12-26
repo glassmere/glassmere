@@ -21,7 +21,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::panic::Location;
-use glassmere_scene::Color;
+use glassmere_scene::{Color, Size};
 mod builders;
 pub use crate::widgets::{
     split::SplitOptions,
@@ -650,6 +650,44 @@ impl Response<'_> {
     }
 }
 
+/// What [`Ui::region`] reports about itself and everything inside it. As for
+/// a [`Response`], the answer is the last frame's, reading one makes the view
+/// declare again when it changes, and one nobody reads costs nothing. A move
+/// from one child to another is no change.
+#[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
+pub struct Region<'a> {
+    hovered: bool,
+    focused: bool,
+    observer: Option<Response<'a>>,
+}
+
+impl Region<'_> {
+    /// Whether the pointer is over the region or anything inside it, its own
+    /// empty area and popups and popovers anchored inside included, and not
+    /// through something that covers it, such as a dialog. Touch does not
+    /// hover.
+    #[must_use]
+    pub fn hovered(&self) -> bool {
+        self.observe();
+        self.hovered
+    }
+
+    /// Whether the keyboard focus is on the region or anything inside it,
+    /// popups and popovers anchored inside included.
+    #[must_use]
+    pub fn focused(&self) -> bool {
+        self.observe();
+        self.focused
+    }
+
+    fn observe(&self) {
+        if let Some(response) = &self.observer {
+            response.observe();
+        }
+    }
+}
+
 /// What [`Ui::popup_effects`] gives to what floats over the page.
 #[derive(Clone, Copy)]
 pub(crate) struct PopupEffects {
@@ -756,6 +794,45 @@ impl<'a, M: 'static> Ui<'a, M> {
         style: &glassmere_scene::TextStyle,
     ) -> glassmere_scene::Size {
         (self.measure)(text, style, None)
+    }
+
+    /// `text` whole if it fits in `width`, else cut to what fits with `…` at
+    /// the end that [`TextCut`](crate::TextCut) names, for text you paint
+    /// yourself with `Primitive::StyledText`. A label does this by itself.
+    ///
+    /// ```
+    /// use glassmere_core::TextCut;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// let style = ui.text_style();
+    /// let shown = ui.cut_text("/var/log/app/today.log", &style, 120.0, TextCut::Start);
+    /// assert!(shown.starts_with('\u{2026}') && shown.ends_with(".log"));
+    /// # });
+    /// ```
+    ///
+    /// The cut falls between grapheme clusters. Text with a line break is
+    /// returned as it is. A width that not even `…` fits in, which includes
+    /// zero, a negative number and NaN, gives `…` alone, and empty text
+    /// stays empty.
+    ///
+    /// The result is kept for as long as each declaration asks for it again
+    /// with the same text, style, width and cut, so asking for hundreds of
+    /// texts every time costs a lookup each.
+    #[must_use]
+    pub fn cut_text(
+        &self,
+        text: &str,
+        style: &glassmere_scene::TextStyle,
+        width: f32,
+        cut: crate::TextCut,
+    ) -> String {
+        self.context
+            .cuts
+            .borrow_mut()
+            .cut(text, style, width, cut, self.context.frame, |text| {
+                (self.measure)(text, style, None).width
+            })
     }
 
     /// How big `text` is when it wraps at `width`.
@@ -1105,10 +1182,14 @@ impl<'a, M: 'static> Ui<'a, M> {
             custom: None,
             tooltip: None,
             field: None,
-            control: if label.selectable {
-                Control::SelectableText
-            } else {
-                Control::None
+            control: match (label.cut, label.selectable) {
+                (crate::TextCut::Start, selectable) => Control::CutStart {
+                    selectable,
+                    presentational: label.presentational && !selectable,
+                },
+                (_, true) => Control::SelectableText,
+                (_, false) if label.presentational => Control::Presentational,
+                (_, false) => Control::None,
             },
         });
     }
@@ -1558,11 +1639,164 @@ impl<'a, M: 'static> Ui<'a, M> {
         inside
     }
 
+    /// [`responsive`](Self::responsive) that tells the height as well as the
+    /// width, both inside the padding and both zero on the frame the
+    /// container appears. The content is declared again when either changes,
+    /// and the size is returned as well.
+    ///
+    /// Give the container a height from outside: a `height`, `grow` in a
+    /// column that has one, or a stretch across a row. A box as tall as its
+    /// content reads back what that content made of it, so content that
+    /// follows the height feeds back into it.
+    ///
+    /// ```
+    /// use glassmere_core::{Length, Style};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// let style = Style::default().height(Length::Px(120.0));
+    /// ui.responsive_size(style, |ui, size| {
+    ///     // As many rows of 24 as there is room for.
+    ///     for row in 0..(size.height / 24.0) as usize {
+    ///         ui.keyed(row.to_string(), |ui| ui.label(format!("Row {row}")));
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    #[track_caller]
+    pub fn responsive_size(
+        &mut self,
+        style: Style,
+        content: impl FnOnce(&mut Ui<'_, M>, Size),
+    ) -> Size {
+        let key = self.next_key();
+        // As in `responsive`.
+        self.host.outside += 1;
+        let size = self
+            .context
+            .child(self.parent, &key, Kind::Container)
+            .and_then(|id| self.context.read_size(id));
+        if size.is_none() {
+            self.await_layout();
+        }
+        let inside = size.map_or(Size::new(0.0, 0.0), |size| {
+            let inner = |side: f32| (side - 2.0 * style.inset()).max(0.0);
+            Size::new(inner(size.width), inner(size.height))
+        });
+        self.group(key, Kind::Container, style, |ui| content(ui, inside));
+        inside
+    }
+
     /// Children one under the other.
     #[track_caller]
     pub fn column(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) {
         let key = self.next_key();
         self.group(key, Kind::Column, style, content);
+    }
+
+    /// A column, laid out as [`Ui::column`] is, that assistive technology,
+    /// `snapshots`, the inspector and the test harness report as one node
+    /// with the accessible name `name`, such as a metric card read as
+    /// "Revenue: 12 EUR". Its content is presentational: drawn, and not
+    /// reported. A popover or popup anchored inside still is.
+    ///
+    /// It takes no focus, pointer input or hover look, and is not activated.
+    /// Its role is [`Role::Label`](crate::Role::Label), which screen readers
+    /// read as plain text.
+    ///
+    /// ```
+    /// use glassmere_core::Style;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui: &mut glassmere_core::Ui<'_>| {
+    /// ui.named_group("Revenue: 12 EUR", Style::default(), |ui| {
+    ///     ui.label("Revenue");
+    ///     ui.label("12 EUR");
+    /// });
+    /// # });
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, once the view is declared, if the content holds a
+    /// widget that takes input. A release build reports a
+    /// [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse) diagnostic
+    /// and leaves the widget in.
+    #[track_caller]
+    pub fn named_group(
+        &mut self,
+        name: impl Into<String>,
+        style: Style,
+        content: impl FnOnce(&mut Ui<'_, M>),
+    ) {
+        let key = self.next_key();
+        self.group(key, Kind::Column, style, content);
+        self.set_control(Control::NamedGroup { label: name.into() });
+    }
+
+    /// A column, laid out as [`Ui::column`] is, that says whether the pointer
+    /// is over it and whether the focus is in it, counting everything inside.
+    ///
+    /// ```
+    /// use glassmere_core::Style;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui: &mut glassmere_core::Ui<'_>| {
+    /// let card = ui.region(Style::default(), |ui| {
+    ///     ui.label("Report.pdf");
+    /// });
+    /// if card.hovered() || card.focused() {
+    ///     ui.label("Press Enter to open");
+    /// }
+    /// # });
+    /// ```
+    #[track_caller]
+    pub fn region(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) -> Region<'a> {
+        let key = self.next_key();
+        let node = self.context.child(self.parent, &key, Kind::Column);
+        self.group(key, Kind::Column, style, content);
+        self.set_control(Control::Region);
+        let (hovered, focused) = node.map_or((false, false), |id| {
+            (
+                self.context.pointer_was_inside(id),
+                self.context.focus_was_inside(id),
+            )
+        });
+        let observed = match node {
+            Some(id) => Some(Observed::Node(id)),
+            None => self
+                .declared()
+                .map(|element| Observed::Element(element.seq)),
+        };
+        Region {
+            hovered,
+            focused,
+            observer: observed.map(|observed| Response {
+                observer: Some((self.context, observed)),
+                ..Response::default()
+            }),
+        }
+    }
+
+    /// Whether the last input that moved the focus, or could have, was the
+    /// keyboard: what shows the focus ring on a widget that takes no typed
+    /// text, and true before any input. The view is declared again when it
+    /// changes.
+    ///
+    /// ```
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui: &mut glassmere_core::Ui<'_>| {
+    /// if ui.focus_from_keyboard() {
+    ///     ui.label("Press F1 for the shortcuts");
+    /// }
+    /// # });
+    /// ```
+    #[track_caller]
+    pub fn focus_from_keyboard(&mut self) -> bool {
+        // No `Ui::memo` state names it.
+        self.host.outside += 1;
+        self.context.read_modality()
     }
 
     /// Children side by side.
@@ -1597,7 +1831,9 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// A vertical group whose children form a focus region: Tab cycles inside
     /// when `scope.trap` is set, focus returns to the previously focused node
     /// when a `scope.restore` group disappears, and re-entering by Tab lands on
-    /// the last focused child. `scope.arrows` adds geometric arrow-key navigation.
+    /// the last focused child. `scope.arrows` adds geometric arrow-key navigation,
+    /// and `scope.fields` moves between the fields of a form with Enter and Up
+    /// and Down.
     #[track_caller]
     pub fn focus_scope(
         &mut self,

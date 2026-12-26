@@ -188,7 +188,9 @@ pub struct Context {
     nodes: crate::collections::FastMap<NodeId, Node>,
     layout: taffy::TaffyTree<Measurement>,
     root: NodeId,
-    frame: u64,
+    pub(crate) frame: u64,
+    /// What `Ui::cut_text` has worked out.
+    pub(crate) cuts: core::cell::RefCell<ellipsis::Cuts>,
     /// The number of the last layout computation begun; a measurer's answer
     /// that a leaf remembers is good only within the one that got it.
     layout_run: u64,
@@ -221,6 +223,17 @@ pub struct Context {
     animation: AnimationState,
     collections: CollectionState,
     redeclare: Redeclare,
+    watch: Watch,
+}
+
+/// The nodes whose "is the pointer over it or anything inside" is followed:
+/// the columns of `Ui::region` and the event areas with an `on_hover`.
+#[derive(Default)]
+struct Watch {
+    /// Those of the last declaration, parents before children.
+    watched: Vec<NodeId>,
+    /// Those the pointer was inside at the last look.
+    inside: Vec<NodeId>,
 }
 
 /// The scene last painted, the chunks and damage it is assembled from, and
@@ -469,6 +482,8 @@ struct Dispatch {
     /// Activations, edits and submissions in the order they arrived, beside
     /// the per-kind maps.
     queued: VecDeque<(NodeId, Queued)>,
+    /// What each `Queued::Declared` stands for, in the same order.
+    declared: Vec<(NodeId, crate::collection::CollectionInput)>,
     /// Nodes whose text the user edited in the batch being resolved.
     text_typed: HashSet<NodeId>,
     /// Events that came before the declaration they have to wait for, and
@@ -730,6 +745,8 @@ struct CollectionState {
     grid_nodes: core::cell::RefCell<HashMap<NodeId, crate::collection::GridNode>>,
     /// Collection input a declaration queued for the next batch.
     grid_pending: core::cell::RefCell<Vec<(NodeId, crate::collection::CollectionInput)>>,
+    /// Updates a declaration found for a handler of its own.
+    declared_updates: core::cell::RefCell<Vec<(NodeId, ControlUpdate)>>,
     /// The selection a message-form collection last scrolled into view.
     revealed: core::cell::RefCell<HashMap<NodeId, RevealTarget>>,
     /// The top row of each message-form list, kept in place across a reorder.
@@ -758,6 +775,9 @@ struct Redeclare {
     /// view again only in the second case: nothing else reads the offset.
     reading_scroll: core::cell::Cell<bool>,
     view_reads_scroll: bool,
+    /// As `reading_scroll`, for `Ui::focus_from_keyboard`.
+    reading_modality: core::cell::Cell<bool>,
+    view_reads_modality: bool,
     /// The laid-out widths, and heights (`true`), that something was last
     /// built from, a virtual range for one: in this declaration, or in an
     /// earlier one that a memo has kept since.
@@ -800,6 +820,8 @@ impl Default for Redeclare {
             view_stale_handled: false,
             reading_scroll: core::cell::Cell::new(false),
             view_reads_scroll: false,
+            reading_modality: core::cell::Cell::new(false),
+            view_reads_modality: false,
             sizes: core::cell::RefCell::default(),
             awaits_layout: false,
             settling: Settling::default(),
@@ -816,7 +838,13 @@ pub(crate) enum Queued {
     Click,
     Update,
     Submit,
+    /// What a declaration found about a collection's rows. It has an entry of
+    /// its own: input that came later and merged with it would be sent before
+    /// what came between the two.
+    Declared,
     Area,
+    /// The pointer entered (`true`) or left an event area with an `on_hover`.
+    Hover(bool),
 }
 
 /// Who is hovered, focused and pressed, compared from frame to frame for the
@@ -827,14 +855,21 @@ pub(crate) struct Interaction {
     focused: Option<NodeId>,
     /// By the pointer, a key or a finger.
     pressed: Vec<NodeId>,
+    /// The regions with the pointer and with the focus somewhere inside.
+    inside: Vec<NodeId>,
+    focus_inside: Vec<NodeId>,
+    /// Whether the last input that could move focus was the keyboard.
+    keyboard: bool,
 }
 
 impl Interaction {
-    fn each(&self) -> [&[NodeId]; 3] {
+    fn each(&self) -> [&[NodeId]; 5] {
         [
             self.hovered.as_slice(),
             self.focused.as_slice(),
             &self.pressed,
+            &self.inside,
+            &self.focus_inside,
         ]
     }
 

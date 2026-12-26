@@ -114,11 +114,41 @@ impl Context {
             .push((rows, input));
     }
 
+    /// An update for the handler of `id` that a declaration found: it is
+    /// sent with the next batch, as if input had made it.
+    #[doc(hidden)]
+    pub fn queue_declared_update(&self, id: NodeId, update: crate::controls::ControlUpdate) {
+        self.collections
+            .declared_updates
+            .borrow_mut()
+            .push((id, update));
+    }
+
     /// Moves what declarations queued into the collections' input.
     pub(super) fn flush_grid_pending(&mut self) {
         let pending = core::mem::take(self.collections.grid_pending.get_mut());
         for (rows, input) in pending {
-            self.collection_queue(rows, input);
+            // These say nothing of where the keys after them go on from; the
+            // rest, such as the step that ends an edit, do.
+            if matches!(
+                input,
+                CollectionInput::Deselect
+                    | CollectionInput::Activated(_)
+                    | CollectionInput::FiltersDue
+            ) {
+                if self.nodes.get(&rows).is_some_and(|node| node.enabled) {
+                    self.dispatch.queued.push_back((rows, Queued::Declared));
+                    self.dispatch.declared.push((rows, input));
+                    self.stale_unless_handled(rows);
+                    self.invalidate_paint(rows);
+                    self.pending |= Dirty::ACCESSIBILITY;
+                }
+            } else {
+                self.collection_queue(rows, input);
+            }
+        }
+        for (id, update) in core::mem::take(self.collections.declared_updates.get_mut()) {
+            self.queue_update(id, update);
         }
     }
 
@@ -262,7 +292,7 @@ impl Context {
     }
 
     /// The grid's row collection when `focused` is an editor inside one of its cells.
-    fn grid_of_editor(&self, focused: NodeId) -> Option<NodeId> {
+    pub(super) fn grid_of_editor(&self, focused: NodeId) -> Option<NodeId> {
         let mut next = self.nodes.get(&focused)?.parent;
         while let Some(id) = next {
             let node = self.nodes.get(&id)?;
@@ -326,6 +356,7 @@ impl Context {
                 CollectionInput::Type(_) => !more,
                 _ => true,
             })
+            || !arrow && self.dispatch.queued.contains(&(rows, Queued::Declared))
             || matches!(
                 self.dispatch.updates.get(&rows),
                 Some(ControlUpdate::Collection(inputs))

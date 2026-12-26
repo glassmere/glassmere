@@ -3,13 +3,18 @@
 mod support;
 
 use glassmere_core::{
-    Context, Length, MonospaceMeasurer, Role, Style, Ui, WindowButtons, WindowInfo,
+    Context, Event, Length, MonospaceMeasurer, Paint, Role, Style, Ui, WindowButtons, WindowInfo,
 };
-use glassmere_scene::{Primitive, Rect, Size};
+use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use support::labelled;
 
 fn buttons(sized: Option<WindowButtons>) -> Context {
     let mut context = Context::new();
+    declare(&mut context, sized);
+    context
+}
+
+fn declare(context: &mut Context, sized: Option<WindowButtons>) {
     context.run(
         Size::new(500.0, 200.0),
         &mut MonospaceMeasurer,
@@ -28,7 +33,6 @@ fn buttons(sized: Option<WindowButtons>) -> Context {
             });
         },
     );
-    context
 }
 
 fn button(context: &Context, label: &str) -> Rect {
@@ -151,4 +155,85 @@ fn the_glyphs_are_drawn_as_paths_in_the_middle_of_each_button_and_never_typed() 
     let (count, glyph) = glyph_in(&context, button(&context, "Restore"));
     assert_eq!(count, 2);
     assert!((9.0..=10.0).contains(&glyph.width));
+}
+
+/// The fill of the button at `rect` and the colour of its glyph, in the scene.
+fn colours(context: &Context, rect: Rect) -> (Option<Color>, Color) {
+    let fill = context
+        .scene()
+        .primitives
+        .iter()
+        .find_map(|primitive| match primitive {
+            Primitive::Quad {
+                rect: quad, color, ..
+            } if *quad == rect => Some(*color),
+            _ => None,
+        });
+    let glyph = context
+        .scene()
+        .primitives
+        .iter()
+        .find_map(|primitive| match primitive {
+            Primitive::Path {
+                path,
+                stroke: Some(stroke),
+                ..
+            } if path.bounds().x >= rect.x && path.bounds().x < rect.x + rect.width => {
+                Some(stroke.color)
+            }
+            _ => None,
+        });
+    (fill, glyph.expect("a glyph"))
+}
+
+/// The colours of the button `label` at rest, under the pointer and held.
+fn states(sized: WindowButtons, label: &str) -> [(Option<Color>, Color); 3] {
+    let mut context = buttons(Some(sized));
+    let rect = button(&context, label);
+    let centre = Point {
+        x: rect.x + rect.width / 2.0,
+        y: rect.y + rect.height / 2.0,
+    };
+    let rest = colours(&context, rect);
+    // The host reports the system's caption hover as a pointer move too.
+    let mut after = |event| {
+        context.event(event);
+        declare(&mut context, Some(sized));
+        colours(&context, rect)
+    };
+    let hover = after(Event::pointer_moved(centre));
+    let held = after(Event::pointer_down());
+    [rest, hover, held]
+}
+
+const BLUE: Color = Color::rgb(0, 0, 200);
+const GREEN: Color = Color::rgb(0, 200, 0);
+const GOLD: Color = Color::rgb(200, 160, 0);
+
+#[test]
+fn paints_colour_the_buttons_and_leave_the_rest_as_it_was() {
+    let plain = states(WindowButtons::new(), "Minimize");
+    let plain_close = states(WindowButtons::new(), "Close");
+    let painted = WindowButtons::new()
+        .normal(Paint::foreground(GOLD))
+        .hover(Paint::background(BLUE))
+        .pressed(Paint::background(GREEN))
+        .close_hover(Paint::background(GREEN))
+        .close_pressed(Paint::foreground(BLUE));
+    for label in ["Minimize", "Maximize"] {
+        let [rest, hover, held] = states(painted, label);
+        assert_eq!(rest, (None, GOLD), "{label}");
+        assert_eq!(hover, (Some(BLUE), GOLD), "{label}");
+        assert_eq!(held, (Some(GREEN), GOLD), "{label}");
+    }
+    let [rest, hover, held] = states(painted, "Close");
+    assert_eq!(rest, (None, GOLD));
+    assert_eq!(hover, (Some(GREEN), Color::WHITE), "white stays");
+    assert_eq!(held, (plain_close[2].0, BLUE), "the red stays");
+    // What no paint names is as before.
+    let [_, hover, held] = states(
+        WindowButtons::new().normal(Paint::background(GOLD)),
+        "Minimize",
+    );
+    assert_eq!((hover, held), (plain[1], plain[2]));
 }

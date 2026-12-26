@@ -4,6 +4,46 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a breaking change raises the minor version; see [API stability](docs/api-stability.md).
 
+## [0.2.3] - 2026-12-26
+
+The API only grows in this release, but a literal of `FocusScope`, `DialogOptions` or `PopoverOptions` that names every field needs the new ones or `..Default::default()`. These changes in behaviour need no edit to compile, but an application or its tests may notice them; the entries are under Changed and Fixed:
+
+- No shortcut runs while a menu, context menu, drop-down list or date picker is open.
+- A disabled button with a background of its own keeps it, half mixed with the grey.
+- The scrim of a modal dialog fades with the effects of its panel.
+- Arrow keys in a `FocusScope` with `arrows` may move to another widget than before where widths differ.
+- On Windows with Direct3D 12, windows are presented through DirectComposition.
+
+### Added
+
+- `Label::cut(TextCut::Start)` cuts a line that does not fit at its start, as a file path wants: `…/src/main.rs`.
+- `Ui::cut_text` cuts text an application paints itself to a width, at either end.
+- `FocusScope::fields` for forms: Enter in a single-line field moves to the next field (Shift+Enter to the previous one), and Up and Down to the field above or below. A field with `on_submit` keeps Enter.
+- `Ui::region` is a column that says whether the pointer is over it or the keyboard focus is in it, counting everything inside. `Ui::focus_from_keyboard` says whether the last input was the keyboard.
+- `AreaBuilder::on_hover` sends a message when the pointer enters an event area and when it leaves, counting everything inside.
+- `Ui::named_group` is a column that screen readers, snapshots and tests see as one node with a name, such as a metric card read as "Revenue: 12 EUR". `Label::presentational` draws a label and leaves it out of what is reported.
+- `DialogOptions::bare` and `PopoverOptions::bare`, with a `bare` field on both: the panel takes its style exactly, so a padding or radius of 0 is 0, and it gets no background, edge or shadow of its own. A bare dialog draws no heading, and its title still names it for assistive technology.
+- `PopoverOptions::placement` opens a popover above its anchor or beside it, level with its top edge and mirrored in a right-to-left window, instead of only below. It takes a `TooltipPlacement` and flips to the other side where there is no room.
+- `range_calendar_with` and `RangePick` tell of the first pick of a period, and of it being dropped, so that an Apply button can wait for both ends.
+- `WindowButtons::normal`, `hover`, `pressed`, `close_hover` and `close_pressed` colour the caption buttons of a window that draws its own frame.
+- `CommandPalette::width`, `placeholder`, `footer` and `style` set the look of a command palette.
+- `Ui::responsive_size` tells a view the height as well as the width it was given.
+- `Checkbox::size` sets the side of a check box.
+
+### Changed
+
+- A disabled button with a background of its own keeps it, mixed half way with `control_disabled`, instead of turning into the grey of one without; a transparent background stays transparent. Where the disabled text colour cannot be seen on the result (under 3:1), the text is drawn in the theme's `window` or `text` colour. For the old look, add `.on_disabled(Paint::background(theme.control_disabled))` to the style.
+
+### Fixed
+
+- No shortcut runs while a menu, context menu, drop-down list or date picker is open: the keyboard is the popup's until it closes, and a key it has no use for does nothing, also to the text or list that a context menu is open over. The suggestions of a text field have only the keys they use, before any command bound to one, and typing and other shortcuts go on.
+- A key pressed after a list lost its selection, or after Enter activated a row of a data grid, is sent after the message of an event area around the rows, in the order they heard it. In 0.2.2 the message of the rows went first, so that a held arrow key could jump back where the application turns a page.
+- An arrow key in a `FocusScope` with `arrows` no longer passes over a wide widget to a narrow one further on: what counts sideways is the gap between the two, not the distance between their middles.
+- `KeyCap` takes the `border_color` and `border` of its style: they were ignored, and a `border` drew a second line around the cap's own.
+- The scrim of a modal dialog fades with the `enter` and `exit` effects of its panel, at their opacity, duration and easing, without taking their movement. It appeared and vanished at once.
+- An SVG that uses a costly embedded SVG many times is refused in less than half the time.
+- On Windows with Direct3D 12 a window's content no longer twitches while the window is resized. Windows stretched the last frame to the new size until the next one, so a sidebar or title bar of a fixed size changed its size for a moment. Windows are now presented through DirectComposition, which RenderDoc does not support: capture with `WGPU_BACKEND=vulkan`.
+
 ## [0.2.2] - 2026-12-25
 
 The API only grows in this release. These changes in behaviour need no edit to compile, but an application or its tests may notice them; the entries are under Changed and Fixed:
@@ -1021,7 +1061,8 @@ First release. What does not work yet is listed in [docs/limitations.md](docs/li
 - `AppOptions::gpu` and `Primitive::Custom` hand a rectangle to an application's own wgpu drawing.
 - `Primitive::Path`: filled and stroked shapes of lines and curves, tessellated by lyon on the GPU and rasterized by tiny-skia on the CPU.
 
-[Unreleased]: https://github.com/glassmere/glassmere/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/glassmere/glassmere/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/glassmere/glassmere/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/glassmere/glassmere/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/glassmere/glassmere/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/glassmere/glassmere/compare/v0.1.9...v0.2.0

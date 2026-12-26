@@ -2,9 +2,9 @@ mod support;
 
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
-    Action, Button, Event, GridColumn, GridModel, GridMsg, GridState, ItemId, ItemOrder, Key,
-    Length, ListModel, ListState, MenuItem, ModelError, Modifiers, SortDirection, Style, TreeItem,
-    TreeModel, Ui, VirtualListOptions,
+    Action, AreaBuilder, Button, Event, EventArea, GridColumn, GridModel, GridMsg, GridState,
+    ItemId, ItemOrder, Key, Length, ListModel, ListState, MenuItem, ModelError, Modifiers,
+    SortDirection, Style, TreeItem, TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Size};
 use std::cell::Cell;
@@ -953,4 +953,126 @@ fn a_key_after_one_that_opens_or_closes_a_row_goes_by_the_rows_there_are_then() 
     for driven in paced(start, &[Key::ArrowDown, Key::Space, Key::ArrowDown]) {
         assert_eq!(driven.state().list.selected(), Some(ItemId(102)));
     }
+}
+
+#[test]
+fn a_context_menu_over_a_focused_list_has_the_arrows_and_enter() {
+    let mut driven = Driven::new(ROOT, lists(10), |state, ui| {
+        let items = [MenuItem::new("Open"), MenuItem::new("Delete")];
+        let pick = |_| act(|s: &mut Lists| s.activated.push(ItemId(99)));
+        ui.context_menu(&items, Style::default(), pick, |ui| {
+            ui.keyed("list", |ui| {
+                ui.virtual_list(&state.model, &state.list, options(), list_msg);
+            });
+        });
+    });
+    key(&mut driven, Key::Tab);
+    driven.frame();
+    assert!(driven.context.focused().is_some());
+    key(&mut driven, Key::ContextMenu);
+    driven.frame();
+    key(&mut driven, Key::ArrowDown);
+    key(&mut driven, Key::Enter);
+    driven.frame();
+    // The menu's pick, and no row of the list was selected or activated.
+    assert_eq!(driven.state().activated, [ItemId(99)]);
+    assert_eq!(driven.state().list.selected(), None);
+}
+
+/// Rows inside an area that hears their keys, and everything sent, in order.
+struct Heard {
+    table: Table,
+    sent: Vec<String>,
+}
+
+fn heard_view(grid: bool) -> impl Fn(&Heard, &mut Ui<'_, Message<Heard>>) {
+    move |state, ui| {
+        let area = AreaBuilder::new(EventArea::keyboard())
+            .on_event(|_| Some(act(|s: &mut Heard| s.sent.push("area".into()))));
+        let on = |message: GridMsg| {
+            act(move |s: &mut Heard| {
+                s.table.grid.apply(&message);
+                s.sent.push(format!("{message:?}"));
+            })
+        };
+        ui.keyed("area", |ui| {
+            ui.event_area(Style::default(), area, |ui| {
+                ui.keyed("rows", |ui| {
+                    if grid {
+                        ui.data_grid(&state.table, &state.table.grid, options(), on);
+                    } else {
+                        ui.virtual_list(&state.table, &state.table.grid.rows, options(), on);
+                    }
+                });
+            });
+        });
+    }
+}
+
+fn heard(grid: bool, selected: u64) -> Driven<Heard> {
+    let column = GridColumn {
+        label: "ID".into(),
+        width: 120.0,
+        sortable: false,
+        editor: None,
+        filterable: false,
+    };
+    let table = Table {
+        rows: model(20),
+        columns: vec![column],
+        grid: GridState::default(),
+    };
+    let state = Heard {
+        table,
+        sent: Vec::new(),
+    };
+    let mut driven = Driven::new(ROOT, state, heard_view(grid));
+    driven
+        .state_mut()
+        .table
+        .grid
+        .rows
+        .select(Some(ItemId(selected)));
+    driven.frame();
+    let path: &[&str] = if grid {
+        &["area", "rows", "$rows"]
+    } else {
+        &["area", "rows"]
+    };
+    let rows = driven.context.find(path).unwrap();
+    assert!(driven.context.action(rows, Action::Focus));
+    driven.frame();
+    driven
+}
+
+// A page turn: the application replaces the rows, and the key is still held.
+#[test]
+fn a_key_after_a_lost_selection_is_sent_after_the_area_around_the_list() {
+    for grid in [false, true] {
+        let mut driven = heard(grid, 15);
+        driven.state_mut().table.rows.count = 10;
+        driven.frame();
+        assert!(driven.state().sent.is_empty(), "{:?}", driven.state().sent);
+        key(&mut driven, Key::ArrowDown);
+        driven.frame();
+        assert_eq!(
+            driven.state().sent,
+            ["Deselect", "area", "Select(ItemId(0))"],
+            "grid: {grid}"
+        );
+    }
+}
+
+#[test]
+fn a_key_after_an_activated_row_is_sent_after_the_area_around_the_grid() {
+    let mut driven = heard(true, 3);
+    key(&mut driven, Key::Enter);
+    driven.frame();
+    assert_eq!(driven.state().sent, ["area"]);
+    key(&mut driven, Key::ArrowDown);
+    driven.frame();
+    assert_eq!(
+        driven.state().sent,
+        ["area", "Activate(ItemId(3))", "area", "Select(ItemId(4))"]
+    );
 }
