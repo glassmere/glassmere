@@ -188,7 +188,9 @@ pub struct Context {
     nodes: crate::collections::FastMap<NodeId, Node>,
     layout: taffy::TaffyTree<Measurement>,
     root: NodeId,
-    frame: u64,
+    pub(crate) frame: u64,
+    /// What `Ui::cut_text` has worked out.
+    pub(crate) cuts: core::cell::RefCell<ellipsis::Cuts>,
     /// The number of the last layout computation begun; a measurer's answer
     /// that a leaf remembers is good only within the one that got it.
     layout_run: u64,

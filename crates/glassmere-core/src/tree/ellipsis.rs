@@ -1,7 +1,9 @@
-//! A line of text that is wider than its box, ended with an ellipsis.
+//! A line of text that is wider than its box, cut short with an ellipsis.
 
 use super::*;
+use crate::TextCut;
 use alloc::string::String;
+use alloc::vec::Vec;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// What `TextOverflow::Ellipsis` made of a node's text the last time it was
@@ -11,7 +13,8 @@ pub(super) struct Ellipsis {
     available: f32,
     text: String,
     style: TextStyle,
-    /// The text cut short and ended with `…`, or `None` when it all fits.
+    cut: TextCut,
+    /// The text cut short with `…`, or `None` when it all fits.
     shown: Option<String>,
     /// The `changed_frame` and the box width of the node when this was worked
     /// out. A node that has both still has the text, style and control it
@@ -59,7 +62,81 @@ fn breaks_within(bytes: &[u8], len: usize) -> bool {
     })
 }
 
+/// What `Ui::cut_text` worked out, by text. An entry lasts while each
+/// declaration asks for it again.
+#[derive(Default)]
+pub(crate) struct Cuts(crate::collections::FastMap<String, Vec<Cut>>);
+
+struct Cut {
+    style: TextStyle,
+    width: u32,
+    cut: TextCut,
+    /// `None` when it all fits.
+    shown: Option<String>,
+    /// The last frame that asked.
+    frame: u64,
+}
+
+impl Cuts {
+    pub(crate) fn cut(
+        &mut self,
+        text: &str,
+        style: &TextStyle,
+        width: f32,
+        cut: TextCut,
+        frame: u64,
+        measure: impl FnMut(&str) -> f32,
+    ) -> String {
+        if !one_line(text) {
+            return text.into();
+        }
+        if !self.0.contains_key(text) {
+            self.0.insert(text.into(), Vec::new());
+        }
+        let kept = self.0.get_mut(text).expect("inserted above");
+        let found = kept.iter().position(|done| {
+            done.width == width.to_bits() && done.cut == cut && done.style == *style
+        });
+        let at = found.unwrap_or_else(|| {
+            kept.push(Cut {
+                style: style.clone(),
+                width: width.to_bits(),
+                cut,
+                shown: fit(text, width, None, cut, measure),
+                frame,
+            });
+            kept.len() - 1
+        });
+        kept[at].frame = frame;
+        kept[at].shown.as_deref().unwrap_or(text).into()
+    }
+
+    /// Drops what the declaration of `frame` did not ask for.
+    pub(super) fn sweep(&mut self, frame: u64) {
+        self.0.retain(|_, kept| {
+            kept.retain(|done| done.frame == frame);
+            !kept.is_empty()
+        });
+    }
+}
+
 impl Node {
+    /// The end of the text that gives way if it does not fit.
+    fn cut(&self) -> TextCut {
+        match self.control {
+            Control::CutStart { .. } => TextCut::Start,
+            _ => TextCut::End,
+        }
+    }
+
+    /// Where in the text the part that is shown after `…` begins, for a line
+    /// that is cut at the start.
+    pub(super) fn cut_start(&self) -> Option<usize> {
+        let shown = self.ellipsis.as_ref()?.shown.as_ref()?;
+        (self.ellipsizes() && self.cut() == TextCut::Start)
+            .then(|| (self.text.len() + ELLIPSIS.len()).saturating_sub(shown.len()))
+    }
+
     /// Whether this node ends an overlong line with an ellipsis.
     pub(super) fn ellipsizes(&self) -> bool {
         self.style.text_overflow == crate::TextOverflow::Ellipsis
@@ -92,42 +169,57 @@ impl Node {
 }
 
 /// The longest start of `text` that, with `…` after it, fits in `available`,
-/// cut between grapheme clusters; `None` when all of `text` fits.
+/// or with `TextCut::Start` the longest end with `…` before it, cut between
+/// grapheme clusters; `None` when all of `text` fits.
 ///
 /// `known` is the width of all of `text` when the caller has it from the
 /// measurement layout made of it; a text that is plainly narrower than
 /// `available` fits without being measured again.
 fn fit(
     text: &str,
-    style: &TextStyle,
     available: f32,
     known: Option<f32>,
-    measurer: &mut impl TextMeasurer,
+    cut: TextCut,
+    mut width: impl FnMut(&str) -> f32,
 ) -> Option<String> {
-    let mut width = |text: &str| measurer.measure_styled(text, style, None).width;
     // The margin is more than the error of taking the room before the text
     // off a width that has it added, and than the 0.01 allowed below.
     if known.is_some_and(|known| known + 0.02 <= available) {
         return None;
     }
-    if width(text) <= available + 0.01 {
+    if text.is_empty() || width(text) <= available + 0.01 {
         return None;
     }
-    // Where each cluster ends, the last being the whole text.
-    let ends: Vec<usize> = text
-        .grapheme_indices(true)
-        .map(|(at, cluster)| at + cluster.len())
-        .collect();
+    // How long each part that can be kept is, shortest first, up to the whole
+    // text.
+    let kept: Vec<usize> = match cut {
+        TextCut::End => text
+            .grapheme_indices(true)
+            .map(|(at, cluster)| at + cluster.len())
+            .collect(),
+        TextCut::Start => text
+            .grapheme_indices(true)
+            .rev()
+            .map(|(at, _)| text.len() - at)
+            .collect(),
+    };
     let candidate = |count: usize| {
-        let mut out = String::with_capacity(ends[count.saturating_sub(1)] + ELLIPSIS.len());
-        if count > 0 {
-            out.push_str(&text[..ends[count - 1]]);
+        let length = count.checked_sub(1).map_or(0, |last| kept[last]);
+        let mut out = String::with_capacity(length + ELLIPSIS.len());
+        match cut {
+            TextCut::End => {
+                out.push_str(&text[..length]);
+                out.push_str(ELLIPSIS);
+            }
+            TextCut::Start => {
+                out.push_str(ELLIPSIS);
+                out.push_str(&text[text.len() - length..]);
+            }
         }
-        out.push_str(ELLIPSIS);
         out
     };
-    // The widest start that fits, if any: the width only grows with the start.
-    let (mut low, mut high) = (0, ends.len().saturating_sub(1));
+    // The widest part that fits, if any: the width only grows with the part.
+    let (mut low, mut high) = (0, kept.len().saturating_sub(1));
     while low < high {
         let middle = (low + high).div_ceil(2);
         if width(&candidate(middle)) <= available + 0.01 {
@@ -200,9 +292,12 @@ impl Context {
             let Some(node) = self.nodes.get(&id) else {
                 continue;
             };
+            let cut = node.cut();
             let kept = !all
                 && node.ellipsis.as_ref().is_some_and(|done| {
-                    done.changed_frame == node.changed_frame && done.width == node.bounds.width
+                    done.changed_frame == node.changed_frame
+                        && done.width == node.bounds.width
+                        && done.cut == cut
                 });
             if kept && !cfg!(debug_assertions) {
                 continue;
@@ -217,7 +312,10 @@ impl Context {
             }
             let style = node.text_style();
             if node.ellipsis.as_ref().is_some_and(|done| {
-                done.available == available && done.text == node.text && done.style == style
+                done.available == available
+                    && done.text == node.text
+                    && done.style == style
+                    && done.cut == cut
             }) {
                 let (changed_frame, width) = (node.changed_frame, node.bounds.width);
                 if let Some(done) = &mut live_mut(&mut self.nodes, id).ellipsis {
@@ -243,7 +341,9 @@ impl Context {
                     "layout measured a line as {known} wide, and the measurer says {measured}"
                 );
             }
-            let shown = fit(&node.text, &style, available, known, measurer);
+            let shown = fit(&node.text, available, known, cut, |text| {
+                measurer.measure_styled(text, &style, None).width
+            });
             let node = live_mut(&mut self.nodes, id);
             let before = node.ellipsis.as_ref().and_then(|done| done.shown.clone());
             let changed = before != shown;
@@ -251,6 +351,7 @@ impl Context {
                 available,
                 text: node.text.clone(),
                 style,
+                cut,
                 shown,
                 changed_frame: node.changed_frame,
                 width: node.bounds.width,

@@ -343,9 +343,7 @@ impl Context {
         match action {
             // Selectable text has an editor to select with, and no text of
             // its own to replace.
-            Action::SetText(text)
-                if node.editor.is_some() && !matches!(node.control, Control::SelectableText) =>
-            {
+            Action::SetText(text) if node.editor.is_some() && !node.control.selectable_text() => {
                 let selected = self.edit(target, TextEdit::SelectAll);
                 let changed = self.edit(target, TextEdit::Insert(text.clone())) || selected;
                 // Assistive technology sets the whole text: a field that

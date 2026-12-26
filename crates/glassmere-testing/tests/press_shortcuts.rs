@@ -200,6 +200,36 @@ fn shift_f10_opens_the_context_menu() {
     assert!(harness.query_label("Copy").is_some());
 }
 
+#[test]
+fn an_open_menu_takes_enter_and_escape_before_the_commands_on_them() {
+    struct Picks(Vec<&'static str>);
+    impl App for Picks {
+        type Message = &'static str;
+        fn update(&mut self, message: &'static str, _: &mut Effects<'_, &'static str>) {
+            self.0.push(message);
+        }
+        fn view(&self, ui: &mut Ui<'_, &'static str>) {
+            for (id, key) in [("accept", Key::Enter), ("cancel", Key::Escape)] {
+                let command = Command::with_id(id, id, Some(named(key, false)));
+                ui.command_button(&command, id);
+            }
+            ui.menu("Menu", &[MenuItem::new("Copy")], |_| "copy");
+        }
+    }
+    let mut harness = Harness::app(Size::new(400.0, 300.0), Picks(Vec::new()));
+    harness.focus(harness.by_label("Menu"));
+    // Opened by the command's own key, with no menu in the way yet.
+    harness.press(Key::Space);
+    harness.press(Key::Enter);
+    assert_eq!(harness.state().0, ["copy"]);
+    harness.press(Key::Space);
+    harness.press(Key::Escape);
+    assert_eq!(harness.state().0, ["copy"]);
+    assert!(harness.query_label("Copy").is_none());
+    harness.press(Key::Escape);
+    assert_eq!(harness.state().0, ["copy", "cancel"]);
+}
+
 /// A form, with a command that may be bound to a bare Enter.
 struct Entry {
     enter_command: bool,

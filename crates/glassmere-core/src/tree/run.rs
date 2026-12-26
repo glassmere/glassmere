@@ -121,6 +121,7 @@ impl Context {
         });
         let mut elements = ui.elements;
         self.give_keys(ui.keys);
+        self.cuts.get_mut().sweep(self.frame);
         for message in refused {
             self.misuse(None, message);
         }
@@ -1123,10 +1124,8 @@ impl Context {
         }
         // Without an editor, only a text field or a selectable text has any to sync.
         let gained_editor = (node.editor.is_some()
-            || matches!(
-                element.control,
-                Control::TextInput { .. } | Control::SelectableText
-            ))
+            || matches!(element.control, Control::TextInput { .. })
+            || element.control.selectable_text())
             && sync_editor(node, element);
         // The rows of a suggestion list draw what of them was typed.
         let retyped = matches!(
@@ -1899,7 +1898,7 @@ fn sync_editor(node: &mut Node, element: &Element) -> bool {
         editor.synchronize(value);
         editor.masked = *password && !editor.revealed;
     }
-    if matches!(element.control, Control::SelectableText) {
+    if element.control.selectable_text() {
         node.editor
             .get_or_insert_with(|| Box::new(Editor::block(&node.text)))
             .synchronize(&node.text);
@@ -1920,7 +1919,7 @@ fn new_editor(element: &Element) -> Option<Box<Editor>> {
             editor.masked = *password;
             Some(Box::new(editor))
         }
-        Control::SelectableText => Some(Box::new(Editor::block(&element.text))),
+        control if control.selectable_text() => Some(Box::new(Editor::block(&element.text))),
         _ => None,
     }
 }

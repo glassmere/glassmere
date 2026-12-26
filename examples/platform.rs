@@ -1,6 +1,11 @@
 //! What the desktop itself provides: a menu, a tray icon, file dialogs,
 //! notifications, and the files the system started the application with.
 //!
+//! The lists of files cut a path that does not fit at its start, so that the
+//! file name stays: the ones the application was started with are painted
+//! with `Ui::cut_text`, the ones a dialog returned are labels with
+//! `Label::cut`.
+//!
 //! The menu is in the app bar, on the row with the window's title and its
 //! buttons. `--separate-menu` leaves the menu out of the app bar and draws it
 //! with `Ui::menu_bar` in the body, as a second bar under it. `--native-menu`
@@ -15,9 +20,9 @@
 //! ```
 #![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
-    App, AppBar, AppOptions, Command, Effects, FileRequest, Image, Label, Length, Menu, MenuButton,
-    MenuEntry, Notification, Shortcut, Size, Style, TextWrap, Toast, Tray, Ui, WindowCommand,
-    WindowId, run,
+    App, AppBar, AppOptions, Command, CustomWidget, Effects, FileRequest, Image, Label, Length,
+    Menu, MenuButton, MenuEntry, Notification, Primitive, Rect, Semantics, Shortcut, Size, Style,
+    TextCut, TextWrap, Toast, Tray, Ui, WidgetBuilder, WindowCommand, WindowId, run,
 };
 use std::path::PathBuf;
 
@@ -347,30 +352,63 @@ impl Platform {
             .map(|path| path.display().to_string())
             .collect();
         let accent = ui.theme().accent;
-        for (key, label, paths) in [
-            ("opened", "Started with", &opened),
-            ("chosen", "Chosen in a dialog", &self.chosen),
+        for (key, label, paths, painted) in [
+            ("opened", "Started with", &opened, true),
+            ("chosen", "Chosen in a dialog", &self.chosen, false),
         ] {
             ui.keyed(key, |ui| {
-                ui.label(
-                    Label::new(format!(
-                        "{label}: {}",
-                        if paths.is_empty() {
-                            "nothing".to_owned()
+                let heading = Style {
+                    foreground: Some(accent),
+                    width: Length::Percent(1.0),
+                    wrap: TextWrap::Word,
+                    ..Style::default()
+                };
+                let empty = if paths.is_empty() { " nothing" } else { "" };
+                ui.label(Label::new(format!("{label}:{empty}")).style(heading));
+                for (index, path) in paths.iter().enumerate() {
+                    ui.keyed(index.to_string(), |ui| {
+                        if painted {
+                            painted_path(ui, path);
                         } else {
-                            paths.join(", ")
+                            let row = Style::default().width(Length::Percent(1.0));
+                            ui.label(Label::new(path.as_str()).cut(TextCut::Start).style(row));
                         }
-                    ))
-                    .style(Style {
-                        foreground: Some(accent),
-                        width: Length::Percent(1.0),
-                        wrap: TextWrap::Word,
-                        ..Style::default()
-                    }),
-                );
+                    });
+                }
             });
         }
     }
+}
+
+/// A row the application paints: the path cut to the row's width. A screen
+/// reader gets all of it.
+fn painted_path(ui: &mut Ui<'_, Msg>, path: &str) {
+    const WIDTH: f32 = 420.0;
+    let style = ui.text_style();
+    let shown = ui.cut_text(path, &style, WIDTH, TextCut::Start);
+    let height = ui.measure_text(&shown, &style).height;
+    let color = ui.theme().text;
+    let path = path.to_owned();
+    let widget = WidgetBuilder::new(move |_| CustomWidget {
+        size: Size::new(WIDTH, height),
+        semantics: Semantics {
+            label: path.clone(),
+            ..Semantics::default()
+        },
+        primitives: vec![Primitive::StyledText {
+            rect: Rect {
+                x: 0.0,
+                y: 0.0,
+                width: WIDTH,
+                height,
+            },
+            text: shown.clone(),
+            style: style.clone(),
+            color,
+        }],
+        ..CustomWidget::default()
+    });
+    ui.widget(Style::default(), widget);
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -498,7 +536,7 @@ mod tests {
         harness.send(Msg::Saved(vec![PathBuf::from("a.txt")]));
         harness.send(Msg::Saved(Vec::new()));
         assert!(harness.state().saved);
-        harness.by_label("Chosen in a dialog: a.txt");
+        harness.by_label("a.txt");
     }
 
     #[test]
@@ -506,7 +544,7 @@ mod tests {
         let mut harness = platform();
         harness.send(Msg::Saved(vec![PathBuf::from("notes.txt")]));
         assert!(harness.state().saved);
-        harness.by_label("Chosen in a dialog: notes.txt");
+        harness.by_label("notes.txt");
         let say = harness.by_label("Say it was saved");
         assert!(!harness.context().node(say).unwrap().semantics.disabled);
     }
@@ -560,6 +598,7 @@ mod tests {
             PathBuf::from("b.md"),
         ]));
         harness.send(Msg::Chosen(Vec::new()));
-        harness.by_label("Chosen in a dialog: a.md, b.md");
+        harness.by_label("a.md");
+        harness.by_label("b.md");
     }
 }

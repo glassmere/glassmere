@@ -27,7 +27,7 @@ A grid has the CSS shapes for its tracks and placement:
 
 Text properties (`foreground`, `font_size`, `font_family`, `font_weight`, `italic`, and `text_align`, `line_height`, `letter_spacing`, `direction` and `base_direction`, described below) are optional and inherit from the parent. Padding, gap and `wrap` do not inherit: `wrap` is a plain value on every node, `TextWrap::None` unless it says otherwise. Backgrounds default to a theme token per widget kind.
 
-Pointer and focus states are overrides on top of the base style: `on_hover`, `on_pressed`, `on_focused` and `on_disabled`, each taking a `Paint` (background, foreground, radius, opacity, transform). They repaint; they never lay out again. A button with an opaque background of its own is shaded from it under the pointer and while pressed, away from the lightness of its text; one without takes the theme's `control-hover` and `control-pressed`.
+Pointer and focus states are overrides on top of the base style: `on_hover`, `on_pressed`, `on_focused` and `on_disabled`, each taking a `Paint` (background, foreground, radius, opacity, transform). They repaint; they never lay out again. A button with an opaque background of its own is shaded from it under the pointer and while pressed, away from the lightness of its text; one without takes the theme's `control-hover` and `control-pressed`. Disabled, a button's own background is mixed half way with `control-disabled` (a transparent one stays as it is, and the text changes to `window` or `text` where `text-disabled` cannot be seen on it); `on_disabled` replaces that.
 
 ### Margin and border
 
@@ -216,6 +216,8 @@ The fill, a gradient, the border, the focus ring and the error outline follow th
 ## Overlong text
 
 A label, a button, a tab, a menu item and the like that do not wrap end a line that is wider than their box with `…` where the next character would not fit, the way a table cell or a file name is usually shown (`Style::text_overflow`, stylesheet `text-overflow`, is `Ellipsis` by default). Such a node with no `width` or `max_width` of its own is no wider than the box it is in, so in a small window or a narrow pane it shows the `…` instead of running past the edge; where its text fits nothing changes. Give it a width (a fixed one, a percentage, or a column that stretches it) for a box of its own. The text is cut between characters that belong together and measured the way the layout measures it, it follows the box when the window is resized, and the name a screen reader reads, and what a selection copies, is still all of it. `TextOverflow::Clip` keeps the whole line, as wide as its text, cut at the edge of whatever clips it. Text that wraps is not affected.
+
+A file path says most at its end. `Label::new(path).cut(TextCut::Start)` keeps the end of the line and starts it with `…`; `TextCut::End`, the default, is the line described above. In right-to-left text the start is the logical start of the string. A label that wraps or has `TextOverflow::Clip` ignores the cut. A selectable label cut at the start selects and copies from the whole text, and its `…` stands for the hidden part; assistive technology gets its whole text as the name, but no character positions within it. For text you paint yourself, see [Text](text.md#cutting-text-you-paint).
 
 ## Shielding what is underneath
 

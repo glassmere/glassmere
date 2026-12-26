@@ -31,7 +31,7 @@ impl Context {
         }
         // A disabled field takes no typing, so it does not ask for the I-beam.
         if node.enabled
-            && (matches!(node.control, Control::SelectableText)
+            && (node.control.selectable_text()
                 || matches!(
                     node.semantics().role,
                     Role::TextInput | Role::MultilineTextInput | Role::PasswordInput

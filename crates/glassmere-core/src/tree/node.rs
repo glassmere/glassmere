@@ -425,7 +425,7 @@ impl Node {
                     | Kind::RichEditor
             ) || matches!(&self.control, Control::Widget(widget) if widget.focus_stop())
                 || matches!(self.control, Control::RichText { links: 1.., .. })
-                || matches!(self.control, Control::SelectableText)
+                || self.control.selectable_text()
                 || self
                     .custom
                     .as_ref()
@@ -444,7 +444,7 @@ impl Node {
 
     /// Text that is selected and copied but never edited.
     pub(super) fn read_only(&self) -> bool {
-        matches!(self.control, Control::SelectableText)
+        self.control.selectable_text()
     }
 
     /// A text area, code editor or rich editor whose text cannot be changed.
