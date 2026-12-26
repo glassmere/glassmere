@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `Ui::region` is a column that says whether the pointer is over it or the keyboard focus is in it, counting everything inside. `Ui::focus_from_keyboard` says whether the last input was the keyboard.
 - `AreaBuilder::on_hover` sends a message when the pointer enters an event area and when it leaves, counting everything inside.
 - `Ui::named_group` is a column that screen readers, snapshots and tests see as one node with a name, such as a metric card read as "Revenue: 12 EUR". `Label::presentational` draws a label and leaves it out of what is reported.
+- `DialogOptions::bare` and `PopoverOptions::bare`, with a `bare` field on both: the panel takes its style exactly, so a padding or radius of 0 is 0, and it gets no background, edge or shadow of its own. A bare dialog draws no heading, and its title still names it for assistive technology.
+- `PopoverOptions::placement` opens a popover above its anchor or beside it, level with its top edge and mirrored in a right-to-left window, instead of only below. It takes a `TooltipPlacement` and flips to the other side where there is no room.
 
 ### Changed
 
@@ -23,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A command bound to Enter, Escape, an arrow or another plain key no longer takes it from an open menu, context menu, drop-down list, list of suggestions or date picker that uses that key. A context menu open over a focused text area or list gets its keys too.
 - `KeyCap` takes the `border_color` and `border` of its style: they were ignored, and a `border` drew a second line around the cap's own.
+- The scrim of a modal dialog fades with the `enter` and `exit` effects of its panel, at their opacity, duration and easing, without taking their movement. It appeared and vanished at once.
 - On Windows with Direct3D 12 a window's content no longer twitches while the window is resized. Windows stretched the last frame to the new size until the next one, so a sidebar or title bar of a fixed size changed its size for a moment. Windows are now presented through DirectComposition, which RenderDoc does not support: capture with `WGPU_BACKEND=vulkan`.
 
 ## [0.2.2] - 2026-12-25

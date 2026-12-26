@@ -246,6 +246,9 @@ pub(super) struct Ghost {
     around: Vec<(Rect, f32, Affine)>,
     effect: Effect,
     start: Duration,
+    /// For the scrim of a dialog layer: the layer's key, and how far in the
+    /// scrim was when it was closed.
+    scrim: Option<(WidgetKey, f32)>,
 }
 
 /// What `paint` needs for one node this frame.
@@ -322,6 +325,7 @@ impl Context {
         let transition = node.style.transition.as_deref().copied();
         let animation = node.style.animation.as_deref().cloned();
         let layout_rect = node.layout_rect;
+        let dialog = node.kind == Kind::Dialog;
         let anim = node.anim.get_or_insert_with(Default::default);
 
         let mut running = anim.advance_track(
@@ -333,6 +337,13 @@ impl Context {
         );
         let mut shown = anim.shown.unwrap_or(target);
         running |= anim.overlay_keyframes(&mut shown, &animation, now, reduced);
+        // What an effect takes from the opacity of a dialog layer it takes
+        // from the scrim alone: a layer would take it from the panel as well,
+        // which has the effect of its own.
+        if dialog && let Some(scrim) = &mut shown.background {
+            scrim.3 = (f32::from(scrim.3) * shown.opacity.clamp(0.0, 1.0) + 0.5) as u8;
+            shown.opacity = 1.0;
+        }
         let mut affine = shown.transform.to_affine(bounds);
         running |= anim.advance_flip(&mut affine, bounds, layout_rect, now, reduced);
         if running {
@@ -387,7 +398,14 @@ impl Context {
         let Some(node) = self.nodes.get(&id) else {
             return;
         };
-        let Some(effect) = node.style.exit.as_deref().copied() else {
+        let exit = node.style.exit.as_deref().copied();
+        // The exit of a dialog layer is its scrim's: what is inside it goes
+        // by its own.
+        let scrim = node.kind == Kind::Dialog;
+        if let Some(effect) = exit.filter(|_| scrim) {
+            self.capture_scrim(id, effect);
+        }
+        let Some(effect) = exit.filter(|_| !scrim) else {
             // By place and not over a copy of the list: a table drops
             // hundreds of nodes in a frame, and none of them has an exit.
             let mut place = 0;
@@ -451,8 +469,49 @@ impl Context {
             around,
             effect,
             start: self.now,
+            scrim: None,
         });
         self.pending |= Dirty::PAINT;
+    }
+
+    /// Keeps what the dialog layer `id` draws itself, which is its scrim.
+    fn capture_scrim(&mut self, id: NodeId, effect: Effect) {
+        let primitives = self.paint(id).primitives.clone();
+        let node = &self.nodes[&id];
+        let shown = node.anim.as_ref().and_then(|anim| anim.shown);
+        let level = shown.map_or(1.0, |shown| shown.opacity);
+        let (key, bounds) = (node.key.clone(), node.bounds);
+        self.animation.ghosts.push(Ghost {
+            primitives,
+            bounds,
+            clip: bounds,
+            area: bounds,
+            around: Vec::new(),
+            effect,
+            start: self.now,
+            scrim: Some((key, level)),
+        });
+        self.pending |= Dirty::PAINT;
+    }
+
+    /// What a new dialog layer appears with. A scrim still leaving under its
+    /// key is dropped, so that two are never on top of each other, and the new
+    /// one goes on from where that was.
+    pub(super) fn take_over_scrim(
+        &mut self,
+        key: &WidgetKey,
+        enter: Option<Effect>,
+    ) -> Option<Effect> {
+        let same = |ghost: &Ghost| ghost.scrim.as_ref().is_some_and(|(held, _)| held == key);
+        let Some(at) = self.animation.ghosts.iter().position(same) else {
+            return enter;
+        };
+        let ghost = self.animation.ghosts.remove(at);
+        let elapsed = self.now.saturating_sub(ghost.start);
+        let (progress, _) = ghost.effect.transition.progress(elapsed);
+        let level = ghost.scrim.map_or(1.0, |(_, level)| level);
+        let opacity = level * crate::animation::lerp(1.0, ghost.effect.opacity, progress);
+        enter.map(|enter| Effect { opacity, ..enter })
     }
 
     /// The layers `node` is drawn inside of, outermost first, each as its
@@ -507,13 +566,20 @@ impl Context {
             }
             drawn.push(area);
             scene.primitives.push(Primitive::PushClip(ghost.clip));
-            scene.primitives.push(Primitive::PushLayer {
-                bounds: ghost.area,
-                opacity,
-                transform,
-            });
+            // A scrim is not moved, so one whose effect does not fade needs no
+            // layer.
+            let layered = ghost.scrim.is_none() || opacity < 1.0;
+            if layered {
+                scene.primitives.push(Primitive::PushLayer {
+                    bounds: ghost.area,
+                    opacity,
+                    transform,
+                });
+            }
             scene.primitives.extend(ghost.primitives.iter().cloned());
-            scene.primitives.push(Primitive::PopLayer);
+            if layered {
+                scene.primitives.push(Primitive::PopLayer);
+            }
             scene.primitives.push(Primitive::PopClip);
             let pops = ghost.around.iter().map(|_| Primitive::PopLayer);
             scene.primitives.extend(pops);

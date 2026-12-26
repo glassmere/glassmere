@@ -165,7 +165,11 @@ The table is not all of them (the complete list is in the `StyleSheet` documenta
 
 `Style::transition` eases a node's background, foreground, radius, opacity and transform when they change. One transition covers all of them; there is no per-property timing and no spring. `layout_transition` animates position and size changes relative to the parent. `enter` and `exit` take an `Effect` (`fade`, `slide`, `zoom`); an exiting node is kept as a copy of what it last drew, outside the layout, until the effect finishes, so nothing reflows around it. `Style::animation` runs `Keyframe`s: `Animation::pulse` and `Animation::spin` repeat forever, and `Animation::new` plays once unless `.repeat(..)` says otherwise. Gradients and shadows are not animated.
 
-Menus, drop-down lists and popovers are the framework's own panels, and `Ui::popup_effects(enter, exit, content)` gives them effects: round the whole view it makes everything that opens over the page fade, and `None` in a part of it takes that back. A popover with an effect in `PopoverOptions::style` keeps its own, a dialog takes one in `DialogOptions::style`, and tooltips and native menus have none.
+Menus, drop-down lists and popovers are the framework's own panels, and `Ui::popup_effects(enter, exit, content)` gives them effects: round the whole view it makes everything that opens over the page fade, and `None` in a part of it takes that back. A popover with an effect in `PopoverOptions::style` keeps its own, a dialog takes one in `DialogOptions::style` (the scrim of a modal dialog fades with it and is not moved), and tooltips and native menus have none.
+
+A dialog panel and a popover get a background, padding, radius, edge and shadow where their style leaves them unset, so a padding or radius of 0 reads as unset. `DialogOptions::bare(title)` and `PopoverOptions::bare()` take the style exactly: nothing is added, a bare dialog draws no heading (its title still names it), and `width` and the fit inside the window stay.
+
+A popover opens below its anchor and flips above it for lack of room. `PopoverOptions::placement` takes a `TooltipPlacement` instead: `Above` or `Below` the anchor, or `Before` or `After` it, level with its top edge and mirrored in a right-to-left window. The `margin` of the panel on the side facing the anchor is the gap.
 
 Ancestors clip to their bounds, so a node that slides or scales needs room inside its parent. A transformed layer is a bilinear-filtered image, so text softens while it is scaled or turned.
 
