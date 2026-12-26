@@ -426,8 +426,9 @@ impl Context {
         handled || entered_or_left || modality
     }
 
-    /// Looks again at which watched nodes the pointer is inside. Whether one
-    /// the view reads was entered or left.
+    /// Looks again at which watched nodes the pointer is inside, and queues
+    /// the enter or leave of an area with an `on_hover`. Whether one of those,
+    /// or one the view reads, was entered or left.
     pub(super) fn sync_inside(&mut self) -> bool {
         if self.watch.watched.is_empty() && self.watch.inside.is_empty() {
             return false;
@@ -440,7 +441,17 @@ impl Context {
             .filter(|id| self.pointer_inside(*id))
             .collect();
         let before = core::mem::replace(&mut self.watch.inside, now);
-        self.read_moved(&before, &self.watch.inside)
+        let mut queued = false;
+        for id in Interaction::moved(&before, &self.watch.inside).collect::<Vec<_>>() {
+            let area = self.nodes.get(&id);
+            if area.is_some_and(|node| matches!(node.control, Control::HoverArea(_))) {
+                let inside = self.watch.inside.contains(&id);
+                self.dispatch.queued.push_back((id, Queued::Hover(inside)));
+                self.stale_unless_handled(id);
+                queued = true;
+            }
+        }
+        queued || self.read_moved(&before, &self.watch.inside)
     }
 
     /// Whether the pointer is over `id` or anything inside it, what floats

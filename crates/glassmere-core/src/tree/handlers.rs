@@ -235,7 +235,7 @@ impl Context {
                 (Queued::Update, _) => self.resolve_update(id, enabled, handler, out),
                 (Queued::Submit, _) => self.resolve_submit(id, enabled, handler, out),
                 // A pointer click already reached the widget as pointer events.
-                (Queued::Click, Handler::Event(map)) => {
+                (Queued::Click, Handler::Event(map) | Handler::Area { event: map, .. }) => {
                     if enabled
                         && self.dispatch.clicks.contains(&id)
                         && !self.dispatch.pointer_clicks.contains(&id)
@@ -243,7 +243,7 @@ impl Context {
                         out.extend(map(crate::UiEvent::Activate));
                     }
                 }
-                (Queued::Area, Handler::Event(map)) => {
+                (Queued::Area, Handler::Event(map) | Handler::Area { event: map, .. }) => {
                     let bounds = node.bounds;
                     // Taken even when disabled, so that nothing waits for a
                     // declaration that will not come.
@@ -253,6 +253,9 @@ impl Context {
                         out.extend(map(crate::WidgetInput::local(event, bounds)));
                     }
                 }
+                // Disabled too, so that a leave is not lost and the
+                // application left believing the pointer is still there.
+                (Queued::Hover(inside), Handler::Area { hover, .. }) => out.push(hover(inside)),
                 (Queued::Area, Handler::Widget { event, .. }) => {
                     let bounds = node.bounds;
                     if let (Some(event_in), true, Some(map)) =

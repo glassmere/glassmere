@@ -225,7 +225,7 @@ pub struct Context {
 }
 
 /// The nodes whose "is the pointer over it or anything inside" is followed:
-/// the columns of `Ui::region`.
+/// the columns of `Ui::region` and the event areas with an `on_hover`.
 #[derive(Default)]
 struct Watch {
     /// Those of the last declaration, parents before children.
@@ -833,6 +833,8 @@ pub(crate) enum Queued {
     Update,
     Submit,
     Area,
+    /// The pointer entered (`true`) or left an event area with an `on_hover`.
+    Hover(bool),
 }
 
 /// Who is hovered, focused and pressed, compared from frame to frame for the

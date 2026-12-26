@@ -1774,3 +1774,179 @@ fn a_popover_anchored_in_a_region_is_part_of_it() {
     assert!(driven.state().hovered.get());
     assert!(driven.state().focused.get(), "a popover takes the focus");
 }
+
+#[derive(Default)]
+struct Hovers {
+    heard: Vec<bool>,
+    events: usize,
+    clicks: usize,
+    gone: bool,
+    top: f32,
+}
+
+fn hover_page(state: &Hovers, ui: &mut Ui<'_, Action<Hovers>>) {
+    ui.keyed("page", |ui| {
+        ui.scroll(
+            Style::default()
+                .width(Length::Px(200.0))
+                .height(Length::Px(200.0)),
+            |ui| {
+                ui.keyed("spacer", |ui| {
+                    ui.column(Style::default().height(Length::Px(state.top)), |_| {});
+                });
+                if !state.gone {
+                    ui.keyed("area", |ui| {
+                        ui.event_area(
+                            Style::default().padding(10.0),
+                            AreaBuilder::new(EventArea::pointer())
+                                .on_hover(|inside| act(move |s: &mut Hovers| s.heard.push(inside))),
+                            |ui| {
+                                ui.keyed("a", |ui| {
+                                    ui.button(
+                                        Button::new("A")
+                                            .on_click(act(|s: &mut Hovers| s.clicks += 1)),
+                                    );
+                                });
+                                ui.keyed("b", |ui| ui.button("B"));
+                            },
+                        );
+                    });
+                }
+                ui.keyed("tail", |ui| {
+                    ui.column(Style::default().height(Length::Px(600.0)), |_| {});
+                });
+            },
+        );
+    });
+}
+
+fn hovers(top: f32) -> Driven<Hovers> {
+    let state = Hovers {
+        top,
+        ..Hovers::default()
+    };
+    Driven::new(ROOT, state, hover_page)
+}
+
+fn move_to(driven: &mut Driven<Hovers>, path: &[&str]) {
+    let at = centre(&driven.context, path);
+    driven.context.event(Event::pointer_moved(at));
+    driven.frame();
+}
+
+const A: &[&str] = &["page", "area", "a"];
+const B: &[&str] = &["page", "area", "b"];
+
+#[test]
+fn an_area_hears_the_pointer_enter_and_leave_once() {
+    let mut driven = hovers(0.0);
+    move_to(&mut driven, A);
+    assert_eq!(driven.state().heard, [true]);
+    let at = centre(&driven.context, B);
+    driven.context.event(Event::pointer_moved(at));
+    assert!(!driven.frame().declared, "a move between children");
+    assert_eq!(driven.state().heard, [true]);
+    driven
+        .context
+        .event(Event::pointer_moved(Point { x: 290.0, y: 290.0 }));
+    driven.frame();
+    assert_eq!(driven.state().heard, [true, false]);
+}
+
+#[test]
+fn an_area_with_only_on_hover_keeps_nothing_from_its_widgets() {
+    let mut driven = hovers(0.0);
+    let at = centre(&driven.context, A);
+    click(&mut driven.context, at);
+    driven.frame();
+    assert_eq!(driven.state().clicks, 1);
+}
+
+#[test]
+fn the_window_losing_the_pointer_is_a_leave() {
+    let mut driven = hovers(0.0);
+    move_to(&mut driven, A);
+    driven.context.event(Event::PointerLeft);
+    driven.frame();
+    move_to(&mut driven, A);
+    driven.context.event(Event::FocusLost);
+    driven.frame();
+    assert_eq!(driven.state().heard, [true, false, true, false]);
+}
+
+#[test]
+fn content_that_moves_under_a_resting_pointer_is_heard() {
+    let mut driven = hovers(0.0);
+    move_to(&mut driven, A);
+    driven.context.event(Event::Scroll {
+        delta_x: 0.0,
+        delta_y: 150.0,
+        modifiers: Modifiers::default(),
+    });
+    driven.frame();
+    driven.frame();
+    assert_eq!(driven.state().heard, [true, false]);
+    // And back, this time by a relayout.
+    driven.state_mut().top = 0.0;
+    driven.context.event(Event::Scroll {
+        delta_x: 0.0,
+        delta_y: -150.0,
+        modifiers: Modifiers::default(),
+    });
+    driven.frame();
+    driven.frame();
+    driven.state_mut().top = 150.0;
+    driven.frame();
+    driven.frame();
+    assert_eq!(driven.state().heard, [true, false, true, false]);
+}
+
+#[test]
+fn a_removed_area_says_nothing_and_a_finger_does_not_hover() {
+    let mut driven = hovers(0.0);
+    let at = centre(&driven.context, A);
+    for phase in [TouchPhase::Started, TouchPhase::Moved, TouchPhase::Ended] {
+        driven.context.event(Event::Touch {
+            id: 1,
+            phase,
+            position: at,
+            force: None,
+            pen: None,
+        });
+        driven.frame();
+    }
+    assert!(
+        driven.state().heard.is_empty(),
+        "{:?}",
+        driven.state().heard
+    );
+    move_to(&mut driven, A);
+    driven.state_mut().gone = true;
+    driven.frame();
+    driven.frame();
+    assert_eq!(driven.state().heard, [true]);
+}
+
+#[test]
+fn on_hover_works_beside_on_event() {
+    let mut driven = Driven::new(
+        ROOT,
+        Hovers::default(),
+        |_, ui: &mut Ui<'_, Action<Hovers>>| {
+            ui.keyed("area", |ui| {
+                ui.event_area(
+                    Style::default().padding(10.0),
+                    AreaBuilder::new(EventArea::pointer())
+                        .on_event(|_| Some(act(|s: &mut Hovers| s.events += 1)))
+                        .on_hover(|inside| act(move |s: &mut Hovers| s.heard.push(inside))),
+                    |ui| {
+                        ui.keyed("a", |ui| ui.button("A"));
+                    },
+                );
+            });
+        },
+    );
+    move_to(&mut driven, &["area", "a"]);
+    assert_eq!(driven.state().heard, [true]);
+    assert_eq!(driven.state().events, 1);
+}

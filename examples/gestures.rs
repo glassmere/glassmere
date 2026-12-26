@@ -20,6 +20,7 @@ enum Msg {
     Corners(f64),
     Opacity(f64),
     Reset,
+    OverCanvas(bool),
     Gesture(GestureResponse),
 }
 
@@ -33,6 +34,8 @@ struct Gestures {
     corners: f64,
     opacity: f64,
     taps: u32,
+    /// Whether the pointer is over the canvas.
+    over: bool,
 }
 
 impl Gestures {
@@ -49,6 +52,7 @@ impl App for Gestures {
             Msg::Corners(corners) => self.corners = corners,
             Msg::Opacity(opacity) => self.opacity = opacity,
             Msg::Reset => self.reset(),
+            Msg::OverCanvas(over) => self.over = over,
             Msg::Gesture(gesture) => {
                 if gesture.changed() {
                     // What was under the fingers stays under them: the photo's
@@ -108,6 +112,8 @@ impl App for Gestures {
                 "  ·  arrows move a slider"
             } else if bar.hovered() {
                 "  ·  drag a slider"
+            } else if self.over {
+                "  ·  double click to reset"
             } else {
                 ""
             };
@@ -142,9 +148,11 @@ impl App for Gestures {
             };
             // The gesture area keeps the fingers to itself and reports their
             // double tap; the mouse's double click is heard around it.
-            let resets = AreaBuilder::new(EventArea::pointer()).on_event(|event| {
-                matches!(event, UiEvent::DoubleClick { .. }).then_some(Msg::Reset)
-            });
+            let resets = AreaBuilder::new(EventArea::pointer())
+                .on_event(|event| {
+                    matches!(event, UiEvent::DoubleClick { .. }).then_some(Msg::Reset)
+                })
+                .on_hover(Msg::OverCanvas);
             let pans = GestureBuilder::new()
                 .mouse_pans(true)
                 .on_gesture(Msg::Gesture);
@@ -199,6 +207,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             corners: 10.0,
             opacity: 100.0,
             taps: 0,
+            over: false,
         },
     )?;
     Ok(())
@@ -226,6 +235,7 @@ mod tests {
                 corners: 10.0,
                 opacity: 100.0,
                 taps: 0,
+                over: false,
             },
         );
         harness.run();

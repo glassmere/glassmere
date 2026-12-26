@@ -373,14 +373,14 @@ impl Context {
                 Control::MinimizeButton => _ = caption_buttons[0].get_or_insert(*id),
                 Control::MaximizeButton => _ = caption_buttons[1].get_or_insert(*id),
                 Control::CloseButton => _ = caption_buttons[2].get_or_insert(*id),
-                Control::Region if self.attached(*id) => watched.push(*id),
+                Control::Region | Control::HoverArea(_) if self.attached(*id) => watched.push(*id),
                 _ => {}
             }
             if node.caption() && self.attached(*id) {
                 captions.push(*id);
             }
             let area = match node.control {
-                Control::EventArea(area) => Some(area),
+                Control::EventArea(area) | Control::HoverArea(area) => Some(area),
                 // A widget of the application's own hears what it asked to.
                 _ => node
                     .custom

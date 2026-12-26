@@ -351,6 +351,9 @@ pub enum Control {
     SelectableText,
     /// A label left out of what is reported: see `Label::presentational`.
     Presentational,
+    /// An event area with an `on_hover`: an `EventArea` whose pointer is
+    /// followed.
+    HoverArea(crate::EventArea),
     /// The column of `Ui::region`.
     Region,
     /// The column of `Ui::named_group`: one node with this name, its content

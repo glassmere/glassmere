@@ -19,6 +19,11 @@ pub enum Handler<M> {
     Map(Box<dyn Fn(ControlUpdate) -> Option<M>>),
     /// Built from an event that reached the node.
     Event(Box<dyn Fn(UiEvent) -> Option<M>>),
+    /// An event area that also sends when the pointer enters and leaves it.
+    Area {
+        event: Box<dyn Fn(UiEvent) -> Option<M>>,
+        hover: Box<dyn Fn(bool) -> M>,
+    },
     /// One message per operation the widget reports in one update: a batch
     /// of text edits, each sent in order.
     Each(Batch<M>),
@@ -73,6 +78,13 @@ impl<M: 'static> Handler<M> {
                 Handler::Event(Box::new(move |event| {
                     inner(event).map(|message| f(message))
                 }))
+            }
+            Self::Area { event, hover } => {
+                let (f, g) = (f.clone(), f.clone());
+                Handler::Area {
+                    event: Box::new(move |input| event(input).map(|message| f(message))),
+                    hover: Box::new(move |inside| g(hover(inside))),
+                }
             }
             Self::Field { change, submit } => Handler::Field {
                 change: change.map(wrap),
