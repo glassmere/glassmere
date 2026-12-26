@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A command bound to Enter, Escape, an arrow or another plain key no longer takes it from an open menu, context menu, drop-down list, list of suggestions or date picker that uses that key. A context menu open over a focused text area or list gets its keys too.
 - On Windows with Direct3D 12 a window's content no longer twitches while the window is resized. Windows stretched the last frame to the new size until the next one, so a sidebar or title bar of a fixed size changed its size for a moment. Windows are now presented through DirectComposition, which RenderDoc does not support: capture with `WGPU_BACKEND=vulkan`.
 
 ## [0.2.2] - 2026-12-25
