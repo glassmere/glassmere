@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `Label::cut(TextCut::Start)` cuts a line that does not fit at its start, as a file path wants: `…/src/main.rs`.
+- `Ui::cut_text` cuts text an application paints itself to a width, at either end.
+
 ## [0.2.2] - 2026-12-25
 
 The API only grows in this release. These changes in behaviour need no edit to compile, but an application or its tests may notice them; the entries are under Changed and Fixed:
