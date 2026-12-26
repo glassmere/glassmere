@@ -1611,8 +1611,13 @@ glassmere-core   fn Weekday::index(self) -> usize #[must_use] #[doc(hidden)]
 glassmere-core   fn WidgetBuilder::new(build: F) -> Self where F: FnOnce(&WidgetInput) -> CustomWidget [impl<F, M> WidgetBuilder<F, M>]
 glassmere-core   fn WidgetBuilder::on_click(mut self, message: M) -> Self [impl<F, M> WidgetBuilder<F, M>]
 glassmere-core   fn WidgetBuilder::on_event(mut self, on_event: impl Fn(crate::UiEvent) -> Option<M> + 'static) -> Self [impl<F, M> WidgetBuilder<F, M>]
+glassmere-core   fn WindowButtons::close_hover(mut self, paint: crate::Paint) -> Self
+glassmere-core   fn WindowButtons::close_pressed(mut self, paint: crate::Paint) -> Self
 glassmere-core   fn WindowButtons::height(mut self, height: crate::Length) -> Self
+glassmere-core   fn WindowButtons::hover(mut self, paint: crate::Paint) -> Self
 glassmere-core   fn WindowButtons::new() -> Self
+glassmere-core   fn WindowButtons::normal(mut self, paint: crate::Paint) -> Self
+glassmere-core   fn WindowButtons::pressed(mut self, paint: crate::Paint) -> Self
 glassmere-core   fn WindowButtons::width(mut self, width: f32) -> Self
 glassmere-core   fn kernel::Element::new(key: WidgetKey, kind: Kind) -> Self #[must_use]
 glassmere-core   fn kernel::InputCx::click(&mut self, id: NodeId)

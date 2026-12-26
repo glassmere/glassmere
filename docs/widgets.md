@@ -16,7 +16,7 @@ All of them are methods of `Ui`, listed with their signatures in the API snapsho
 | Collections | `virtual_list`, `tree_view`, `data_grid`, `property_grid` |
 | Overlays | `dialog`, `popover`, `tooltip`, `menu`, `command_menu`, `context_menu`, `command_context_menu`, `command_palette`, toasts through `Effects::toast` |
 | Panes | `tabs`, `tabs_close`, `split`, `dock`, `dock_window` (see [state](state.md)) |
-| Windows | `title_bar`, `window_buttons`, `resize_frame`, `menu_bar`, `toolbar`, `tool_button`, `tool_separator`, `status_bar` (see [platform](platform.md)) |
+| Windows | `title_bar`, `window_buttons` (size and colours with `WindowButtons`), `resize_frame`, `menu_bar`, `toolbar`, `tool_button`, `tool_separator`, `status_bar` (see [platform](platform.md)) |
 | Media | `image`, `image_file` |
 | Input | `drag_source`, `drop_target`, `gesture_area`, `event_area` |
 | Your own | `component`, `widget`, `custom`, `gpu_view`, `map`, `keyed`, `memo` |

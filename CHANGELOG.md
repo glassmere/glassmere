@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `range_calendar_with` and `RangePick` tell of the first pick of a period, and of it being dropped, so that an Apply button can wait for both ends.
+- `WindowButtons::normal`, `hover`, `pressed`, `close_hover` and `close_pressed` colour the caption buttons of a window that draws its own frame.
 
 ## [0.2.2] - 2026-12-25
 
