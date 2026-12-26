@@ -8,9 +8,9 @@
 )]
 use glassmere::UiWidgets;
 use glassmere::{
-    Align, App, AppOptions, Button, Color, Cursor, CustomWidget, DirectionChoice, Effects,
-    FontFamily, FormField, Label, Length, Link, MenuItem, NumberOptions, Primitive, Rect, Role,
-    Semantics, Size, Slider, Style, TextInput, TextWrap, Theme, ThemeChoice, Toast, Ui,
+    Align, App, AppOptions, Button, Checkbox, Color, Cursor, CustomWidget, DirectionChoice,
+    Effects, FontFamily, FormField, Label, Length, Link, MenuItem, NumberOptions, Primitive, Rect,
+    Role, Semantics, Size, Slider, Style, TextInput, TextWrap, Theme, ThemeChoice, Toast, Ui,
     WidgetBuilder, WidgetInput, run, suggest,
 };
 use std::time::Duration;
@@ -467,6 +467,12 @@ impl Controls {
         ));
         ui.label(format!("Fields: {} kg / {}", self.quantity, self.city));
         ui.checkbox("Notifications", self.notifications, Msg::Notify);
+        // The same setting with a bigger box.
+        ui.checkbox_with(
+            Checkbox::new("Notifications, large").size(28.0),
+            self.notifications,
+            Msg::Notify,
+        );
         ui.switch("Airplane mode", self.airplane, Msg::Airplane);
         pill(ui, "Notify on mention", self.notifications, Msg::Notify);
         ui.row(Style::default().gap(8.0), |ui| {

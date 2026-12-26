@@ -1502,6 +1502,7 @@ glassmere-core   fn Ui::button(&mut self, button: impl Into<Button<M>>) -> Respo
 glassmere-core   fn Ui::button_with(&mut self, button: impl Into<Button<M>>, content: impl FnOnce(&mut Ui<'_, M>)) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::checkbox_labelled(&mut self, label: String, checked: bool, style: Option<Style>) -> Response<'a> #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::checkbox_shown(&mut self, label: impl Into<String>, shown: &str, checked: bool, style: Option<Style>) -> Response<'a> #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::checkbox_sized(&mut self, label: String, checked: bool, style: Option<Style>, side: f32) -> Response<'a> #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::class(&mut self, name: &str) -> Style #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::code_editor(&mut self, document: &TextDocument, options: CodeEditorOptions<'_>, on: impl Fn(TextOp) -> M + 'static) #[cfg(feature = "std")] #[track_caller] [impl<M: 'static> Ui<'_, M>]
 glassmere-core   fn Ui::column(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -2971,6 +2972,7 @@ glassmere-widgets   fn Calendar::new(label: impl Into<String>) -> Self
 glassmere-widgets   fn Calendar::style(mut self, style: Style) -> Self
 glassmere-widgets   fn Calendar::today(mut self, today: Date) -> Self
 glassmere-widgets   fn Checkbox::new(label: impl Into<String>) -> Self
+glassmere-widgets   fn Checkbox::size(mut self, size: f32) -> Self
 glassmere-widgets   fn Checkbox::style(mut self, style: Style) -> Self
 glassmere-widgets   fn Collapsible::new(label: impl Into<String>) -> Self
 glassmere-widgets   fn Collapsible::style(mut self, style: Style) -> Self

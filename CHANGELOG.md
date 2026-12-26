@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `WindowButtons::normal`, `hover`, `pressed`, `close_hover` and `close_pressed` colour the caption buttons of a window that draws its own frame.
 - `CommandPalette::width`, `placeholder`, `footer` and `style` set the look of a command palette.
 - `Ui::responsive_size` tells a view the height as well as the width it was given.
+- `Checkbox::size` sets the side of a check box.
 
 ## [0.2.2] - 2026-12-25
 
