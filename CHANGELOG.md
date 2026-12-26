@@ -16,6 +16,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `Ui::named_group` is a column that screen readers, snapshots and tests see as one node with a name, such as a metric card read as "Revenue: 12 EUR". `Label::presentational` draws a label and leaves it out of what is reported.
 - `DialogOptions::bare` and `PopoverOptions::bare`, with a `bare` field on both: the panel takes its style exactly, so a padding or radius of 0 is 0, and it gets no background, edge or shadow of its own. A bare dialog draws no heading, and its title still names it for assistive technology.
 - `PopoverOptions::placement` opens a popover above its anchor or beside it, level with its top edge and mirrored in a right-to-left window, instead of only below. It takes a `TooltipPlacement` and flips to the other side where there is no room.
+- `range_calendar_with` and `RangePick` tell of the first pick of a period, and of it being dropped, so that an Apply button can wait for both ends.
+- `WindowButtons::normal`, `hover`, `pressed`, `close_hover` and `close_pressed` colour the caption buttons of a window that draws its own frame.
+- `CommandPalette::width`, `placeholder`, `footer` and `style` set the look of a command palette.
+- `Ui::responsive_size` tells a view the height as well as the width it was given.
+- `Checkbox::size` sets the side of a check box.
 
 ### Changed
 

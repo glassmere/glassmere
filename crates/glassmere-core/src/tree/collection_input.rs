@@ -114,11 +114,24 @@ impl Context {
             .push((rows, input));
     }
 
+    /// An update for the handler of `id` that a declaration found: it is
+    /// sent with the next batch, as if input had made it.
+    #[doc(hidden)]
+    pub fn queue_declared_update(&self, id: NodeId, update: crate::controls::ControlUpdate) {
+        self.collections
+            .declared_updates
+            .borrow_mut()
+            .push((id, update));
+    }
+
     /// Moves what declarations queued into the collections' input.
     pub(super) fn flush_grid_pending(&mut self) {
         let pending = core::mem::take(self.collections.grid_pending.get_mut());
         for (rows, input) in pending {
             self.collection_queue(rows, input);
+        }
+        for (id, update) in core::mem::take(self.collections.declared_updates.get_mut()) {
+            self.queue_update(id, update);
         }
     }
 

@@ -230,11 +230,12 @@ impl CalendarGrid {
             month.anchor = Some(date);
         }
         self.show(cx, grid, &month);
-        if !month.ranged {
-            cx.update(grid, ControlUpdate::Date(date));
-        } else if let Some(anchor) = anchor {
-            cx.update(grid, ControlUpdate::Range(DateRange::new(anchor, date)));
-        }
+        // A date on a range calendar is its first end.
+        let update = match anchor {
+            Some(anchor) => ControlUpdate::Range(DateRange::new(anchor, date)),
+            None => ControlUpdate::Date(date),
+        };
+        cx.update(grid, update);
         true
     }
 
@@ -261,6 +262,7 @@ impl CalendarGrid {
     fn cancel(&self, cx: &mut InputCx<'_>, grid: NodeId, mut month: Month) -> bool {
         month.anchor = None;
         Self::keep(cx, grid, month);
+        cx.update(grid, ControlUpdate::Dismiss);
         true
     }
 

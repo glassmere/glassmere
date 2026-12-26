@@ -16,6 +16,8 @@ use alloc::vec::Vec;
 const ROW_HEIGHT: f32 = 40.0;
 const ROWS_SHOWN: usize = 12;
 const DIALOG_SPACE: f32 = 190.0;
+/// What a footer takes beside them, with the gap above it.
+const FOOTER_SPACE: f32 = 28.0;
 
 /// How wide a context menu is at least; longer items make it wider.
 const CONTEXT_MENU: f32 = 220.0;
@@ -26,6 +28,10 @@ pub struct CommandPalette<M = ()> {
     on_query: Box<dyn Fn(String) -> M>,
     on_open: Option<Box<dyn Fn(bool) -> M>>,
     on_pick: Option<Rc<dyn Fn(usize) -> M>>,
+    width: Length,
+    placeholder: String,
+    footer: String,
+    style: Style,
 }
 
 impl<M> core::fmt::Debug for CommandPalette<M> {
@@ -41,7 +47,41 @@ impl<M> CommandPalette<M> {
             on_query: Box::new(on_query),
             on_open: None,
             on_pick: None,
+            width: Length::Px(560.0),
+            placeholder: String::new(),
+            footer: String::new(),
+            style: Style::default(),
         }
+    }
+
+    /// How wide the panel is; 560 logical pixels by default. A window
+    /// narrower than that gets a panel that fits, as for any dialog.
+    pub fn width(mut self, width: Length) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// Greyed text in the query field while nothing is typed.
+    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
+        self.placeholder = placeholder.into();
+        self
+    }
+
+    /// A muted line under the list, such as a note on the keys. It stays
+    /// where it is while the list scrolls, shows also when nothing matches,
+    /// and ends in an ellipsis when it does not fit. Empty, the default,
+    /// leaves it out.
+    pub fn footer(mut self, footer: impl Into<String>) -> Self {
+        self.footer = footer.into();
+        self
+    }
+
+    /// The panel's style, with the meaning of
+    /// [`DialogOptions::style`](crate::DialogOptions::style). Its `width` is
+    /// replaced by [`width`](Self::width).
+    pub fn style(mut self, style: Style) -> Self {
+        self.style = style;
+        self
     }
 
     /// Escape or a scrim click sends `message(false)`.
@@ -106,6 +146,20 @@ impl<M: 'static> Ui<'_, M> {
     /// command, and so does a click on a row, where `index` is into
     /// `commands`. The application closes the palette and clears the query in
     /// `update`.
+    ///
+    /// ```
+    /// use glassmere_core::{Command, CommandPalette, Length};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(640.0, 480.0), &mut MonospaceMeasurer, |ui| {
+    /// let commands = [Command::with_id("save", "Save", None)];
+    /// let palette = CommandPalette::new(|_query| ())
+    ///     .width(Length::Px(480.0))
+    ///     .placeholder("Type a command")
+    ///     .footer("Enter runs it, Escape closes");
+    /// ui.command_palette(true, "", &commands, palette);
+    /// # });
+    /// ```
     #[track_caller]
     pub fn command_palette(
         &mut self,
@@ -118,6 +172,10 @@ impl<M: 'static> Ui<'_, M> {
             on_query,
             on_open,
             on_pick,
+            width,
+            placeholder,
+            footer,
+            style,
         } = palette;
         // Dialogs need a plain name; a call-site key has none of its own.
         let name = match self.next_key() {
@@ -136,7 +194,8 @@ impl<M: 'static> Ui<'_, M> {
             .is_none();
         let title = self.context.tr("glassmere-palette", &[]);
         let options = crate::DialogOptions {
-            width: Length::Px(560.0),
+            width,
+            style,
             ..crate::DialogOptions::new(title)
         };
         if !open {
@@ -171,7 +230,14 @@ impl<M: 'static> Ui<'_, M> {
                     width: Length::Percent(1.0),
                     ..Self::field_style()
                 };
-                ui.text_field(key, label, query, "", style, FieldExtra::default());
+                ui.text_field(
+                    key,
+                    label,
+                    query,
+                    &placeholder,
+                    style,
+                    FieldExtra::default(),
+                );
                 let pick = on_pick.clone();
                 ui.set_handler(crate::app::Handler::Field {
                     change: Some(Box::new(move |update| match update {
@@ -186,40 +252,73 @@ impl<M: 'static> Ui<'_, M> {
                 if matches.is_empty() {
                     let nothing = ui.context.tr("glassmere-palette-empty", &[]);
                     ui.label_keyed_at("empty", nothing);
-                    return;
+                } else {
+                    let mut space = DIALOG_SPACE;
+                    if !footer.is_empty() {
+                        space += FOOTER_SPACE;
+                    }
+                    ui.palette_list(commands, &matches, highlighted, space, &on_pick);
                 }
-                // Fewer in a short window, so that the highlight stays in it.
-                let fits = ((ui.context.size().height - DIALOG_SPACE) / ROW_HEIGHT) as usize;
-                let shown = fits.clamp(3, ROWS_SHOWN);
-                let options = VirtualListOptions {
-                    height: matches.len().min(shown) as f32 * ROW_HEIGHT,
-                    row_height: ROW_HEIGHT,
-                    ..VirtualListOptions::default()
-                };
-                let selection = ui.context.theme().selection;
-                ui.command_rows(&matches, highlighted, options, |ui, index, highlighted| {
-                    let command = ui.command(&commands[index]);
-                    // A button as tall as its row, with square corners that
-                    // the row's own fill does not show behind.
-                    let row = Style {
-                        width: Length::Percent(1.0),
-                        height: Length::Px(ROW_HEIGHT),
-                        padding: 8.0,
-                        radius: 0.0,
-                        background: highlighted.then_some(selection),
-                        ..Style::button()
-                    };
-                    ui.button_at("pick", &command.label, command.enabled, row);
-                    if let Some(on_pick) = &on_pick {
-                        ui.set_handler(crate::app::Handler::Message(on_pick(index)));
-                    }
-                    if let Some(shortcut) = &command.shortcut {
-                        ui.set_control(Control::Hint(shortcut.describe()));
-                    }
-                });
+                ui.palette_footer(footer);
             },
             on_open.map_or_else(|| crate::app::Handler::Map(Box::new(|_| None)), closing),
         );
+    }
+
+    /// The matching commands of a command palette, in a window that has
+    /// `space` of its height taken by the rest of the dialog.
+    #[track_caller]
+    fn palette_list(
+        &mut self,
+        commands: &[crate::Command],
+        matches: &[usize],
+        highlighted: (Option<usize>, u32),
+        space: f32,
+        on_pick: &Option<Rc<dyn Fn(usize) -> M>>,
+    ) {
+        // Fewer in a short window, so that the highlight stays in it.
+        let fits = ((self.context.size().height - space) / ROW_HEIGHT) as usize;
+        let shown = fits.clamp(3, ROWS_SHOWN);
+        let options = VirtualListOptions {
+            height: matches.len().min(shown) as f32 * ROW_HEIGHT,
+            row_height: ROW_HEIGHT,
+            ..VirtualListOptions::default()
+        };
+        let selection = self.context.theme().selection;
+        self.command_rows(matches, highlighted, options, |ui, index, highlighted| {
+            let command = ui.command(&commands[index]);
+            // A button as tall as its row, with square corners that
+            // the row's own fill does not show behind.
+            let row = Style {
+                width: Length::Percent(1.0),
+                height: Length::Px(ROW_HEIGHT),
+                padding: 8.0,
+                radius: 0.0,
+                background: highlighted.then_some(selection),
+                ..Style::button()
+            };
+            ui.button_at("pick", &command.label, command.enabled, row);
+            if let Some(on_pick) = on_pick {
+                ui.set_handler(crate::app::Handler::Message(on_pick(index)));
+            }
+            if let Some(shortcut) = &command.shortcut {
+                ui.set_control(Control::Hint(shortcut.describe()));
+            }
+        });
+    }
+
+    /// The line under a command palette's list, when it has one.
+    fn palette_footer(&mut self, footer: String) {
+        if footer.is_empty() {
+            return;
+        }
+        let style = Style {
+            width: Length::Percent(1.0),
+            foreground: Some(self.context.theme().text_muted),
+            wrap: glassmere_scene::TextWrap::None,
+            ..Style::default()
+        };
+        self.label_at("$footer", footer, style);
     }
 
     /// Content with a right-click (or Shift+F10 / Menu key) menu that sends

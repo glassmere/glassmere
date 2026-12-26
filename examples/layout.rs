@@ -79,6 +79,7 @@ impl App for Layout {
             wrapping(ui, &heading, &full);
             constraints(ui, &heading, &card, &full);
             measuring(ui, &heading);
+            room(ui, &heading, &card, &full);
             self.shrinking(ui, &card, &full);
             scrolling(ui, heading, &card, &full, &theme);
             ui.label(
@@ -353,6 +354,20 @@ fn measuring(ui: &mut Ui<'_, Msg>, heading: &Style) {
         for text in ["new", "In review", "Waiting for a long-running build"] {
             badge(ui, text);
         }
+    });
+}
+
+fn room(ui: &mut Ui<'_, Msg>, heading: &Style, card: &Style, full: &Style) {
+    ui.label(
+        Label::new("Room · responsive_size tells a view the width and height it was given")
+            .style(heading.clone()),
+    );
+    let style = card.clone().height(Length::Px(64.0)).width(full.width);
+    ui.responsive_size(style, |ui, size| {
+        ui.label(format!(
+            "{:.0} × {:.0} inside the padding",
+            size.width, size.height
+        ));
     });
 }
 

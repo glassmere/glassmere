@@ -56,7 +56,7 @@ mod spinner;
 mod switch;
 mod time;
 
-pub use calendar::{Calendar, DatePicker, RangeCalendar};
+pub use calendar::{Calendar, DatePicker, RangeCalendar, RangePick};
 pub use checkbox::Checkbox;
 pub use collapsible::Collapsible;
 pub use color::{ColorPicker, DEFAULT_SWATCHES};
@@ -211,6 +211,49 @@ pub trait UiWidgets<'a, M> {
             calendar,
             range,
             on_pick,
+        )
+    }
+
+    /// [`range_calendar`](Self::range_calendar) that also tells of the first
+    /// pick, so that an application with an Apply button can disable it
+    /// while the range it holds is not what the calendar shows.
+    ///
+    /// `on_change` is sent [`RangePick::Start`] when the first end is picked,
+    /// [`RangePick::Range`] when the second is, and [`RangePick::Cleared`]
+    /// when the first pick is dropped without a second: by Escape, by another
+    /// `range` given to the calendar, or by limits that now disable its day.
+    /// A calendar that stops being declared, as when its dialog closes, has
+    /// nobody left to tell; the application that closed it knows.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_widgets::{RangeCalendar, RangePick, UiWidgets};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(640.0, 360.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.range_calendar_with(RangeCalendar::new("Period"), None, |pick| {
+    ///     // An application keeps this to enable its Apply button.
+    ///     let _complete = matches!(pick, RangePick::Range(_));
+    /// });
+    /// # });
+    /// ```
+    #[track_caller]
+    fn range_calendar_with(
+        &mut self,
+        calendar: impl Into<RangeCalendar>,
+        range: Option<DateRange>,
+        on_change: impl Fn(RangePick) -> M + 'static,
+    ) -> Response<'a>
+    where
+        Self: core::borrow::BorrowMut<Ui<'a, M>>,
+        M: 'static,
+    {
+        calendar::range_calendar_with(
+            core::borrow::BorrowMut::<Ui<'a, M>>::borrow_mut(self),
+            calendar,
+            range,
+            move |pick| Some(on_change(pick)),
         )
     }
 

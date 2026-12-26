@@ -7,7 +7,7 @@
 //! About dialog is open.
 use glassmere::{
     Align, App, AppOptions, Button, Command, DialogOptions, Effects, Label, Length, Menu,
-    MenuEntry, Shortcut, Size, Style, TextWrap, Ui, WindowCommand, run,
+    MenuEntry, Paint, Shortcut, Size, Style, TextWrap, Ui, WindowButtons, WindowCommand, run,
 };
 
 /// Narrow enough to be a small window, wide enough that the title, the menu
@@ -86,7 +86,12 @@ impl App for TitleBar {
                 ui.menu_bar(&menu());
                 // Everything after this sits at the far end.
                 ui.container(Style::default().grow(1.0), |_| {});
-                ui.window_buttons(Msg::Window);
+                // The pointer marks minimize and maximize in the selection
+                // colour; close keeps its red.
+                let buttons = WindowButtons::new()
+                    .hover(Paint::background(theme.selection))
+                    .pressed(Paint::background(theme.accent));
+                ui.window_buttons_with(buttons, Msg::Window);
             },
         );
         let page = Style {

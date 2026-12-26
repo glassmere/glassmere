@@ -8,7 +8,7 @@ use glassmere_core::{
     Role, Theme, Ui, Weekday,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Segment, Size};
-use glassmere_widgets::{RangeCalendar, UiWidgets};
+use glassmere_widgets::{RangeCalendar, RangePick, UiWidgets};
 use support::{Driven, click, on};
 
 const ROOT: Size = Size::new(700.0, 500.0);
@@ -25,6 +25,9 @@ fn range(from: Date, to: Date) -> DateRange {
 struct Periods {
     range: Option<DateRange>,
     picks: Vec<DateRange>,
+    /// Declare with `range_calendar_with`, which fills `told`.
+    with: bool,
+    told: Vec<RangePick>,
     months: usize,
     min: Option<Date>,
     max: Option<Date>,
@@ -78,7 +81,12 @@ fn view(state: &Periods, ui: &mut Ui<'_, Msg<Periods>>) {
         return;
     }
     ui.keyed("calendar", |ui| {
-        ui.range_calendar(calendar(state), state.range, pick());
+        if state.with {
+            let told = on(|s: &mut Periods, pick: RangePick| s.told.push(pick));
+            ui.range_calendar_with(calendar(state), state.range, told);
+        } else {
+            ui.range_calendar(calendar(state), state.range, pick());
+        }
     });
 }
 
@@ -864,5 +872,64 @@ fn a_first_end_the_limits_have_since_disabled_is_dropped() {
     assert_eq!(
         app.state().picks,
         [range(date(2026, 1, 20), date(2026, 1, 22))]
+    );
+}
+
+/// Two months from January 2026, declared with `range_calendar_with`.
+fn told() -> Periods {
+    Periods {
+        with: true,
+        ..two()
+    }
+}
+
+#[test]
+fn each_pick_is_told_as_it_happens_and_so_is_escape_dropping_the_first() {
+    let mut app = focused(told());
+    let (from, to) = (date(2026, 1, 20), date(2026, 2, 10));
+    click_day(&mut app, from);
+    assert_eq!(app.state().told, [RangePick::Start(from)]);
+    click_day(&mut app, to);
+    assert_eq!(app.state().told[1..], [RangePick::Range(range(from, to))]);
+    // With nothing to drop, Escape says nothing.
+    press(&mut app, &[Key::Escape]);
+    assert_eq!(app.state().told.len(), 2);
+    click_day(&mut app, from);
+    press(&mut app, &[Key::Escape]);
+    assert_eq!(
+        app.state().told[2..],
+        [RangePick::Start(from), RangePick::Cleared]
+    );
+    app.frame();
+    assert_eq!(app.state().told.len(), 4, "told once");
+}
+
+#[test]
+fn another_range_from_the_application_drops_the_first_pick_and_says_so() {
+    let mut app = app(told());
+    let from = date(2026, 1, 20);
+    click_day(&mut app, from);
+    app.state_mut().range = Some(range(date(2026, 2, 1), date(2026, 2, 3)));
+    app.frame();
+    app.frame();
+    app.frame();
+    assert_eq!(
+        app.state().told,
+        [RangePick::Start(from), RangePick::Cleared]
+    );
+}
+
+#[test]
+fn limits_that_disable_the_first_pick_drop_it_and_say_so() {
+    let mut app = app(told());
+    let from = date(2026, 1, 20);
+    click_day(&mut app, from);
+    app.state_mut().min = Some(date(2026, 1, 25));
+    app.frame();
+    app.frame();
+    app.frame();
+    assert_eq!(
+        app.state().told,
+        [RangePick::Start(from), RangePick::Cleared]
     );
 }

@@ -28,6 +28,7 @@ use glassmere_core::{Response, Style, Ui};
 pub struct Checkbox {
     label: String,
     style: Option<Style>,
+    size: Option<f32>,
 }
 
 impl Checkbox {
@@ -37,6 +38,7 @@ impl Checkbox {
         Self {
             label: label.into(),
             style: None,
+            size: None,
         }
     }
 
@@ -46,6 +48,24 @@ impl Checkbox {
     /// table row.
     pub fn style(mut self, style: Style) -> Self {
         self.style = Some(style);
+        self
+    }
+
+    /// The side of the box in logical pixels, 18 by default. The mark, its
+    /// border and corners scale with it, the gap to the label stays, and the
+    /// control grows to hold a big box unless its style gives a height. Zero,
+    /// a negative number and a number that is not finite are the default.
+    ///
+    /// ```
+    /// use glassmere_widgets::{Checkbox, UiWidgets};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.checkbox_with(Checkbox::new("I agree").size(28.0), false, |_on| ());
+    /// # });
+    /// ```
+    pub fn size(mut self, size: f32) -> Self {
+        self.size = Some(size);
         self
     }
 }
@@ -71,8 +91,11 @@ pub(crate) fn checkbox_with<'a, M: 'static>(
     checked: bool,
     on_toggle: impl Fn(bool) -> M,
 ) -> Response<'a> {
-    let Checkbox { label, style } = checkbox.into();
-    let response = ui.checkbox_labelled(label, checked, style);
+    let Checkbox { label, style, size } = checkbox.into();
+    let response = match size {
+        Some(size) => ui.checkbox_sized(label, checked, style, size),
+        None => ui.checkbox_labelled(label, checked, style),
+    };
     ui.set_handler(Handler::Message(on_toggle(!checked)));
     response
 }
