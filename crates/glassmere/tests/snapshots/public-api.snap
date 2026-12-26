@@ -806,9 +806,13 @@ glassmere-core   fn Command::scoped(mut self) -> Self
 glassmere-core   fn Command::shortcut(mut self, shortcut: Shortcut) -> Self
 glassmere-core   fn Command::while_editing(mut self) -> Self
 glassmere-core   fn Command::with_id(id: impl Into<String>, label: impl Into<String>, shortcut: Option<Shortcut>) -> Self
+glassmere-core   fn CommandPalette::footer(mut self, footer: impl Into<String>) -> Self [impl<M> CommandPalette<M>]
 glassmere-core   fn CommandPalette::new(on_query: impl Fn(String) -> M + 'static) -> Self [impl<M> CommandPalette<M>]
 glassmere-core   fn CommandPalette::on_open(mut self, message: impl Fn(bool) -> M + 'static) -> Self [impl<M> CommandPalette<M>]
 glassmere-core   fn CommandPalette::on_pick(mut self, message: impl Fn(usize) -> M + 'static) -> Self [impl<M> CommandPalette<M>]
+glassmere-core   fn CommandPalette::placeholder(mut self, placeholder: impl Into<String>) -> Self [impl<M> CommandPalette<M>]
+glassmere-core   fn CommandPalette::style(mut self, style: Style) -> Self [impl<M> CommandPalette<M>]
+glassmere-core   fn CommandPalette::width(mut self, width: Length) -> Self [impl<M> CommandPalette<M>]
 glassmere-core   fn Component::update(&mut self, message: Self::Message, effects: &mut Effects<'_, Self::Message>)
 glassmere-core   fn Component::view(&self, ui: &mut Ui<'_, Self::Message>)
 glassmere-core   fn Context::accepts_drop(&self, at: Point, payload: &DragPayload) -> bool

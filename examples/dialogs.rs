@@ -296,7 +296,10 @@ impl Dialogs {
             &commands,
             CommandPalette::new(Msg::Query)
                 .on_open(Msg::Palette)
-                .on_pick(Msg::Pick),
+                .on_pick(Msg::Pick)
+                .width(Length::Px(480.0))
+                .placeholder("Type a command")
+                .footer("Up and Down move, Enter runs, Escape closes"),
         );
     }
 
