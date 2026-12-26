@@ -54,6 +54,7 @@ impl Default for Context {
             animation: AnimationState::default(),
             collections: CollectionState::default(),
             redeclare: Redeclare::default(),
+            watch: Watch::default(),
         }
     }
 }

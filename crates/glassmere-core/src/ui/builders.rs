@@ -28,6 +28,7 @@ pub struct Label {
     pub(crate) style: Option<Style>,
     pub(crate) selectable: bool,
     pub(crate) cut: TextCut,
+    pub(crate) presentational: bool,
 }
 
 impl Label {
@@ -38,6 +39,7 @@ impl Label {
             style: None,
             selectable: false,
             cut: TextCut::End,
+            presentational: false,
         }
     }
 
@@ -75,6 +77,25 @@ impl Label {
     /// ```
     pub fn cut(mut self, cut: TextCut) -> Self {
         self.cut = cut;
+        self
+    }
+
+    /// Draws and lays the text out as usual and leaves it out of the
+    /// accessibility tree, `snapshots` and the test harness's finders: for
+    /// text that only repeats what something else already says.
+    /// [`Label::selectable`] text takes input, so it is always reported and
+    /// this has no effect on it.
+    ///
+    /// ```
+    /// use glassmere_core::Label;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui: &mut glassmere_core::Ui<'_>| {
+    /// ui.label(Label::new("***").presentational());
+    /// # });
+    /// ```
+    pub fn presentational(mut self) -> Self {
+        self.presentational = true;
         self
     }
 }

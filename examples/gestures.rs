@@ -20,6 +20,7 @@ enum Msg {
     Corners(f64),
     Opacity(f64),
     Reset,
+    OverCanvas(bool),
     Gesture(GestureResponse),
 }
 
@@ -33,6 +34,8 @@ struct Gestures {
     corners: f64,
     opacity: f64,
     taps: u32,
+    /// Whether the pointer is over the canvas.
+    over: bool,
 }
 
 impl Gestures {
@@ -49,6 +52,7 @@ impl App for Gestures {
             Msg::Corners(corners) => self.corners = corners,
             Msg::Opacity(opacity) => self.opacity = opacity,
             Msg::Reset => self.reset(),
+            Msg::OverCanvas(over) => self.over = over,
             Msg::Gesture(gesture) => {
                 if gesture.changed() {
                     // What was under the fingers stays under them: the photo's
@@ -91,19 +95,32 @@ impl App for Gestures {
         // A scroll view, so that a window smaller than the canvas can reach
         // all of it and what is above it.
         ui.scroll(page, |ui| {
-            ui.row(Style::default().gap(16.0).wrap_items(true), |ui| {
-                ui.column(Style::default().width(Length::Px(220.0)), |ui| {
-                    ui.slider("Corners", self.corners, 0.0..=100.0, 1.0, Msg::Corners);
+            // A region hears of the pointer and the focus anywhere inside it,
+            // whichever of its controls has them.
+            let bar = ui.region(Style::default(), |ui| {
+                ui.row(Style::default().gap(16.0).wrap_items(true), |ui| {
+                    ui.column(Style::default().width(Length::Px(220.0)), |ui| {
+                        ui.slider("Corners", self.corners, 0.0..=100.0, 1.0, Msg::Corners);
+                    });
+                    ui.column(Style::default().width(Length::Px(220.0)), |ui| {
+                        ui.slider("Opacity", self.opacity, 0.0..=100.0, 1.0, Msg::Opacity);
+                    });
+                    ui.button(Button::new("Reset view").on_click(Msg::Reset));
                 });
-                ui.column(Style::default().width(Length::Px(220.0)), |ui| {
-                    ui.slider("Opacity", self.opacity, 0.0..=100.0, 1.0, Msg::Opacity);
-                });
-                ui.button(Button::new("Reset view").on_click(Msg::Reset));
             });
+            let hint = if bar.focused() && ui.focus_from_keyboard() {
+                "  ·  arrows move a slider"
+            } else if bar.hovered() {
+                "  ·  drag a slider"
+            } else if self.over {
+                "  ·  double click to reset"
+            } else {
+                ""
+            };
             ui.label(
                 Label::new(format!(
                     "Zoom {:.2}  ·  turned {:.0}°  ·  moved {:.0}, {:.0}  ·  taps {}  ·  \
-                     sliders {:.0} / {:.0}",
+                     sliders {:.0} / {:.0}{hint}",
                     self.zoom,
                     self.turn.to_degrees(),
                     self.x,
@@ -131,9 +148,11 @@ impl App for Gestures {
             };
             // The gesture area keeps the fingers to itself and reports their
             // double tap; the mouse's double click is heard around it.
-            let resets = AreaBuilder::new(EventArea::pointer()).on_event(|event| {
-                matches!(event, UiEvent::DoubleClick { .. }).then_some(Msg::Reset)
-            });
+            let resets = AreaBuilder::new(EventArea::pointer())
+                .on_event(|event| {
+                    matches!(event, UiEvent::DoubleClick { .. }).then_some(Msg::Reset)
+                })
+                .on_hover(Msg::OverCanvas);
             let pans = GestureBuilder::new()
                 .mouse_pans(true)
                 .on_gesture(Msg::Gesture);
@@ -188,6 +207,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             corners: 10.0,
             opacity: 100.0,
             taps: 0,
+            over: false,
         },
     )?;
     Ok(())
@@ -215,6 +235,7 @@ mod tests {
                 corners: 10.0,
                 opacity: 100.0,
                 taps: 0,
+                over: false,
             },
         );
         harness.run();

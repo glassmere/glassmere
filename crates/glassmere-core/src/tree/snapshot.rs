@@ -13,43 +13,88 @@ impl Context {
         order.into_iter().filter_map(|id| self.node(id)).collect()
     }
 
-    /// `order` without the nodes that are parked and without what is inside
-    /// a button that holds content, which is presentational.
+    /// `order` without the nodes that are parked and without what is
+    /// presentational.
     fn reported(&self, id: NodeId, result: &mut Vec<NodeId>) {
         let node = &self.nodes[&id];
         if !node.parked() {
             result.push(id);
         }
-        for child in &node.children {
-            if self.reports(node, *child) {
-                self.reported(*child, result);
+        for child in self.reported_children(node) {
+            self.reported(child, result);
+        }
+    }
+
+    /// The children of `node` as they are reported. A popover or popup
+    /// anchored to a widget that is not reported takes its place.
+    fn reported_children(&self, node: &Node) -> Vec<NodeId> {
+        let mut children = Vec::with_capacity(node.children.len());
+        for id in &node.children {
+            if self.reports(node, *id) {
+                children.push(*id);
+            } else {
+                self.popups_inside(*id, &mut children);
+            }
+        }
+        children
+    }
+
+    fn popups_inside(&self, id: NodeId, result: &mut Vec<NodeId>) {
+        for child in &self.nodes[&id].children {
+            if matches!(self.nodes[child].kind, Kind::Popup | Kind::Popover) {
+                result.push(*child);
+            } else {
+                self.popups_inside(*child, result);
             }
         }
     }
 
-    /// Whether `child` is reported under `parent`: all but what a button that
-    /// holds content is made of. A popover or popup anchored to it is not part
-    /// of it.
+    /// The reported node that `node` is under: for a popover or popup, not
+    /// the unreported widget it is anchored to.
+    fn reported_parent(&self, node: &Node) -> Option<NodeId> {
+        let mut parent = node.parent;
+        if !matches!(node.kind, Kind::Popup | Kind::Popover) {
+            return parent;
+        }
+        let mut up = node.parent;
+        while let Some(id) = up {
+            let ancestor = &self.nodes[&id];
+            if ancestor.control.presents_content() {
+                parent = Some(id);
+            } else if parent == Some(id) && ancestor.control.presentational_text() {
+                parent = ancestor.parent;
+            }
+            if matches!(ancestor.kind, Kind::Popup | Kind::Popover) {
+                break;
+            }
+            up = ancestor.parent;
+        }
+        parent
+    }
+
+    /// Whether `child` is reported under `parent`: all but a presentational
+    /// label and what a button that holds content or a named group is made
+    /// of. A popover or popup anchored to one is not part of it.
     fn reports(&self, parent: &Node, child: NodeId) -> bool {
-        !parent.control.holds_content()
-            || matches!(self.nodes[&child].kind, Kind::Popup | Kind::Popover)
+        let child = &self.nodes[&child];
+        !child.control.presentational_text()
+            && (!parent.control.presents_content()
+                || matches!(child.kind, Kind::Popup | Kind::Popover))
     }
 
     /// The snapshot of one node, or `None` if no node has that id, as for a
     /// removed one. Its children leave out the ones that are not reported, as
-    /// [`Context::snapshots`] does, and what a button that holds content is
-    /// made of. Dock panel content that is parked, because its tab is not the
-    /// selected one, is found here with no parent, though `snapshots` leaves
-    /// it out.
+    /// [`Context::snapshots`] does, and what is presentational. Dock panel
+    /// content that is parked, because its tab is not the selected one, is found
+    /// here with no parent, though `snapshots` leaves it out.
     pub fn node(&self, id: NodeId) -> Option<NodeSnapshot> {
         self.nodes.get(&id).map(|node| NodeSnapshot {
             id,
-            parent: node.parent,
-            children: node
-                .children
-                .iter()
-                .copied()
-                .filter(|child| !self.nodes[child].parked() && self.reports(node, *child))
+            parent: self.reported_parent(node),
+            children: self
+                .reported_children(node)
+                .into_iter()
+                .filter(|child| !self.nodes[child].parked())
                 .collect(),
             bounds: node.bounds,
             semantics: self.semantics_of(node),

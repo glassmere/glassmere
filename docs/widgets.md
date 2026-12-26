@@ -177,6 +177,10 @@ let size = Size::new(label.width + 24.0, label.height + 12.0);
 
 `ui.measure_text_wrapped(text, &style, width)` is the size when the text wraps at `width`. Shaping costs time, so measure once and keep the answer while the text stays the same, as with any work in a view. `examples/layout.rs` draws a badge this way.
 
+### A named group
+
+`Ui::named_group(name, style, |ui| ..)` is a column reported as one node with an accessible name, for a card or other group of text that says one thing; see [accessibility](accessibility.md#naming-things).
+
 ### A button with content
 
 `Ui::button_with(Button::new("Edit").on_click(Msg::Edit), |ui| { ui.label("Edit"); ui.key_cap("F2"); })` is a button that shows what the closure declares instead of its text, which is its accessible name and is not drawn: `[Edit [F2]]`, `[F3] Filter`, or `Search ... Ctrl K`. `ui.key_cap(text)` (`UiWidgets`) is a small bordered cap in the label's ink, and it takes a `&Shortcut` too (`ui.key_cap(&shortcut)` shows it as `Ctrl+K`, as the user has bound it). The content is a row laid out by the button's own style (its `gap`, `justify_content` and padding), centred across, and as large as the content when the button's width and height are `Auto`; give a button a width and `Justify::SpaceBetween` and the last item sits at its far end. It combines with `Button::command`: `Button::new("").command(&search).style(..).on_click(..)` takes the label and the shortcut from the command, and the content is yours.

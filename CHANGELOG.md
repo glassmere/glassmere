@@ -11,6 +11,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `Label::cut(TextCut::Start)` cuts a line that does not fit at its start, as a file path wants: `…/src/main.rs`.
 - `Ui::cut_text` cuts text an application paints itself to a width, at either end.
 - `FocusScope::fields` for forms: Enter in a single-line field moves to the next field (Shift+Enter to the previous one), and Up and Down to the field above or below. A field with `on_submit` keeps Enter.
+- `Ui::region` is a column that says whether the pointer is over it or the keyboard focus is in it, counting everything inside. `Ui::focus_from_keyboard` says whether the last input was the keyboard.
+- `AreaBuilder::on_hover` sends a message when the pointer enters an event area and when it leaves, counting everything inside.
+- `Ui::named_group` is a column that screen readers, snapshots and tests see as one node with a name, such as a metric card read as "Revenue: 12 EUR". `Label::presentational` draws a label and leaves it out of what is reported.
 
 ### Changed
 
