@@ -223,6 +223,17 @@ pub struct Context {
     animation: AnimationState,
     collections: CollectionState,
     redeclare: Redeclare,
+    watch: Watch,
+}
+
+/// The nodes whose "is the pointer over it or anything inside" is followed:
+/// the columns of `Ui::region` and the event areas with an `on_hover`.
+#[derive(Default)]
+struct Watch {
+    /// Those of the last declaration, parents before children.
+    watched: Vec<NodeId>,
+    /// Those the pointer was inside at the last look.
+    inside: Vec<NodeId>,
 }
 
 /// The scene last painted, the chunks and damage it is assembled from, and
@@ -760,6 +771,9 @@ struct Redeclare {
     /// view again only in the second case: nothing else reads the offset.
     reading_scroll: core::cell::Cell<bool>,
     view_reads_scroll: bool,
+    /// As `reading_scroll`, for `Ui::focus_from_keyboard`.
+    reading_modality: core::cell::Cell<bool>,
+    view_reads_modality: bool,
     /// The laid-out widths, and heights (`true`), that something was last
     /// built from, a virtual range for one: in this declaration, or in an
     /// earlier one that a memo has kept since.
@@ -802,6 +816,8 @@ impl Default for Redeclare {
             view_stale_handled: false,
             reading_scroll: core::cell::Cell::new(false),
             view_reads_scroll: false,
+            reading_modality: core::cell::Cell::new(false),
+            view_reads_modality: false,
             sizes: core::cell::RefCell::default(),
             awaits_layout: false,
             settling: Settling::default(),
@@ -819,6 +835,8 @@ pub(crate) enum Queued {
     Update,
     Submit,
     Area,
+    /// The pointer entered (`true`) or left an event area with an `on_hover`.
+    Hover(bool),
 }
 
 /// Who is hovered, focused and pressed, compared from frame to frame for the
@@ -829,14 +847,21 @@ pub(crate) struct Interaction {
     focused: Option<NodeId>,
     /// By the pointer, a key or a finger.
     pressed: Vec<NodeId>,
+    /// The regions with the pointer and with the focus somewhere inside.
+    inside: Vec<NodeId>,
+    focus_inside: Vec<NodeId>,
+    /// Whether the last input that could move focus was the keyboard.
+    keyboard: bool,
 }
 
 impl Interaction {
-    fn each(&self) -> [&[NodeId]; 3] {
+    fn each(&self) -> [&[NodeId]; 5] {
         [
             self.hovered.as_slice(),
             self.focused.as_slice(),
             &self.pressed,
+            &self.inside,
+            &self.focus_inside,
         ]
     }
 

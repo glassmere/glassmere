@@ -591,8 +591,12 @@ impl Dashboard {
         color: Color,
     ) {
         let theme = ui.theme().clone();
+        // One thing to a screen reader, "Error rate: 0.0%, budget 5%", not
+        // four pieces to be read one by one.
+        let name = format!("{caption}: {value}, {detail}");
         ui.keyed(caption, |ui| {
-            ui.column(
+            ui.named_group(
+                name,
                 Style::default()
                     .grow(1.0)
                     .width(Length::Px(TILE_WIDTH))
@@ -1260,7 +1264,12 @@ mod tests {
             format!("{} orders", grouped(orders.len() as u64))
         );
         assert_eq!(footer[0][5], money(orders.revenue));
-        harness.by_label(&grouped(harness.state().orders.len() as u64));
+        let shown = harness.state().orders.len() as u64;
+        harness.by_label(&format!(
+            "Orders shown: {}, of {}",
+            grouped(shown),
+            grouped(ORDERS)
+        ));
     }
 
     #[test]
@@ -1334,13 +1343,13 @@ mod tests {
     #[test]
     fn the_error_tile_follows_the_stream() {
         let mut harness = dashboard(false);
-        harness.by_label("0.0%");
+        harness.by_label("Error rate: 0.0%, budget 5%");
         for seq in 1..=10 {
             let level = if seq <= 2 { Level::Error } else { Level::Info };
             harness.send(Msg::Feed(Feed::Event(event(seq, level))));
         }
-        harness.by_label("20.0%");
-        harness.by_label("10");
+        harness.by_label("Error rate: 20.0%, budget 5%");
+        harness.by_label("Events: 10, 10 in the last second");
     }
 
     #[test]
@@ -1495,7 +1504,13 @@ mod tests {
             std::thread::sleep(Duration::from_millis(100));
             harness.run();
         }
-        harness.by_label("0 in the last second");
+        assert!(
+            harness
+                .context()
+                .snapshots()
+                .iter()
+                .any(|node| node.semantics.label.ends_with(", 0 in the last second"))
+        );
     }
 
     #[test]

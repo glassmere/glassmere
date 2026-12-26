@@ -764,6 +764,7 @@ glassmere-core   fn AppDriver::take_windows(&mut self) -> (Vec<(WindowId, Window
 glassmere-core   fn AppDriver::window_closed<A: App<Message = M>>(&mut self, app: &mut A, window: WindowId) [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AreaBuilder::new(area: crate::EventArea) -> Self [impl<M> AreaBuilder<M>]
 glassmere-core   fn AreaBuilder::on_event(mut self, on_event: impl Fn(crate::UiEvent) -> Option<M> + 'static) -> Self [impl<M> AreaBuilder<M>]
+glassmere-core   fn AreaBuilder::on_hover(mut self, on_hover: impl Fn(bool) -> M + 'static) -> Self [impl<M> AreaBuilder<M>]
 glassmere-core   fn Autocomplete::new() -> Self [impl<M> Autocomplete<M>]
 glassmere-core   fn Autocomplete::on_pick(mut self, message: impl Fn(usize) -> M + 'static) -> Self [impl<M> Autocomplete<M>]
 glassmere-core   fn Autocomplete::on_submit(mut self, message: M) -> Self [impl<M> Autocomplete<M>]
@@ -1103,6 +1104,7 @@ glassmere-core   fn Keyframe::opacity(mut self, opacity: f32) -> Self
 glassmere-core   fn Keyframe::transform(mut self, transform: Transform) -> Self
 glassmere-core   fn Label::cut(mut self, cut: TextCut) -> Self
 glassmere-core   fn Label::new(text: impl Into<String>) -> Self
+glassmere-core   fn Label::presentational(mut self) -> Self
 glassmere-core   fn Label::selectable(mut self) -> Self
 glassmere-core   fn Label::style(mut self, style: Style) -> Self
 glassmere-core   fn Launch::new(args: alloc::vec::Vec<std::ffi::OsString>, directory: std::path::PathBuf) -> Self #[cfg(feature = "std")] #[must_use]
@@ -1198,6 +1200,8 @@ glassmere-core   fn PropertyGridOptions::height(mut self, height: f32) -> Self
 glassmere-core   fn PropertyGridOptions::new(label: impl Into<String>) -> Self
 glassmere-core   fn PropertyGridOptions::style(mut self, style: Style) -> Self
 glassmere-core   fn PropertyGridState::apply(&mut self, message: &PropertyMsg)
+glassmere-core   fn Region::focused(&self) -> bool #[must_use]
+glassmere-core   fn Region::hovered(&self) -> bool #[must_use]
 glassmere-core   fn ResizeEdge::name(self) -> &'static str #[must_use]
 glassmere-core   fn ResolvedText::from_theme(theme: &Theme) -> Self #[must_use]
 glassmere-core   fn ResolvedText::rtl(&self) -> bool #[must_use]
@@ -1528,6 +1532,7 @@ glassmere-core   fn Ui::event_area(&mut self, style: Style, area: AreaBuilder<M>
 glassmere-core   fn Ui::field_draft(&self, id: NodeId) -> Option<String> #[must_use] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::field_state(&self, id: NodeId) -> Option<crate::tree::FieldState> #[must_use] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::field_style() -> Style #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::focus_from_keyboard(&mut self) -> bool #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::focus_scope(&mut self, scope: crate::FocusScope, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::form_field(&mut self, field: impl Into<FormField>, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<M: 'static> Ui<'_, M>]
 glassmere-core   fn Ui::format_date(&self, date: Date, style: DateStyle) -> String #[must_use] [impl<M: 'static> crate::Ui<'_, M>]
@@ -1551,6 +1556,7 @@ glassmere-core   fn Ui::menu(&mut self, label: impl Into<String>, items: &[MenuI
 glassmere-core   fn Ui::menu_bar(&mut self, menu: &crate::Menu) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::menu_with(&mut self, button: impl Into<MenuButton>, items: &[MenuItem], on_pick: impl Fn(usize) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::misuse(&mut self, message: String) #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::named_group(&mut self, name: impl Into<String>, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::next_key(&mut self) -> WidgetKey #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::node_ref(&self, id: NodeId) -> Option<crate::widget_kind::NodeRef<'_>> #[must_use] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::node_under(&self, path: &[(&WidgetKey, Kind)]) -> Option<NodeId> #[must_use] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
@@ -1563,6 +1569,7 @@ glassmere-core   fn Ui::popup_effects(&mut self, enter: Option<crate::Effect>, e
 glassmere-core   fn Ui::popup_open(&self, owner: NodeId) -> bool #[must_use] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::property_grid(&mut self, state: &PropertyGridState, options: PropertyGridOptions, on: impl Fn(PropertyMsg) -> M + 'static, content: impl FnOnce(&mut PropertyGrid<'_, '_, M>)) #[track_caller] [impl<M: 'static> Ui<'_, M>]
 glassmere-core   fn Ui::push(&mut self, element: Element) -> Response<'a> #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::region(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) -> Region<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::request_redraw(&mut self) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::resize_frame(&mut self, thickness: f32) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::responsive(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>, f32)) -> f32 #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -2150,7 +2157,7 @@ glassmere-core   variant kernel::Control::ColorPicker { label: String }
 glassmere-core   variant kernel::Control::Combo { label: String, selected: usize, items: Vec<MenuItem> }
 glassmere-core   variant kernel::Control::Command { id: String, shortcut: Option<crate::Shortcut>, while_editing: bool, scoped: bool, label: String, icon: Option<crate::Icon>, checked: Option<bool>, selected: Option<bool>, lead: f32, content: bool }
 glassmere-core   variant kernel::Control::ContextMenu { items: Vec<MenuItem> }
-glassmere-core   variant kernel::Control::CutStart { selectable: bool }
+glassmere-core   variant kernel::Control::CutStart { selectable: bool, presentational: bool }
 glassmere-core   variant kernel::Control::Dialog { title: String, modal: bool, dismissible: bool }
 glassmere-core   variant kernel::Control::Dock { area: crate::DockArea, native: bool }
 glassmere-core   variant kernel::Control::DockGroup { panels: Vec<String>, slots: Vec<usize>, float: bool }
@@ -2161,16 +2168,20 @@ glassmere-core   variant kernel::Control::FocusScope { scope: crate::FocusScope,
 glassmere-core   variant kernel::Control::GestureArea { mouse_pans: bool }
 glassmere-core   variant kernel::Control::GridScrollbar { ratio: f32 }
 glassmere-core   variant kernel::Control::Hint(String)
+glassmere-core   variant kernel::Control::HoverArea(crate::EventArea)
 glassmere-core   variant kernel::Control::Image { image: Option<glassmere_scene::Image>, failed: bool, fit: crate::ImageFit, tint: crate::ImageTint }
 glassmere-core   variant kernel::Control::MaximizeButton
 glassmere-core   variant kernel::Control::Memo(u64)
 glassmere-core   variant kernel::Control::Menu { items: Vec<MenuItem> }
 glassmere-core   variant kernel::Control::MenuBar
 glassmere-core   variant kernel::Control::MinimizeButton
+glassmere-core   variant kernel::Control::NamedGroup { label: String }
 glassmere-core   variant kernel::Control::None
 glassmere-core   variant kernel::Control::Popover
 glassmere-core   variant kernel::Control::Popup { menu: bool }
+glassmere-core   variant kernel::Control::Presentational
 glassmere-core   variant kernel::Control::RangeSlider { label: String }
+glassmere-core   variant kernel::Control::Region
 glassmere-core   variant kernel::Control::ResizeGrip(crate::ResizeEdge)
 glassmere-core   variant kernel::Control::Reveal { name: String, other: String }
 glassmere-core   variant kernel::Control::RichEditor { label: String, blocks: Vec<crate::rich_editor::RichBlockView>, anchor: crate::RichPosition, cursor: crate::RichPosition, font_size: f32, read_only: bool }
@@ -2201,6 +2212,7 @@ glassmere-core   variant kernel::ControlUpdate::Range(crate::DateRange)
 glassmere-core   variant kernel::ControlUpdate::RichOps(Vec<crate::rich_editor::RichOp>)
 glassmere-core   variant kernel::ControlUpdate::Text(String)
 glassmere-core   variant kernel::ControlUpdate::TextOps(Vec<crate::text_area::TextOp>)
+glassmere-core   variant kernel::Handler::Area { event: Box<dyn Fn(UiEvent) -> Option<M>>, hover: Box<dyn Fn(bool) -> M> }
 glassmere-core   variant kernel::Handler::Autocomplete { change: Batch<M>, submit: Option<M> }
 glassmere-core   variant kernel::Handler::Each(Batch<M>)
 glassmere-core   variant kernel::Handler::Event(Box<dyn Fn(UiEvent) -> Option<M>>)
@@ -2622,6 +2634,7 @@ glassmere-core struct PopoverOptions #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct PropertyGrid<'a, 'u, M: 'static = ()> (private fields)
 glassmere-core struct PropertyGridOptions #[derive(Clone, Debug, PartialEq)] #[must_use]
 glassmere-core struct PropertyGridState #[derive(Clone, Debug, PartialEq)]
+glassmere-core struct Region<'a> #[derive(Clone, Copy, Debug, Default)] #[non_exhaustive] (private fields)
 glassmere-core struct ResolvedText #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core struct Response<'a> #[derive(Clone, Copy, Default)] (private fields)
 glassmere-core struct RichDocument #[derive(Clone, Debug)] (private fields)
@@ -2851,6 +2864,7 @@ glassmere-core use PropertyMsg = property_grid::PropertyMsg
 glassmere-core use RELAYOUT_FRAMES = tree::diagnostics::RELAYOUT_FRAMES
 glassmere-core use REPAINT_FRAMES = tree::diagnostics::REPAINT_FRAMES
 glassmere-core use REPAINT_MIN_NODES = tree::diagnostics::REPAINT_MIN_NODES
+glassmere-core use Region = ui::Region
 glassmere-core use Repeat = animation::Repeat
 glassmere-core use ResizeEdge = window::ResizeEdge
 glassmere-core use ResolvedText = style::ResolvedText

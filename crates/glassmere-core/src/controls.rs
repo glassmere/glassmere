@@ -329,7 +329,23 @@ impl Control {
     pub(crate) fn selectable_text(&self) -> bool {
         matches!(
             self,
-            Self::SelectableText | Self::CutStart { selectable: true }
+            Self::SelectableText
+                | Self::CutStart {
+                    selectable: true,
+                    ..
+                }
+        )
+    }
+
+    /// Whether the node is a label left out of what is reported.
+    pub(crate) fn presentational_text(&self) -> bool {
+        matches!(
+            self,
+            Self::Presentational
+                | Self::CutStart {
+                    presentational: true,
+                    ..
+                }
         )
     }
 }
@@ -360,9 +376,23 @@ pub enum Control {
     /// selection in an editor that is never edited.
     SelectableText,
     /// A label that is cut at the start where it does not fit; with
-    /// `selectable` it is also a `SelectableText`.
+    /// `selectable` it is also a `SelectableText`, and with `presentational`
+    /// a `Presentational`.
     CutStart {
         selectable: bool,
+        presentational: bool,
+    },
+    /// A label left out of what is reported: see `Label::presentational`.
+    Presentational,
+    /// An event area with an `on_hover`: an `EventArea` whose pointer is
+    /// followed.
+    HoverArea(crate::EventArea),
+    /// The column of `Ui::region`.
+    Region,
+    /// The column of `Ui::named_group`: one node with this name, its content
+    /// presentational.
+    NamedGroup {
+        label: String,
     },
     EventArea(crate::EventArea),
     /// A strip that moves the window, and maximizes it when pressed twice.
@@ -624,6 +654,12 @@ impl Control {
             self,
             Self::Button { content: true, .. } | Self::Command { content: true, .. }
         )
+    }
+
+    /// Whether what is inside is left out of what is reported, and takes no
+    /// input: a button that holds content, or a named group.
+    pub(crate) fn presents_content(&self) -> bool {
+        self.holds_content() || matches!(self, Self::NamedGroup { .. })
     }
 
     /// The room at the start of a menu row or a tab for an icon or a check

@@ -7,31 +7,11 @@ ScrollView ""
     Slider "Events per second" number=40.0
     Checkbox "Dark theme" checked=true
   Group ""
-    Group ""
-      Label "Orders shown"
-      Label "12,000"
-      ProgressBar "Orders shown" value="100%" number=100.0
-      Label "of 12,000"
-    Group ""
-      Label "Revenue shown"
-      Label "$1,202,912.67"
-      ProgressBar "Revenue shown" value="100%" number=100.0
-      Label "100% of $1,202,912.67"
-    Group ""
-      Label "Events"
-      Label "0"
-      ProgressBar "Events" value="0%" number=0.0
-      Label "0 in the last second"
-    Group ""
-      Label "Error rate"
-      Label "0.0%"
-      ProgressBar "Error rate" value="0%" number=0.0
-      Label "budget 5%"
-    Group ""
-      Label "Latency"
-      Label "0 ms"
-      ProgressBar "Latency" value="0%" number=0.0
-      Label "target 250 ms"
+    Label "Orders shown: 12,000, of 12,000"
+    Label "Revenue shown: $1,202,912.67, 100% of $1,202,912.67"
+    Label "Events: 0, 0 in the last second"
+    Label "Error rate: 0.0%, budget 5%"
+    Label "Latency: 0 ms, target 250 ms"
   Group ""
     Group ""
       Group ""

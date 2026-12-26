@@ -559,3 +559,23 @@ fn cut_text_is_worked_out_once_while_it_is_asked_for_every_time() {
     assert_eq!(declare(false), 0);
     assert!(declare(true) > 1);
 }
+
+#[test]
+fn a_presentational_label_is_cut_at_the_start_too() {
+    let mut context = Context::new();
+    context.run(
+        Size::new(500.0, 100.0),
+        &mut MonospaceMeasurer,
+        |ui: &mut Ui<'_>| {
+            let cut = Label::new(LONG).cut(TextCut::Start).presentational();
+            ui.label(cut.style(wide(120.0)));
+        },
+    );
+    let shown = drawn(&context);
+    assert!(
+        shown.starts_with('…') && shown.ends_with("lazy dog"),
+        "{shown}"
+    );
+    let reported = context.snapshots();
+    assert!(reported.iter().all(|node| node.semantics.label != LONG));
+}
