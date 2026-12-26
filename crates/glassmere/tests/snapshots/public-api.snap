@@ -1706,6 +1706,7 @@ glassmere-core   fn kernel::WidgetKind::numeric(&self) -> Option<NumericValue> (
 glassmere-core   fn kernel::WidgetKind::orientation(&self) -> Option<crate::Axis> (provided)
 glassmere-core   fn kernel::WidgetKind::paint(&self, _cx: &PaintCx<'_>, _scene: &mut Scene) (provided)
 glassmere-core   fn kernel::WidgetKind::paint_over(&self, _cx: &PaintCx<'_>, _scene: &mut Scene) (provided)
+glassmere-core   fn kernel::WidgetKind::popup_claims(&self, _key: Key) -> bool (provided)
 glassmere-core   fn kernel::WidgetKind::popup_key(&self, _cx: &mut InputCx<'_>, _key: Key) -> Option<bool> (provided)
 glassmere-core   fn kernel::WidgetKind::press(&self, _cx: &mut InputCx<'_>, _position: glassmere_scene::Point) -> Option<bool> (provided)
 glassmere-core   fn kernel::WidgetKind::role(&self) -> Option<Role> (provided)

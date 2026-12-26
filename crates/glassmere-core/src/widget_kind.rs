@@ -263,6 +263,12 @@ pub trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
         None
     }
 
+    /// Whether [`popup_key`](Self::popup_key) answers `key` while its free
+    /// popup is open, which keeps a command bound to it from running then.
+    fn popup_claims(&self, _key: Key) -> bool {
+        false
+    }
+
     /// Answers a shortcut that no command takes while it has the keyboard.
     fn shortcut(&self, _cx: &mut InputCx<'_>, _shortcut: &Shortcut) -> bool {
         false

@@ -954,3 +954,27 @@ fn a_key_after_one_that_opens_or_closes_a_row_goes_by_the_rows_there_are_then() 
         assert_eq!(driven.state().list.selected(), Some(ItemId(102)));
     }
 }
+
+#[test]
+fn a_context_menu_over_a_focused_list_has_the_arrows_and_enter() {
+    let mut driven = Driven::new(ROOT, lists(10), |state, ui| {
+        let items = [MenuItem::new("Open"), MenuItem::new("Delete")];
+        let pick = |_| act(|s: &mut Lists| s.activated.push(ItemId(99)));
+        ui.context_menu(&items, Style::default(), pick, |ui| {
+            ui.keyed("list", |ui| {
+                ui.virtual_list(&state.model, &state.list, options(), list_msg);
+            });
+        });
+    });
+    key(&mut driven, Key::Tab);
+    driven.frame();
+    assert!(driven.context.focused().is_some());
+    key(&mut driven, Key::ContextMenu);
+    driven.frame();
+    key(&mut driven, Key::ArrowDown);
+    key(&mut driven, Key::Enter);
+    driven.frame();
+    // The menu's pick, and no row of the list was selected or activated.
+    assert_eq!(driven.state().activated, [ItemId(99)]);
+    assert_eq!(driven.state().list.selected(), None);
+}
