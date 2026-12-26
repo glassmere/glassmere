@@ -2,8 +2,8 @@
 //! the press is offered as a shortcut first, and the key events follow only if
 //! nothing took it.
 use glassmere_core::{
-    App, Button, Command, Effects, Event, Key, MenuItem, Modifiers, Shortcut, ShortcutKey, Style,
-    TextEdit, TextInput, Ui,
+    App, Button, Command, Effects, Event, FocusScope, Key, MenuItem, Modifiers, Shortcut,
+    ShortcutKey, Style, TextEdit, TextInput, Ui,
 };
 use glassmere_scene::Size;
 use glassmere_testing::Harness;
@@ -198,4 +198,57 @@ fn shift_f10_opens_the_context_menu() {
     harness.press_shift(Key::F(10));
     harness.run();
     assert!(harness.query_label("Copy").is_some());
+}
+
+/// A form, with a command that may be bound to a bare Enter.
+struct Entry {
+    enter_command: bool,
+    accepted: u32,
+}
+
+impl App for Entry {
+    type Message = Msg;
+
+    fn update(&mut self, message: Msg, _: &mut Effects<'_, Msg>) {
+        if message == Msg::Accept {
+            self.accepted += 1;
+        }
+    }
+
+    fn view(&self, ui: &mut Ui<'_, Msg>) {
+        if self.enter_command {
+            let accept = Command::with_id("accept", "accept", Some(named(Key::Enter, false)));
+            ui.command_button(&accept.while_editing(), Msg::Accept);
+        }
+        let fields = FocusScope {
+            fields: true,
+            ..FocusScope::default()
+        };
+        ui.focus_scope(fields, Style::default(), |ui| {
+            ui.text_input("First", "", Msg::Text);
+            ui.text_input("Second", "", Msg::Text);
+        });
+    }
+}
+
+#[test]
+fn a_command_bound_to_enter_keeps_it_from_a_form() {
+    for enter_command in [false, true] {
+        let mut harness = Harness::app(
+            Size::new(400.0, 300.0),
+            Entry {
+                enter_command,
+                accepted: 0,
+            },
+        );
+        let first = harness.by_label("First");
+        harness.focus(first);
+        harness.press(Key::Enter);
+        let expected = if enter_command { "First" } else { "Second" };
+        assert_eq!(
+            harness.context().focused(),
+            Some(harness.by_label(expected))
+        );
+        assert_eq!(harness.state().accepted, u32::from(enter_command));
+    }
 }
