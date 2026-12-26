@@ -568,6 +568,7 @@ impl Node {
     }
 
     /// The name a control carries itself, before a tooltip is considered.
+    #[expect(clippy::too_many_lines, reason = "two tables, one arm per control")]
     fn named(&self) -> Semantics {
         Semantics {
             role: match &self.control {
@@ -584,6 +585,9 @@ impl Node {
                 Control::Widget(widget) if widget.role().is_some() => {
                     widget.role().unwrap_or_default()
                 }
+                // Read out as plain text where `Group` is a generic container
+                // that platforms leave out, name and all.
+                Control::NamedGroup { .. } => Role::Label,
                 Control::FocusScope { toolbar: true, .. } => Role::Toolbar,
                 Control::StatusBar => Role::StatusBar,
                 Control::Sizer { .. } => Role::Splitter,
@@ -651,6 +655,7 @@ impl Node {
                 Control::Toast { label, .. } => label.clone(),
                 Control::Sizer { label, .. } => label.clone(),
                 Control::Reveal { name, .. } => name.clone(),
+                Control::NamedGroup { label } => label.clone(),
                 // The arrow after a menu button's text is drawn, not read:
                 // the role already says a menu opens. A button that is only
                 // the arrow keeps it, and is named by its tooltip.

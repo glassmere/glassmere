@@ -349,6 +349,13 @@ pub enum Control {
     /// A label whose text can be selected and copied; its node keeps the
     /// selection in an editor that is never edited.
     SelectableText,
+    /// A label left out of what is reported: see `Label::presentational`.
+    Presentational,
+    /// The column of `Ui::named_group`: one node with this name, its content
+    /// presentational.
+    NamedGroup {
+        label: String,
+    },
     EventArea(crate::EventArea),
     /// A strip that moves the window, and maximizes it when pressed twice.
     TitleBar,
@@ -609,6 +616,12 @@ impl Control {
             self,
             Self::Button { content: true, .. } | Self::Command { content: true, .. }
         )
+    }
+
+    /// Whether what is inside is left out of what is reported, and takes no
+    /// input: a button that holds content, or a named group.
+    pub(crate) fn presents_content(&self) -> bool {
+        self.holds_content() || matches!(self, Self::NamedGroup { .. })
     }
 
     /// The room at the start of a menu row or a tab for an icon or a check

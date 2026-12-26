@@ -1107,6 +1107,8 @@ impl<'a, M: 'static> Ui<'a, M> {
             field: None,
             control: if label.selectable {
                 Control::SelectableText
+            } else if label.presentational {
+                Control::Presentational
             } else {
                 Control::None
             },
@@ -1563,6 +1565,46 @@ impl<'a, M: 'static> Ui<'a, M> {
     pub fn column(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) {
         let key = self.next_key();
         self.group(key, Kind::Column, style, content);
+    }
+
+    /// A column, laid out as [`Ui::column`] is, that assistive technology,
+    /// `snapshots`, the inspector and the test harness report as one node
+    /// with the accessible name `name`, such as a metric card read as
+    /// "Revenue: 12 EUR". Its content is presentational: drawn, and not
+    /// reported. A popover or popup anchored inside still is.
+    ///
+    /// It takes no focus, pointer input or hover look, and is not activated.
+    /// Its role is [`Role::Label`](crate::Role::Label), which screen readers
+    /// read as plain text.
+    ///
+    /// ```
+    /// use glassmere_core::Style;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui: &mut glassmere_core::Ui<'_>| {
+    /// ui.named_group("Revenue: 12 EUR", Style::default(), |ui| {
+    ///     ui.label("Revenue");
+    ///     ui.label("12 EUR");
+    /// });
+    /// # });
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, once the view is declared, if the content holds a
+    /// widget that takes input. A release build reports a
+    /// [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse) diagnostic
+    /// and leaves the widget in.
+    #[track_caller]
+    pub fn named_group(
+        &mut self,
+        name: impl Into<String>,
+        style: Style,
+        content: impl FnOnce(&mut Ui<'_, M>),
+    ) {
+        let key = self.next_key();
+        self.group(key, Kind::Column, style, content);
+        self.set_control(Control::NamedGroup { label: name.into() });
     }
 
     /// Children side by side.

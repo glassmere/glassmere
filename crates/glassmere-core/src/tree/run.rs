@@ -357,7 +357,7 @@ impl Context {
         let mut captions = Vec::new();
         let mut areas = HashMap::default();
         for (id, node) in &self.nodes {
-            if node.control.holds_content() {
+            if node.control.presents_content() {
                 contents.push(*id);
             }
             match &node.control {
@@ -401,13 +401,15 @@ impl Context {
         }
         for id in contents {
             if let Some(input) = self.input_inside(id) {
-                self.misuse(
-                    Some(input),
-                    String::from(
-                        "a button's content takes no input: the button is the one target, \
-                         so a widget that takes input inside it is never reached",
-                    ),
-                );
+                let message = if self.nodes[&id].control.holds_content() {
+                    "a button's content takes no input: the button is the one target, \
+                     so a widget that takes input inside it is never reached"
+                } else {
+                    "`named_group`'s content takes no input: it is reported as one node, \
+                     so a widget that takes input inside it is left out; use `column` or \
+                     `row` for widgets that take input"
+                };
+                self.misuse(Some(input), String::from(message));
             }
         }
         captions.sort_unstable_by_key(|id| id.0);
