@@ -27,6 +27,7 @@ impl Default for Context {
             layout,
             root,
             frame: 0,
+            cuts: core::cell::RefCell::default(),
             layout_run: 0,
             next_id: 2,
             focus: focus_state::FocusState::default(),
@@ -53,6 +54,7 @@ impl Default for Context {
             animation: AnimationState::default(),
             collections: CollectionState::default(),
             redeclare: Redeclare::default(),
+            watch: Watch::default(),
         }
     }
 }

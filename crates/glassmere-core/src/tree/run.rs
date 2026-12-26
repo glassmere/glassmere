@@ -121,6 +121,7 @@ impl Context {
         });
         let mut elements = ui.elements;
         self.give_keys(ui.keys);
+        self.cuts.get_mut().sweep(self.frame);
         for message in refused {
             self.misuse(None, message);
         }
@@ -135,6 +136,7 @@ impl Context {
         self.redeclare.view_stale |= redraw;
         self.redeclare.awaits_layout = host.awaits_layout;
         self.redeclare.view_reads_scroll = self.redeclare.reading_scroll.get();
+        self.redeclare.view_reads_modality = self.redeclare.reading_modality.get();
         self.apply_outbox(host);
         let size = Size::new(size.width.max(0.0), size.height.max(0.0));
         self.resize_root(size);
@@ -177,6 +179,7 @@ impl Context {
         self.redeclare.view_stale = false;
         self.redeclare.view_stale_handled = false;
         self.redeclare.reading_scroll.set(false);
+        self.redeclare.reading_modality.set(false);
     }
 
     /// Empties the maps a declaration fills for `reconcile` to take.
@@ -356,8 +359,9 @@ impl Context {
         let mut caption_buttons = [None; 3];
         let mut captions = Vec::new();
         let mut areas = HashMap::default();
+        let mut watched = Vec::new();
         for (id, node) in &self.nodes {
-            if node.control.holds_content() {
+            if node.control.presents_content() {
                 contents.push(*id);
             }
             match &node.control {
@@ -370,13 +374,14 @@ impl Context {
                 Control::MinimizeButton => _ = caption_buttons[0].get_or_insert(*id),
                 Control::MaximizeButton => _ = caption_buttons[1].get_or_insert(*id),
                 Control::CloseButton => _ = caption_buttons[2].get_or_insert(*id),
+                Control::Region | Control::HoverArea(_) if self.attached(*id) => watched.push(*id),
                 _ => {}
             }
             if node.caption() && self.attached(*id) {
                 captions.push(*id);
             }
             let area = match node.control {
-                Control::EventArea(area) => Some(area),
+                Control::EventArea(area) | Control::HoverArea(area) => Some(area),
                 // A widget of the application's own hears what it asked to.
                 _ => node
                     .custom
@@ -401,16 +406,21 @@ impl Context {
         }
         for id in contents {
             if let Some(input) = self.input_inside(id) {
-                self.misuse(
-                    Some(input),
-                    String::from(
-                        "a button's content takes no input: the button is the one target, \
-                         so a widget that takes input inside it is never reached",
-                    ),
-                );
+                let message = if self.nodes[&id].control.holds_content() {
+                    "a button's content takes no input: the button is the one target, \
+                     so a widget that takes input inside it is never reached"
+                } else {
+                    "`named_group`'s content takes no input: it is reported as one node, \
+                     so a widget that takes input inside it is left out; use `column` or \
+                     `row` for widgets that take input"
+                };
+                self.misuse(Some(input), String::from(message));
             }
         }
         captions.sort_unstable_by_key(|id| id.0);
+        // Ids rise as nodes are created, so a parent comes before what is in it.
+        watched.sort_unstable_by_key(|id| id.0);
+        self.watch.watched = watched;
         self.window.caption_buttons = caption_buttons;
         self.window.captions = captions;
         self.dispatch.areas = areas;
@@ -617,6 +627,7 @@ impl Context {
             self.pointer.hovered = hover;
             self.pending |= Dirty::PAINT;
         }
+        self.sync_inside();
         self.repair_bar_hover();
         self.repair_tooltip();
     }
@@ -1123,10 +1134,8 @@ impl Context {
         }
         // Without an editor, only a text field or a selectable text has any to sync.
         let gained_editor = (node.editor.is_some()
-            || matches!(
-                element.control,
-                Control::TextInput { .. } | Control::SelectableText
-            ))
+            || matches!(element.control, Control::TextInput { .. })
+            || element.control.selectable_text())
             && sync_editor(node, element);
         // The rows of a suggestion list draw what of them was typed.
         let retyped = matches!(
@@ -1907,7 +1916,7 @@ fn sync_editor(node: &mut Node, element: &Element) -> bool {
         editor.synchronize(value);
         editor.masked = *password && !editor.revealed;
     }
-    if matches!(element.control, Control::SelectableText) {
+    if element.control.selectable_text() {
         node.editor
             .get_or_insert_with(|| Box::new(Editor::block(&node.text)))
             .synchronize(&node.text);
@@ -1928,7 +1937,7 @@ fn new_editor(element: &Element) -> Option<Box<Editor>> {
             editor.masked = *password;
             Some(Box::new(editor))
         }
-        Control::SelectableText => Some(Box::new(Editor::block(&element.text))),
+        control if control.selectable_text() => Some(Box::new(Editor::block(&element.text))),
         _ => None,
     }
 }

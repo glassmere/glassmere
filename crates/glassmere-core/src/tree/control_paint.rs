@@ -245,7 +245,8 @@ impl Context {
         self.prepare_ellipsis(&found.ellipsized, measurer, ellipses_due, ellipses_changed);
         self.prepare_rich_text(&found.rich_texts, measurer);
         self.prepare_rich_editors(&found.rich_editors, measurer);
-        self.prepare_editors(&found.editors, epoch, measurer, editors_due);
+        // A label cut at the start shapes what is shown, so a new cut is due too.
+        self.prepare_editors(&found.editors, epoch, measurer, editors_due || ellipses_due);
         // The lists keep their room for the next frame, and stand for the
         // nodes until the next declaration.
         found.valid = true;
@@ -282,6 +283,10 @@ impl Context {
             let width = (node.bounds.width - node.style.inset() * 2.0).max(1.0);
             // A forced paragraph direction aligns the text as it reads.
             let rtl = node.resolved.paragraph_rtl();
+            let cut = node.cut_start();
+            if let Some(editor) = node.editor.as_mut() {
+                editor.cut = cut;
+            }
             let (resolved, wrap) = (&node.resolved, node.style.wrap);
             let reflowed = node.editor.as_mut().is_some_and(|editor| {
                 let reflowed = editor.prepare_in(

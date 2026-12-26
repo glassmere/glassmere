@@ -824,7 +824,8 @@ impl Context {
         } else {
             self.config.theme.selection_inactive
         };
-        for rect in selection_boxes(&editor.geometry, editor.selection.range()) {
+        let range = editor.shown_range(editor.selection.range());
+        for rect in selection_boxes(&editor.geometry, range) {
             scene.primitives.push(Primitive::Quad {
                 rect: rect.translated(Point {
                     x: text.x,

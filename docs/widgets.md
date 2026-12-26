@@ -21,6 +21,8 @@ All of them are methods of `Ui`, listed with their signatures in the API snapsho
 | Input | `drag_source`, `drop_target`, `gesture_area`, `event_area` |
 | Your own | `component`, `widget`, `custom`, `gpu_view`, `map`, `keyed`, `memo` |
 
+`Ui::focus_scope(FocusScope { fields: true, ..FocusScope::default() }, style, ..)` gives a form its keys. Enter in a single-line text field moves to the next field of the scope in Tab order and Shift+Enter to the previous one, except from a field with an `on_submit` message, which keeps it, and from the last field. Up and Down move to the field above or below, except where they have a use of their own: a number field steps, and an autocomplete or time field opens its list on Down. Combo boxes, date pickers, check boxes and switches are moved to and keep all their keys. The option is independent of `arrows`; see `FocusScope::fields` for the rules, and `examples/dialogs.rs` for a form.
+
 `dialog` and `popover` panels have a look of their own where their style leaves it unset; `DialogOptions::bare(title)` and `PopoverOptions::bare()` take the style exactly instead. A popover opens below the widget declared before it, or on the side `PopoverOptions::placement` asks for (see [styling](styling.md)). `examples/panes.rs` has one beside its button.
 
 `calendar` is a month of days to pick one from, and `date_picker` is a field that shows a date and opens the same calendar in a popup. Both take an `Option<Date>` and send the day picked, and their builders (`Calendar`, `DatePicker`) carry a `min` and a `max`, which disable the days outside them, the `first_weekday`, and `today`; `DatePicker` also has a `date_style` for the field and a `placeholder`. The framework has no clock, so the application tells the control what today is with `today(date)`: that day gets a dot in the accent colour, which stays on a selected day, a dimmed one and one that cannot be picked, and a control without `today` marks nothing. The month on show is the control's own: it starts at the selection, or at `today` when there is none, or else at `min`, or else in January 2000, and the buttons beside its name and the keys move it (`Ui::calendar_month` lets the application own the month instead; see below). The arrows move by day and week (Left and Right follow the reading direction), Page Up and Page Down by month, Home and End to the ends of the week, and Enter or Space picks. A date picker opens on a click, Enter, Space or Alt+Down, keeps the keyboard itself and forwards the keys to its popup, and Escape closes the popup without a pick. Month and weekday names are built-in messages (`glassmere-month-1` to `glassmere-month-12`, `glassmere-weekday-1` to `glassmere-weekday-7`, `glassmere-weekday-short-1` to `glassmere-weekday-short-7`, `glassmere-calendar-title` and the two month buttons' names), so a catalog translates them like the rest, and a day is named for assistive technology as `Ui::format_date` writes it in the `DateStyle::Long` style.
@@ -176,6 +178,10 @@ let size = Size::new(label.width + 24.0, label.height + 12.0);
 ```
 
 `ui.measure_text_wrapped(text, &style, width)` is the size when the text wraps at `width`. Shaping costs time, so measure once and keep the answer while the text stays the same, as with any work in a view. `examples/layout.rs` draws a badge this way.
+
+### A named group
+
+`Ui::named_group(name, style, |ui| ..)` is a column reported as one node with an accessible name, for a card or other group of text that says one thing; see [accessibility](accessibility.md#naming-things).
 
 ### A button with content
 

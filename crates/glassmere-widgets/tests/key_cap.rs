@@ -146,3 +146,65 @@ fn a_key_cap_is_a_box_around_its_text_that_a_style_resizes_and_a_shortcut_makes(
             .any(|node| node.semantics.role == Role::Label && node.semantics.label == described)
     );
 }
+
+/// Every border drawn that can be seen: its width and colour.
+fn borders(context: &Context) -> Vec<(f32, Color)> {
+    context
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Path {
+                stroke: Some(stroke),
+                ..
+            } => Some((stroke.width, stroke.color)),
+            _ => None,
+        })
+        .filter(|(_, color)| color.3 > 0)
+        .collect()
+}
+
+#[test]
+fn a_key_cap_takes_the_border_and_the_background_of_its_style() {
+    let red = Color::rgb(220, 38, 38);
+    let fill_color = Color::rgb(1, 2, 3);
+    let drawn = |style: Style| {
+        let driven = Driven::new(ROOT, Page, move |_, ui: &mut Ui<'_, Action<Page>>| {
+            ui.keyed("cap", |ui| {
+                ui.key_cap(KeyCap::new("F2").style(style.clone()));
+            });
+        });
+        let context = &driven.context;
+        // No quad or line of the node's own border beside the cap's.
+        let quads = context
+            .scene()
+            .primitives
+            .iter()
+            .filter(|primitive| matches!(primitive, Primitive::Quad { color, .. } if color.3 > 0))
+            .count();
+        let ink = ink(context, "F2");
+        (borders(context), quads, ink, context.scene().clone())
+    };
+    let base = Style::default().padding(3.0).radius(4.0);
+
+    let (lines, _, ink, _) = drawn(base.clone());
+    assert_eq!(lines, [(1.0, ink)]);
+
+    let mut colored = base.clone();
+    colored.border_color = Some(red);
+    assert_eq!(drawn(colored.clone()).0, [(1.0, red)]);
+
+    let mut wide = base.clone();
+    wide.border = 2.0;
+    let (lines, quads, ink, _) = drawn(wide);
+    assert_eq!((lines, quads), (vec![(2.0, ink)], 0));
+
+    colored.border = 3.0;
+    colored.background = Some(fill_color);
+    let (lines, quads, _, scene) = drawn(colored);
+    assert_eq!((lines, quads), (vec![(3.0, red)], 1));
+    assert!(scene.primitives.iter().any(
+        |primitive| matches!(primitive, Primitive::Quad { color, radius, .. }
+            if *color == fill_color && *radius == 4.0)
+    ));
+}
