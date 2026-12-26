@@ -61,7 +61,7 @@ try {
     Close-Dialog (Wait-Dialog $true) 1
     $shown = ''
     for ($attempt = 0; $attempt -lt 50 -and -not $shown; $attempt++) {
-        $shown = Find-Label $window 'Chosen in a dialog: *notes.txt'
+        $shown = Find-Label $window '*notes.txt'
         if (-not $shown) { Start-Sleep -Milliseconds 100 }
     }
     if (-not $shown) { throw 'The name accepted in the dialog did not arrive in the window' }

@@ -1100,6 +1100,7 @@ glassmere-core   fn Keyframe::background(mut self, color: Color) -> Self
 glassmere-core   fn Keyframe::foreground(mut self, color: Color) -> Self
 glassmere-core   fn Keyframe::opacity(mut self, opacity: f32) -> Self
 glassmere-core   fn Keyframe::transform(mut self, transform: Transform) -> Self
+glassmere-core   fn Label::cut(mut self, cut: TextCut) -> Self
 glassmere-core   fn Label::new(text: impl Into<String>) -> Self
 glassmere-core   fn Label::selectable(mut self) -> Self
 glassmere-core   fn Label::style(mut self, style: Style) -> Self
@@ -1513,6 +1514,7 @@ glassmere-core   fn Ui::context(&self) -> &'a crate::Context #[must_use] [impl<'
 glassmere-core   fn Ui::context_menu(&mut self, items: &[MenuItem], style: Style, on_pick: impl Fn(usize) -> M + 'static, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<M: 'static> Ui<'_, M>]
 glassmere-core   fn Ui::control(&mut self, key: WidgetKey, kind: Kind, text: String, style: Style, control: Control) -> Response<'a> #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::custom(&mut self, style: Style, widget: CustomWidget, on_click: M) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::cut_text(&self, text: &str, style: &glassmere_scene::TextStyle, width: f32, cut: crate::TextCut) -> String #[must_use] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::data_grid(&mut self, model: &impl GridModel, state: &GridState, options: VirtualListOptions, on: impl Fn(GridMsg) -> Msg + 'static) #[track_caller] [impl<Msg: 'static> Ui<'_, Msg>]
 glassmere-core   fn Ui::declare_with(&mut self, mut element: Element, content: impl FnOnce(&mut Ui<'_, M>)) -> Response<'a> #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::dialog(&mut self, key: impl Into<String>, open: bool, options: crate::DialogOptions, on_open: impl Fn(bool) -> M + 'static, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<M: 'static> Ui<'_, M>]
@@ -2049,6 +2051,8 @@ glassmere-core   variant SwipeDirection::Down
 glassmere-core   variant SwipeDirection::Left
 glassmere-core   variant SwipeDirection::Right
 glassmere-core   variant SwipeDirection::Up
+glassmere-core   variant TextCut::End
+glassmere-core   variant TextCut::Start
 glassmere-core   variant TextDecoration::LineThrough
 glassmere-core   variant TextDecoration::None
 glassmere-core   variant TextDecoration::Underline
@@ -2145,6 +2149,7 @@ glassmere-core   variant kernel::Control::ColorPicker { label: String }
 glassmere-core   variant kernel::Control::Combo { label: String, selected: usize, items: Vec<MenuItem> }
 glassmere-core   variant kernel::Control::Command { id: String, shortcut: Option<crate::Shortcut>, while_editing: bool, scoped: bool, label: String, icon: Option<crate::Icon>, checked: Option<bool>, selected: Option<bool>, lead: f32, content: bool }
 glassmere-core   variant kernel::Control::ContextMenu { items: Vec<MenuItem> }
+glassmere-core   variant kernel::Control::CutStart { selectable: bool }
 glassmere-core   variant kernel::Control::Dialog { title: String, modal: bool, dismissible: bool }
 glassmere-core   variant kernel::Control::Dock { area: crate::DockArea, native: bool }
 glassmere-core   variant kernel::Control::DockGroup { panels: Vec<String>, slots: Vec<usize>, float: bool }
@@ -2331,6 +2336,7 @@ glassmere-core enum ShortcutKey #[derive(Clone, Debug, Eq, Hash, PartialEq)] #[n
 glassmere-core enum SortDirection #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 glassmere-core enum StateKind #[derive(Clone, Copy, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum SwipeDirection #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+glassmere-core enum TextCut #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)] #[non_exhaustive]
 glassmere-core enum TextDecoration #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 glassmere-core enum TextEdit #[derive(Clone, Debug)] #[non_exhaustive]
 glassmere-core enum TextMove #[derive(Clone, Copy, Debug, Eq, PartialEq)] #[non_exhaustive]
@@ -2884,6 +2890,7 @@ glassmere-core use TabStyle = ui::TabStyle
 glassmere-core use TaskSender = task::TaskSender #[cfg(feature = "std")]
 glassmere-core use Tasks = task::Tasks #[cfg(feature = "std")]
 glassmere-core use TextAlign = glassmere_scene::TextAlign
+glassmere-core use TextCut = style::TextCut
 glassmere-core use TextDecoration = style::TextDecoration
 glassmere-core use TextDocument = document::TextDocument #[cfg(feature = "std")]
 glassmere-core use TextEdit = editor::TextEdit
