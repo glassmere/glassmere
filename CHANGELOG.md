@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `Label::cut(TextCut::Start)` cuts a line that does not fit at its start, as a file path wants: `…/src/main.rs`.
 - `Ui::cut_text` cuts text an application paints itself to a width, at either end.
+- `FocusScope::fields` for forms: Enter in a single-line field moves to the next field (Shift+Enter to the previous one), and Up and Down to the field above or below. A field with `on_submit` keeps Enter.
 
 ### Changed
 

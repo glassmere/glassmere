@@ -262,7 +262,7 @@ impl Context {
     }
 
     /// The grid's row collection when `focused` is an editor inside one of its cells.
-    fn grid_of_editor(&self, focused: NodeId) -> Option<NodeId> {
+    pub(super) fn grid_of_editor(&self, focused: NodeId) -> Option<NodeId> {
         let mut next = self.nodes.get(&focused)?.parent;
         while let Some(id) = next {
             let node = self.nodes.get(&id)?;

@@ -7,7 +7,7 @@
 use glassmere::UiWidgets;
 use glassmere::{
     App, AppOptions, Button, Command, CommandPalette, DialogOptions, Effects, FocusScope, Label,
-    Length, Shortcut, Size, Style, TextWrap, Theme, Ui, WindowId, WindowRequest, run,
+    Length, Shortcut, Size, Style, TextInput, TextWrap, Theme, Ui, WindowId, WindowRequest, run,
 };
 
 /// The window `run` opens first. Its id is 0 by construction; the native
@@ -35,6 +35,10 @@ enum Msg {
     /// The command palette opened or closed.
     Palette(bool),
     Query(String),
+    /// The field of the form at this index was typed into.
+    Address(usize, String),
+    /// Enter in the last field of the form.
+    Send,
     /// The command at this index of `COMMANDS` was picked.
     Pick(usize),
 }
@@ -58,6 +62,9 @@ struct Dialogs {
     name: String,
     autosave: bool,
     backup: bool,
+    /// Street, postcode and city.
+    address: [String; 3],
+    sent: u32,
     native: Option<WindowId>,
     native_results: u32,
     palette: bool,
@@ -111,6 +118,8 @@ impl App for Dialogs {
                 self.query.clear();
             }
             Msg::Query(query) => self.query = query,
+            Msg::Address(index, text) => self.address[index] = text,
+            Msg::Send => self.sent += 1,
             Msg::Pick(index) => {
                 let picked = COMMANDS[index].0;
                 self.picked = Some(picked);
@@ -190,6 +199,7 @@ impl App for Dialogs {
             );
 
             focus_scopes(ui);
+            self.address_form(ui);
             ui.label(
                 Label::new(
                     "Native modal windows block their owner until closed and, on Windows, stay \
@@ -300,6 +310,51 @@ impl Dialogs {
         );
     }
 
+    /// Enter goes to the next field and Up and Down to the one above or
+    /// below; the last field keeps Enter for its own message.
+    fn address_form(&self, ui: &mut Ui<'_, Msg>) {
+        let fields = FocusScope {
+            fields: true,
+            ..FocusScope::default()
+        };
+        ui.label(
+            Label::new(format!(
+                "Form  ·  Enter and Up or Down move between fields, Enter in City sends  ·  \
+                 sent {}",
+                self.sent
+            ))
+            .style(
+                Style::default()
+                    .font_weight(700)
+                    .width(Length::Percent(1.0))
+                    .wrap(TextWrap::Word),
+            ),
+        );
+        let [street, postcode, city] = &self.address;
+        let whole = Style::default().width(Length::Percent(1.0));
+        ui.focus_scope(fields, whole, |ui| {
+            ui.text_input(
+                TextInput::new("Street").placeholder("Street"),
+                street,
+                |text| Msg::Address(0, text),
+            );
+            ui.row(wrapping(), |ui| {
+                ui.text_input(
+                    TextInput::new("Postcode").placeholder("Postcode"),
+                    postcode,
+                    |text| Msg::Address(1, text),
+                );
+                ui.text_input(
+                    TextInput::new("City")
+                        .placeholder("City")
+                        .on_submit(Msg::Send),
+                    city,
+                    |text| Msg::Address(2, text),
+                );
+            });
+        });
+    }
+
     fn preferences_dialog(&self, ui: &mut Ui<'_, Msg>) {
         ui.dialog(
             "preferences",
@@ -363,7 +418,7 @@ fn focus_scopes(ui: &mut Ui<'_, Msg>) {
 }
 
 /// The window the example opens in.
-const SIZE: Size = Size::new(900.0, 720.0);
+const SIZE: Size = Size::new(900.0, 780.0);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|arg| arg == "--smoke");
@@ -385,6 +440,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             name: "Untitled".into(),
             autosave: true,
             backup: false,
+            address: Default::default(),
+            sent: 0,
             native: None,
             native_results: 0,
             palette: false,
@@ -421,6 +478,8 @@ mod tests {
                 name: "Untitled".into(),
                 autosave: true,
                 backup: false,
+                address: Default::default(),
+                sent: 0,
                 native: None,
                 native_results: 0,
                 palette: false,
@@ -446,6 +505,23 @@ mod tests {
         assert_eq!(harness.state().picked, Some("Delete file"));
         assert!(!harness.state().palette);
         assert!(harness.state().confirm);
+    }
+
+    #[test]
+    fn enter_walks_the_form_and_sends_it_from_the_last_field() {
+        use glassmere::Key;
+        let mut harness = dialogs(SIZE);
+        harness.focus(harness.by_label("Street"));
+        for label in ["Postcode", "City", "City"] {
+            harness.press(Key::Enter);
+            assert_eq!(harness.context().focused(), Some(harness.by_label(label)));
+        }
+        assert_eq!(harness.state().sent, 1);
+        harness.press(Key::ArrowUp);
+        assert_eq!(
+            harness.context().focused(),
+            Some(harness.by_label("Street"))
+        );
     }
 
     #[test]

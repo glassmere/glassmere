@@ -1636,7 +1636,9 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// A vertical group whose children form a focus region: Tab cycles inside
     /// when `scope.trap` is set, focus returns to the previously focused node
     /// when a `scope.restore` group disappears, and re-entering by Tab lands on
-    /// the last focused child. `scope.arrows` adds geometric arrow-key navigation.
+    /// the last focused child. `scope.arrows` adds geometric arrow-key navigation,
+    /// and `scope.fields` moves between the fields of a form with Enter and Up
+    /// and Down.
     #[track_caller]
     pub fn focus_scope(
         &mut self,

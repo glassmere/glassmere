@@ -303,6 +303,7 @@ glassmere-core   field FocusRing::inset: f32
 glassmere-core   field FocusRing::width: f32
 glassmere-core   field FocusScope::arrows: bool
 glassmere-core   field FocusScope::autofocus: bool
+glassmere-core   field FocusScope::fields: bool
 glassmere-core   field FocusScope::restore: bool
 glassmere-core   field FocusScope::trap: bool
 glassmere-core   field FrameDiagnostic::count: u32
