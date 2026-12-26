@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `Label::cut(TextCut::Start)` cuts a line that does not fit at its start, as a file path wants: `…/src/main.rs`.
+- `Ui::cut_text` cuts text an application paints itself to a width, at either end.
+
 ### Changed
 
 - A disabled button with a background of its own keeps it, mixed half way with `control_disabled`, instead of turning into the grey of one without; a transparent background stays transparent. Where the disabled text colour cannot be seen on the result (under 3:1), the text is drawn in the theme's `window` or `text` colour. For the old look, add `.on_disabled(Paint::background(theme.control_disabled))` to the style.

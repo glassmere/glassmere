@@ -198,6 +198,19 @@ pub enum TextDecoration {
     LineThrough,
 }
 
+/// Which end of a line that does not fit gives way to `…`. See
+/// [`Label::cut`](crate::Label::cut) and [`Ui::cut_text`](crate::Ui::cut_text).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum TextCut {
+    /// The end is cut off: `The quick brown…`. The default.
+    #[default]
+    End,
+    /// The start is cut off, as a file path wants: `…/src/main.rs`. In
+    /// right-to-left text this is the logical start of the string.
+    Start,
+}
+
 /// What a line of text that is wider than its box shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum TextOverflow {

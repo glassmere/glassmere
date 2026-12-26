@@ -324,6 +324,16 @@ impl NumberOptions {
     }
 }
 
+impl Control {
+    /// Whether the node is a label whose text can be selected.
+    pub(crate) fn selectable_text(&self) -> bool {
+        matches!(
+            self,
+            Self::SelectableText | Self::CutStart { selectable: true }
+        )
+    }
+}
+
 /// What a node needs to know to behave as a built-in control: the values its
 /// declaration gave it, which input handling, painting and semantics read.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -349,6 +359,11 @@ pub enum Control {
     /// A label whose text can be selected and copied; its node keeps the
     /// selection in an editor that is never edited.
     SelectableText,
+    /// A label that is cut at the start where it does not fit; with
+    /// `selectable` it is also a `SelectableText`.
+    CutStart {
+        selectable: bool,
+    },
     EventArea(crate::EventArea),
     /// A strip that moves the window, and maximizes it when pressed twice.
     TitleBar,

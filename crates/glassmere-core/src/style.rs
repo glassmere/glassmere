@@ -31,7 +31,8 @@ pub(crate) use layout::Flow;
 pub use layout::{Align, AutoFlow, Direction, GridArea, Justify, Length, Track, TrackSize};
 pub use text::ResolvedText;
 pub use values::{
-    AutoEdges, Cursor, Edges, FocusRing, Gradient, Paint, Shadow, TextDecoration, TextOverflow,
+    AutoEdges, Cursor, Edges, FocusRing, Gradient, Paint, Shadow, TextCut, TextDecoration,
+    TextOverflow,
 };
 
 /// Overrides applied on top of the theme defaults while a state is active.
