@@ -1703,7 +1703,7 @@ impl Context {
             && matches!(
                 node.control,
                 Control::Dialog { .. }
-                    | Control::Popover
+                    | Control::Popover { .. }
                     | Control::FocusScope {
                         scope: crate::FocusScope { restore: true, .. },
                         ..

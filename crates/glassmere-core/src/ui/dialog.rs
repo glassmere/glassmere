@@ -79,22 +79,24 @@ impl<M: 'static> Ui<'_, M> {
         if panel.max_width == crate::Length::Auto {
             panel.max_width = crate::Length::Percent(1.0);
         }
-        if panel.background.is_none() {
-            panel.background = Some(popup);
-        }
-        if panel.radius == 0.0 {
-            panel.radius = 12.0;
-        }
-        if panel.padding == 0.0 {
-            panel.padding = 20.0;
-        }
-        // It floats over the window: a shadow and an edge set it apart.
-        if panel.shadow.is_none() {
-            panel.shadow = Some(alloc::boxed::Box::new(self.context.theme().dialog_shadow()));
-        }
-        if panel.border == 0.0 && panel.border_color.is_none() {
-            panel.border = 1.0;
-            panel.border_color = Some(self.context.theme().popup_border);
+        if !options.bare {
+            if panel.background.is_none() {
+                panel.background = Some(popup);
+            }
+            if panel.radius == 0.0 {
+                panel.radius = 12.0;
+            }
+            if panel.padding == 0.0 {
+                panel.padding = 20.0;
+            }
+            // It floats over the window: a shadow and an edge set it apart.
+            if panel.shadow.is_none() {
+                panel.shadow = Some(alloc::boxed::Box::new(self.context.theme().dialog_shadow()));
+            }
+            if panel.border == 0.0 && panel.border_color.is_none() {
+                panel.border = 1.0;
+                panel.border_color = Some(self.context.theme().popup_border);
+            }
         }
         // The scrim fades as the panel does, but stays where it is.
         let fade = |effect: &Option<alloc::boxed::Box<crate::Effect>>| {
@@ -111,7 +113,12 @@ impl<M: 'static> Ui<'_, M> {
         let mut child = self.scope(layer);
         // The layer is a child of the root, whatever it is declared in.
         child.text = child.context.inherited_at_root();
-        let title = options.title.clone();
+        // A bare panel draws no heading; the title still names the dialog.
+        let title = if options.bare {
+            String::new()
+        } else {
+            options.title.clone()
+        };
         child.group(WidgetKey::named("$panel"), Kind::Container, panel, |ui| {
             if !title.is_empty() {
                 ui.label_at(

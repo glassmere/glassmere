@@ -25,6 +25,9 @@ pub struct FocusScope {
 /// and wheel input to content behind them, trap Tab and keep the commands and
 /// shortcuts declared outside them from firing; non-modal dialogs float over
 /// content, and only their panel takes the pointer.
+///
+/// Build it with [`DialogOptions::new`] or [`DialogOptions::bare`] and the
+/// methods, or with `..Default::default()`.
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct DialogOptions {
@@ -53,7 +56,13 @@ pub struct DialogOptions {
     /// `max_width`, the panel is no wider than the window less 12 logical
     /// pixels on each side, and what it holds is laid out in that width.
     pub width: Length,
-    /// Panel style. A background left `None` takes the theme's `popup` colour,
+    /// Takes [`style`](Self::style) exactly: the panel gets no padding,
+    /// radius, background, edge or shadow that the style does not ask for, so
+    /// 0 is 0, and no heading is drawn. The title still names the dialog for
+    /// assistive technology. [`width`](Self::width) applies, and the panel
+    /// still keeps inside the window. [`DialogOptions::bare`] sets it.
+    pub bare: bool,
+    /// Panel style, unless the dialog is [`bare`](Self::bare). A background left `None` takes the theme's `popup` colour,
     /// and a radius or padding left at 0 takes 12 or 20 logical pixels, so
     /// 0 itself cannot be asked for. A shadow left `None` takes the theme's
     /// dialog shadow, and a `border` of 0 with no `border_color` gets a 1 px
@@ -79,7 +88,25 @@ impl DialogOptions {
             modal: true,
             dismissible: true,
             width: Length::Px(420.0),
+            bare: false,
             style: Style::default(),
+        }
+    }
+
+    /// Like [`new`](Self::new) with [`bare`](Self::bare) set: the panel shows
+    /// what the dialog declares and nothing else, such as a picture to the
+    /// edges. `title` is not drawn.
+    ///
+    /// ```
+    /// use glassmere_core::{DialogOptions, Style};
+    ///
+    /// let options = DialogOptions::bare("Preview").style(Style::default().radius(6.0));
+    /// assert!(options.bare);
+    /// ```
+    pub fn bare(title: impl Into<String>) -> Self {
+        Self {
+            bare: true,
+            ..Self::new(title)
         }
     }
     /// Sets [`modal`](Self::modal).

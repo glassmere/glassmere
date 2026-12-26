@@ -113,14 +113,24 @@ pub enum Axis {
 
 /// Presentation of a `Ui::popover`. [`Default`] gives a 280 px wide panel with
 /// the default panel style.
+///
+/// Build it with [`PopoverOptions::default`] or [`PopoverOptions::bare`] and
+/// `..`, so that a new field does not break it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PopoverOptions {
     /// Width of the panel, which replaces the `width` of [`style`](Self::style).
     /// The default is 280 logical pixels.
     pub width: Length,
-    /// Panel style. A background left `None` takes the theme's `popup` colour,
-    /// and a radius or padding left at 0 takes 8 or 12 logical pixels.
+    /// Panel style, unless the popover is [`bare`](Self::bare). A background
+    /// left `None` takes the theme's `popup` colour, a radius or padding left
+    /// at 0 takes 8 or 12 logical pixels, and the panel gets the theme's
+    /// popup shadow and edge where the style has none.
     pub style: Style,
+    /// Takes [`style`](Self::style) exactly: the panel gets no padding,
+    /// radius, background, edge or shadow that the style does not ask for, so
+    /// 0 is 0. [`width`](Self::width) applies. [`PopoverOptions::bare`] sets
+    /// it.
+    pub bare: bool,
 }
 
 impl Default for PopoverOptions {
@@ -128,6 +138,29 @@ impl Default for PopoverOptions {
         Self {
             width: Length::Px(280.0),
             style: Style::default(),
+            bare: false,
+        }
+    }
+}
+
+impl PopoverOptions {
+    /// The default with [`bare`](Self::bare) set: the panel shows what the
+    /// popover declares and nothing else.
+    ///
+    /// ```
+    /// use glassmere_core::{PopoverOptions, Style};
+    ///
+    /// let options = PopoverOptions {
+    ///     style: Style::default().radius(4.0),
+    ///     ..PopoverOptions::bare()
+    /// };
+    /// assert!(options.bare);
+    /// ```
+    #[must_use]
+    pub fn bare() -> Self {
+        Self {
+            bare: true,
+            ..Self::default()
         }
     }
 }

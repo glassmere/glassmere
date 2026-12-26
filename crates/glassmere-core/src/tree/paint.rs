@@ -631,6 +631,7 @@ impl Context {
             self.paint_border(node, radius, scene);
         } else if matches!(node.kind, Kind::Popup | Kind::Popover)
             && node.style.border_color.is_none()
+            && !node.bare()
         {
             // Drawn over the edge of the padding, so it takes no room.
             stroke_corners(
@@ -1493,11 +1494,10 @@ fn paint_shadow(
 /// What `shadow_of` finds, for a caller that holds a node and so cannot borrow
 /// the whole context.
 pub(super) fn node_shadow(theme: &Theme, node: &Node) -> Option<crate::Shadow> {
-    node.style
-        .shadow
-        .as_deref()
-        .copied()
-        .or_else(|| matches!(node.kind, Kind::Popup | Kind::Popover).then(|| theme.popup_shadow()))
+    node.style.shadow.as_deref().copied().or_else(|| {
+        let floats = matches!(node.kind, Kind::Popup | Kind::Popover);
+        (floats && !node.bare()).then(|| theme.popup_shadow())
+    })
 }
 
 /// How far past a node's box its drop shadow reaches, on any side: three

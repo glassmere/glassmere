@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `DialogOptions::bare` and `PopoverOptions::bare`, with a `bare` field on both: the panel takes its style exactly, so a padding or radius of 0 is 0, and it gets no background, edge or shadow of its own. A bare dialog draws no heading, and its title still names it for assistive technology.
+
 ### Fixed
 
 - The scrim of a modal dialog fades with the `enter` and `exit` effects of its panel, at their opacity, duration and easing, without taking their movement. It appeared and vanished at once.

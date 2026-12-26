@@ -428,6 +428,11 @@ impl Node {
                     .is_some_and(|widget| widget.semantics.focusable))
     }
 
+    /// Whether the node is a popover drawn only as its style says.
+    pub(super) fn bare(&self) -> bool {
+        matches!(self.control, Control::Popover { bare: true })
+    }
+
     /// Its box does not cut off what is inside it: `Style::unclipped` on a
     /// kind that does not scroll or float.
     pub(super) fn unclipped(&self) -> bool {

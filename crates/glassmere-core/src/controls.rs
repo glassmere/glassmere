@@ -520,7 +520,10 @@ pub enum Control {
     ContextMenu {
         items: Vec<MenuItem>,
     },
-    Popover,
+    Popover {
+        /// Drawn with nothing its style does not ask for.
+        bare: bool,
+    },
     Choice {
         /// Written along the end edge, such as a shortcut.
         hint: String,

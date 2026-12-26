@@ -357,14 +357,16 @@ impl<M: 'static> Ui<'_, M> {
         let popup = self.context.theme().popup;
         let mut panel = options.style;
         panel.width = options.width;
-        if panel.background.is_none() {
-            panel.background = Some(popup);
-        }
-        if panel.radius == 0.0 {
-            panel.radius = 8.0;
-        }
-        if panel.padding == 0.0 {
-            panel.padding = 12.0;
+        if !options.bare {
+            if panel.background.is_none() {
+                panel.background = Some(popup);
+            }
+            if panel.radius == 0.0 {
+                panel.radius = 8.0;
+            }
+            if panel.padding == 0.0 {
+                panel.padding = 12.0;
+            }
         }
         self.give_popup_effects(&mut panel);
         let enabled = self.enabled;
@@ -384,7 +386,7 @@ impl<M: 'static> Ui<'_, M> {
             custom: None,
             tooltip: None,
             field: None,
-            control: Control::Popover,
+            control: Control::Popover { bare: options.bare },
         };
         if let Some(anchor) = self.declared() {
             anchor.children.push(element);

@@ -5,7 +5,7 @@ use glassmere_core::{
     MonospaceMeasurer, PopoverOptions, Role, SplitOptions, Style, TOOLTIP_DELAY, Tab, TextEdit,
     TextMeasurer, TouchPhase, Ui,
 };
-use glassmere_scene::{Point, Primitive, Size};
+use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use std::time::Duration;
 use support::{Driven, act, bounds, center, click, key, on, shows};
 
@@ -1745,4 +1745,107 @@ fn an_open_list_closes_when_a_modal_dialog_opens_over_it() {
             assert_eq!(state.presses, usize::from(with_button), "{field}");
         }
     }
+}
+
+/// The panel style of a popover or dialog that is taken as it is.
+fn bare_popover() -> PopoverOptions {
+    PopoverOptions {
+        width: Length::Px(100.0),
+        ..PopoverOptions::bare()
+    }
+}
+
+/// What the scene paints over `rect`: its fill, edges and shadow.
+fn painted_on(context: &Context, rect: Rect) -> usize {
+    context
+        .scene()
+        .primitives
+        .iter()
+        .filter(|primitive| match primitive {
+            Primitive::Quad { rect: r, .. } | Primitive::Shadow { rect: r, .. } => *r == rect,
+            Primitive::Path { .. } => true,
+            _ => false,
+        })
+        .count()
+}
+
+#[test]
+fn a_bare_popover_has_only_the_style_it_is_given() {
+    let view = |style: Style| {
+        move |ui: &mut Ui<'_>| {
+            ui.keyed("anchor", |ui| ui.button("Share"));
+            ui.keyed("pop", |ui| {
+                let options = PopoverOptions {
+                    style: style.clone(),
+                    ..bare_popover()
+                };
+                ui.popover(
+                    true,
+                    options,
+                    |_| (),
+                    |ui| {
+                        ui.keyed("text", |ui| ui.label("hi"));
+                    },
+                );
+            });
+        }
+    };
+    let mut context = Context::new();
+    frame(&mut context, view(Style::default()));
+    let rect = bounds(&context, &["anchor", "pop"]);
+    let text = bounds(&context, &["anchor", "pop", "text"]);
+    assert_eq!((text.x, text.y), (rect.x, rect.y), "no padding");
+    assert_eq!(painted_on(&context, rect), 0, "nothing is drawn around it");
+    // What is asked for is there.
+    let mut context = Context::new();
+    frame(
+        &mut context,
+        view(
+            Style::default()
+                .background(Color(1, 2, 3, 255))
+                .padding(4.0),
+        ),
+    );
+    let rect = bounds(&context, &["anchor", "pop"]);
+    let text = bounds(&context, &["anchor", "pop", "text"]);
+    assert_eq!((text.x, text.y), (rect.x + 4.0, rect.y + 4.0));
+    let quads = context
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Quad {
+                rect: r,
+                color,
+                radius,
+                ..
+            } if *r == rect => Some((*color, *radius)),
+            _ => None,
+        });
+    assert_eq!(quads.collect::<Vec<_>>(), [(Color(1, 2, 3, 255), 0.0)]);
+}
+
+#[test]
+fn a_bare_dialog_has_no_heading_but_keeps_its_name() {
+    let mut context = Context::new();
+    frame(&mut context, |ui: &mut Ui<'_>| {
+        ui.dialog(
+            "d",
+            true,
+            DialogOptions::bare("Preview"),
+            |_| (),
+            |ui| {
+                ui.keyed("text", |ui| ui.label("hi"));
+            },
+        );
+    });
+    let panel = bounds(&context, &["$dialog:d", "$panel"]);
+    let text = bounds(&context, &["$dialog:d", "$panel", "text"]);
+    assert_eq!((text.x, text.y), (panel.x, panel.y));
+    assert_eq!(panel.height, text.height);
+    assert_eq!(panel.width, 420.0);
+    assert_eq!(painted_on(&context, panel), 0);
+    assert!(!scene_text(&context, "Preview"));
+    let dialog = context.find(&["$dialog:d"]).unwrap();
+    assert_eq!(context.node(dialog).unwrap().semantics.label, "Preview");
 }
