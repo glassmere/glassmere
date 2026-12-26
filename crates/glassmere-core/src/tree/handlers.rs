@@ -556,6 +556,16 @@ impl Context {
                     (slab.slots.len() - 1) as u32
                 })
             });
+            node.submits = matches!(
+                handler,
+                Handler::Field {
+                    submit: Some(_),
+                    ..
+                } | Handler::Autocomplete {
+                    submit: Some(_),
+                    ..
+                }
+            );
             slab.slots[slot as usize] = Some(handler);
         }
     }
