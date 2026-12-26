@@ -5,7 +5,7 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use glassmere_core::kernel::{Control, Element, Kind, PaintCx, WidgetFlags, WidgetKind};
 use glassmere_core::{Role, Shortcut, Style, TextWrap, Ui};
-use glassmere_scene::{Path, Primitive, Rect, Scene, Stroke};
+use glassmere_scene::{Color, Path, Primitive, Rect, Scene, Stroke};
 
 /// A shortcut written as a key cap. `ui.key_cap("F2")` is the short form of
 /// `KeyCap::new("F2")`, and a [`Shortcut`] makes one with `KeyCap::from(&shortcut)`,
@@ -13,7 +13,9 @@ use glassmere_scene::{Path, Primitive, Rect, Scene, Stroke};
 ///
 /// The cap draws its text and a 1 px border in the ink of the widget it is
 /// in, so in a button it has the contrast of the button's text in every state,
-/// disabled included. Its text is a little smaller than the plain text.
+/// disabled included. Its text is a little smaller than the plain text. The
+/// `border_color` and `border` of a [`style`](Self::style) replace the colour
+/// and the width of that border, and its `background` fills the cap.
 ///
 /// # Examples
 ///
@@ -47,7 +49,9 @@ impl KeyCap {
 
     /// Replaces the default style: 3 px of padding, a radius of 4 and text
     /// 15% smaller than the theme's. A style with no foreground takes the
-    /// ink of the widget it is in; its `radius` shapes the border.
+    /// ink of the widget it is in; its `radius` shapes the border. A
+    /// `border_color` keeps its colour in every state; a `border` over 0 is
+    /// the border's width, which is 1 px otherwise.
     pub fn style(mut self, style: Style) -> Self {
         self.style = Some(style);
         self
@@ -68,25 +72,40 @@ pub(crate) fn key_cap<M: 'static>(ui: &mut Ui<'_, M>, cap: impl Into<KeyCap>) {
     let cap = cap.into();
     let key = ui.next_key();
     let size = ui.theme().font_size * 0.85;
+    let mut style = cap.style.unwrap_or(Style {
+        font_size: Some(size),
+        padding: 3.0,
+        radius: 4.0,
+        wrap: TextWrap::None,
+        ..Style::default()
+    });
+    // The cap draws the one border itself. The node keeps `border` for the
+    // room it takes, and its own stroke is not to be seen.
+    let widget = KeyCapWidget {
+        width: if style.border > 0.0 {
+            style.border
+        } else {
+            1.0
+        },
+        color: style.border_color.replace(Color::TRANSPARENT),
+    };
     ui.push(Element {
         text: cap.text,
-        style: cap.style.unwrap_or(Style {
-            font_size: Some(size),
-            padding: 3.0,
-            radius: 4.0,
-            wrap: TextWrap::None,
-            ..Style::default()
-        }),
+        style,
         enabled: ui.enabled,
-        control: Control::Widget(Box::new(KeyCapWidget)),
+        control: Control::Widget(Box::new(widget)),
         ..Element::new(key, Kind::Widget)
     });
 }
 
-/// What a declared key cap holds between declarations: nothing, as its text
-/// is the text of its node.
+/// What a declared key cap holds between declarations: its border, as its
+/// text is the text of its node.
 #[derive(Clone, Debug, PartialEq)]
-struct KeyCapWidget;
+struct KeyCapWidget {
+    width: f32,
+    /// `None` is the ink the text is shown in.
+    color: Option<Color>,
+}
 
 impl WidgetKind for KeyCapWidget {
     fn name(&self) -> &'static str {
@@ -101,21 +120,22 @@ impl WidgetKind for KeyCapWidget {
         WidgetFlags::TEXT_LEAF
     }
 
-    /// The border, in the text's colour as it is shown.
+    /// The border, inside the cap's box.
     fn paint(&self, cx: &PaintCx<'_>, scene: &mut Scene) {
         let bounds = cx.bounds();
+        let width = self.width.min(bounds.width.min(bounds.height) / 2.0);
         let rect = Rect {
-            x: bounds.x + 0.5,
-            y: bounds.y + 0.5,
-            width: bounds.width - 1.0,
-            height: bounds.height - 1.0,
+            x: bounds.x + width / 2.0,
+            y: bounds.y + width / 2.0,
+            width: bounds.width - width,
+            height: bounds.height - width,
         };
         scene.primitives.push(Primitive::Path {
-            path: Path::rounded_rect(rect, cx.radius() - 0.5),
+            path: Path::rounded_rect(rect, (cx.radius() - width / 2.0).max(0.0)),
             fill: None,
             stroke: Some(Stroke {
-                width: 1.0,
-                color: cx.foreground(),
+                width,
+                color: self.color.unwrap_or_else(|| cx.foreground()),
                 ..Stroke::default()
             }),
         });
