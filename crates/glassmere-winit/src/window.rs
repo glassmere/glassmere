@@ -549,6 +549,10 @@ pub(crate) fn instance_and_surface(
         event_loop.owned_display_handle(),
     ));
     descriptor.backends = backend;
+    // A swapchain made for the window itself is stretched to its new size until
+    // the next frame, so everything in it twitches while an edge is dragged. In
+    // a DirectComposition visual it keeps its own size.
+    descriptor.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
     let instance = wgpu::Instance::new(descriptor);
     startup_stage("gpu_instance");
     diagnostics::checkpoint("gpu_instance", None);
@@ -650,9 +654,16 @@ pub(crate) fn gpu_surfaces(
         .get_default_config(&adapter, width, height)
         .ok_or_else(|| RunError::Graphics("No compatible surface configuration".into()))?;
     config.format = srgb_format(&surface, &adapter)?;
-    config.present_mode = options
-        .present_mode
-        .among(&surface.get_capabilities(&adapter).present_modes);
+    let capabilities = surface.get_capabilities(&adapter);
+    config.present_mode = options.present_mode.among(&capabilities.present_modes);
+    // What wgpu makes of `Auto`, except on a DirectComposition visual, where it
+    // leaves the alpha mode unspecified.
+    if capabilities
+        .alpha_modes
+        .contains(&wgpu::CompositeAlphaMode::Opaque)
+    {
+        config.alpha_mode = wgpu::CompositeAlphaMode::Opaque;
+    }
     config.desired_maximum_frame_latency = options.maximum_frame_latency.max(1);
     // A surface this adapter cannot present to fails the backend, so the
     // next one, and at last the CPU renderer, is tried.

@@ -9,6 +9,25 @@ use alloc::vec::Vec;
 /// How many items a popup can have and still declare a row for every one.
 const WHOLE_POPUP: usize = 100;
 
+/// What a key does to the innermost open popup.
+enum PopupAction {
+    /// The widget whose panel it is answers the key.
+    Widget,
+    /// A list that showed nothing for the key is closed, and the key goes on.
+    Forget,
+    /// Opens the submenu of this row.
+    Open(NodeId),
+    /// Closes the innermost menu.
+    Back,
+    /// Opens the menu of this heading of the menu bar.
+    Heading(NodeId),
+    /// Closes the popup, and the key goes on to move the focus.
+    Leave,
+    Choose,
+    /// Moves the highlight.
+    Move,
+}
+
 impl Context {
     /// Whether only the rows in view of the popup over `items` are declared.
     /// A short one has them all, so that whatever reads the tree finds each.
@@ -74,15 +93,15 @@ impl Context {
             })
     }
 
-    /// Opens the menu of the heading before or after the open one, round at
-    /// the ends. None where there is no menu bar to move along.
-    fn step_menu_bar(&mut self, forward: bool) -> Option<bool> {
+    /// The heading before or after the one whose menu is open, round at the
+    /// ends. None where there is no menu bar to move along.
+    fn menu_bar_neighbour(&self, forward: bool) -> Option<NodeId> {
         let open = self.popup_levels().next()?.owner;
         let headings = self.menu_headings(open);
         let index = headings.iter().position(|id| *id == open)?;
         let step = if forward { 1 } else { headings.len() - 1 };
         let next = headings[(index + step) % headings.len()];
-        (next != open).then(|| self.open_popup(next))
+        (next != open).then_some(next)
     }
 
     /// With a menu of a menu bar open, the pointer opens the menu of another
@@ -513,68 +532,112 @@ impl Context {
         })
     }
 
-    pub(super) fn popup_key(&mut self, key: Key) -> Option<bool> {
+    /// What `key` does to the open popup, `None` with none open or for a key
+    /// it has nothing to do with. [`popup_key`](Self::popup_key) does what
+    /// this answers and [`popup_takes`](Self::popup_takes) asks it, so that
+    /// the two cannot differ.
+    fn popup_action(&self, key: Key) -> Option<PopupAction> {
         let popup = self.overlays.popup?;
-        // The keyboard has the menu now, wherever the pointer rests.
-        self.overlays.menu_dwell = None;
-        if self.nodes.get(&popup.owner).is_some_and(Node::free_popup) {
-            return self.widget_popup_key(popup.owner, key);
+        let owner = self.nodes.get(&popup.owner)?;
+        if owner.free_popup() {
+            return Some(PopupAction::Widget);
         }
         // An autocomplete field keeps typing while its list is open: only the
         // arrows and Escape belong to the list, and Enter only with a highlight.
-        if self
-            .nodes
-            .get(&popup.owner)
-            .is_some_and(|owner| owner.editor.is_some())
-        {
+        let field = owner.editor.is_some();
+        if field {
             let items = self.popup_items(popup.owner).map_or(0, <[_]>::len);
             match key {
                 // An empty list shows nothing: forget it when the field is left.
-                Key::Escape | Key::Tab if items == 0 => {
-                    self.close_popup();
-                    return None;
-                }
+                Key::Escape | Key::Tab if items == 0 => return Some(PopupAction::Forget),
                 // The field sends what was typed. An empty list is forgotten
                 // too: what is suggested after that was not asked for.
-                Key::Enter if popup.highlighted >= items => {
-                    self.close_popup();
-                    return None;
-                }
+                Key::Enter if popup.highlighted >= items => return Some(PopupAction::Forget),
                 _ if items == 0 => return None,
                 Key::Enter | Key::Escape | Key::Tab | Key::ArrowUp | Key::ArrowDown => {}
                 _ => return None,
             }
         }
-        let popup = self.overlays.popup?;
         // The arrow that points the reading way opens the submenu of the
         // highlighted row, and the other one goes back out of a submenu. Where
         // there is neither, a menu bar moves to its next or previous menu.
         if matches!(key, Key::ArrowLeft | Key::ArrowRight)
             && self.popup_items(popup.owner).is_some()
-            && self.nodes[&popup.owner].editor.is_none()
+            && !field
         {
-            let rtl = self.nodes[&popup.owner].resolved.rtl();
-            let inward = (key == Key::ArrowRight) != rtl;
+            let inward = (key == Key::ArrowRight) != owner.resolved.rtl();
             if inward {
                 let row = self
                     .highlighted_row(popup)
                     .filter(|row| self.is_submenu(*row) && self.nodes[row].enabled);
                 if let Some(row) = row {
-                    return Some(self.open_popup(row));
+                    return Some(PopupAction::Open(row));
                 }
             } else if !self.overlays.popup_parents.is_empty() {
-                return Some(self.close_submenu());
+                return Some(PopupAction::Back);
             }
-            return self.step_menu_bar(inward);
+            return (self.menu_bar_neighbour(inward)).map(PopupAction::Heading);
         }
         match key {
-            Key::Escape => Some(self.close_submenu()),
-            Key::Tab => {
+            Key::Escape => Some(PopupAction::Back),
+            Key::Tab => Some(PopupAction::Leave),
+            Key::Enter | Key::Space => Some(PopupAction::Choose),
+            Key::ArrowUp | Key::ArrowDown | Key::Home | Key::End => Some(PopupAction::Move),
+            _ => None,
+        }
+    }
+
+    /// Whether `shortcut` is a plain key that the open popup uses, which no
+    /// command and no widget is then offered: the host goes on to the key
+    /// press, and the popup answers that.
+    pub(super) fn popup_takes(&self, shortcut: &crate::Shortcut) -> bool {
+        let crate::ShortcutKey::Named(key) = shortcut.key else {
+            return false;
+        };
+        // Shift+Tab leaves a popup as Tab does.
+        if shortcut.control
+            || shortcut.alt
+            || shortcut.super_key
+            || (shortcut.shift && key != Key::Tab)
+        {
+            return false;
+        }
+        match self.popup_action(key) {
+            Some(PopupAction::Forget) => false,
+            Some(PopupAction::Widget) => self.overlays.popup.is_some_and(|popup| {
+                matches!(&self.nodes[&popup.owner].control,
+                    Control::Widget(widget) if widget.popup_claims(key))
+            }),
+            Some(_) => true,
+            // The rows of a menu that was only just opened are not declared,
+            // so which of them has a submenu is not known yet.
+            None => {
+                matches!(key, Key::ArrowLeft | Key::ArrowRight)
+                    && self.overlays.popup.is_some()
+                    && self.ahead_of_popup(key)
+            }
+        }
+    }
+
+    pub(super) fn popup_key(&mut self, key: Key) -> Option<bool> {
+        let popup = self.overlays.popup?;
+        // The keyboard has the menu now, wherever the pointer rests.
+        self.overlays.menu_dwell = None;
+        match self.popup_action(key)? {
+            PopupAction::Widget => self.widget_popup_key(popup.owner, key),
+            PopupAction::Forget => {
                 self.close_popup();
                 None
             }
-            Key::Enter | Key::Space => Some(self.choose(popup.owner, popup.highlighted)),
-            Key::ArrowUp | Key::ArrowDown | Key::Home | Key::End => {
+            PopupAction::Open(row) => Some(self.open_popup(row)),
+            PopupAction::Back => Some(self.close_submenu()),
+            PopupAction::Heading(next) => Some(self.open_popup(next)),
+            PopupAction::Leave => {
+                self.close_popup();
+                None
+            }
+            PopupAction::Choose => Some(self.choose(popup.owner, popup.highlighted)),
+            PopupAction::Move => {
                 let enabled: Vec<_> = self
                     .popup_items(popup.owner)?
                     .iter()
@@ -599,7 +662,6 @@ impl Context {
                 self.invalidate_paint(popup.owner);
                 Some(true)
             }
-            _ => None,
         }
     }
 }

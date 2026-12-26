@@ -27,7 +27,7 @@ A grid has the CSS shapes for its tracks and placement:
 
 Text properties (`foreground`, `font_size`, `font_family`, `font_weight`, `italic`, and `text_align`, `line_height`, `letter_spacing`, `direction` and `base_direction`, described below) are optional and inherit from the parent. Padding, gap and `wrap` do not inherit: `wrap` is a plain value on every node, `TextWrap::None` unless it says otherwise. Backgrounds default to a theme token per widget kind.
 
-Pointer and focus states are overrides on top of the base style: `on_hover`, `on_pressed`, `on_focused` and `on_disabled`, each taking a `Paint` (background, foreground, radius, opacity, transform). They repaint; they never lay out again. A button with an opaque background of its own is shaded from it under the pointer and while pressed, away from the lightness of its text; one without takes the theme's `control-hover` and `control-pressed`.
+Pointer and focus states are overrides on top of the base style: `on_hover`, `on_pressed`, `on_focused` and `on_disabled`, each taking a `Paint` (background, foreground, radius, opacity, transform). They repaint; they never lay out again. A button with an opaque background of its own is shaded from it under the pointer and while pressed, away from the lightness of its text; one without takes the theme's `control-hover` and `control-pressed`. Disabled, a button's own background is mixed half way with `control-disabled` (a transparent one stays as it is, and the text changes to `window` or `text` where `text-disabled` cannot be seen on it); `on_disabled` replaces that.
 
 ### Margin and border
 

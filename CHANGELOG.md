@@ -11,6 +11,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `Label::cut(TextCut::Start)` cuts a line that does not fit at its start, as a file path wants: `…/src/main.rs`.
 - `Ui::cut_text` cuts text an application paints itself to a width, at either end.
 
+### Changed
+
+- A disabled button with a background of its own keeps it, mixed half way with `control_disabled`, instead of turning into the grey of one without; a transparent background stays transparent. Where the disabled text colour cannot be seen on the result (under 3:1), the text is drawn in the theme's `window` or `text` colour. For the old look, add `.on_disabled(Paint::background(theme.control_disabled))` to the style.
+
+### Fixed
+
+- A command bound to Enter, Escape, an arrow or another plain key no longer takes it from an open menu, context menu, drop-down list, list of suggestions or date picker that uses that key. A context menu open over a focused text area or list gets its keys too.
+- `KeyCap` takes the `border_color` and `border` of its style: they were ignored, and a `border` drew a second line around the cap's own.
+- On Windows with Direct3D 12 a window's content no longer twitches while the window is resized. Windows stretched the last frame to the new size until the next one, so a sidebar or title bar of a fixed size changed its size for a moment. Windows are now presented through DirectComposition, which RenderDoc does not support: capture with `WGPU_BACKEND=vulkan`.
+
 ## [0.2.2] - 2026-12-25
 
 The API only grows in this release. These changes in behaviour need no edit to compile, but an application or its tests may notice them; the entries are under Changed and Fixed:
