@@ -175,6 +175,7 @@ impl Context {
         // What reached the nodes is in the maps the declaration reads, or
         // was resolved into messages already.
         self.dispatch.queued.clear();
+        self.dispatch.declared.clear();
         self.clear_declared();
         self.redeclare.view_stale = false;
         self.redeclare.view_stale_handled = false;

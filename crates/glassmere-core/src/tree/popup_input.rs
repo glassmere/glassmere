@@ -587,10 +587,22 @@ impl Context {
         }
     }
 
-    /// Whether `shortcut` is a plain key that the open popup uses, which no
-    /// command and no widget is then offered: the host goes on to the key
-    /// press, and the popup answers that.
+    /// Whether a menu, a list or a calendar is open, which then has the whole
+    /// keyboard. The suggestions of a text field have only the keys they use:
+    /// the field goes on taking text.
+    pub(super) fn menu_has_keyboard(&self) -> bool {
+        self.overlays
+            .popup
+            .and_then(|popup| self.nodes.get(&popup.owner))
+            .is_some_and(|owner| owner.editor.is_none())
+    }
+
+    /// Whether the open popup keeps `shortcut` from every command and widget:
+    /// the host goes on to the key press, and the popup answers that.
     pub(super) fn popup_takes(&self, shortcut: &crate::Shortcut) -> bool {
+        if self.menu_has_keyboard() {
+            return true;
+        }
         let crate::ShortcutKey::Named(key) = shortcut.key else {
             return false;
         };
@@ -602,21 +614,8 @@ impl Context {
         {
             return false;
         }
-        match self.popup_action(key) {
-            Some(PopupAction::Forget) => false,
-            Some(PopupAction::Widget) => self.overlays.popup.is_some_and(|popup| {
-                matches!(&self.nodes[&popup.owner].control,
-                    Control::Widget(widget) if widget.popup_claims(key))
-            }),
-            Some(_) => true,
-            // The rows of a menu that was only just opened are not declared,
-            // so which of them has a submenu is not known yet.
-            None => {
-                matches!(key, Key::ArrowLeft | Key::ArrowRight)
-                    && self.overlays.popup.is_some()
-                    && self.ahead_of_popup(key)
-            }
-        }
+        self.popup_action(key)
+            .is_some_and(|action| !matches!(action, PopupAction::Forget))
     }
 
     pub(super) fn popup_key(&mut self, key: Key) -> Option<bool> {

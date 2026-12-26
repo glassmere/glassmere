@@ -6,7 +6,7 @@ use glassmere_core::{
     Shortcut, ShortcutKey, Style, TextEdit, TextInput, Ui,
 };
 #[cfg(feature = "std")]
-use glassmere_core::{CodeEditorOptions, TextDocument};
+use glassmere_core::{CodeEditorOptions, TextDocument, TextOp};
 use glassmere_scene::{Color, Point, Primitive, Size};
 use glassmere_widgets::UiWidgets;
 use support::{Driven, act, key, labelled, on};
@@ -1467,6 +1467,11 @@ fn keys_page(state: &Keys, ui: &mut Ui<'_, Handler<Keys>>) {
             ("k", Shortcut::primary('k')),
         ],
     );
+    popups(state, ui);
+}
+
+/// One of everything that opens a popup.
+fn popups(state: &Keys, ui: &mut Ui<'_, Handler<Keys>>) {
     let pick = || on(|s: &mut Keys, index: usize| s.picked.push(index));
     let items = [MenuItem::new("One"), MenuItem::new("Two")];
     ui.keyed("menu", |ui| {
@@ -1561,21 +1566,102 @@ fn a_context_menu_with_nothing_focused_gets_a_plain_key_before_a_command() {
 }
 
 #[test]
-fn an_open_menu_leaves_the_keys_it_does_not_use_and_those_with_a_modifier() {
-    let mut driven = keys_driven();
-    focus(&mut driven, "menu");
-    key(&mut driven.context, Key::Enter);
+fn an_open_menu_or_list_holds_back_every_shortcut() {
+    let plain = |character| Shortcut {
+        key: ShortcutKey::Character(character),
+        ..bare(Key::Enter)
+    };
+    let bindings = [
+        ("left", bare(Key::ArrowLeft)),
+        ("right", bare(Key::ArrowRight)),
+        ("page up", bare(Key::PageUp)),
+        ("page down", bare(Key::PageDown)),
+        ("delete", bare(Key::Delete)),
+        ("f2", bare(Key::F2)),
+        ("f5", bare(Key::F(5))),
+        ("plus", plain('+')),
+        ("minus", plain('-')),
+        ("a", plain('a')),
+        ("question", plain('?')),
+        ("new", Shortcut::primary('n')),
+        (
+            "shift down",
+            Shortcut {
+                shift: true,
+                ..bare(Key::ArrowDown)
+            },
+        ),
+    ];
+    for popup in ["menu", "combo", "date", "context"] {
+        let held = bindings.clone();
+        let mut driven = Driven::new(
+            Size::new(600.0, 1200.0),
+            Keys::default(),
+            move |state, ui| {
+                bound(ui, &held);
+                ui.keyed("page", |ui| {
+                    ui.column(Style::default(), |ui| popups(state, ui));
+                });
+            },
+        );
+        if popup == "context" {
+            let label = labelled(&driven.context, Role::Label, "Right-click me");
+            driven.context.event(Event::ContextMenu(Point {
+                x: label.x + 4.0,
+                y: label.y + 4.0,
+            }));
+        } else {
+            let id = driven.context.find(&["page", popup]).unwrap();
+            driven.context.action(id, Action::Activate);
+        }
+        // Before the popup is declared, and after.
+        for declared in [false, true] {
+            for (id, shortcut) in &bindings {
+                let taken = driven.context.event(Event::Shortcut(shortcut.clone()));
+                assert!(!taken, "{popup}, declared {declared}: {id}");
+            }
+            driven.frame();
+            assert!(driven.state().ran.is_empty(), "{popup}");
+        }
+        key(&mut driven.context, Key::Escape);
+        driven.frame();
+        for (id, shortcut) in &bindings {
+            let taken = driven.context.event(Event::Shortcut(shortcut.clone()));
+            assert!(taken, "{popup} is closed: {id}");
+        }
+    }
+}
+
+/// What a menu does not use is not for the text it is open over either.
+#[cfg(feature = "std")]
+#[test]
+fn a_context_menu_keeps_keys_and_text_from_what_is_under_it() {
+    let mut driven = Driven::new(ROOT, Keys::default(), list_page);
+    let area = named(&driven.context, "Editor");
+    driven.context.action(area, Action::Focus);
+    driven
+        .context
+        .event(Event::Text(TextEdit::Insert("one".into())));
     driven.frame();
-    // No submenu and no menu bar: Left is not the menu's.
-    assert!(press(&mut driven, Key::ArrowLeft));
-    assert!(press(&mut driven, Key::F2));
-    assert!(
-        driven
-            .context
-            .event(Event::Shortcut(Shortcut::primary('k')))
-    );
+    press_context_menu(&mut driven);
+    for edit in [
+        TextEdit::Insert("x".into()),
+        TextEdit::Backspace { word: false },
+        TextEdit::SelectAll,
+    ] {
+        assert!(!driven.context.event(Event::Text(edit)));
+    }
+    key(&mut driven.context, Key::PageUp);
+    key(&mut driven.context, Key::Escape);
     driven.frame();
-    assert_eq!(driven.state().ran, ["left", "f2", "k"]);
+    assert_eq!(driven.state().notes.text(), "one");
+    assert_eq!(driven.context.selected_text(), None);
+    // Closed, the text has the keyboard again.
+    driven
+        .context
+        .event(Event::Text(TextEdit::Insert("x".into())));
+    driven.frame();
+    assert_eq!(driven.state().notes.text(), "onex");
 }
 
 #[test]
@@ -1637,9 +1723,8 @@ fn list_page(state: &Keys, ui: &mut Ui<'_, Handler<Keys>>) {
     let items = [MenuItem::new("One"), MenuItem::new("Two")];
     let pick = on(|s: &mut Keys, index: usize| s.picked.push(index));
     ui.context_menu(&items, Style::default(), pick, |ui| {
-        ui.text_area(&state.notes, CodeEditorOptions::default(), |_| {
-            act(|_: &mut Keys| {})
-        });
+        let edit = on(|s: &mut Keys, op: TextOp| s.notes.apply(op));
+        ui.text_area(&state.notes, CodeEditorOptions::default(), edit);
     });
 }
 
@@ -1663,36 +1748,38 @@ fn press_context_menu(driven: &mut Driven<Keys>) {
 }
 
 #[test]
-fn shift_counts_as_plain_only_for_shift_tab() {
+fn a_list_of_suggestions_leaves_typing_and_shortcuts_with_a_modifier() {
     let shifted = |key| Shortcut {
         shift: true,
         ..bare(key)
     };
-    let mut driven = Driven::new(ROOT, Keys::default(), |_, ui| {
-        let shifted = |key| Shortcut {
-            shift: true,
-            ..bare(key)
-        };
+    let mut driven = Driven::new(ROOT, Keys::default(), move |state, ui| {
         bound(
             ui,
             &[
                 ("tab", shifted(Key::Tab)),
                 ("down", shifted(Key::ArrowDown)),
+                ("k", Shortcut::primary('k')),
             ],
         );
-        ui.keyed("menu", |ui| {
-            ui.menu("Menu", &[MenuItem::new("One")], |_| act(|_: &mut Keys| {}));
-        });
+        popups(state, ui);
     });
-    focus(&mut driven, "menu");
-    key(&mut driven.context, Key::Enter);
-    driven.frame();
-    assert!(
+    focus(&mut driven, "fruit");
+    for typed in ["a", "p"] {
         driven
             .context
-            .event(Event::Shortcut(shifted(Key::ArrowDown)))
-    );
-    assert!(!driven.context.event(Event::Shortcut(shifted(Key::Tab))));
+            .event(Event::Text(TextEdit::Insert(typed.into())));
+        driven.frame();
+        assert!(driven.context.find(&["fruit", "$popup"]).is_some());
+    }
+    assert_eq!(driven.state().fruit, "ap");
+    for (shortcut, taken) in [
+        (shifted(Key::ArrowDown), true),
+        (Shortcut::primary('k'), true),
+        (shifted(Key::Tab), false),
+    ] {
+        assert_eq!(driven.context.event(Event::Shortcut(shortcut)), taken);
+    }
 }
 
 #[test]
