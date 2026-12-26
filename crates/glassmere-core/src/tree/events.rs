@@ -648,14 +648,18 @@ impl Context {
                 Event::Shortcut(
                     ref shortcut @ crate::Shortcut {
                         key: crate::ShortcutKey::Named(key),
+                        control,
+                        alt,
                         shift,
-                        ..
+                        super_key,
                     },
                 ) if self.popup_takes(shortcut) => Event::KeyDown {
                     key,
                     modifiers: Modifiers {
+                        control,
+                        alt,
                         shift,
-                        ..Modifiers::default()
+                        super_key,
                     },
                     repeat: false,
                 },
@@ -979,6 +983,16 @@ impl Context {
             && let Some(handled) = self.popup_key(key)
         {
             return Some(handled);
+        }
+        // Nor does what an open menu has no use for reach them. The key for
+        // another context menu may still open that one.
+        let typed = match event {
+            Event::KeyDown { key, .. } => *key != Key::ContextMenu,
+            Event::Text(_) | Event::Editor(_) => true,
+            _ => false,
+        };
+        if typed && self.menu_has_keyboard() {
+            return Some(false);
         }
         if let Some(handled) = self.rich_editor_event(event) {
             return Some(handled);

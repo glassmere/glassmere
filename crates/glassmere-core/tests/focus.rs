@@ -1,10 +1,10 @@
 mod support;
 
 use glassmere_core::{
-    Action, Axis, Button, Context, CustomWidget, Date, DialogOptions, Event, FocusRing, FocusScope,
-    ItemId, Key, Label, Length, ListModel, ListState, Modifiers, MonospaceMeasurer, NumberOptions,
-    Role, Semantics, SplitOptions, Style, TextEdit, TextInput, Ui, VirtualListOptions,
-    WidgetBuilder, WidgetInput,
+    Action, Axis, Button, ComboBox, Context, CustomWidget, Date, DialogOptions, Event, FocusRing,
+    FocusScope, ItemId, Key, Label, Length, ListModel, ListState, Modifiers, MonospaceMeasurer,
+    NumberOptions, Role, Semantics, SplitOptions, Style, TextEdit, TextInput, Ui,
+    VirtualListOptions, WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use glassmere_widgets::UiWidgets;
@@ -1879,4 +1879,92 @@ fn a_field_moved_to_by_key_is_scrolled_into_view() {
     let node = driven.context.node(id).unwrap();
     assert_eq!(focused_field(&driven.context), "5");
     assert!(node.clip.height >= node.bounds.height);
+}
+
+/// A form of rows, each a list of fields: their key, width and height. One
+/// whose key starts with "combo" is a drop-down list.
+type Rows = &'static [&'static [(&'static str, f32, f32)]];
+
+/// The fields that `keys` lead to from the field `from`, one after the other.
+fn walk(rows: Rows, from: (&str, &str), keys: &[Key]) -> Vec<String> {
+    let mut driven = Driven::new(Size::new(700.0, 500.0), (), move |(), ui| {
+        ui.keyed("form", |ui| {
+            ui.focus_scope(fields_scope(), Style::default().gap(8.0), |ui| {
+                for (index, row) in rows.iter().enumerate() {
+                    ui.keyed(index.to_string(), |ui| {
+                        ui.row(Style::default().gap(8.0), |ui| {
+                            for &(name, width, height) in *row {
+                                let style = Style::default()
+                                    .width(Length::Px(width))
+                                    .height(Length::Px(height));
+                                ui.keyed(name, |ui| {
+                                    if name.starts_with("combo") {
+                                        let combo = ComboBox::new(name).style(style);
+                                        let items = ["One", "Two"];
+                                        ui.combo_box(combo, 0, &items, on(|(), _: usize| ()));
+                                    } else {
+                                        let field = TextInput::new(name).style(style);
+                                        ui.text_input(field, "", on(|(), _: String| ()));
+                                    }
+                                });
+                            }
+                        });
+                    });
+                }
+            });
+        });
+    });
+    let id = driven.context.find(&["form", from.0, from.1]).unwrap();
+    driven.context.action(id, Action::Focus);
+    driven.frame();
+    keys.iter()
+        .map(|pressed| {
+            key(&mut driven.context, *pressed);
+            driven.frame();
+            focused_field(&driven.context)
+        })
+        .collect()
+}
+
+#[test]
+fn up_and_down_do_not_pass_over_a_field_of_another_width() {
+    let (up, down) = (Key::ArrowUp, Key::ArrowDown);
+    let rows: Rows = &[
+        &[("narrow", 80.0, 36.0)],
+        &[("wide", 600.0, 36.0)],
+        &[("last", 80.0, 36.0)],
+    ];
+    assert_eq!(walk(rows, ("0", "narrow"), &[down, down]), ["wide", "last"]);
+    assert_eq!(walk(rows, ("2", "last"), &[up, up]), ["wide", "narrow"]);
+    let rows: Rows = &[
+        &[("top", 80.0, 36.0)],
+        &[("combo", 600.0, 36.0)],
+        &[("bottom", 80.0, 36.0)],
+    ];
+    assert_eq!(walk(rows, ("2", "bottom"), &[up]), ["combo"]);
+}
+
+#[test]
+fn of_several_fields_below_one_down_goes_to_the_one_nearest_its_middle() {
+    let rows: Rows = &[
+        &[("left", 110.0, 36.0), ("right", 100.0, 36.0)],
+        // Its left field reaches under "right" too.
+        &[("a", 120.0, 36.0), ("b", 100.0, 36.0)],
+        &[("wide", 230.0, 36.0)],
+    ];
+    assert_eq!(walk(rows, ("0", "right"), &[Key::ArrowDown]), ["b"]);
+    assert_eq!(walk(rows, ("0", "left"), &[Key::ArrowDown]), ["a"]);
+}
+
+#[test]
+fn a_field_beside_another_is_not_below_it() {
+    let rows: Rows = &[
+        &[("low", 100.0, 36.0), ("high", 100.0, 48.0)],
+        &[("next", 100.0, 36.0)],
+    ];
+    let (up, down) = (Key::ArrowUp, Key::ArrowDown);
+    assert_eq!(walk(rows, ("0", "low"), &[down]), ["next"]);
+    assert_eq!(walk(rows, ("0", "high"), &[up]), ["high"]);
+    let rows: Rows = &[&[("low", 100.0, 36.0), ("high", 100.0, 48.0)]];
+    assert_eq!(walk(rows, ("0", "low"), &[down]), ["low"]);
 }

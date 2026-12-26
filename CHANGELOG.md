@@ -28,7 +28,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- A command bound to Enter, Escape, an arrow or another plain key no longer takes it from an open menu, context menu, drop-down list, list of suggestions or date picker that uses that key. A context menu open over a focused text area or list gets its keys too.
+- No shortcut runs while a menu, context menu, drop-down list or date picker is open: the keyboard is the popup's until it closes, and a key it has no use for does nothing, also to the text or list that a context menu is open over. The suggestions of a text field have only the keys they use, before any command bound to one, and typing and other shortcuts go on.
+- A key pressed after a list lost its selection, or after Enter activated a row of a data grid, is sent after the message of an event area around the rows, in the order they heard it. In 0.2.2 the message of the rows went first, so that a held arrow key could jump back where the application turns a page.
+- An arrow key in a `FocusScope` with `arrows` no longer passes over a wide widget to a narrow one further on: what counts sideways is the gap between the two, not the distance between their middles.
 - `KeyCap` takes the `border_color` and `border` of its style: they were ignored, and a `border` drew a second line around the cap's own.
 - The scrim of a modal dialog fades with the `enter` and `exit` effects of its panel, at their opacity, duration and easing, without taking their movement. It appeared and vanished at once.
 - An SVG that uses a costly embedded SVG many times is refused in less than half the time.

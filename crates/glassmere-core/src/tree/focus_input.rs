@@ -7,6 +7,23 @@ use super::*;
 use alloc::vec;
 use alloc::vec::Vec;
 
+/// How far apart two rectangles are along one axis, negative by as much as
+/// they overlap.
+fn gap(a: Rect, b: Rect, vertical: bool) -> f32 {
+    if vertical {
+        (b.y - (a.y + a.height)).max(a.y - (b.y + b.height))
+    } else {
+        (b.x - (a.x + a.width)).max(a.x - (b.x + b.width))
+    }
+}
+
+/// Whether neither of two rectangles is past the other along the axis, as
+/// widgets of one row are not above or below each other. Those that only
+/// touch may overlap by a rounding error.
+fn beside(a: Rect, b: Rect, vertical: bool) -> bool {
+    gap(a, b, vertical) < -0.5
+}
+
 impl Context {
     pub(crate) fn within(&self, id: NodeId, ancestor: NodeId) -> bool {
         let mut next = Some(id);
@@ -437,7 +454,11 @@ impl Context {
     }
 
     /// The candidate in the key's direction from `from` that is nearest to
-    /// `wanted` logical pixels away, counting sideways distance double.
+    /// `wanted` logical pixels away, counting sideways distance double. That is
+    /// the gap between the two, so that a wide widget is as near as a narrow
+    /// one below the same edge; of two as near, the one whose middle is nearer.
+    /// Something beside `from` rather than past it counts from middle to
+    /// middle, or a neighbour a little taller would be nearer than the next row.
     fn nearest(
         &self,
         candidates: Vec<NodeId>,
@@ -446,12 +467,15 @@ impl Context {
         wanted: f32,
     ) -> Option<NodeId> {
         let center = |rect: Rect| (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
-        let (ox, oy) = center(self.nodes[&from].bounds);
+        let origin = self.nodes[&from].bounds;
+        let (ox, oy) = center(origin);
+        let vertical = !matches!(key, Key::ArrowLeft | Key::ArrowRight);
         candidates
             .into_iter()
             .filter(|id| *id != from)
             .filter_map(|id| {
-                let (cx, cy) = center(self.nodes[&id].bounds);
+                let bounds = self.nodes[&id].bounds;
+                let (cx, cy) = center(bounds);
                 let (dx, dy) = (cx - ox, cy - oy);
                 let (forward, sideways) = match key {
                     Key::ArrowRight => (dx, dy),
@@ -460,10 +484,17 @@ impl Context {
                     Key::ArrowUp | Key::PageUp => (-dy, dx),
                     _ => return None,
                 };
-                (forward > 0.5).then(|| (id, (forward - wanted).abs() + 2.0 * sideways.abs()))
+                let middle = sideways.abs();
+                let aside = if beside(origin, bounds, vertical) {
+                    middle
+                } else {
+                    gap(origin, bounds, !vertical).max(0.0)
+                };
+                let distance = (forward - wanted).abs() + 2.0 * aside;
+                (forward > 0.5).then_some((id, distance, middle))
             })
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(id, _)| id)
+            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.2.total_cmp(&b.2)))
+            .map(|(id, ..)| id)
     }
 
     /// Whether `FocusScope::fields` stops at `id`: it is something that is
@@ -541,7 +572,9 @@ impl Context {
 
     /// Up or Down in a field of a form: the nearest field that way.
     fn field_arrow(&mut self, key: Key) -> Option<bool> {
-        let (focused, fields) = self.form_fields()?;
+        let (focused, mut fields) = self.form_fields()?;
+        let bounds = self.nodes[&focused].bounds;
+        fields.retain(|id| !beside(bounds, self.nodes[id].bounds, true));
         let next = self.nearest(fields, focused, key, 0.0)?;
         self.focus_control(next);
         Some(true)

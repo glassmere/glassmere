@@ -482,6 +482,8 @@ struct Dispatch {
     /// Activations, edits and submissions in the order they arrived, beside
     /// the per-kind maps.
     queued: VecDeque<(NodeId, Queued)>,
+    /// What each `Queued::Declared` stands for, in the same order.
+    declared: Vec<(NodeId, crate::collection::CollectionInput)>,
     /// Nodes whose text the user edited in the batch being resolved.
     text_typed: HashSet<NodeId>,
     /// Events that came before the declaration they have to wait for, and
@@ -836,6 +838,10 @@ pub(crate) enum Queued {
     Click,
     Update,
     Submit,
+    /// What a declaration found about a collection's rows. It has an entry of
+    /// its own: input that came later and merged with it would be sent before
+    /// what came between the two.
+    Declared,
     Area,
     /// The pointer entered (`true`) or left an event area with an `on_hover`.
     Hover(bool),

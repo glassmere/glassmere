@@ -234,6 +234,7 @@ impl Context {
                 }
                 (Queued::Update, _) => self.resolve_update(id, enabled, handler, out),
                 (Queued::Submit, _) => self.resolve_submit(id, enabled, handler, out),
+                (Queued::Declared, _) => self.resolve_declared(id, enabled, handler, out),
                 // A pointer click already reached the widget as pointer events.
                 (Queued::Click, Handler::Event(map) | Handler::Area { event: map, .. }) => {
                     if enabled
@@ -267,6 +268,7 @@ impl Context {
                 _ => {}
             }
         }
+        self.dispatch.declared.clear();
         // A node with a handler has been answered; the rest wait for the
         // declaration that reads them.
         let nodes = &self.nodes;
@@ -277,6 +279,24 @@ impl Context {
             .retain(|id| self.dispatch.clicks.contains(id));
         self.dispatch.submitted.retain(handled);
         self.dispatch.handlers = Some(boxed);
+    }
+
+    /// Sends the first thing a declaration found about the rows `id`.
+    fn resolve_declared<M>(
+        &mut self,
+        id: NodeId,
+        enabled: bool,
+        handler: &Handler<M>,
+        out: &mut Vec<M>,
+    ) {
+        let declared = &mut self.dispatch.declared;
+        let Some(at) = declared.iter().position(|(rows, _)| *rows == id) else {
+            return;
+        };
+        let (_, input) = declared.remove(at);
+        if let (true, Handler::Each(each)) = (enabled, handler) {
+            each(ControlUpdate::Collection(alloc::vec![input]), out);
+        }
     }
 
     /// Sends what the user changed in the node `id`, through its handler.
