@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A disabled button with a background of its own keeps it, mixed half way with `control_disabled`, instead of turning into the grey of one without; a transparent background stays transparent. Where the disabled text colour cannot be seen on the result (under 3:1), the text is drawn in the theme's `window` or `text` colour. For the old look, add `.on_disabled(Paint::background(theme.control_disabled))` to the style.
 
+### Fixed
+
+- `KeyCap` takes the `border_color` and `border` of its style: they were ignored, and a `border` drew a second line around the cap's own.
+
 ## [0.2.2] - 2026-12-25
 
 The API only grows in this release. These changes in behaviour need no edit to compile, but an application or its tests may notice them; the entries are under Changed and Fixed:
