@@ -475,6 +475,7 @@ glassmere-core   field Pen::eraser: bool
 glassmere-core   field Pen::tilt_x: f32
 glassmere-core   field Pen::tilt_y: f32
 glassmere-core   field PopoverOptions::bare: bool
+glassmere-core   field PopoverOptions::placement: TooltipPlacement
 glassmere-core   field PopoverOptions::style: Style
 glassmere-core   field PopoverOptions::width: Length
 glassmere-core   field PropertyGridOptions::filter: bool
@@ -2165,7 +2166,7 @@ glassmere-core   variant kernel::Control::Menu { items: Vec<MenuItem> }
 glassmere-core   variant kernel::Control::MenuBar
 glassmere-core   variant kernel::Control::MinimizeButton
 glassmere-core   variant kernel::Control::None
-glassmere-core   variant kernel::Control::Popover { bare: bool }
+glassmere-core   variant kernel::Control::Popover { bare: bool, placement: crate::TooltipPlacement }
 glassmere-core   variant kernel::Control::Popup { menu: bool }
 glassmere-core   variant kernel::Control::RangeSlider { label: String }
 glassmere-core   variant kernel::Control::ResizeGrip(crate::ResizeEdge)

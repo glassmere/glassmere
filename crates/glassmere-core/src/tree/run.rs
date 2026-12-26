@@ -1136,6 +1136,10 @@ impl Context {
                 Control::TextInput { value: new, suggestions: Some(_), .. },
             ) if old != new
         );
+        // Which side a popover opens on is not something the layout sees.
+        if matches!(element.control, Control::Popover { .. }) && node.control != element.control {
+            self.paint.geometry_dirty = true;
+        }
         if !(matches!(node.control, Control::None) && matches!(element.control, Control::None)) {
             self.declaration.recycle(&mut node.control);
             node.control = core::mem::take(&mut element.control);

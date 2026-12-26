@@ -1,9 +1,9 @@
 mod support;
 
 use glassmere_core::{
-    Action, Axis, Button, Context, DialogOptions, Event, Key, Length, MenuItem, Modifiers,
-    MonospaceMeasurer, PopoverOptions, Role, SplitOptions, Style, TOOLTIP_DELAY, Tab, TextEdit,
-    TextMeasurer, TouchPhase, Ui,
+    Action, Axis, Button, Context, DialogOptions, Direction, Edges, Event, Key, Length, MenuItem,
+    Modifiers, MonospaceMeasurer, PopoverOptions, Role, SplitOptions, Style, TOOLTIP_DELAY, Tab,
+    TextEdit, TextMeasurer, TooltipPlacement, TouchPhase, Ui,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use std::time::Duration;
@@ -1848,4 +1848,182 @@ fn a_bare_dialog_has_no_heading_but_keeps_its_name() {
     assert!(!scene_text(&context, "Preview"));
     let dialog = context.find(&["$dialog:d"]).unwrap();
     assert_eq!(context.node(dialog).unwrap().semantics.label, "Preview");
+}
+
+/// Where a popover 100 wide and 50 tall goes, beside a button 60 by 24 at
+/// `(x, y)`.
+#[derive(Clone, Copy)]
+struct Placed {
+    x: f32,
+    y: f32,
+    placement: TooltipPlacement,
+    margin: f32,
+    direction: Direction,
+}
+
+impl Placed {
+    fn new(x: f32, y: f32, placement: TooltipPlacement) -> Self {
+        Self {
+            x,
+            y,
+            placement,
+            margin: 0.0,
+            direction: Direction::Ltr,
+        }
+    }
+
+    fn view(self) -> impl FnOnce(&mut Ui<'_>) {
+        move |ui| {
+            let room = Edges::new(self.y, ROOT.width - self.x - 60.0, 0.0, self.x);
+            let page = Style::default()
+                .width(Length::Percent(1.0))
+                .padding_sides(room);
+            ui.keyed("page", |ui| {
+                ui.column(page, |ui| {
+                    let size = Style::button()
+                        .width(Length::Px(60.0))
+                        .height(Length::Px(24.0));
+                    ui.keyed("anchor", |ui| ui.button(Button::new("A").style(size)));
+                    ui.keyed("pop", |ui| {
+                        let options = PopoverOptions {
+                            placement: self.placement,
+                            style: Style::default().margin(self.margin),
+                            ..bare_popover()
+                        };
+                        ui.popover(
+                            true,
+                            options,
+                            |_| (),
+                            |ui| {
+                                ui.column(Style::default().height(Length::Px(50.0)), |_| ());
+                            },
+                        );
+                    });
+                });
+            });
+        }
+    }
+
+    fn corner(self) -> (f32, f32) {
+        let mut context = Context::new();
+        context.set_direction(self.direction);
+        frame(&mut context, self.view());
+        let anchor = bounds(&context, &["page", "anchor"]);
+        assert_eq!((anchor.x, anchor.y), (self.x, self.y));
+        let rect = bounds(&context, &["page", "anchor", "pop"]);
+        assert_eq!((rect.width, rect.height), (100.0, 50.0));
+        (rect.x, rect.y)
+    }
+}
+
+#[test]
+fn a_popover_opens_on_the_side_of_its_anchor_that_it_prefers() {
+    use TooltipPlacement::{Above, After, Auto, Before, Below};
+    let at = |placement| Placed::new(200.0, 150.0, placement);
+    for (placement, ltr, rtl) in [
+        (Auto, (200.0, 174.0), (160.0, 174.0)),
+        (Below, (200.0, 174.0), (160.0, 174.0)),
+        (Above, (200.0, 100.0), (160.0, 100.0)),
+        (Before, (100.0, 150.0), (260.0, 150.0)),
+        (After, (260.0, 150.0), (100.0, 150.0)),
+    ] {
+        assert_eq!(at(placement).corner(), ltr, "{placement:?}");
+        let mirrored = Placed {
+            direction: Direction::Rtl,
+            ..at(placement)
+        };
+        assert_eq!(mirrored.corner(), rtl, "{placement:?} right to left");
+    }
+}
+
+#[test]
+fn a_popover_flips_where_there_is_no_room_and_stays_in_the_window() {
+    use TooltipPlacement::{Above, After, Auto, Before, Below};
+    let corner = |x, y, placement| Placed::new(x, y, placement).corner();
+    assert_eq!(corner(200.0, 370.0, Auto), (200.0, 320.0));
+    assert_eq!(corner(200.0, 370.0, Below), (200.0, 320.0));
+    assert_eq!(corner(200.0, 10.0, Above), (200.0, 34.0));
+    assert_eq!(corner(20.0, 150.0, Before), (80.0, 150.0));
+    assert_eq!(corner(430.0, 150.0, After), (330.0, 150.0));
+    // No room under the anchor's top edge: it goes up as far as it must.
+    assert_eq!(corner(200.0, 380.0, After), (260.0, 350.0));
+}
+
+#[test]
+fn the_margin_of_a_popover_is_the_gap_to_its_anchor() {
+    use TooltipPlacement::{Above, After, Auto, Before, Below};
+    let corner = |y, placement| {
+        Placed {
+            margin: 8.0,
+            ..Placed::new(200.0, y, placement)
+        }
+        .corner()
+    };
+    // Below it shifts the panel along as well, as it always has.
+    assert_eq!(corner(150.0, Auto), (208.0, 182.0));
+    assert_eq!(corner(150.0, Above), (208.0, 92.0));
+    assert_eq!(corner(150.0, Before), (92.0, 150.0));
+    assert_eq!(corner(150.0, After), (268.0, 150.0));
+    // `Auto` flips with no gap, as before; `Below` keeps it.
+    assert_eq!(corner(370.0, Auto), (208.0, 320.0));
+    assert_eq!(corner(370.0, Below), (208.0, 312.0));
+}
+
+#[test]
+fn an_open_popover_follows_a_new_placement_and_a_scrolled_anchor() {
+    let view = |placement| {
+        move |ui: &mut Ui<'_>| {
+            let room = Edges::new(150.0, 0.0, 400.0, 200.0);
+            let style = Style::default()
+                .width(Length::Percent(1.0))
+                .height(Length::Px(300.0));
+            let page = Style::default()
+                .width(Length::Percent(1.0))
+                .padding_sides(room);
+            ui.keyed("list", |ui| {
+                ui.scroll(style, |ui| {
+                    ui.keyed("page", |ui| {
+                        ui.column(page, |ui| {
+                            let size = Style::button()
+                                .width(Length::Px(60.0))
+                                .height(Length::Px(24.0));
+                            ui.keyed("anchor", |ui| ui.button(Button::new("A").style(size)));
+                            ui.keyed("pop", |ui| {
+                                let options = PopoverOptions {
+                                    placement,
+                                    ..bare_popover()
+                                };
+                                ui.popover(
+                                    true,
+                                    options,
+                                    |_| (),
+                                    |ui| {
+                                        ui.column(
+                                            Style::default().height(Length::Px(50.0)),
+                                            |_| (),
+                                        );
+                                    },
+                                );
+                            });
+                        });
+                    });
+                });
+            });
+        }
+    };
+    let corner = |context: &Context| {
+        let rect = bounds(context, &["list", "page", "anchor", "pop"]);
+        (rect.x, rect.y)
+    };
+    let mut context = Context::new();
+    frame(&mut context, view(TooltipPlacement::After));
+    assert_eq!(corner(&context), (260.0, 150.0));
+    // Nothing but the placement changes.
+    frame(&mut context, view(TooltipPlacement::Above));
+    assert_eq!(corner(&context), (200.0, 100.0));
+    frame(&mut context, view(TooltipPlacement::Before));
+    context.event(Event::pointer_moved(Point { x: 10.0, y: 10.0 }));
+    context.event(Event::scroll(0.0, 100.0));
+    frame(&mut context, view(TooltipPlacement::Before));
+    assert_eq!(corner(&context), (100.0, 50.0));
 }

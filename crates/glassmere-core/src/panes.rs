@@ -11,6 +11,11 @@ pub const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
 
 /// Which side of its widget a tooltip prefers. It flips to the opposite side
 /// when it would leave the window, and is always kept inside the window.
+///
+/// A popover takes it too, for its anchor
+/// ([`PopoverOptions::placement`]), and differs in two ways: beside the anchor
+/// it is level with the anchor's top edge and not centred on it, and the gap is
+/// the popover's `margin`, where a tooltip has a fixed one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TooltipPlacement {
     /// Below the widget, level with its start edge; above it when there is no
@@ -131,6 +136,31 @@ pub struct PopoverOptions {
     /// 0 is 0. [`width`](Self::width) applies. [`PopoverOptions::bare`] sets
     /// it.
     pub bare: bool,
+    /// Which side of its anchor the popover prefers. It flips to the opposite
+    /// side when there is no room and is always kept inside the window.
+    ///
+    /// [`Auto`](TooltipPlacement::Auto), the default, and
+    /// [`Below`](TooltipPlacement::Below) open below the anchor, level with
+    /// its start edge, and [`Above`](TooltipPlacement::Above) above it.
+    /// [`Before`](TooltipPlacement::Before) and
+    /// [`After`](TooltipPlacement::After) open beside it, level with its top
+    /// edge, and swap sides in a right-to-left window.
+    ///
+    /// The `margin` of [`style`](Self::style) on the side that faces the
+    /// anchor is the gap. Below the anchor its left (right-to-left: right)
+    /// margin shifts the panel as well, and `Above` follows it there. A
+    /// popover that `Auto` flips above its anchor has no gap.
+    ///
+    /// ```
+    /// use glassmere_core::{PopoverOptions, TooltipPlacement};
+    ///
+    /// let submenu = PopoverOptions {
+    ///     placement: TooltipPlacement::After,
+    ///     ..PopoverOptions::default()
+    /// };
+    /// assert!(!submenu.bare);
+    /// ```
+    pub placement: TooltipPlacement,
 }
 
 impl Default for PopoverOptions {
@@ -139,6 +169,7 @@ impl Default for PopoverOptions {
             width: Length::Px(280.0),
             style: Style::default(),
             bare: false,
+            placement: TooltipPlacement::Auto,
         }
     }
 }

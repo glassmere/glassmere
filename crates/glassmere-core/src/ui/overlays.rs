@@ -301,8 +301,8 @@ impl<M: 'static> Ui<'_, M> {
         self.set_control(Control::ContextMenu { items });
     }
 
-    /// An anchored, non-modal panel below the previously declared widget,
-    /// shown while `open`. Focus moves inside on open and returns to the
+    /// An anchored, non-modal panel below the previously declared widget, or
+    /// on the side [`PopoverOptions::placement`] asks for, shown while `open`. Focus moves inside on open and returns to the
     /// anchor on close; Escape or a press outside the panel and its anchor
     /// sends `on_open(false)`. A modal dialog that opens over the popover,
     /// which its content may declare, covers it as it does the page and leaves
@@ -386,7 +386,10 @@ impl<M: 'static> Ui<'_, M> {
             custom: None,
             tooltip: None,
             field: None,
-            control: Control::Popover { bare: options.bare },
+            control: Control::Popover {
+                bare: options.bare,
+                placement: options.placement,
+            },
         };
         if let Some(anchor) = self.declared() {
             anchor.children.push(element);

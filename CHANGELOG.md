@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `DialogOptions::bare` and `PopoverOptions::bare`, with a `bare` field on both: the panel takes its style exactly, so a padding or radius of 0 is 0, and it gets no background, edge or shadow of its own. A bare dialog draws no heading, and its title still names it for assistive technology.
+- `PopoverOptions::placement` opens a popover above its anchor or beside it, level with its top edge and mirrored in a right-to-left window, instead of only below. It takes a `TooltipPlacement` and flips to the other side where there is no room.
 
 ### Fixed
 

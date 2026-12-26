@@ -523,6 +523,8 @@ pub enum Control {
     Popover {
         /// Drawn with nothing its style does not ask for.
         bare: bool,
+        /// The side of its anchor it prefers.
+        placement: crate::TooltipPlacement,
     },
     Choice {
         /// Written along the end edge, such as a shortcut.
