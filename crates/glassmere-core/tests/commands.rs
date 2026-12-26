@@ -1,10 +1,12 @@
 mod support;
 
 use glassmere_core::{
-    Action, Button, CodeEditorOptions, Command, CommandPalette, Context, Date, DialogOptions,
-    Event, FocusScope, Key, Length, Menu, MenuEntry, MenuItem, Modifiers, MonospaceMeasurer,
-    PopoverOptions, Role, Shortcut, ShortcutKey, Style, TextDocument, TextEdit, TextInput, Ui,
+    Action, Button, Command, CommandPalette, Context, Date, DialogOptions, Event, FocusScope, Key,
+    Length, Menu, MenuEntry, MenuItem, Modifiers, MonospaceMeasurer, PopoverOptions, Role,
+    Shortcut, ShortcutKey, Style, TextEdit, TextInput, Ui,
 };
+#[cfg(feature = "std")]
+use glassmere_core::{CodeEditorOptions, TextDocument};
 use glassmere_scene::{Color, Point, Primitive, Size};
 use glassmere_widgets::UiWidgets;
 use support::{Driven, act, key, labelled, on};
@@ -1428,6 +1430,7 @@ struct Keys {
     /// What was picked from the menus and the list.
     picked: Vec<usize>,
     fruit: String,
+    #[cfg(feature = "std")]
     notes: TextDocument,
 }
 
@@ -1628,6 +1631,7 @@ fn a_command_still_wins_over_a_dialog() {
     assert!(driven.context.event(Event::Shortcut(bare(Key::Enter))));
 }
 
+#[cfg(feature = "std")]
 fn list_page(state: &Keys, ui: &mut Ui<'_, Handler<Keys>>) {
     bound(ui, &[("down", bare(Key::ArrowDown))]);
     let items = [MenuItem::new("One"), MenuItem::new("Two")];
@@ -1639,6 +1643,7 @@ fn list_page(state: &Keys, ui: &mut Ui<'_, Handler<Keys>>) {
     });
 }
 
+#[cfg(feature = "std")]
 #[test]
 fn a_context_menu_over_a_focused_text_area_has_the_keys() {
     let mut driven = Driven::new(ROOT, Keys::default(), list_page);
@@ -1651,6 +1656,7 @@ fn a_context_menu_over_a_focused_text_area_has_the_keys() {
     assert_eq!(driven.state().picked.len(), 1);
 }
 
+#[cfg(feature = "std")]
 fn press_context_menu(driven: &mut Driven<Keys>) {
     key(&mut driven.context, Key::ContextMenu);
     driven.frame();
