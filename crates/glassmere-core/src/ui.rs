@@ -650,6 +650,44 @@ impl Response<'_> {
     }
 }
 
+/// What [`Ui::region`] reports about itself and everything inside it. As for
+/// a [`Response`], the answer is the last frame's, reading one makes the view
+/// declare again when it changes, and one nobody reads costs nothing. A move
+/// from one child to another is no change.
+#[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
+pub struct Region<'a> {
+    hovered: bool,
+    focused: bool,
+    observer: Option<Response<'a>>,
+}
+
+impl Region<'_> {
+    /// Whether the pointer is over the region or anything inside it, its own
+    /// empty area and popups and popovers anchored inside included, and not
+    /// through something that covers it, such as a dialog. Touch does not
+    /// hover.
+    #[must_use]
+    pub fn hovered(&self) -> bool {
+        self.observe();
+        self.hovered
+    }
+
+    /// Whether the keyboard focus is on the region or anything inside it,
+    /// popups and popovers anchored inside included.
+    #[must_use]
+    pub fn focused(&self) -> bool {
+        self.observe();
+        self.focused
+    }
+
+    fn observe(&self) {
+        if let Some(response) = &self.observer {
+            response.observe();
+        }
+    }
+}
+
 /// What [`Ui::popup_effects`] gives to what floats over the page.
 #[derive(Clone, Copy)]
 pub(crate) struct PopupEffects {
@@ -1605,6 +1643,71 @@ impl<'a, M: 'static> Ui<'a, M> {
         let key = self.next_key();
         self.group(key, Kind::Column, style, content);
         self.set_control(Control::NamedGroup { label: name.into() });
+    }
+
+    /// A column, laid out as [`Ui::column`] is, that says whether the pointer
+    /// is over it and whether the focus is in it, counting everything inside.
+    ///
+    /// ```
+    /// use glassmere_core::Style;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui: &mut glassmere_core::Ui<'_>| {
+    /// let card = ui.region(Style::default(), |ui| {
+    ///     ui.label("Report.pdf");
+    /// });
+    /// if card.hovered() || card.focused() {
+    ///     ui.label("Press Enter to open");
+    /// }
+    /// # });
+    /// ```
+    #[track_caller]
+    pub fn region(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) -> Region<'a> {
+        let key = self.next_key();
+        let node = self.context.child(self.parent, &key, Kind::Column);
+        self.group(key, Kind::Column, style, content);
+        self.set_control(Control::Region);
+        let (hovered, focused) = node.map_or((false, false), |id| {
+            (
+                self.context.pointer_was_inside(id),
+                self.context.focus_was_inside(id),
+            )
+        });
+        let observed = match node {
+            Some(id) => Some(Observed::Node(id)),
+            None => self
+                .declared()
+                .map(|element| Observed::Element(element.seq)),
+        };
+        Region {
+            hovered,
+            focused,
+            observer: observed.map(|observed| Response {
+                observer: Some((self.context, observed)),
+                ..Response::default()
+            }),
+        }
+    }
+
+    /// Whether the last input that moved the focus, or could have, was the
+    /// keyboard: what shows the focus ring on a widget that takes no typed
+    /// text, and true before any input. The view is declared again when it
+    /// changes.
+    ///
+    /// ```
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui: &mut glassmere_core::Ui<'_>| {
+    /// if ui.focus_from_keyboard() {
+    ///     ui.label("Press F1 for the shortcuts");
+    /// }
+    /// # });
+    /// ```
+    #[track_caller]
+    pub fn focus_from_keyboard(&mut self) -> bool {
+        // No `Ui::memo` state names it.
+        self.host.outside += 1;
+        self.context.read_modality()
     }
 
     /// Children side by side.

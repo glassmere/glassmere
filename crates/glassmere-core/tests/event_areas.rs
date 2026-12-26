@@ -4,8 +4,8 @@ use glassmere_core::app::Action;
 use glassmere_core::{
     AreaBuilder, Button, Context, CustomWidget, DialogOptions, DockLayout, DockNode, DockOptions,
     DockPanel, DragPayload, DragSourceBuilder, Event, EventArea, GestureBuilder, GestureResponse,
-    Key, Label, Length, Modifiers, PointerButton, ResizeEdge, Role, Semantics, Style, TextEdit,
-    Toast, TouchPhase, Ui, UiEvent, WidgetBuilder, WidgetInput, WindowCommand,
+    Key, Label, Length, Modifiers, PointerButton, PopoverOptions, ResizeEdge, Role, Semantics,
+    Style, TextEdit, Toast, TouchPhase, Ui, UiEvent, WidgetBuilder, WidgetInput, WindowCommand,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use glassmere_widgets::UiWidgets;
@@ -1599,4 +1599,178 @@ fn an_area_the_press_did_not_reach_hears_no_end_when_the_focus_is_lost() {
         press_and_lose_focus(&mut driven, Point { x: 10.0, y: 10.0 });
         assert_eq!(driven.state().outer, [], "modal: {modal}");
     }
+}
+
+#[derive(Default)]
+struct Regions {
+    dialog: bool,
+    declared: std::cell::Cell<usize>,
+    hovered: std::cell::Cell<bool>,
+    focused: std::cell::Cell<bool>,
+    keyboard: std::cell::Cell<bool>,
+}
+
+/// A padded region with two buttons, and a button outside it.
+fn region_page(state: &Regions, ui: &mut Ui<'_, Action<Regions>>) {
+    state.declared.set(state.declared.get() + 1);
+    state.keyboard.set(ui.focus_from_keyboard());
+    ui.keyed("page", |ui| {
+        ui.column(Style::default(), |ui| {
+            ui.keyed("region", |ui| {
+                let region = ui.region(Style::default().padding(20.0).gap(10.0), |ui| {
+                    ui.keyed("a", |ui| ui.button("A"));
+                    ui.keyed("b", |ui| ui.button("B"));
+                });
+                state.hovered.set(region.hovered());
+                state.focused.set(region.focused());
+            });
+            ui.keyed("out", |ui| ui.button("Outside"));
+            ui.dialog(
+                "modal",
+                state.dialog,
+                DialogOptions::default(),
+                |_| act(|_: &mut Regions| {}),
+                |ui| ui.label("Modal"),
+            );
+        });
+    });
+}
+
+fn regions() -> Driven<Regions> {
+    Driven::new(ROOT, Regions::default(), region_page)
+}
+
+fn point_at(driven: &mut Driven<Regions>, point: Point) -> bool {
+    driven.context.event(Event::pointer_moved(point));
+    let declared = driven.frame().declared;
+    // What a declaration reads settles within a frame.
+    driven.frame();
+    declared
+}
+
+#[test]
+fn a_region_is_hovered_over_its_children_and_its_own_empty_area() {
+    let mut driven = regions();
+    let edge = {
+        let b = bounds(&driven.context, &["page", "region"]);
+        Point {
+            x: b.x + 2.0,
+            y: b.y + 2.0,
+        }
+    };
+    assert!(point_at(&mut driven, edge), "entering declares");
+    assert!(driven.state().hovered.get());
+    let a = centre(&driven.context, &["page", "region", "a"]);
+    let b = centre(&driven.context, &["page", "region", "b"]);
+    let declarations = driven.state().declared.get();
+    assert!(!point_at(&mut driven, a));
+    assert!(!point_at(&mut driven, b));
+    assert_eq!(driven.state().declared.get(), declarations);
+    assert!(driven.state().hovered.get());
+    let out = centre(&driven.context, &["page", "out"]);
+    assert!(point_at(&mut driven, out), "leaving declares");
+    assert!(!driven.state().hovered.get());
+    point_at(&mut driven, a);
+    driven.context.event(Event::PointerLeft);
+    driven.frame();
+    assert!(!driven.state().hovered.get());
+}
+
+#[test]
+fn a_region_is_not_hovered_through_a_dialog() {
+    let mut driven = regions();
+    let a = centre(&driven.context, &["page", "region", "a"]);
+    point_at(&mut driven, a);
+    assert!(driven.state().hovered.get());
+    driven.state_mut().dialog = true;
+    driven.frame();
+    driven.frame();
+    assert!(!driven.state().hovered.get());
+}
+
+#[test]
+fn a_region_is_focused_while_the_keyboard_is_anywhere_inside() {
+    let mut driven = regions();
+    assert!(!driven.state().focused.get());
+    key(&mut driven.context, Key::Tab);
+    driven.frame();
+    assert!(driven.state().focused.get());
+    // Tab is input no handler answers, so it runs the view in any case.
+    key(&mut driven.context, Key::Tab);
+    driven.frame();
+    assert!(driven.state().focused.get(), "A to B");
+    key(&mut driven.context, Key::Tab);
+    driven.frame();
+    assert!(!driven.state().focused.get());
+}
+
+#[test]
+fn a_press_and_a_key_are_told_apart() {
+    let mut driven = regions();
+    assert!(driven.state().keyboard.get(), "true before any input");
+    let out = centre(&driven.context, &["page", "out"]);
+    click(&mut driven.context, out);
+    driven.frame();
+    assert!(!driven.state().keyboard.get());
+    key(&mut driven.context, Key::Tab);
+    driven.frame();
+    assert!(driven.state().keyboard.get());
+}
+
+#[test]
+fn a_press_on_nothing_is_enough_to_ask_for_a_frame() {
+    let mut driven = regions();
+    driven
+        .context
+        .event(Event::pointer_moved(Point { x: 290.0, y: 290.0 }));
+    driven.frame();
+    assert!(driven.context.event(Event::pointer_down()));
+}
+
+#[test]
+fn a_region_inside_a_memo_is_declared_again() {
+    let mut driven = Driven::new(ROOT, Regions::default(), |state, ui| {
+        ui.memo(&(), Style::default(), |ui| region_page(state, ui));
+    });
+    let a = {
+        let b = support::labelled(&driven.context, Role::Button, "A");
+        Point {
+            x: b.x + b.width / 2.0,
+            y: b.y + b.height / 2.0,
+        }
+    };
+    point_at(&mut driven, a);
+    assert!(driven.state().hovered.get());
+}
+
+#[test]
+fn a_popover_anchored_in_a_region_is_part_of_it() {
+    let mut driven = Driven::new(ROOT, Regions::default(), |state, ui| {
+        ui.keyed("region", |ui| {
+            let region = ui.region(Style::default(), |ui| {
+                ui.keyed("a", |ui| ui.button("A"));
+                ui.popover(
+                    true,
+                    PopoverOptions::default(),
+                    |_| act(|_: &mut Regions| {}),
+                    |ui| {
+                        ui.button("In");
+                    },
+                );
+            });
+            state.hovered.set(region.hovered());
+            state.focused.set(region.focused());
+        });
+    });
+    driven.frame();
+    let inside = support::labelled(&driven.context, Role::Button, "In");
+    let region = bounds(&driven.context, &["region"]);
+    let at = Point {
+        x: inside.x + inside.width / 2.0,
+        y: inside.y + inside.height / 2.0,
+    };
+    assert!(at.y > region.y + region.height, "outside its box");
+    point_at(&mut driven, at);
+    assert!(driven.state().hovered.get());
+    assert!(driven.state().focused.get(), "a popover takes the focus");
 }

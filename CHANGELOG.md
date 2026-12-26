@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `Ui::region` is a column that says whether the pointer is over it or the keyboard focus is in it, counting everything inside. `Ui::focus_from_keyboard` says whether the last input was the keyboard.
 - `Ui::named_group` is a column that screen readers, snapshots and tests see as one node with a name, such as a metric card read as "Revenue: 12 EUR". `Label::presentational` draws a label and leaves it out of what is reported.
 
 ## [0.2.2] - 2026-12-25

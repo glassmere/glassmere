@@ -401,6 +401,7 @@ impl Context {
             event,
             Event::KeyDown { .. } | Event::Text(_) | Event::Shortcut(_)
         );
+        let modality_before = self.focus.keyboard_modality;
         if pointer {
             self.set_keyboard_modality(false);
         }
@@ -417,7 +418,56 @@ impl Context {
         if keyboard && handled {
             self.set_keyboard_modality(true);
         }
-        handled
+        // A frame is wanted for what only a region or the view's reading of
+        // the modality tells apart.
+        let entered_or_left = self.sync_inside();
+        let modality =
+            self.redeclare.view_reads_modality && self.focus.keyboard_modality != modality_before;
+        handled || entered_or_left || modality
+    }
+
+    /// Looks again at which watched nodes the pointer is inside. Whether one
+    /// the view reads was entered or left.
+    pub(super) fn sync_inside(&mut self) -> bool {
+        if self.watch.watched.is_empty() && self.watch.inside.is_empty() {
+            return false;
+        }
+        let now: Vec<NodeId> = self
+            .watch
+            .watched
+            .iter()
+            .copied()
+            .filter(|id| self.pointer_inside(*id))
+            .collect();
+        let before = core::mem::replace(&mut self.watch.inside, now);
+        self.read_moved(&before, &self.watch.inside)
+    }
+
+    /// Whether the pointer is over `id` or anything inside it, what floats
+    /// over the page from there included, and not through something that
+    /// covers it.
+    fn pointer_inside(&self, id: NodeId) -> bool {
+        let (Some(point), Some(node)) = (self.pointer.position, self.nodes.get(&id)) else {
+            return false;
+        };
+        if !node.enabled || node.hidden {
+            return false;
+        }
+        let over = self.pointer.hovered.filter(|over| {
+            self.nodes
+                .get(over)
+                .is_some_and(|over| over.clip.contains(point))
+        });
+        match over {
+            Some(over) if self.within(over, id) => true,
+            // Nothing takes the pointer here, or what does is around the node:
+            // it is over the node where the node is and nothing covers it.
+            over => {
+                node.clip.contains(point)
+                    && over.is_none_or(|over| self.within(id, over))
+                    && self.within(id, self.layer_at(point))
+            }
+        }
     }
 
     /// Whether [`Self::event`] would keep `event` for a later turn: it comes

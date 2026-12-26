@@ -568,6 +568,7 @@ impl Context {
             spent: Duration::ZERO,
         };
         let hovered = self.pointer.hovered;
+        let inside = self.watch.inside.clone();
         self.begin_frame(size);
         self.resize_root(size);
         self.update_tooltip();
@@ -576,7 +577,9 @@ impl Context {
         self.repair_hidden();
         self.prepare_controls(measurer);
         self.update_hover();
-        if self.read_moved(hovered.as_slice(), self.pointer.hovered.as_slice()) {
+        if self.read_moved(hovered.as_slice(), self.pointer.hovered.as_slice())
+            || self.read_moved(&inside, &self.watch.inside)
+        {
             self.host.redraw_requested = true;
         }
         self.paint_and_finish(size, measurer);
@@ -611,6 +614,7 @@ impl Context {
         let now = self.interaction();
         let mut kinds = before.each().into_iter().zip(now.each());
         kinds.any(|(was, is)| self.read_moved(was, is))
+            || self.redeclare.view_reads_modality && before.keyboard != now.keyboard
     }
 
     pub(crate) fn interaction(&self) -> Interaction {
@@ -618,12 +622,29 @@ impl Context {
         let pointers = core::iter::once(&self.pointer).chain(fingers);
         let held = pointers
             .filter_map(|pointer| pointer.captured.filter(|id| pointer.hovered == Some(*id)));
+        let region = |id: &NodeId| {
+            let node = self.nodes.get(id);
+            node.is_some_and(|node| node.control == Control::Region)
+        };
+        let mut focus_inside = Vec::new();
+        let mut next = self.focus.current;
+        while let Some(id) = next {
+            if region(&id) {
+                focus_inside.push(id);
+            }
+            next = self.nodes.get(&id).and_then(|node| node.parent);
+        }
         Interaction {
-            hovered: self.pointer.hovered,
+            // A region is read by what is inside it, not by being what the
+            // pointer is on, which moves between it and its children.
+            hovered: self.pointer.hovered.filter(|id| !region(id)),
             focused: self.focus.current,
             pressed: held
                 .chain(self.input.keyboard_pressed.map(|(id, _)| id))
                 .collect(),
+            inside: self.watch.inside.clone(),
+            focus_inside,
+            keyboard: self.focus.keyboard_modality,
         }
     }
 

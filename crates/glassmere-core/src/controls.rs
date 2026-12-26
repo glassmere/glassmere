@@ -351,6 +351,8 @@ pub enum Control {
     SelectableText,
     /// A label left out of what is reported: see `Label::presentational`.
     Presentational,
+    /// The column of `Ui::region`.
+    Region,
     /// The column of `Ui::named_group`: one node with this name, its content
     /// presentational.
     NamedGroup {

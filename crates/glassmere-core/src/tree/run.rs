@@ -135,6 +135,7 @@ impl Context {
         self.redeclare.view_stale |= redraw;
         self.redeclare.awaits_layout = host.awaits_layout;
         self.redeclare.view_reads_scroll = self.redeclare.reading_scroll.get();
+        self.redeclare.view_reads_modality = self.redeclare.reading_modality.get();
         self.apply_outbox(host);
         let size = Size::new(size.width.max(0.0), size.height.max(0.0));
         self.resize_root(size);
@@ -177,6 +178,7 @@ impl Context {
         self.redeclare.view_stale = false;
         self.redeclare.view_stale_handled = false;
         self.redeclare.reading_scroll.set(false);
+        self.redeclare.reading_modality.set(false);
     }
 
     /// Empties the maps a declaration fills for `reconcile` to take.
@@ -356,6 +358,7 @@ impl Context {
         let mut caption_buttons = [None; 3];
         let mut captions = Vec::new();
         let mut areas = HashMap::default();
+        let mut watched = Vec::new();
         for (id, node) in &self.nodes {
             if node.control.presents_content() {
                 contents.push(*id);
@@ -370,6 +373,7 @@ impl Context {
                 Control::MinimizeButton => _ = caption_buttons[0].get_or_insert(*id),
                 Control::MaximizeButton => _ = caption_buttons[1].get_or_insert(*id),
                 Control::CloseButton => _ = caption_buttons[2].get_or_insert(*id),
+                Control::Region if self.attached(*id) => watched.push(*id),
                 _ => {}
             }
             if node.caption() && self.attached(*id) {
@@ -413,6 +417,9 @@ impl Context {
             }
         }
         captions.sort_unstable_by_key(|id| id.0);
+        // Ids rise as nodes are created, so a parent comes before what is in it.
+        watched.sort_unstable_by_key(|id| id.0);
+        self.watch.watched = watched;
         self.window.caption_buttons = caption_buttons;
         self.window.captions = captions;
         self.dispatch.areas = areas;
@@ -619,6 +626,7 @@ impl Context {
             self.pointer.hovered = hover;
             self.pending |= Dirty::PAINT;
         }
+        self.sync_inside();
         self.repair_bar_hover();
         self.repair_tooltip();
     }

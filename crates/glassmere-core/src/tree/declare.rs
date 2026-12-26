@@ -321,6 +321,24 @@ impl Context {
         }
     }
 
+    /// Whether the pointer was inside this watched node at the last look.
+    pub(crate) fn pointer_was_inside(&self, id: NodeId) -> bool {
+        self.watch.inside.contains(&id)
+    }
+
+    /// Whether the node has the keyboard, or something inside it does.
+    pub(crate) fn focus_was_inside(&self, id: NodeId) -> bool {
+        self.focus
+            .current
+            .is_some_and(|focused| self.within(focused, id))
+    }
+
+    /// The view read the modality of the last input.
+    pub(crate) fn read_modality(&self) -> bool {
+        self.redeclare.reading_modality.set(true);
+        self.focus.keyboard_modality
+    }
+
     /// The view read the offset of a scroll area to decide what to declare.
     pub(crate) fn note_scroll_read(&self) {
         self.redeclare.reading_scroll.set(true);
