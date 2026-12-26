@@ -1568,6 +1568,7 @@ glassmere-core   fn Ui::push(&mut self, element: Element) -> Response<'a> #[trac
 glassmere-core   fn Ui::request_redraw(&mut self) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::resize_frame(&mut self, thickness: f32) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::responsive(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>, f32)) -> f32 #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::responsive_size(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>, Size)) -> Size #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::rich_editor(&mut self, document: &RichDocument, options: RichEditorOptions, on: impl Fn(RichOp) -> M + 'static) -> RichEditorResponse #[track_caller] [impl<M: 'static> Ui<'_, M>]
 glassmere-core   fn Ui::rich_text(&mut self, text: &RichText, style: Style, on_link: impl Fn(String) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::row(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]

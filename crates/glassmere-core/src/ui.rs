@@ -21,7 +21,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::panic::Location;
-use glassmere_scene::Color;
+use glassmere_scene::{Color, Size};
 mod builders;
 pub use crate::widgets::{
     split::SplitOptions,
@@ -1554,6 +1554,54 @@ impl<'a, M: 'static> Ui<'a, M> {
             self.await_layout();
         }
         let inside = width.map_or(0.0, |width| (width - 2.0 * style.inset()).max(0.0));
+        self.group(key, Kind::Container, style, |ui| content(ui, inside));
+        inside
+    }
+
+    /// [`responsive`](Self::responsive) that tells the height as well as the
+    /// width, both inside the padding and both zero on the frame the
+    /// container appears. The content is declared again when either changes,
+    /// and the size is returned as well.
+    ///
+    /// Give the container a height from outside: a `height`, `grow` in a
+    /// column that has one, or a stretch across a row. A box as tall as its
+    /// content reads back what that content made of it, so content that
+    /// follows the height feeds back into it.
+    ///
+    /// ```
+    /// use glassmere_core::{Length, Style};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// let style = Style::default().height(Length::Px(120.0));
+    /// ui.responsive_size(style, |ui, size| {
+    ///     // As many rows of 24 as there is room for.
+    ///     for row in 0..(size.height / 24.0) as usize {
+    ///         ui.keyed(row.to_string(), |ui| ui.label(format!("Row {row}")));
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    #[track_caller]
+    pub fn responsive_size(
+        &mut self,
+        style: Style,
+        content: impl FnOnce(&mut Ui<'_, M>, Size),
+    ) -> Size {
+        let key = self.next_key();
+        // As in `responsive`.
+        self.host.outside += 1;
+        let size = self
+            .context
+            .child(self.parent, &key, Kind::Container)
+            .and_then(|id| self.context.read_size(id));
+        if size.is_none() {
+            self.await_layout();
+        }
+        let inside = size.map_or(Size::new(0.0, 0.0), |size| {
+            let inner = |side: f32| (side - 2.0 * style.inset()).max(0.0);
+            Size::new(inner(size.width), inner(size.height))
+        });
         self.group(key, Kind::Container, style, |ui| content(ui, inside));
         inside
     }

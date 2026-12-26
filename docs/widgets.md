@@ -8,7 +8,7 @@ All of them are methods of `Ui`, listed with their signatures in the API snapsho
 
 | Kind | Methods |
 | --- | --- |
-| Layout | `row`, `column`, `grid`, `container`, `scroll`, `split`, `responsive`, `focus_scope`, `enabled` |
+| Layout | `row`, `column`, `grid`, `container`, `scroll`, `split`, `responsive`, `responsive_size` (width and height), `focus_scope`, `enabled` |
 | Forms | `form_field` |
 | Colours | `color_picker`, `color_button` |
 | Text and values | `label` (`Label::selectable` lets its text be selected and copied), `rich_text`, `text_input`, `number_input`, `autocomplete`, `checkbox`, `radio`, `slider`, `combo_box`, `progress`, `spinner`, `switch`, `collapsible`, `link`, `range_slider`, `calendar`, `range_calendar`, `date_picker`, `date_input`, `time_input` |
