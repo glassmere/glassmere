@@ -7,7 +7,7 @@ use glassmere_core::{
 };
 #[cfg(feature = "std")]
 use glassmere_core::{CodeEditorOptions, TextDocument};
-use glassmere_scene::{Point, Size};
+use glassmere_scene::{Color, Point, Primitive, Size};
 use glassmere_widgets::UiWidgets;
 use support::{Driven, act, key, labelled, on};
 
@@ -1907,4 +1907,71 @@ fn the_menu_bar_gets_left_and_right_before_a_command() {
     assert!(!press(&mut driven, Key::ArrowLeft));
     assert_eq!(item(&driven), (true, false));
     assert!(driven.state().ran.is_empty());
+}
+
+/// A palette with its width, placeholder, footer and panel style set.
+fn dressed(state: &Palette, ui: &mut Ui<'_, Handler<Palette>>) {
+    let commands: Vec<Command> = (0..30)
+        .map(|index| Command::with_id(format!("c{index}"), format!("Command {index}"), None))
+        .collect();
+    ui.command_palette(
+        state.open,
+        &state.query,
+        &commands,
+        CommandPalette::new(on(|s: &mut Palette, query: String| s.query = query))
+            .width(Length::Px(320.0))
+            .placeholder("Type a command")
+            .footer("Enter runs it")
+            .style(Style::default().background(Color::rgb(10, 20, 30))),
+    );
+}
+
+#[test]
+fn a_palette_takes_a_width_a_placeholder_a_footer_and_a_panel_style() {
+    // Short enough that the window decides how many rows there are.
+    for height in (330_u16..=520).step_by(5).map(f32::from) {
+        let size = Size::new(600.0, height);
+        let open = Palette {
+            open: true,
+            ..Palette::default()
+        };
+        let mut driven = Driven::new(size, open, dressed);
+        driven.frame();
+        let bounds = |driven: &Driven<Palette>, label: &str| {
+            driven
+                .context
+                .node(named(&driven.context, label))
+                .unwrap()
+                .bounds
+        };
+        let field = driven
+            .context
+            .node(named(&driven.context, "Search commands"))
+            .unwrap();
+        assert_eq!(field.semantics.placeholder, "Type a command");
+        // Less the panel's padding of 20 and border of 1 on each side.
+        assert_eq!(field.bounds.width, 278.0);
+        let footer = bounds(&driven, "Enter runs it");
+        assert!(
+            footer.y + footer.height <= height - 12.0,
+            "{height}: {footer:?}"
+        );
+        assert!(driven.context.scene().primitives.iter().any(|primitive| {
+            matches!(primitive, Primitive::Quad { color, .. } if *color == Color::rgb(10, 20, 30))
+        }));
+        if height == 400.0 {
+            // Four rows of 40, where a palette without a footer shows five.
+            let rows = footer.y - (field.bounds.y + field.bounds.height);
+            assert!((160.0..200.0).contains(&rows), "{rows}");
+        }
+        // The list scrolls to the highlight and the footer stays put.
+        for _ in 0..20 {
+            key(&mut driven.context, Key::ArrowDown);
+            driven.frame();
+        }
+        assert_eq!(bounds(&driven, "Enter runs it"), footer, "{height}");
+        driven.state_mut().query = "nothing".into();
+        driven.frame();
+        named(&driven.context, "Enter runs it");
+    }
 }

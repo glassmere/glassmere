@@ -8,8 +8,8 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use glassmere_core::kernel::{ControlUpdate, Element, Handler, Kind, WidgetKey};
 use glassmere_core::{
-    Align, Date, DateRange, DateStyle, Direction, Justify, Length, MessageArg, Paint, Response,
-    StateStyles, Style, Tooltip, Ui, Weekday,
+    Align, Date, DateRange, DateStyle, Direction, Justify, Length, MessageArg, NodeId, Paint,
+    Response, StateStyles, Style, Tooltip, Ui, Weekday,
 };
 use glassmere_scene::Color;
 use model::{Mark, Month, View, WEEKS};
@@ -343,6 +343,19 @@ pub(crate) fn calendar_in<'a, M: 'static>(
     declare_calendar(ui, key, calendar, month, updates)
 }
 
+/// What [`UiWidgets::range_calendar_with`](crate::UiWidgets::range_calendar_with)
+/// tells of the picking of a range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RangePick {
+    /// The first end was picked, and the second is awaited.
+    Start(Date),
+    /// Both ends are picked.
+    Range(DateRange),
+    /// The first pick was dropped before there was a second.
+    Cleared,
+}
+
 /// Months to pick a range of days from: the two days of a range are picked
 /// one after the other, and the range between them is shown joined through
 /// all the months. `range` is marked, and the second pick sends
@@ -363,15 +376,44 @@ pub(crate) fn range_calendar<'a, M: 'static>(
     range: Option<DateRange>,
     on_pick: impl Fn(DateRange) -> M + 'static,
 ) -> Response<'a> {
+    range_calendar_with(ui, calendar, range, move |pick| match pick {
+        RangePick::Range(range) => Some(on_pick(range)),
+        _ => None,
+    })
+}
+
+/// [`range_calendar`], telling `on_change` of every [`RangePick`], which may
+/// answer with no message.
+#[track_caller]
+pub(crate) fn range_calendar_with<'a, M: 'static>(
+    ui: &mut Ui<'a, M>,
+    calendar: impl Into<RangeCalendar>,
+    range: Option<DateRange>,
+    on_change: impl Fn(RangePick) -> Option<M> + 'static,
+) -> Response<'a> {
     let RangeCalendar { calendar, months } = calendar.into();
     let key = ui.next_key();
+    let path = [(&key, Kind::Column)];
+    let view = grid_view(ui, &path);
     let month = declared(&calendar, range)
         .months(months)
         .ranged()
-        .placed(grid_view(ui, &[(&key, Kind::Column)]));
-    let updates: Updates<M> = Box::new(move |update| match update {
-        ControlUpdate::Range(range) => Some(on_pick(range)),
-        _ => None,
+        .placed(view);
+    // Another range or new limits drop a first pick here, where no input is.
+    if view.is_some_and(|view| view.anchor.is_some())
+        && month.anchor.is_none()
+        && let Some(grid) = grid_node(ui, &path)
+    {
+        ui.context()
+            .queue_declared_update(grid, ControlUpdate::Dismiss);
+    }
+    let updates: Updates<M> = Box::new(move |update| {
+        on_change(match update {
+            ControlUpdate::Date(date) => RangePick::Start(date),
+            ControlUpdate::Range(range) => RangePick::Range(range),
+            ControlUpdate::Dismiss => RangePick::Cleared,
+            _ => return None,
+        })
     });
     declare_calendar(ui, key, calendar, month, updates)
 }
@@ -513,12 +555,17 @@ fn date_popup_month<M: 'static>(
 /// What the calendar in the container that `container` leads to kept of the
 /// months it shows.
 fn grid_view<M: 'static>(ui: &Ui<'_, M>, container: &[(&WidgetKey, Kind)]) -> Option<View> {
+    grid_node(ui, container)
+        .and_then(|grid| ui.node_ref(grid))
+        .and_then(kinds::view)
+}
+
+/// The grid of days in the container that `container` leads to.
+fn grid_node<M: 'static>(ui: &Ui<'_, M>, container: &[(&WidgetKey, Kind)]) -> Option<NodeId> {
     let grid_key = WidgetKey::named(GRID);
     let mut path = container.to_vec();
     path.push((&grid_key, Kind::Widget));
     ui.node_under(&path)
-        .and_then(|grid| ui.node_ref(grid))
-        .and_then(kinds::view)
 }
 
 /// One month of `calendar` with `selected` picked, not yet placed.

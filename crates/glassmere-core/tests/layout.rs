@@ -1343,3 +1343,70 @@ fn what_goes_round_three_sizes_with_its_own_comes_to_rest() {
         assert!(counts.iter().all(|count| *count < 100), "{counts:?}");
     }
 }
+
+#[test]
+fn a_responsive_size_tells_both_sides_inside_the_padding_and_follows_each() {
+    let style = || {
+        Style::default()
+            .width(Length::Percent(1.0))
+            .height(Length::Percent(1.0))
+            .padding(10.0)
+    };
+    let mut driven = support::Driven::new(
+        Size::new(600.0, 500.0),
+        (300.0, 200.0),
+        move |&(width, height): &(f32, f32), ui| {
+            let around = Style::default()
+                .width(Length::Px(width))
+                .height(Length::Px(height));
+            ui.column(around, |ui| {
+                ui.responsive_size(style(), |ui, room: Size| {
+                    ui.label(format!("{} by {}", room.width, room.height));
+                });
+            });
+        },
+    );
+    assert!(support::shows(&driven.context, "0 by 0"), "nothing yet");
+    driven.frame();
+    assert!(support::shows(&driven.context, "280 by 180"));
+    assert!(!driven.frame().declared, "it is settled");
+    for (size, shown) in [
+        ((300.0, 250.0), "280 by 230"),
+        ((340.0, 250.0), "320 by 230"),
+    ] {
+        *driven.state_mut() = size;
+        driven.frame();
+        driven.frame();
+        assert!(support::shows(&driven.context, shown), "{shown}");
+        assert!(!driven.frame().declared, "and settled again");
+    }
+}
+
+/// What a part did not ask for changes without it being declared again.
+#[test]
+fn only_a_responsive_size_is_declared_again_for_a_new_height_alone() {
+    for both in [false, true] {
+        let mut context = Context::new();
+        let declare = |context: &mut Context, height: f32| {
+            context.run(ROOT, &mut MonospaceMeasurer, |ui| {
+                let around = Style::default()
+                    .width(Length::Px(300.0))
+                    .height(Length::Px(height));
+                ui.column(around, |ui| {
+                    let style = Style::default().grow(1.0);
+                    if both {
+                        ui.responsive_size(style, |_, _| {});
+                    } else {
+                        ui.responsive(style, |_, _| {});
+                    }
+                });
+            });
+        };
+        for _ in 0..3 {
+            declare(&mut context, 100.0);
+        }
+        assert!(!context.animating());
+        declare(&mut context, 200.0);
+        assert_eq!(context.animating(), both);
+    }
+}

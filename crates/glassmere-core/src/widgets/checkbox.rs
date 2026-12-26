@@ -5,7 +5,7 @@
 use crate::controls::Control;
 use crate::ui::{Kind, MARK, Response, Ui};
 use crate::widget_kind::{PaintCx, WidgetFlags, WidgetKind};
-use crate::{Role, Style};
+use crate::{Length, Role, Style};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -31,6 +31,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         let widget = CheckboxWidget {
             label: Some(label.into()),
             checked,
+            side: MARK,
         };
         let control = Control::Widget(boxed(self.context.take_check(), widget));
         self.control(
@@ -54,19 +55,46 @@ impl<'a, M: 'static> Ui<'a, M> {
         checked: bool,
         style: Option<Style>,
     ) -> Response<'a> {
+        self.checkbox_sized(label, checked, style, MARK)
+    }
+
+    /// [`checkbox_labelled`](Self::checkbox_labelled) with a box `side`
+    /// logical pixels wide and tall.
+    #[track_caller]
+    #[doc(hidden)]
+    pub fn checkbox_sized(
+        &mut self,
+        label: String,
+        checked: bool,
+        style: Option<Style>,
+        side: f32,
+    ) -> Response<'a> {
+        let side = if side > 0.0 && side.is_finite() {
+            side
+        } else {
+            MARK
+        };
+        let mut style = style.unwrap_or_else(Style::toggle);
+        // A box bigger than the default may be taller than the text, which
+        // alone gives the control its height.
+        if side > MARK {
+            let needed = side + 2.0 * style.inset();
+            if match style.min_height {
+                Length::Auto => true,
+                Length::Px(least) => least < needed,
+                _ => false,
+            } {
+                style.min_height = Length::Px(needed);
+            }
+        }
         let key = self.next_key();
         let widget = CheckboxWidget {
             label: None,
             checked,
+            side,
         };
         let control = Control::Widget(boxed(self.context.take_check(), widget));
-        self.control(
-            key,
-            Kind::Widget,
-            label,
-            style.unwrap_or_else(Style::toggle),
-            control,
-        )
+        self.control(key, Kind::Widget, label, style, control)
     }
 }
 
@@ -76,6 +104,7 @@ pub(crate) fn control(label: String, checked: bool) -> Control {
     Control::Widget(Box::new(CheckboxWidget {
         label: Some(label),
         checked,
+        side: MARK,
     }))
 }
 
@@ -107,6 +136,8 @@ struct CheckboxWidget {
     /// Its name, when that is not the text beside the box.
     label: Option<String>,
     checked: bool,
+    /// The side of the box.
+    side: f32,
 }
 
 impl WidgetKind for CheckboxWidget {
@@ -136,10 +167,10 @@ impl WidgetKind for CheckboxWidget {
 
     /// The box and the gap to the text.
     fn lead(&self) -> f32 {
-        MARK + 10.0
+        self.side + 10.0
     }
 
     fn paint(&self, cx: &PaintCx<'_>, scene: &mut Scene) {
-        super::mark::paint_mark(cx, false, self.checked, scene);
+        super::mark::paint_sized(cx, self.side, false, self.checked, scene);
     }
 }

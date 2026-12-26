@@ -5,7 +5,7 @@ mod support;
 
 use glassmere_core::app::Action;
 use glassmere_core::{Context, Event, Length, MonospaceMeasurer, Style, Tab, TabStyle, Ui};
-use glassmere_scene::Size;
+use glassmere_scene::{Primitive, Rect, Size};
 use glassmere_widgets::{Checkbox, Radio, UiWidgets};
 use support::{Driven, act, center};
 
@@ -149,4 +149,58 @@ fn tabs_take_a_style_for_the_selected_tab_and_one_for_the_rest() {
     assert_eq!(tab_height(&styled, 2), 24.0);
     // The strip's second tab is the selected one.
     assert_eq!(tab_height(&styled, 1), 30.0);
+}
+
+/// A check box of `size`, and its bounds, the side of the box drawn and where
+/// the label starts.
+fn sized(size: Option<f32>) -> (Rect, f32, f32) {
+    let mut context = Context::new();
+    context.run(ROOT, &mut MonospaceMeasurer, |ui: &mut Ui<'_, ()>| {
+        let mut checkbox = Checkbox::new("Notify");
+        if let Some(size) = size {
+            checkbox = checkbox.size(size);
+        }
+        ui.keyed("box", |ui| ui.checkbox_with(checkbox, true, |_| ()));
+    });
+    let bounds = context
+        .node(context.find(&["box"]).unwrap())
+        .unwrap()
+        .bounds;
+    let primitives = &context.scene().primitives;
+    let side = primitives
+        .iter()
+        .find_map(|primitive| match primitive {
+            Primitive::Quad { rect, .. } if rect.width == rect.height => Some(rect.width),
+            _ => None,
+        })
+        .expect("the box of a set check box");
+    let text = primitives
+        .iter()
+        .find_map(|primitive| match primitive {
+            Primitive::Text { rect, .. } | Primitive::StyledText { rect, .. } => Some(rect.x),
+            _ => None,
+        })
+        .expect("the label");
+    (bounds, side, text)
+}
+
+#[test]
+fn a_check_box_is_as_big_as_asked_and_its_row_grows_for_a_big_one() {
+    let (plain, side, text) = sized(None);
+    assert_eq!((plain.height, side), (44.0, 18.0));
+    for size in [14.0, 28.0] {
+        let (bounds, drawn, label) = sized(Some(size));
+        assert_eq!((bounds.height, drawn), (44.0, size));
+        assert_eq!(label - text, size - 18.0, "the gap stays");
+    }
+    let (bounds, drawn, _) = sized(Some(60.0));
+    // The box and the padding of 6 around it.
+    assert_eq!((bounds.height, drawn), (72.0, 60.0));
+}
+
+#[test]
+fn a_size_that_is_no_size_is_the_default() {
+    for size in [0.0, -4.0, f32::NAN, f32::INFINITY] {
+        assert_eq!(sized(Some(size)), sized(None), "{size}");
+    }
 }

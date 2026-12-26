@@ -7,8 +7,8 @@ use glassmere::UiWidgets;
 use glassmere::fluent::FluentMessages;
 use glassmere::{
     App, AppOptions, Button, Calendar, Date, DatePicker, DateRange, DateStyle, DirectionChoice,
-    Effects, Label, Length, RangeCalendar, Size, Style, TextWrap, Theme, Time, TimeInput, Ui,
-    Weekday, run,
+    Effects, Label, Length, RangeCalendar, RangePick, Size, Style, TextWrap, Theme, Time,
+    TimeInput, Ui, Weekday, run,
 };
 
 /// The first and the last day that can be picked in every control.
@@ -40,7 +40,8 @@ enum Msg {
     Departure(Date),
     Return(Option<Date>),
     Leaves(Option<Time>),
-    Period(DateRange),
+    Period(RangePick),
+    Apply,
 }
 
 struct Dates {
@@ -49,7 +50,12 @@ struct Dates {
     departure: Option<Date>,
     back: Option<Date>,
     leaves: Option<Time>,
+    /// The period that was applied.
     period: Option<DateRange>,
+    /// The period in the calendar, which Apply takes over.
+    draft: Option<DateRange>,
+    /// Whether a first day is picked and the last is not.
+    picking: bool,
 }
 
 /// Switches the messages, and with `--features icu` the date format.
@@ -94,15 +100,20 @@ impl Dates {
         ui.column(Style::default().gap(8.0), |ui| {
             ui.label("Period");
             let months = if ui.window_size().width < 720.0 { 1 } else { 2 };
-            ui.range_calendar(
+            ui.range_calendar_with(
                 RangeCalendar::new("Accounting period")
                     .months(months)
                     .min(FIRST)
                     .max(LAST)
                     .today(TODAY),
-                self.period,
+                self.draft,
                 Msg::Period,
             );
+            // Not while the calendar shows one end of a new period.
+            let changed = !self.picking && self.draft != self.period;
+            ui.enabled(changed, |ui| {
+                ui.button(Button::new("Apply").on_click(Msg::Apply));
+            });
             ui.label(match self.period {
                 Some(period) => format!(
                     "{} to {}",
@@ -144,7 +155,13 @@ impl App for Dates {
             }
             Msg::Return(date) => self.back = date,
             Msg::Leaves(time) => self.leaves = time,
-            Msg::Period(period) => self.period = Some(period),
+            Msg::Period(pick) => {
+                self.picking = matches!(pick, RangePick::Start(_));
+                if let RangePick::Range(range) = pick {
+                    self.draft = Some(range);
+                }
+            }
+            Msg::Apply => self.period = self.draft,
         }
     }
 
@@ -262,6 +279,9 @@ impl App for Dates {
 const SIZE: Size = Size::new(1320.0, 720.0);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let period = Date::new(2026, 9, 21)
+        .zip(Date::new(2026, 10, 5))
+        .map(|(from, to)| DateRange::new(from, to));
     let smoke = std::env::args().any(|arg| arg == "--smoke");
     // `--rtl` mirrors the window as a right-to-left locale would.
     let direction = if std::env::args().any(|arg| arg == "--rtl") {
@@ -283,9 +303,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             departure: Date::new(2026, 9, 21),
             back: None,
             leaves: None,
-            period: Date::new(2026, 9, 21)
-                .zip(Date::new(2026, 10, 5))
-                .map(|(from, to)| DateRange::new(from, to)),
+            period,
+            draft: period,
+            picking: false,
         },
     )?;
     Ok(())
@@ -312,6 +332,8 @@ mod tests {
                 back: None,
                 leaves: None,
                 period: None,
+                draft: None,
+                picking: false,
             },
         )
     }
@@ -412,11 +434,15 @@ mod tests {
         // and 2026-10-14 the Wednesday of the third week of October's.
         let from = period_day(&harness, 0, 4, 1);
         harness.click(from);
-        assert_eq!(harness.state().period, None, "one end is not a period");
+        let apply = harness.by_label("Apply");
+        assert!(harness.context().node(apply).unwrap().semantics.disabled);
         let to = period_day(&harness, 1, 2, 2);
         harness.click(to);
+        assert_eq!(harness.state().period, None, "not before Apply");
+        let apply = harness.by_label("Apply");
+        harness.click(apply);
         assert_eq!(
-            harness.state().period,
+            harness.state().draft,
             Date::new(2026, 9, 29)
                 .zip(Date::new(2026, 10, 14))
                 .map(|(from, to)| DateRange::new(from, to))
@@ -426,7 +452,7 @@ mod tests {
         harness.click(from);
         harness.click(to);
         assert_eq!(
-            harness.state().period,
+            harness.state().draft,
             Date::new(2026, 9, 29)
                 .zip(Date::new(2026, 10, 14))
                 .map(|(from, to)| DateRange::new(from, to))
