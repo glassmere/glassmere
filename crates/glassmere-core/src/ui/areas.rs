@@ -278,6 +278,7 @@ impl<M> GestureBuilder<M> {
 pub struct AreaBuilder<M = ()> {
     area: crate::EventArea,
     on_event: Option<Box<dyn Fn(crate::UiEvent) -> Option<M>>>,
+    on_hover: Option<Box<dyn Fn(bool) -> M>>,
 }
 
 impl<M> core::fmt::Debug for AreaBuilder<M> {
@@ -293,6 +294,7 @@ impl<M> AreaBuilder<M> {
         Self {
             area,
             on_event: None,
+            on_hover: None,
         }
     }
 
@@ -300,6 +302,32 @@ impl<M> AreaBuilder<M> {
     /// does not take. Pointer positions are in the area's own coordinates.
     pub fn on_event(mut self, on_event: impl Fn(crate::UiEvent) -> Option<M> + 'static) -> Self {
         self.on_event = Some(Box::new(on_event));
+        self
+    }
+
+    /// The message sent with `true` when the pointer enters the area and with
+    /// `false` when it leaves, counting everything inside: nothing is sent for
+    /// a move from one child to another. The pointer leaves too when it leaves
+    /// the window and when content scrolls or is laid out from under it. An
+    /// area that is removed sends nothing, and a finger does not hover.
+    ///
+    /// It needs no [`AreaBuilder::on_event`] and no events in the area's
+    /// [`EventArea`](crate::EventArea). Without an `on_event` the area takes
+    /// nothing from what is inside, whatever its `EventArea` says.
+    ///
+    /// ```
+    /// use glassmere_core::{AreaBuilder, EventArea, Style};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # #[derive(Clone)]
+    /// # enum Msg { Over(bool) }
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| ui.map(|_: Msg| (), |ui| {
+    /// let area = AreaBuilder::new(EventArea::default()).on_hover(Msg::Over);
+    /// ui.event_area(Style::default(), area, |ui| ui.label("Point here"));
+    /// # }));
+    /// ```
+    pub fn on_hover(mut self, on_hover: impl Fn(bool) -> M + 'static) -> Self {
+        self.on_hover = Some(Box::new(on_hover));
         self
     }
 }
@@ -409,10 +437,24 @@ impl<M: 'static> Ui<'_, M> {
     ) {
         let key = self.next_key();
         self.group(key, Kind::EventArea, style, content);
-        self.set_control(Control::EventArea(area.area));
+        // Without `on_event`, an area that only watches the hover takes no
+        // events: each pointer move would otherwise run the view.
+        let watched = match (&area.on_event, &area.on_hover) {
+            (None, Some(_)) => crate::EventArea::default(),
+            _ => area.area,
+        };
         // Always a handler, so that what reaches the area is taken at resolve
         // time even when nothing is sent.
         let on_event = area.on_event.unwrap_or_else(|| Box::new(|_| None));
-        self.set_handler(crate::app::Handler::Event(on_event));
+        if let Some(hover) = area.on_hover {
+            self.set_control(Control::HoverArea(watched));
+            self.set_handler(crate::app::Handler::Area {
+                event: on_event,
+                hover,
+            });
+        } else {
+            self.set_control(Control::EventArea(watched));
+            self.set_handler(crate::app::Handler::Event(on_event));
+        }
     }
 }

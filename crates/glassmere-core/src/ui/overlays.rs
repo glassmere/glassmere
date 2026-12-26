@@ -301,9 +301,9 @@ impl<M: 'static> Ui<'_, M> {
         self.set_control(Control::ContextMenu { items });
     }
 
-    /// An anchored, non-modal panel below the previously declared widget,
-    /// shown while `open`. Focus moves inside on open and returns to the
-    /// anchor on close; Escape or a press outside the panel and its anchor
+    /// An anchored, non-modal panel below the previously declared widget, or
+    /// on the side [`PopoverOptions::placement`] asks for, shown while `open`.
+    /// Focus moves inside on open and returns to the anchor on close; Escape or a press outside the panel and its anchor
     /// sends `on_open(false)`. A modal dialog that opens over the popover,
     /// which its content may declare, covers it as it does the page and leaves
     /// it open. The anchor keeps the size it has while the popover is closed.
@@ -357,14 +357,16 @@ impl<M: 'static> Ui<'_, M> {
         let popup = self.context.theme().popup;
         let mut panel = options.style;
         panel.width = options.width;
-        if panel.background.is_none() {
-            panel.background = Some(popup);
-        }
-        if panel.radius == 0.0 {
-            panel.radius = 8.0;
-        }
-        if panel.padding == 0.0 {
-            panel.padding = 12.0;
+        if !options.bare {
+            if panel.background.is_none() {
+                panel.background = Some(popup);
+            }
+            if panel.radius == 0.0 {
+                panel.radius = 8.0;
+            }
+            if panel.padding == 0.0 {
+                panel.padding = 12.0;
+            }
         }
         self.give_popup_effects(&mut panel);
         let enabled = self.enabled;
@@ -384,7 +386,10 @@ impl<M: 'static> Ui<'_, M> {
             custom: None,
             tooltip: None,
             field: None,
-            control: Control::Popover,
+            control: Control::Popover {
+                bare: options.bare,
+                placement: options.placement,
+            },
         };
         if let Some(anchor) = self.declared() {
             anchor.children.push(element);

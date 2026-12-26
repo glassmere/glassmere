@@ -17,7 +17,7 @@
 //! Identity is not here. A widget is identified by where it is declared, and
 //! [`Ui::keyed`](crate::Ui::keyed) names one when that is not enough.
 
-use crate::Style;
+use crate::{Style, TextCut};
 use alloc::string::String;
 
 /// Text. `ui.label("Ready")` is the short form of `Label::new("Ready")`.
@@ -27,6 +27,8 @@ pub struct Label {
     pub(crate) text: String,
     pub(crate) style: Option<Style>,
     pub(crate) selectable: bool,
+    pub(crate) cut: TextCut,
+    pub(crate) presentational: bool,
 }
 
 impl Label {
@@ -36,6 +38,8 @@ impl Label {
             text: text.into(),
             style: None,
             selectable: false,
+            cut: TextCut::End,
+            presentational: false,
         }
     }
 
@@ -53,6 +57,45 @@ impl Label {
     /// background.
     pub fn selectable(mut self) -> Self {
         self.selectable = true;
+        self
+    }
+
+    /// Which end of the line gives way when it does not fit. With
+    /// [`TextCut::Start`] the line keeps its end and starts with `…`.
+    ///
+    /// It says where `TextOverflow::Ellipsis` puts the `…` and nothing else,
+    /// so a label that wraps or has `TextOverflow::Clip` ignores it. A screen
+    /// reader and a copy of a selection still get the whole text.
+    ///
+    /// ```
+    /// use glassmere_core::{Label, TextCut};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.label(Label::new("/home/ana/projects/app/src/main.rs").cut(TextCut::Start));
+    /// # });
+    /// ```
+    pub fn cut(mut self, cut: TextCut) -> Self {
+        self.cut = cut;
+        self
+    }
+
+    /// Draws and lays the text out as usual and leaves it out of the
+    /// accessibility tree, `snapshots` and the test harness's finders: for
+    /// text that only repeats what something else already says.
+    /// [`Label::selectable`] text takes input, so it is always reported and
+    /// this has no effect on it.
+    ///
+    /// ```
+    /// use glassmere_core::Label;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui: &mut glassmere_core::Ui<'_>| {
+    /// ui.label(Label::new("***").presentational());
+    /// # });
+    /// ```
+    pub fn presentational(mut self) -> Self {
+        self.presentational = true;
         self
     }
 }

@@ -139,8 +139,12 @@ impl Context {
             Event::PointerDown { .. } => {
                 return self.control_pointer_down(event.extends_selection());
             }
-            Event::KeyDown { key, modifiers, .. } => {
-                return self.control_key_down(*key, modifiers.shift);
+            Event::KeyDown {
+                key,
+                modifiers,
+                repeat,
+            } => {
+                return self.control_key_down(*key, *modifiers, *repeat);
             }
             _ => {}
         }
@@ -234,8 +238,15 @@ impl Context {
     }
 
     /// A key for the focused control, after an open popup has had it.
-    fn control_key_down(&mut self, key: Key, shift: bool) -> Option<bool> {
+    fn control_key_down(&mut self, key: Key, modifiers: Modifiers, repeat: bool) -> Option<bool> {
+        let shift = modifiers.shift;
         if let Some(handled) = self.popup_key(key) {
+            return Some(handled);
+        }
+        if key == Key::Enter
+            && !(modifiers.control || modifiers.alt || modifiers.super_key)
+            && let Some(handled) = self.field_enter(shift, repeat)
+        {
             return Some(handled);
         }
         if key == Key::ContextMenu {
@@ -332,9 +343,7 @@ impl Context {
         match action {
             // Selectable text has an editor to select with, and no text of
             // its own to replace.
-            Action::SetText(text)
-                if node.editor.is_some() && !matches!(node.control, Control::SelectableText) =>
-            {
+            Action::SetText(text) if node.editor.is_some() && !node.control.selectable_text() => {
                 let selected = self.edit(target, TextEdit::SelectAll);
                 let changed = self.edit(target, TextEdit::Insert(text.clone())) || selected;
                 // Assistive technology sets the whole text: a field that
