@@ -96,6 +96,16 @@ impl<M: 'static> Ui<'_, M> {
             panel.border = 1.0;
             panel.border_color = Some(self.context.theme().popup_border);
         }
+        // The scrim fades as the panel does, but stays where it is.
+        let fade = |effect: &Option<alloc::boxed::Box<crate::Effect>>| {
+            effect.as_deref().filter(|_| options.modal).map(|&effect| {
+                alloc::boxed::Box::new(crate::Effect {
+                    transform: crate::Transform::IDENTITY,
+                    ..effect
+                })
+            })
+        };
+        let (enter, exit) = (fade(&panel.enter), fade(&panel.exit));
         let index = self.layers.len();
         let enabled = self.enabled;
         let mut child = self.scope(layer);
@@ -124,6 +134,8 @@ impl<M: 'static> Ui<'_, M> {
                 justify_content: crate::Justify::Center,
                 padding: 12.0,
                 gap: 0.0,
+                enter,
+                exit,
                 ..Style::default()
             },
             enabled,

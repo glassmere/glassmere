@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- The scrim of a modal dialog fades with the `enter` and `exit` effects of its panel, at their opacity, duration and easing, without taking their movement. It appeared and vanished at once.
+
 ## [0.2.2] - 2026-12-25
 
 The API only grows in this release. These changes in behaviour need no edit to compile, but an application or its tests may notice them; the entries are under Changed and Fixed:

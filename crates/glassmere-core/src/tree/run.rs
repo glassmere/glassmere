@@ -1317,7 +1317,11 @@ impl Context {
             layout_id,
             resolved,
         );
-        node.anim = animation_state::NodeAnim::entering(node.style.enter.as_deref().copied());
+        let mut enter = node.style.enter.as_deref().copied();
+        if element.kind == Kind::Dialog {
+            enter = self.take_over_scrim(&node.key, enter);
+        }
+        node.anim = animation_state::NodeAnim::entering(enter);
         if let Some(rect) = placed {
             node.placed = true;
             node.layout_rect = rect;
