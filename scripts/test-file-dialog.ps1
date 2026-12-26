@@ -21,18 +21,23 @@ public static class DialogNative {
 '@
 $title = 'Save the notes'
 
-function Wait-Dialog([bool]$Open) {
+function Wait-Dialog {
     for ($attempt = 0; $attempt -lt 100; $attempt++) {
         $dialog = [DialogNative]::FindWindow('#32770', $title)
-        if (($dialog -ne [IntPtr]::Zero) -eq $Open) { return $dialog }
+        if ($dialog -ne [IntPtr]::Zero) { return $dialog }
         Start-Sleep -Milliseconds 100
     }
-    throw "The dialog did not $(if ($Open) { 'open' } else { 'close' })"
+    throw 'The dialog did not open'
 }
 function Close-Dialog([IntPtr]$Dialog, [int]$Button) {
     # WM_COMMAND with IDOK or IDCANCEL: the names of the buttons are translated.
-    $null = [DialogNative]::PostMessage($Dialog, 0x0111, [IntPtr]$Button, [IntPtr]::Zero)
-    $null = Wait-Dialog $false
+    # A dialog that is still loading drops it, so it is sent until one arrives.
+    for ($attempt = 0; $attempt -lt 20; $attempt++) {
+        $null = [DialogNative]::PostMessage($Dialog, 0x0111, [IntPtr]$Button, [IntPtr]::Zero)
+        Start-Sleep -Milliseconds 500
+        if ([DialogNative]::FindWindow('#32770', $title) -eq [IntPtr]::Zero) { return }
+    }
+    throw 'The dialog did not close'
 }
 
 $process = Start-Process -FilePath (Resolve-Path -LiteralPath $Executable).Path -PassThru
@@ -40,7 +45,7 @@ try {
     $window = Wait-Window 'Glassmere'
     $handle = [IntPtr]$window.Current.NativeWindowHandle
     Invoke-Element (Wait-Element $window 'Save as...')
-    $dialog = Wait-Dialog $true
+    $dialog = Wait-Dialog
     if ([DialogNative]::IsWindowEnabled($handle)) { throw 'The window takes input while its dialog is open' }
     if (-not [DialogNative]::InvalidateRect($handle, [IntPtr]::Zero, $false)) { throw 'The window was not told to repaint' }
     # What the dialog needs to load is over by then.
@@ -58,7 +63,7 @@ try {
     $null = Wait-Element $window 'Chosen in a dialog: nothing'
 
     Invoke-Element (Wait-Element $window 'Save as...')
-    Close-Dialog (Wait-Dialog $true) 1
+    Close-Dialog (Wait-Dialog) 1
     $shown = ''
     for ($attempt = 0; $attempt -lt 50 -and -not $shown; $attempt++) {
         $shown = Find-Label $window 'Chosen in a dialog: *notes.txt'
