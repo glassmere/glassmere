@@ -1,12 +1,13 @@
 mod support;
 
 use glassmere_core::{
-    Action, Command, CommandPalette, Context, DialogOptions, Event, FocusScope, Key, Length, Menu,
-    MenuEntry, MenuItem, Modifiers, MonospaceMeasurer, PopoverOptions, Shortcut, ShortcutKey,
-    Style, Ui,
+    Action, CodeEditorOptions, Command, CommandPalette, Context, Date, DialogOptions, Event,
+    FocusScope, Key, Length, Menu, MenuEntry, MenuItem, Modifiers, MonospaceMeasurer,
+    PopoverOptions, Role, Shortcut, ShortcutKey, Style, TextDocument, TextEdit, Ui,
 };
 use glassmere_scene::{Point, Size};
-use support::{Driven, act, key, on};
+use glassmere_widgets::UiWidgets;
+use support::{Driven, act, key, labelled, on};
 
 const ROOT: Size = Size::new(600.0, 500.0);
 
@@ -1418,4 +1419,325 @@ fn a_closed_palette_beside_an_open_one_leaves_its_highlight_alone() {
     submit(&mut driven.context, field);
     driven.frame();
     assert_eq!(driven.state().picks, [1]);
+}
+
+#[derive(Default)]
+struct Keys {
+    /// The commands that ran, by id.
+    ran: Vec<&'static str>,
+    /// What was picked from the menus and the list.
+    picked: Vec<usize>,
+    fruit: String,
+    notes: TextDocument,
+}
+
+fn bare(key: Key) -> Shortcut {
+    Shortcut {
+        key: ShortcutKey::Named(key),
+        control: false,
+        alt: false,
+        shift: false,
+        super_key: false,
+    }
+}
+
+/// A command on each of `bindings`, also while a field takes text.
+fn bound(ui: &mut Ui<'_, Handler<Keys>>, bindings: &[(&'static str, Shortcut)]) {
+    for (id, shortcut) in bindings {
+        let id = *id;
+        let command = Command::with_id(id, id, Some(shortcut.clone())).while_editing();
+        ui.keyed(id, |ui| {
+            ui.command_button(&command, act(move |s: &mut Keys| s.ran.push(id)));
+        });
+    }
+}
+
+fn keys_page(state: &Keys, ui: &mut Ui<'_, Handler<Keys>>) {
+    bound(
+        ui,
+        &[
+            ("enter", bare(Key::Enter)),
+            ("escape", bare(Key::Escape)),
+            ("down", bare(Key::ArrowDown)),
+            ("left", bare(Key::ArrowLeft)),
+            ("f2", bare(Key::F2)),
+            ("k", Shortcut::primary('k')),
+        ],
+    );
+    let pick = || on(|s: &mut Keys, index: usize| s.picked.push(index));
+    let items = [MenuItem::new("One"), MenuItem::new("Two")];
+    ui.keyed("menu", |ui| {
+        ui.menu("Menu", &items, pick());
+    });
+    ui.keyed("combo", |ui| {
+        ui.combo_box("Combo", 0, &["One", "Two"], pick());
+    });
+    ui.keyed("fruit", |ui| {
+        ui.autocomplete(
+            "Fruit",
+            &state.fruit,
+            &["apple", "apricot"],
+            on(|s: &mut Keys, text: String| s.fruit = text),
+        );
+    });
+    ui.keyed("date", |ui| {
+        ui.date_picker("Date", None, on(|_: &mut Keys, _: Date| {}));
+    });
+    ui.context_menu(&items, Style::default(), pick(), |ui| {
+        ui.label("Right-click me");
+    });
+}
+
+/// A press as a host delivers it: a shortcut first, and the key only when
+/// nothing took that. True when a command or widget took the shortcut.
+fn press(driven: &mut Driven<Keys>, key_pressed: Key) -> bool {
+    let taken = driven.context.event(Event::Shortcut(bare(key_pressed)));
+    if !taken {
+        key(&mut driven.context, key_pressed);
+    }
+    driven.frame();
+    taken
+}
+
+fn keys_driven() -> Driven<Keys> {
+    Driven::new(Size::new(600.0, 600.0), Keys::default(), keys_page)
+}
+
+fn focus(driven: &mut Driven<Keys>, path: &str) {
+    let id = driven.context.find(&[path]).unwrap();
+    driven.context.action(id, Action::Focus);
+    driven.frame();
+}
+
+#[test]
+fn an_open_menu_or_list_gets_a_plain_key_before_a_command() {
+    for field in ["menu", "combo"] {
+        let mut driven = keys_driven();
+        focus(&mut driven, field);
+        key(&mut driven.context, Key::Enter);
+        driven.frame();
+        assert!(!press(&mut driven, Key::ArrowDown), "{field}");
+        assert!(!press(&mut driven, Key::Enter), "{field}");
+        assert_eq!(driven.state().picked.len(), 1, "{field}");
+        assert!(driven.state().ran.is_empty(), "{field}");
+        // Closed again, the keys are the commands'.
+        assert!(press(&mut driven, Key::ArrowDown), "{field}");
+        assert!(press(&mut driven, Key::Escape), "{field}");
+        assert_eq!(driven.state().ran, ["down", "escape"], "{field}");
+    }
+}
+
+#[test]
+fn a_key_opens_a_list_and_the_next_one_is_its_own_before_it_is_declared() {
+    let mut driven = keys_driven();
+    focus(&mut driven, "menu");
+    key(&mut driven.context, Key::Enter);
+    assert!(!driven.context.event(Event::Shortcut(bare(Key::Escape))));
+    key(&mut driven.context, Key::Escape);
+    // And the one after the list closed is a command's at once.
+    assert!(driven.context.event(Event::Shortcut(bare(Key::Escape))));
+    driven.frame();
+    assert_eq!(driven.state().ran, ["escape"]);
+}
+
+#[test]
+fn a_context_menu_with_nothing_focused_gets_a_plain_key_before_a_command() {
+    let mut driven = keys_driven();
+    let label = labelled(&driven.context, Role::Label, "Right-click me");
+    let at = Point {
+        x: label.x + 4.0,
+        y: label.y + 4.0,
+    };
+    driven.context.event(Event::ContextMenu(at));
+    driven.frame();
+    assert_eq!(driven.context.focused(), None);
+    assert!(!press(&mut driven, Key::ArrowDown));
+    assert!(!press(&mut driven, Key::Enter));
+    assert_eq!(driven.state().picked, [0]);
+    assert!(driven.state().ran.is_empty());
+}
+
+#[test]
+fn an_open_menu_leaves_the_keys_it_does_not_use_and_those_with_a_modifier() {
+    let mut driven = keys_driven();
+    focus(&mut driven, "menu");
+    key(&mut driven.context, Key::Enter);
+    driven.frame();
+    // No submenu and no menu bar: Left is not the menu's.
+    assert!(press(&mut driven, Key::ArrowLeft));
+    assert!(press(&mut driven, Key::F2));
+    assert!(
+        driven
+            .context
+            .event(Event::Shortcut(Shortcut::primary('k')))
+    );
+    driven.frame();
+    assert_eq!(driven.state().ran, ["left", "f2", "k"]);
+}
+
+#[test]
+fn an_autocomplete_list_claims_enter_only_with_a_highlight() {
+    let mut driven = keys_driven();
+    focus(&mut driven, "fruit");
+    driven
+        .context
+        .event(Event::Text(TextEdit::Insert("a".into())));
+    driven.frame();
+    assert!(driven.context.find(&["fruit", "$popup"]).is_some());
+    assert!(press(&mut driven, Key::Enter), "no highlight yet");
+    assert!(press(&mut driven, Key::ArrowLeft), "the field's caret");
+    assert!(!press(&mut driven, Key::ArrowDown));
+    assert!(!press(&mut driven, Key::Enter));
+    assert_eq!(driven.state().fruit, "apple");
+    assert_eq!(driven.state().ran, ["enter", "left"]);
+    // The pick closed the list.
+    assert!(press(&mut driven, Key::Escape));
+}
+
+#[test]
+fn an_open_calendar_gets_its_keys_before_a_command() {
+    let mut driven = keys_driven();
+    let id = driven.context.find(&["date"]).unwrap();
+    driven.context.action(id, Action::Activate);
+    // Opened, and not declared yet.
+    assert!(!driven.context.event(Event::Shortcut(bare(Key::ArrowDown))));
+    driven.frame();
+    assert!(!press(&mut driven, Key::ArrowDown));
+    assert!(!press(&mut driven, Key::Enter));
+    assert!(press(&mut driven, Key::Enter), "closed by the pick");
+    assert_eq!(driven.state().ran, ["enter"]);
+}
+
+fn layers_page(_: &Keys, ui: &mut Ui<'_, Handler<Keys>>) {
+    bound(ui, &[("escape", bare(Key::Escape))]);
+    ui.dialog(
+        "dialog",
+        true,
+        DialogOptions::new("Done"),
+        on(|_: &mut Keys, _: bool| {}),
+        |ui| {
+            bound(ui, &[("inside", bare(Key::Enter))]);
+        },
+    );
+}
+
+#[test]
+fn a_command_still_wins_over_a_dialog() {
+    let mut driven = Driven::new(ROOT, Keys::default(), layers_page);
+    driven.frame();
+    assert!(driven.context.event(Event::Shortcut(bare(Key::Enter))));
+}
+
+fn list_page(state: &Keys, ui: &mut Ui<'_, Handler<Keys>>) {
+    bound(ui, &[("down", bare(Key::ArrowDown))]);
+    let items = [MenuItem::new("One"), MenuItem::new("Two")];
+    let pick = on(|s: &mut Keys, index: usize| s.picked.push(index));
+    ui.context_menu(&items, Style::default(), pick, |ui| {
+        ui.text_area(&state.notes, CodeEditorOptions::default(), |_| {
+            act(|_: &mut Keys| {})
+        });
+    });
+}
+
+#[test]
+fn a_context_menu_over_a_focused_text_area_has_the_keys() {
+    let mut driven = Driven::new(ROOT, Keys::default(), list_page);
+    let area = named(&driven.context, "Editor");
+    driven.context.action(area, Action::Focus);
+    driven.frame();
+    press_context_menu(&mut driven);
+    assert!(!press(&mut driven, Key::ArrowDown));
+    assert!(!press(&mut driven, Key::Enter));
+    assert_eq!(driven.state().picked.len(), 1);
+}
+
+fn press_context_menu(driven: &mut Driven<Keys>) {
+    key(&mut driven.context, Key::ContextMenu);
+    driven.frame();
+}
+
+#[test]
+fn shift_counts_as_plain_only_for_shift_tab() {
+    let shifted = |key| Shortcut {
+        shift: true,
+        ..bare(key)
+    };
+    let mut driven = Driven::new(ROOT, Keys::default(), |_, ui| {
+        let shifted = |key| Shortcut {
+            shift: true,
+            ..bare(key)
+        };
+        bound(
+            ui,
+            &[
+                ("tab", shifted(Key::Tab)),
+                ("down", shifted(Key::ArrowDown)),
+            ],
+        );
+        ui.keyed("menu", |ui| {
+            ui.menu("Menu", &[MenuItem::new("One")], |_| act(|_: &mut Keys| {}));
+        });
+    });
+    focus(&mut driven, "menu");
+    key(&mut driven.context, Key::Enter);
+    driven.frame();
+    assert!(
+        driven
+            .context
+            .event(Event::Shortcut(shifted(Key::ArrowDown)))
+    );
+    assert!(!driven.context.event(Event::Shortcut(shifted(Key::Tab))));
+}
+
+#[test]
+fn a_menu_just_opened_keeps_the_arrow_that_may_open_a_submenu() {
+    let mut driven = Driven::new(ROOT, Keys::default(), |_, ui| {
+        bound(ui, &[("right", bare(Key::ArrowRight))]);
+        let menu = Menu::new([MenuEntry::submenu(
+            "More",
+            [MenuEntry::Command(Command::with_id("a", "A", None))],
+        )]);
+        ui.keyed("menu", |ui| {
+            ui.command_menu("Menu", &menu);
+        });
+    });
+    focus(&mut driven, "menu");
+    key(&mut driven.context, Key::Enter);
+    assert!(!press(&mut driven, Key::ArrowRight));
+    driven.frame();
+    assert!(driven.state().ran.is_empty());
+    assert!(
+        driven
+            .context
+            .find(&["menu", "$popup", "0", "$popup"])
+            .is_some()
+    );
+}
+
+/// A command takes the arrow when it comes, but the calendar that the Enter
+/// before it opens has it by the time it is delivered.
+#[test]
+fn a_shortcut_that_waited_behind_the_key_that_opened_a_popup_goes_to_the_popup() {
+    let day = |day| Date::new(2026, 3, day).expect("a date that exists");
+    let mut driven = Driven::new(ROOT, Keys::default(), move |_, ui| {
+        bound(ui, &[("down", bare(Key::ArrowDown))]);
+        ui.keyed("date", |ui| {
+            let pick = on(|s: &mut Keys, date: Date| s.picked.push(date.day.into()));
+            ui.date_picker("Date", Some(day(10)), pick);
+        });
+    });
+    focus(&mut driven, "date");
+    key(&mut driven.context, Key::Enter);
+    driven.frame();
+    // Closed, and not declared as closed yet: the next key waits.
+    key(&mut driven.context, Key::Escape);
+    key(&mut driven.context, Key::Enter);
+    assert!(driven.context.event(Event::Shortcut(bare(Key::ArrowDown))));
+    for _ in 0..3 {
+        driven.frame();
+    }
+    key(&mut driven.context, Key::Enter);
+    driven.frame();
+    assert_eq!(driven.state().picked, [17]);
+    assert!(driven.state().ran.is_empty());
 }

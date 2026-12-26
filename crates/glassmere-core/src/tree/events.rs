@@ -439,7 +439,9 @@ impl Context {
             || self.ahead_of_command(event))
             && match event {
                 // A host goes on with a key or a gesture that nothing takes.
-                Event::Shortcut(shortcut) => self.shortcut_target(shortcut).is_some(),
+                Event::Shortcut(shortcut) => {
+                    !self.popup_takes(shortcut) && self.shortcut_target(shortcut).is_some()
+                }
                 Event::Command(command) => self.command_target(command).is_some(),
                 Event::Zoom(_) | Event::Rotate(_) => false,
                 _ => true,
@@ -579,6 +581,23 @@ impl Context {
                         repeat: false,
                     }
                 }
+                // It was a command's when it came, and the popup that what
+                // came before it opened has it now: the host, told that it was
+                // taken, sends no key press.
+                Event::Shortcut(
+                    ref shortcut @ crate::Shortcut {
+                        key: crate::ShortcutKey::Named(key),
+                        shift,
+                        ..
+                    },
+                ) if self.popup_takes(shortcut) => Event::KeyDown {
+                    key,
+                    modifiers: Modifiers {
+                        shift,
+                        ..Modifiers::default()
+                    },
+                    repeat: false,
+                },
                 event => event,
             };
             self.event(event);
@@ -893,6 +912,13 @@ impl Context {
         if let Some(handled) = self.dock_event(event) {
             return Some(handled);
         }
+        // An open popup has the keys it uses, ahead of the text or the rows
+        // that kept the focus under it, as under a context menu.
+        if let Event::KeyDown { key, .. } = *event
+            && let Some(handled) = self.popup_key(key)
+        {
+            return Some(handled);
+        }
         if let Some(handled) = self.rich_editor_event(event) {
             return Some(handled);
         }
@@ -909,6 +935,9 @@ impl Context {
             );
         }
         if let Event::Shortcut(shortcut) = event {
+            if self.popup_takes(shortcut) {
+                return Some(false);
+            }
             return Some(match self.shortcut_target(shortcut) {
                 Some(id) => self.activate(id),
                 None => self.widget_shortcut(shortcut),

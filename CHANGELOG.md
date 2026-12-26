@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A command bound to Enter, Escape, an arrow or another plain key no longer takes it from an open menu, context menu, drop-down list, list of suggestions or date picker that uses that key. A context menu open over a focused text area or list gets its keys too.
+
 ## [0.2.2] - 2026-12-25
 
 The API only grows in this release. These changes in behaviour need no edit to compile, but an application or its tests may notice them; the entries are under Changed and Fixed:
