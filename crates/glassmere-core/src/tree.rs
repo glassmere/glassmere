@@ -730,6 +730,8 @@ struct CollectionState {
     grid_nodes: core::cell::RefCell<HashMap<NodeId, crate::collection::GridNode>>,
     /// Collection input a declaration queued for the next batch.
     grid_pending: core::cell::RefCell<Vec<(NodeId, crate::collection::CollectionInput)>>,
+    /// Updates a declaration found for a handler of its own.
+    declared_updates: core::cell::RefCell<Vec<(NodeId, ControlUpdate)>>,
     /// The selection a message-form collection last scrolled into view.
     revealed: core::cell::RefCell<HashMap<NodeId, RevealTarget>>,
     /// The top row of each message-form list, kept in place across a reorder.

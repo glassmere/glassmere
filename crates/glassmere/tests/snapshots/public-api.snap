@@ -866,6 +866,7 @@ glassmere-core   fn Context::parse_number(&self, text: &str) -> Option<f64>
 glassmere-core   fn Context::pressable_cursor(&self) -> crate::Cursor
 glassmere-core   fn Context::pressed(&self, id: NodeId) -> bool
 glassmere-core   fn Context::push_toast(&mut self, toast: Toast) -> ToastId
+glassmere-core   fn Context::queue_declared_update(&self, id: NodeId, update: crate::controls::ControlUpdate) #[doc(hidden)]
 glassmere-core   fn Context::report_font(&mut self, message: impl Into<String>)
 glassmere-core   fn Context::request_clipboard(&mut self, cut: bool) -> bool
 glassmere-core   fn Context::request_hot_save(&mut self)
@@ -3015,13 +3016,18 @@ glassmere-widgets   fn UiWidgets::progress(&mut self, progress: impl Into<Progre
 glassmere-widgets   fn UiWidgets::radio(&mut self, label: impl Into<String>, selected: usize, option: usize, on_select: impl Fn(usize) -> M) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::radio_with(&mut self, radio: impl Into<crate::Radio>, selected: usize, option: usize, on_select: impl Fn(usize) -> M) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::range_calendar(&mut self, calendar: impl Into<RangeCalendar>, range: Option<DateRange>, on_pick: impl Fn(DateRange) -> M + 'static) -> Response<'a> where Self: core::borrow::BorrowMut<Ui<'a, M>>, M: 'static (provided) #[track_caller]
+glassmere-widgets   fn UiWidgets::range_calendar_with(&mut self, calendar: impl Into<RangeCalendar>, range: Option<DateRange>, on_change: impl Fn(RangePick) -> M + 'static) -> Response<'a> where Self: core::borrow::BorrowMut<Ui<'a, M>>, M: 'static (provided) #[track_caller]
 glassmere-widgets   fn UiWidgets::range_slider(&mut self, slider: impl Into<RangeSlider>, value: RangeInclusive<f64>, range: RangeInclusive<f64>, step: f64, on_change: impl Fn(RangeInclusive<f64>) -> M + 'static) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::slider(&mut self, label: impl Into<String>, value: f64, range: RangeInclusive<f64>, step: f64, on_change: impl Fn(f64) -> M + 'static) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::slider_with(&mut self, slider: impl Into<Slider>, value: f64, range: RangeInclusive<f64>, step: f64, on_change: impl Fn(f64) -> M + 'static) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::spinner(&mut self, spinner: impl Into<Spinner>) #[track_caller]
 glassmere-widgets   fn UiWidgets::switch(&mut self, switch: impl Into<Switch>, on: bool, on_toggle: impl Fn(bool) -> M) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::time_input(&mut self, input: impl Into<TimeInput>, value: Option<Time>, on_change: impl Fn(Option<Time>) -> M + 'static) -> Response<'a> #[track_caller]
+glassmere-widgets   variant RangePick::Cleared
+glassmere-widgets   variant RangePick::Range(DateRange)
+glassmere-widgets   variant RangePick::Start(Date)
 glassmere-widgets const DEFAULT_SWATCHES: [Color; 12]
+glassmere-widgets enum RangePick #[derive(Clone, Copy, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-widgets impl Default for ColorPicker
 glassmere-widgets impl Default for TimeInput
 glassmere-widgets impl From<&Shortcut> for KeyCap
@@ -3107,6 +3113,7 @@ glassmere-widgets use KeyCap = key_cap::KeyCap
 glassmere-widgets use Progress = progress::Progress
 glassmere-widgets use Radio = radio::Radio
 glassmere-widgets use RangeCalendar = calendar::RangeCalendar
+glassmere-widgets use RangePick = calendar::RangePick
 glassmere-widgets use RangeSlider = slider::RangeSlider
 glassmere-widgets use Slider = slider::Slider
 glassmere-widgets use Spinner = spinner::Spinner
