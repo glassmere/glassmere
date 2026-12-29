@@ -8,6 +8,10 @@ updates:
     groups:
       cargo:
         patterns: ["*"]
+    ignore:
+      # glyphon 0.12 needs wgpu 30. Drop this once a glyphon release takes wgpu 31.
+      - dependency-name: wgpu
+        versions: [">=31"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
