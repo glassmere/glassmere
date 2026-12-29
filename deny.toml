@@ -32,10 +32,6 @@ ignore = [
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser is unmaintained; fontdb and owned_ttf_parser need it, and skrifa, the alternative, is for cosmic-text to adopt; review 2027-03" },
     # Through glyphon, which glassmere-render-wgpu draws text with.
     { id = "RUSTSEC-2026-0253", reason = "lru is unsound only when a key's Drop panics inside catch_unwind, and the cache is glyphon's; review 2027-03" },
-    # glassmere-winit uses `drag` on Windows and macOS only, and its GTK 3 backend
-    # is Linux only: no target in [graph] builds these (`cargo tree -i glib` is empty).
-    { id = "RUSTSEC-2024-0429", reason = "glib 0.18 is unsound in VariantStrIter; it comes with drag's GTK backend, which no supported target builds; review 2027-03" },
-    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error is unmaintained; glib-macros and gtk3-macros, the same GTK chain, need it; review 2027-03" },
     # Through zbus, the D-Bus of AccessKit's Linux adapter; Linux only.
     { id = "RUSTSEC-2026-0370", reason = "zvariant is unmaintained; zbus needs it, and it is built on Linux only; review 2027-03" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names is unmaintained; zbus needs it, and it is built on Linux only; review 2027-03" },
