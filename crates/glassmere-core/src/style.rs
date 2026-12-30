@@ -214,11 +214,12 @@ pub struct Style {
     /// The colour a widget draws what stands for its state in, as CSS's
     /// `accent-color` is: the fill of a checked check box or radio button
     /// and of a switch that is on, the filled part of a slider, a range
-    /// slider and a progress bar, the dots of a spinner, and the bar by the
-    /// start edge of a selected row of a list, tree or grid. `None` takes the
-    /// theme's `accent`; [`Color::TRANSPARENT`] draws none of it, so a list can
-    /// show no bar. An app that does takes on what the bar is for: the
-    /// selection's fill alone is under 3:1 against the other rows.
+    /// slider and a progress bar, the dots of a spinner, the mark of today in
+    /// a calendar, and the bar by the start edge of a selected row of a list,
+    /// tree or grid. `None` takes the theme's `accent`; [`Color::TRANSPARENT`]
+    /// draws none of it, so a list can show no bar. An app that does takes on
+    /// what the bar is for: the selection's fill alone is under 3:1 against
+    /// the other rows.
     ///
     /// What is drawn on the accent, such as the tick of a check box, is the
     /// window's colour, or the text colour when that is the one that can be

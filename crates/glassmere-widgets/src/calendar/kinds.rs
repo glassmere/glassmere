@@ -106,8 +106,8 @@ const BAND_INSET: f32 = 3.0;
 /// light theme's is hardly darker than the window, so it takes more to be seen.
 const BAND_ALPHA_DARK: u8 = 64;
 const BAND_ALPHA_LIGHT: u8 = 160;
-/// The corner radius of a band, which is that of a day.
-const BAND_RADIUS: f32 = 8.0;
+/// The width of the ring around the day the keys act on.
+const CURSOR_WIDTH: f32 = 2.0;
 
 impl CalendarGrid {
     /// The months on show now: as they were declared, moved by what has
@@ -140,20 +140,33 @@ impl CalendarGrid {
         self.cell_at(grid, index, row, column)
     }
 
-    /// Where the pointer is, when it is over a day of a range calendar.
+    /// The day the pointer is over in a range calendar. Between two days it
+    /// is the nearer one, so that the range up to it does not let go there.
     fn hovered_day(&self, grid: NodeRef<'_>) -> Option<Date> {
         if !self.month.ranged {
             return None;
         }
+        let half = self.month.look.gap / 2.0;
+        let between = grid.pointer().filter(|_| half > 0.0 && grid.hovered());
+        let near = |cell: Rect| {
+            between.is_some_and(|at| {
+                Rect {
+                    x: cell.x - half,
+                    y: cell.y - half,
+                    width: cell.width + 2.0 * half,
+                    height: cell.height + 2.0 * half,
+                }
+                .contains(at)
+            })
+        };
         (0..self.month.count)
             .flat_map(|index| {
                 (0..WEEKS).flat_map(move |row| (0..7).map(move |column| (index, row, column)))
             })
-            .find(|&(index, row, column)| {
-                self.cell_at(grid, index, row, column)
-                    .is_some_and(|cell| cell.hovered())
-            })
-            .map(|(index, row, column)| self.month.date(index, row, column))
+            .filter_map(|(index, row, column)| self.cell_at(grid, index, row, column))
+            .find(|cell| cell.hovered() || near(cell.bounds()))
+            // An empty cell is no day.
+            .and_then(|cell| Some(cell.widget::<CalendarDay>()?.date))
     }
 
     /// The day an unfinished range reaches to: the one the pointer is over,
@@ -266,11 +279,13 @@ impl CalendarGrid {
         true
     }
 
-    /// A dot under today, in the accent colour. It is drawn over the day, so
-    /// that a selection, a dimmed day and the cursor's ring leave it showing.
+    /// A dot under today, in the accent colour, or a ring around it. It is
+    /// drawn over the day, so that a selection, a dimmed day and the cursor's
+    /// ring leave it showing.
     fn paint_today(&self, cx: &PaintCx<'_>, scene: &mut Scene) {
         const SIZE: f32 = 4.0;
         const FROM_BOTTOM: f32 = 4.0;
+        const RING: f32 = 1.5;
         let Some(cell) = self
             .month
             .today
@@ -278,6 +293,16 @@ impl CalendarGrid {
         else {
             return;
         };
+        let color = self.month.look.today.unwrap_or(cx.theme().accent);
+        if self.month.look.today_ring {
+            // Inside the ring of the cursor, when that is on today.
+            let covered = self
+                .ringed(cx.this())
+                .is_some_and(|ringed| ringed.id() == cell.id());
+            let inset = if covered { CURSOR_WIDTH } else { 0.0 };
+            scene.primitives.push(ring(cell, inset, RING, color));
+            return;
+        }
         let bounds = cell.bounds();
         scene.primitives.push(Primitive::Quad {
             rect: Rect {
@@ -286,50 +311,29 @@ impl CalendarGrid {
                 width: SIZE,
                 height: SIZE,
             },
-            color: cx.theme().accent,
+            color,
             radius: SIZE / 2.0,
         });
     }
 
-    /// A ring around the day the keys act on, while the calendar has them.
-    fn paint_cursor(&self, cx: &PaintCx<'_>, scene: &mut Scene) {
-        const WIDTH: f32 = 2.0;
-        let grid = cx.this();
+    /// The cell of the day the keys act on, while the calendar has them and
+    /// shows it.
+    fn ringed<'a>(&self, grid: NodeRef<'a>) -> Option<NodeRef<'a>> {
         let keys = match self.popup_field(grid) {
             Some(field) => field.focused() && field.popup_open(),
             None => grid.focused(),
         };
-        if !keys || grid.quiet() {
-            return;
+        (keys && !grid.quiet())
+            .then(|| self.cell(grid, self.month.cursor))
+            .flatten()
+    }
+
+    /// A ring around the day the keys act on, while the calendar has them.
+    fn paint_cursor(&self, cx: &PaintCx<'_>, scene: &mut Scene) {
+        if let Some(cell) = self.ringed(cx.this()) {
+            let color = cx.theme().focus;
+            scene.primitives.push(ring(cell, 0.0, CURSOR_WIDTH, color));
         }
-        let Some(cell) = self.cell(grid, self.month.cursor) else {
-            return;
-        };
-        // The stroke is centred on the path, so the path is half of it inside.
-        let Rect {
-            x,
-            y,
-            width,
-            height,
-        } = cell.bounds();
-        let outline = Path::rounded_rect(
-            Rect {
-                x: x + WIDTH / 2.0,
-                y: y + WIDTH / 2.0,
-                width: width - WIDTH,
-                height: height - WIDTH,
-            },
-            cell.radius() - WIDTH / 2.0,
-        );
-        scene.primitives.push(Primitive::Path {
-            path: outline,
-            fill: None,
-            stroke: Some(Stroke {
-                width: WIDTH,
-                color: cx.theme().focus,
-                ..Stroke::default()
-            }),
-        });
     }
 
     /// The rectangle the band takes in the cell of `date`. The band begins
@@ -338,7 +342,7 @@ impl CalendarGrid {
     fn band_cell(cell: Rect, date: Date, band: DateRange, rtl: bool) -> Rect {
         let mut rect = Rect {
             y: cell.y + BAND_INSET,
-            height: cell.height - 2.0 * BAND_INSET,
+            height: (cell.height - 2.0 * BAND_INSET).max(0.0),
             ..cell
         };
         let half = rect.width / 2.0;
@@ -375,12 +379,15 @@ impl CalendarGrid {
         } else {
             BAND_ALPHA_LIGHT
         };
-        let color = Color(selection.0, selection.1, selection.2, alpha);
+        let look = &self.month.look;
+        let color = look
+            .between
+            .unwrap_or(Color(selection.0, selection.1, selection.2, alpha));
         let mut strip = |rect| {
             scene.primitives.push(Primitive::Quad {
                 rect,
                 color,
-                radius: BAND_RADIUS,
+                radius: look.day_radius,
             });
         };
         for index in 0..self.month.count {
@@ -406,6 +413,31 @@ impl CalendarGrid {
                 }
             }
         }
+    }
+}
+
+/// A ring of `width` along the edge of `cell`, `inset` inside it.
+fn ring(cell: NodeRef<'_>, inset: f32, width: f32, color: Color) -> Primitive {
+    // The stroke is centred on the path, so the path is half of it inside.
+    let inset = inset + width / 2.0;
+    let bounds = cell.bounds();
+    let outline = Path::rounded_rect(
+        Rect {
+            x: bounds.x + inset,
+            y: bounds.y + inset,
+            width: (bounds.width - 2.0 * inset).max(0.0),
+            height: (bounds.height - 2.0 * inset).max(0.0),
+        },
+        (cell.radius() - inset).max(0.0),
+    );
+    Primitive::Path {
+        path: outline,
+        fill: None,
+        stroke: Some(Stroke {
+            width,
+            color,
+            ..Stroke::default()
+        }),
     }
 }
 

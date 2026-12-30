@@ -6,9 +6,9 @@
 use glassmere::UiWidgets;
 use glassmere::fluent::FluentMessages;
 use glassmere::{
-    App, AppOptions, Button, Calendar, Date, DatePicker, DateRange, DateStyle, DirectionChoice,
-    Effects, Label, Length, RangeCalendar, RangePick, Size, Style, TextWrap, Theme, Time,
-    TimeInput, Ui, Weekday, run,
+    App, AppOptions, Button, Calendar, CalendarLook, Date, DatePicker, DateRange, DateStyle,
+    DirectionChoice, Effects, Label, Length, Paint, RangeCalendar, RangePick, Size, Style,
+    TextWrap, Theme, Time, TimeInput, Ui, Weekday, run,
 };
 
 /// The first and the last day that can be picked in every control.
@@ -90,6 +90,22 @@ fn field() -> Style {
         max_width: Length::Percent(1.0),
         ..Style::button()
     }
+}
+
+/// A smaller calendar for the popup of a field: the picked day stands out in
+/// the text colour, today has a ring, and the cells of other months are empty.
+fn compact(theme: &Theme) -> CalendarLook {
+    CalendarLook::default()
+        .day_size(34.0, 30.0)
+        .gap(2.0)
+        .day_radius(6.0)
+        .selected(Paint {
+            background: Some(theme.text),
+            foreground: Some(theme.window),
+            ..Paint::default()
+        })
+        .today_ring(true)
+        .outside_days(false)
 }
 
 impl Dates {
@@ -191,7 +207,7 @@ impl App for Dates {
             ui.label(
                 Label::new(
                     "Days before the 7th of September and after the 18th of December \
-                     are disabled, and a dot marks today, the 17th of September, which \
+                     are disabled, and a mark shows today, the 17th of September, which \
                      the application tells each control. Arrows, Page Up, Page Down, \
                      Home, End and Enter work in the calendar, and in the popup of a \
                      picker. The period \
@@ -237,7 +253,8 @@ impl App for Dates {
                             .max(LAST)
                             .first_weekday(Weekday::Sunday)
                             .today(TODAY)
-                            .date_style(DateStyle::Long),
+                            .date_style(DateStyle::Long)
+                            .look(compact(ui.theme())),
                         self.departure,
                         Msg::Departure,
                     );
