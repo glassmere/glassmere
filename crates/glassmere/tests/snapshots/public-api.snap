@@ -162,6 +162,8 @@ glassmere-core   const fn Edges::xy(horizontal: f32, vertical: f32) -> Self #[mu
 glassmere-core   const fn FocusRing::color(mut self, color: Color) -> Self
 glassmere-core   const fn FocusRing::inset(mut self, inset: f32) -> Self
 glassmere-core   const fn FocusRing::new(width: f32) -> Self
+glassmere-core   const fn ScaleToFit::min_scale(mut self, scale: f32) -> Self #[must_use]
+glassmere-core   const fn ScaleToFit::new(design: Size) -> Self #[must_use]
 glassmere-core   const kernel::WidgetFlags::HANDLE: WidgetFlags
 glassmere-core   const kernel::WidgetFlags::SWITCH: WidgetFlags
 glassmere-core   const kernel::WidgetFlags::TAKES_VALUE: WidgetFlags
@@ -1588,6 +1590,7 @@ glassmere-core   fn Ui::responsive_size(&mut self, style: Style, content: impl F
 glassmere-core   fn Ui::rich_editor(&mut self, document: &RichDocument, options: RichEditorOptions, on: impl Fn(RichOp) -> M + 'static) -> RichEditorResponse #[track_caller] [impl<M: 'static> Ui<'_, M>]
 glassmere-core   fn Ui::rich_text(&mut self, text: &RichText, style: Style, on_link: impl Fn(String) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::row(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::scale_to_fit(&mut self, style: Style, page: ScaleToFit, content: impl FnOnce(&mut Ui<'_, M>)) -> f32 #[track_caller] [impl<M: 'static> Ui<'_, M>]
 glassmere-core   fn Ui::scroll(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::set_control(&mut self, control: Control) #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::set_handler(&mut self, handler: crate::app::Handler<M>) #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
@@ -1627,6 +1630,7 @@ glassmere-core   fn Ui::window_buttons(&mut self, on_command: impl Fn(crate::Win
 glassmere-core   fn Ui::window_buttons_with(&mut self, buttons: WindowButtons, on_command: impl Fn(crate::WindowCommand) -> M) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::window_size(&self) -> glassmere_scene::Size #[must_use] #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::zoom(&self) -> f32 #[must_use] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::zoomed(&mut self, style: Style, scale: f32, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<M: 'static> Ui<'_, M>]
 glassmere-core   fn VirtualListOptions::filling(mut self) -> Self
 glassmere-core   fn Weekday::index(self) -> usize #[must_use] #[doc(hidden)]
 glassmere-core   fn WidgetBuilder::new(build: F) -> Self where F: FnOnce(&WidgetInput) -> CustomWidget [impl<F, M> WidgetBuilder<F, M>]
@@ -2214,6 +2218,7 @@ glassmere-core   variant kernel::Control::TextInput { label: String, value: Stri
 glassmere-core   variant kernel::Control::TitleBar
 glassmere-core   variant kernel::Control::Toast { label: String, assertive: bool }
 glassmere-core   variant kernel::Control::Widget(alloc::boxed::Box<dyn crate::widget_kind::WidgetKind>)
+glassmere-core   variant kernel::Control::Zoom(f32)
 glassmere-core   variant kernel::ControlUpdate::Choice(usize)
 glassmere-core   variant kernel::ControlUpdate::Collection(Vec<crate::collection::CollectionInput>)
 glassmere-core   variant kernel::ControlUpdate::Date(crate::Date)
@@ -2661,6 +2666,7 @@ glassmere-core struct RichPosition #[derive(Clone, Copy, Debug, Default, Eq, Ord
 glassmere-core struct RichRun #[derive(Clone, Debug, Default, PartialEq)] #[must_use]
 glassmere-core struct RichText #[derive(Clone, Debug, Default, PartialEq)] #[must_use]
 glassmere-core struct RowHeights #[derive(Clone, Debug, Default)] (private fields)
+glassmere-core struct ScaleToFit #[derive(Clone, Copy, Debug, PartialEq)] (private fields)
 glassmere-core struct ScrollState #[derive(Clone, Copy, Debug, Default, PartialEq)]
 glassmere-core struct Selection #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 glassmere-core struct Semantics #[derive(Clone, Debug, Default, PartialEq)]
@@ -2897,6 +2903,7 @@ glassmere-core use RichRun = rich_text::RichRun
 glassmere-core use RichText = rich_text::RichText
 glassmere-core use Role = tree::Role
 glassmere-core use RowHeights = collection::RowHeights
+glassmere-core use ScaleToFit = ui::ScaleToFit
 glassmere-core use ScrollState = tree::ScrollState
 glassmere-core use Selection = selection::Selection
 glassmere-core use Semantics = tree::Semantics
@@ -3294,11 +3301,14 @@ glassmere-scene   fn Path::new() -> Self #[must_use]
 glassmere-scene   fn Path::quad_to(&mut self, control: Point, to: Point) -> &mut Self
 glassmere-scene   fn Path::rounded_rect(rect: Rect, radius: f32) -> Self #[must_use]
 glassmere-scene   fn Path::rounded_rect_corners(rect: Rect, corners: Corners) -> Self #[must_use]
+glassmere-scene   fn Path::scaled(&self, factor: f32) -> Self #[must_use]
 glassmere-scene   fn Path::segments(&self) -> &[Segment] #[must_use]
 glassmere-scene   fn Path::translated(&self, offset: Point) -> Self #[must_use]
+glassmere-scene   fn Primitive::scaled(&self, factor: f32) -> Self #[must_use]
 glassmere-scene   fn Primitive::translated(&self, offset: Point) -> Self #[must_use]
 glassmere-scene   fn Rect::contains(self, p: Point) -> bool #[must_use]
 glassmere-scene   fn Rect::intersect(self, other: Self) -> Self #[must_use]
+glassmere-scene   fn Rect::scaled(self, factor: f32) -> Self #[must_use]
 glassmere-scene   fn Rect::translated(self, offset: Point) -> Self #[must_use]
 glassmere-scene   fn Rect::union(self, other: Self) -> Self #[must_use]
 glassmere-scene   fn TextGeometry::caret(&self, byte: usize) -> Rect #[must_use]

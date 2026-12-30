@@ -85,7 +85,7 @@ fn page(state: &Page, ui: &mut Ui<'_>) {
                     }
                 });
             });
-        })
+        });
     });
 }
 
@@ -243,7 +243,7 @@ fn lengths_and_text_are_in_the_containers_pixels_and_scales_multiply() {
         ui.keyed("half", |ui| {
             ui.zoomed(Style::default().width(Length::Px(200.0)), 0.5, |ui| {
                 ui.keyed("whole", |ui| {
-                    ui.container(fill().height(Length::Px(40.0)), |_| {})
+                    ui.container(fill().height(Length::Px(40.0)), |_| {});
                 });
                 ui.label("inner");
                 ui.keyed("again", |ui| {
@@ -376,7 +376,7 @@ impl App for Shrinking {
                     );
                     self.views.borrow_mut().push(scale);
                 });
-            })
+            });
         });
     }
 }
@@ -493,7 +493,7 @@ fn a_tooltip_inside_has_the_scale() {
                             ui.button("Save");
                             ui.tooltip("Writes the file");
                         });
-                    })
+                    });
                 });
             });
         };

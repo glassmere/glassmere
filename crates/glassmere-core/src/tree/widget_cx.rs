@@ -126,10 +126,12 @@ impl<'a> NodeRef<'a> {
         self.context.pointer.hovered == Some(self.id)
     }
 
-    /// Where the pointer is in the window, when it is in it.
+    /// Where the pointer is in the window, when it is in it, in the
+    /// coordinates of [`bounds`](Self::bounds).
     #[must_use]
     pub fn pointer(&self) -> Option<Point> {
-        self.context.pointer.position
+        let position = self.context.pointer.position?;
+        Some(self.context.local(self.id, position))
     }
 }
 

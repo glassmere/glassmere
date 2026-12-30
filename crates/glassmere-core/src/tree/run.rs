@@ -80,10 +80,7 @@ impl Context {
         let before = self.await_interaction(&mut waiting);
         self.await_sizes(&mut waiting);
         self.mark_awaiting(waiting);
-        self.declaration.skipped.set(0);
-        self.declaration.declared.set(0);
-        self.declaration.declared_bytes.set(0);
-        self.declaration.families.borrow_mut().clear();
+        self.reset_counts();
         live_mut(&mut self.nodes, self.root).resolved = self.root_text();
         let panics = self.misuse_panics();
         // The view measures through the same measurer the layout will use. It
@@ -138,12 +135,7 @@ impl Context {
             .as_ref()
             .map(crate::Store::graph)
             .unwrap_or_default();
-        self.host.redraw_requested = false;
-        self.redeclare.view_stale |= redraw;
-        self.redeclare.awaits_layout = host.awaits_layout;
-        self.redeclare.fits_new = host.fits_new;
-        self.redeclare.view_reads_scroll = self.redeclare.reading_scroll.get();
-        self.redeclare.view_reads_modality = self.redeclare.reading_modality.get();
+        self.note_reads(redraw, &host);
         self.apply_outbox(host);
         let size = Size::new(size.width.max(0.0), size.height.max(0.0));
         self.resize_root(size);
@@ -167,6 +159,24 @@ impl Context {
         self.stats.element_bytes = self.declaration.declared_bytes.get();
         self.paint_and_finish(size, measurer);
         false
+    }
+
+    fn reset_counts(&self) {
+        self.declaration.skipped.set(0);
+        self.declaration.declared.set(0);
+        self.declaration.declared_bytes.set(0);
+        self.declaration.families.borrow_mut().clear();
+    }
+
+    /// Keeps what the view that has just run asked for and read: it says when
+    /// the next one is due.
+    fn note_reads(&mut self, redraw: bool, host: &crate::ui::HostOutbox) {
+        self.host.redraw_requested = false;
+        self.redeclare.view_stale |= redraw;
+        self.redeclare.awaits_layout = host.awaits_layout;
+        self.redeclare.fits_new = host.fits_new;
+        self.redeclare.view_reads_scroll = self.redeclare.reading_scroll.get();
+        self.redeclare.view_reads_modality = self.redeclare.reading_modality.get();
     }
 
     /// Lets go of what layout has just found to be hidden, or a view that has

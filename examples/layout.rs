@@ -4,8 +4,8 @@
 use glassmere::UiWidgets;
 use glassmere::{
     Align, App, AppOptions, AutoFlow, Button, CustomWidget, Effects, GridArea, Justify, Label,
-    Length, Primitive, Rect, Role, Semantics, Size, Style, TextInput, TextWrap, Theme, Track,
-    TrackSize, Ui, WidgetBuilder, WidgetInput, run,
+    Length, Primitive, Rect, Role, ScaleToFit, Semantics, Size, Style, TextInput, TextWrap, Theme,
+    Track, TrackSize, Ui, WidgetBuilder, WidgetInput, run,
 };
 
 #[derive(Clone)]
@@ -80,6 +80,7 @@ impl App for Layout {
             constraints(ui, &heading, &card, &full);
             measuring(ui, &heading);
             room(ui, &heading, &card, &full);
+            fitting(ui, &heading, &card, &full);
             self.shrinking(ui, &card, &full);
             scrolling(ui, heading, &card, &full, &theme);
             ui.label(
@@ -371,6 +372,37 @@ fn room(ui: &mut Ui<'_, Msg>, heading: &Style, card: &Style, full: &Style) {
     });
 }
 
+/// A page laid out for one size, drawn smaller where there is less room.
+fn fitting(ui: &mut Ui<'_, Msg>, heading: &Style, card: &Style, full: &Style) {
+    ui.label(
+        Label::new(
+            "Scale to fit · a page made for 1200 × 240, drawn as large as it fits, down to half",
+        )
+        .style(heading.clone()),
+    );
+    let area = full.clone().height(Length::Px(160.0));
+    let page = ScaleToFit::new(Size::new(1200.0, 240.0)).min_scale(0.5);
+    ui.scale_to_fit(area, page, |ui| {
+        let fill = full.clone().height(Length::Percent(1.0));
+        ui.row(fill.gap(16.0).align_items(Align::Stretch), |ui| {
+            for (name, value) in [
+                ("Orders", "1,284"),
+                ("Revenue", "48,210"),
+                ("Returns", "31"),
+            ] {
+                ui.keyed(name, |ui| {
+                    ui.column(card.clone().flex(1.0).gap(8.0), |ui| {
+                        ui.label(name);
+                        let figure = Style::default().font_size(48.0).font_weight(700);
+                        ui.label(Label::new(value).style(figure));
+                        ui.button("Details");
+                    });
+                });
+            }
+        });
+    });
+}
+
 fn scrolling(ui: &mut Ui<'_, Msg>, heading: Style, card: &Style, full: &Style, theme: &Theme) {
     let strip = full
         .clone()
@@ -489,6 +521,34 @@ mod tests {
                     .map(|scroll| (node.id, scroll))
             })
             .expect("the strip scrolls sideways")
+    }
+
+    fn figure_size(window: Size) -> f32 {
+        let app = Layout {
+            name: String::new(),
+            volume: 0.0,
+            notify: false,
+            shrink: true,
+        };
+        let harness = Harness::app(window, app);
+        let mut drawn = harness.context().scene().primitives.iter();
+        drawn
+            .find_map(|primitive| match primitive {
+                Primitive::StyledText { text, style, .. } if text == "1,284" => {
+                    Some(style.font_size)
+                }
+                _ => None,
+            })
+            .expect("the figure is drawn")
+    }
+
+    #[test]
+    fn the_fitted_page_follows_the_window_down_to_half() {
+        // The page is as wide as the window without the padding of 28.
+        for (width, scale) in [(1656.0, 160.0 / 240.0), (776.0, 0.6), (400.0, 0.5)] {
+            let size = figure_size(Size::new(width, 3000.0));
+            assert!((size - 48.0 * scale).abs() < 0.01, "{width}: {size}");
+        }
     }
 
     #[test]
