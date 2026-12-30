@@ -503,6 +503,34 @@ fn a_target_taller_than_the_view_is_revealed_from_its_top() {
 }
 
 #[test]
+fn a_target_wider_than_the_view_is_revealed_from_its_start() {
+    let offset = |rtl: bool| {
+        let view = move |ui: &mut Ui<'_>| {
+            let mut root = sized(300.0, 200.0);
+            root.direction = Some(if rtl { Direction::Rtl } else { Direction::Ltr });
+            ui.keyed("view", |ui| {
+                ui.scroll(root, |ui| {
+                    ui.keyed("wide", |ui| {
+                        let style = sized(500.0, 40.0).shrink(0.0);
+                        ui.button(Button::new("wide").style(style));
+                    });
+                });
+            });
+        };
+        let mut context = Context::new();
+        frame(&mut context, view);
+        let wide = find(&context, &["view", "wide"]);
+        let before = bounds(&context, &["view", "wide"]).x;
+        context.action(wide, Action::ScrollIntoView);
+        frame(&mut context, view);
+        bounds(&context, &["view", "wide"]).x - before
+    };
+    // It shows its start already, on either side, and stays there.
+    assert_eq!(offset(false), 0.0);
+    assert_eq!(offset(true), 0.0);
+}
+
+#[test]
 fn a_focus_ring_around_a_view_that_moves_is_damaged_where_it_was() {
     let view = |above: f32| {
         move |ui: &mut Ui<'_>| {

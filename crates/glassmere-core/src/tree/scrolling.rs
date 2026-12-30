@@ -279,11 +279,15 @@ impl Context {
                 );
                 let (before, after) = (bounds.x - left, bounds.x + bounds.width - right);
                 let sideways = if node.resolved.rtl() {
-                    if after > 0.0 { after } else { before.min(0.0) }
+                    if after > 0.0 {
+                        after
+                    } else {
+                        before.min(0.0).max(after)
+                    }
                 } else if before < 0.0 {
                     before
                 } else {
-                    after.max(0.0)
+                    after.max(0.0).min(before)
                 };
                 changed |= self.scroll_x_by(id, sideways);
             }

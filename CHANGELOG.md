@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a breaking change raises the minor version; see [API stability](docs/api-stability.md).
 
+## [Unreleased]
+
+### Fixed
+
+- A widget wider than the scroll area around it no longer scrolls sideways to its end when it gets the focus or is brought into view: its start stays in sight, as the top of one that is taller already did.
+
 ## [0.2.3] - 2026-12-26
 
 The API only grows in this release, but a literal of `FocusScope`, `DialogOptions` or `PopoverOptions` that names every field needs the new ones or `..Default::default()`. These changes in behaviour need no edit to compile, but an application or its tests may notice them; the entries are under Changed and Fixed:
