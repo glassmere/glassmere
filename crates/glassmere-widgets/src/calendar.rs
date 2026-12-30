@@ -1,6 +1,7 @@
 //! A month grid to pick a day from.
 
 mod kinds;
+mod look;
 mod model;
 
 use alloc::boxed::Box;
@@ -12,6 +13,7 @@ use glassmere_core::{
     Response, StateStyles, Style, Tooltip, Ui, Weekday,
 };
 use glassmere_scene::Color;
+pub use look::CalendarLook;
 use model::{Mark, Month, View, WEEKS};
 
 /// The keys of a date picker's popup and of the grid of days, which `kinds`
@@ -46,6 +48,7 @@ pub struct Calendar {
     pub(crate) max: Option<Date>,
     pub(crate) first_weekday: Option<Weekday>,
     pub(crate) today: Option<Date>,
+    pub(crate) look: CalendarLook,
 }
 
 impl Calendar {
@@ -86,6 +89,13 @@ impl Calendar {
     /// shows its month first.
     pub fn today(mut self, today: Date) -> Self {
         self.today = Some(today);
+        self
+    }
+
+    /// How the days look: their size and colours, the mark of today and
+    /// whether the days of the months beside are shown.
+    pub fn look(mut self, look: CalendarLook) -> Self {
+        self.look = look;
         self
     }
 }
@@ -170,6 +180,13 @@ impl RangeCalendar {
         self.calendar = self.calendar.today(today);
         self
     }
+
+    /// How the days look: their size and colours, the mark of today and
+    /// whether the days of the months beside are shown.
+    pub fn look(mut self, look: CalendarLook) -> Self {
+        self.calendar = self.calendar.look(look);
+        self
+    }
 }
 
 /// A field that shows a date and opens a calendar to pick another.
@@ -201,6 +218,7 @@ pub struct DatePicker {
     pub(crate) today: Option<Date>,
     pub(crate) date_style: DateStyle,
     pub(crate) placeholder: String,
+    pub(crate) look: CalendarLook,
 }
 
 impl DatePicker {
@@ -246,6 +264,13 @@ impl DatePicker {
         self
     }
 
+    /// How the days of the calendar look: their size and colours, the
+    /// mark of today and whether the days of the months beside are shown.
+    pub fn look(mut self, look: CalendarLook) -> Self {
+        self.look = look;
+        self
+    }
+
     /// How the field writes its date; `Medium` by default.
     pub fn date_style(mut self, style: DateStyle) -> Self {
         self.date_style = style;
@@ -263,21 +288,17 @@ from_text!(Calendar);
 from_text!(DatePicker);
 from_text!(RangeCalendar);
 
-const CELL_WIDTH: f32 = 40.0;
-const CELL_HEIGHT: f32 = 36.0;
 const WEEKDAY_HEIGHT: f32 = 28.0;
 const PADDING: f32 = 8.0;
-/// The width of the weekday names, the days and the header over them.
-const GRID_WIDTH: f32 = 7.0 * CELL_WIDTH;
 /// The room between two months side by side.
 const MONTH_GAP: f32 = 16.0;
 
 /// What a calendar sends for what its grid reports.
 type Updates<M> = Box<dyn Fn(ControlUpdate) -> Option<M>>;
 
-/// The width of `count` months side by side.
-fn months_width(count: usize) -> f32 {
-    GRID_WIDTH * count as f32 + MONTH_GAP * (count - 1) as f32
+/// The width of the months of `month` side by side.
+fn months_width(month: &Month) -> f32 {
+    month.look.grid_width() * month.count as f32 + MONTH_GAP * (month.count - 1) as f32
 }
 
 /// A month to pick a day from, with the days of the months beside it
@@ -430,7 +451,7 @@ fn declare_calendar<'a, M: 'static>(
     let style = calendar.style.unwrap_or_else(|| Style {
         padding: PADDING,
         gap: 4.0,
-        width: Length::Px(months_width(month.count) + 2.0 * PADDING),
+        width: Length::Px(months_width(&month) + 2.0 * PADDING),
         ..Style::default()
     });
     let element = Element {
@@ -505,7 +526,7 @@ pub(crate) fn date_picker_shown<'a, M: 'static>(
             WidgetKey::named(POPUP),
             Kind::Popup,
             Style {
-                width: Length::Px(GRID_WIDTH + 2.0 * PADDING),
+                width: Length::Px(months_width(&month) + 2.0 * PADDING),
                 padding: PADDING,
                 gap: 4.0,
                 ..Style::default()
@@ -542,6 +563,7 @@ fn date_popup_month<M: 'static>(
         max: picker.max,
         first_weekday: picker.first_weekday,
         today: picker.today,
+        look: picker.look.clone(),
     };
     let popup = WidgetKey::named(POPUP);
     Some(
@@ -570,12 +592,17 @@ fn grid_node<M: 'static>(ui: &Ui<'_, M>, container: &[(&WidgetKey, Kind)]) -> Op
 
 /// One month of `calendar` with `selected` picked, not yet placed.
 fn declared(calendar: &Calendar, selected: Option<DateRange>) -> Month {
+    let mut look = calendar.look.clone();
+    if look.today.is_none() {
+        look.today = calendar.style.as_ref().and_then(|style| style.accent_color);
+    }
     Month::declared(
         selected,
         calendar.today.map(Date::normalized),
         calendar.min.map(Date::normalized),
         calendar.max.map(Date::normalized),
         calendar.first_weekday.unwrap_or(Weekday::Monday),
+        look,
     )
 }
 
@@ -593,8 +620,8 @@ fn calendar_body<M: 'static>(
     calendar_header(ui, month);
     let element = Element {
         style: Style {
-            width: Length::Px(months_width(month.count)),
-            gap: 0.0,
+            width: Length::Px(months_width(month)),
+            gap: month.look.gap,
             ..Style::default()
         },
         control: kinds::grid(
@@ -622,8 +649,8 @@ fn calendar_body<M: 'static>(
                 for index in 0..month.count {
                     let element = Element {
                         style: Style {
-                            width: Length::Px(GRID_WIDTH),
-                            gap: 0.0,
+                            width: Length::Px(month.look.grid_width()),
+                            gap: month.look.gap,
                             ..Style::default()
                         },
                         control: kinds::month(month_title(row.context(), month, index)),
@@ -671,10 +698,10 @@ fn range_value<M: 'static>(ui: &Ui<'_, M>, month: &Month) -> Option<String> {
     }
 }
 
-/// A cell of the calendar, `height` tall.
-fn cell(height: f32) -> Style {
+/// A cell of the calendar, as wide as a day and `height` tall.
+fn cell(look: &CalendarLook, height: f32) -> Style {
     Style {
-        width: Length::Px(CELL_WIDTH),
+        width: Length::Px(look.day_width),
         height: Length::Px(height),
         align_items: Align::Center,
         justify_content: Justify::Center,
@@ -702,7 +729,7 @@ fn month_title(context: &glassmere_core::Context, month: &Month, index: usize) -
 /// to the month before and the last with the one that steps to the month
 /// after.
 fn calendar_header<M: 'static>(ui: &mut Ui<'_, M>, month: &Month) {
-    let width = months_width(month.count);
+    let width = months_width(month);
     ui.group(
         WidgetKey::named("$header"),
         Kind::Row,
@@ -722,7 +749,7 @@ fn calendar_header<M: 'static>(ui: &mut Ui<'_, M>, month: &Month) {
                     WidgetKey::named(format!("h{index}")),
                     Kind::Row,
                     Style {
-                        width: Length::Px(GRID_WIDTH),
+                        width: Length::Px(month.look.grid_width()),
                         gap: 0.0,
                         align_items: Align::Center,
                         ..Style::default()
@@ -739,6 +766,7 @@ fn calendar_header<M: 'static>(ui: &mut Ui<'_, M>, month: &Month) {
 /// last month: one pair steps them all.
 fn calendar_title<M: 'static>(ui: &mut Ui<'_, M>, month: &Month, index: usize) {
     let context = ui.context();
+    let look = &month.look;
     let rtl = context.direction() == Direction::Rtl;
     let title = month_title(context, month, index);
     // The previous month is toward the start, which is on the right in a
@@ -753,7 +781,7 @@ fn calendar_title<M: 'static>(ui: &mut Ui<'_, M>, month: &Month, index: usize) {
                 text: title.clone(),
                 style: Style {
                     grow: 1.0,
-                    height: Length::Px(CELL_HEIGHT),
+                    height: Length::Px(look.day_height),
                     align_items: Align::Center,
                     justify_content: Justify::Center,
                     font_weight: Some(600),
@@ -763,14 +791,14 @@ fn calendar_title<M: 'static>(ui: &mut Ui<'_, M>, month: &Month, index: usize) {
             });
         }
         if (months < 0 && index > 0) || (months > 0 && index + 1 < month.count) {
-            ui.spacer(cell(CELL_HEIGHT));
+            ui.spacer(cell(look, look.day_height));
             continue;
         }
         ui.push(Element {
             text: arrow.into(),
             style: Style {
-                radius: 8.0,
-                ..cell(CELL_HEIGHT)
+                radius: look.day_radius,
+                ..cell(look, look.day_height)
             },
             enabled: month.can_step(months),
             tooltip: Some(Box::new(Tooltip::new(context.tr(name, &[])))),
@@ -788,7 +816,7 @@ fn calendar_weekdays<M: 'static>(grid: &mut Ui<'_, M>, month: &Month) {
         WidgetKey::named("$weekdays"),
         Kind::Row,
         Style {
-            gap: 0.0,
+            gap: month.look.gap,
             ..Style::default()
         },
         |ui| {
@@ -799,7 +827,7 @@ fn calendar_weekdays<M: 'static>(grid: &mut Ui<'_, M>, month: &Month) {
                     style: Style {
                         foreground: Some(theme.text_muted),
                         font_size: Some(13.0),
-                        ..cell(WEEKDAY_HEIGHT)
+                        ..cell(&month.look, WEEKDAY_HEIGHT)
                     },
                     control: kinds::weekday(
                         context.tr(&format!("glassmere-weekday-{weekday}"), &[]),
@@ -816,18 +844,29 @@ fn calendar_weekdays<M: 'static>(grid: &mut Ui<'_, M>, month: &Month) {
 fn calendar_week<M: 'static>(grid: &mut Ui<'_, M>, month: &Month, index: usize, row: usize) {
     let context = grid.context();
     let theme = context.theme();
-    let selection = theme.selection;
+    let look = &month.look;
+    // The picked day, which a pointer over it and a limit that disables it
+    // leave as it is.
+    let picked = Paint {
+        background: Some(look.selected.background.unwrap_or(theme.selection)),
+        ..look.selected
+    };
     let shown = month.month_of(index);
     grid.group(
         WidgetKey::named(format!("w{row}")),
         Kind::Row,
         Style {
-            gap: 0.0,
+            gap: look.gap,
             ..Style::default()
         },
         |ui| {
             for column in 0..7 {
                 let date = month.date(index, row, column);
+                let outside = date.month != shown.month;
+                if outside && !look.outside_days {
+                    ui.spacer(cell(look, look.day_height));
+                    continue;
+                }
                 // A day of the month beside it that its own grid shows too
                 // is not marked twice.
                 let mark = if month.shows(index, date) {
@@ -838,34 +877,33 @@ fn calendar_week<M: 'static>(grid: &mut Ui<'_, M>, month: &Month, index: usize, 
                 // The ends of a range are drawn as a selected day, and the
                 // days between show the band under them.
                 let selected = !matches!(mark, Mark::None | Mark::Between);
-                let held = selected.then_some(Paint::background(selection));
+                let paint = if selected { picked } else { Paint::default() };
                 ui.push(Element {
                     text: date.day.to_string(),
                     style: Style {
-                        radius: 8.0,
-                        background: Some(if selected {
-                            selection
-                        } else {
-                            Color::TRANSPARENT
-                        }),
+                        radius: paint.radius.unwrap_or(look.day_radius),
+                        background: Some(paint.background.unwrap_or(Color::TRANSPARENT)),
                         // The days of the months beside it are dimmed.
-                        foreground: (date.month != shown.month).then_some(theme.text_muted),
+                        foreground: paint.foreground.or(outside.then_some(theme.text_muted)),
+                        opacity: paint.opacity.unwrap_or(1.0),
+                        transform: paint.transform.unwrap_or_default(),
                         font_weight: selected.then_some(700),
                         // A pointer over the selection leaves it as it is,
                         // and a day that cannot be picked is dimmed, not boxed.
-                        states: Some(Box::new(match held {
-                            Some(held) => StateStyles {
-                                hover: held,
-                                pressed: held,
-                                disabled: held,
+                        states: Some(Box::new(if selected {
+                            StateStyles {
+                                hover: picked,
+                                pressed: picked,
+                                disabled: picked,
                                 ..StateStyles::default()
-                            },
-                            None => StateStyles {
+                            }
+                        } else {
+                            StateStyles {
                                 disabled: Paint::background(Color::TRANSPARENT),
                                 ..StateStyles::default()
-                            },
+                            }
                         })),
-                        ..cell(CELL_HEIGHT)
+                        ..cell(look, look.day_height)
                     },
                     enabled: month.enabled(date),
                     control: kinds::day(

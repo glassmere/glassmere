@@ -125,6 +125,12 @@ impl<'a> NodeRef<'a> {
     pub fn hovered(&self) -> bool {
         self.context.pointer.hovered == Some(self.id)
     }
+
+    /// Where the pointer is in the window, when it is in it.
+    #[must_use]
+    pub fn pointer(&self) -> Option<Point> {
+        self.context.pointer.position
+    }
 }
 
 impl Context {

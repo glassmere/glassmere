@@ -1,5 +1,6 @@
 //! The months a calendar shows and where its keys take the cursor.
 
+use super::CalendarLook;
 use glassmere_core::{Date, DateRange, Key, Weekday};
 
 /// Where a calendar starts when it has no selection, today or minimum.
@@ -60,6 +61,7 @@ pub(crate) struct Month {
     pub min: Option<Date>,
     pub max: Option<Date>,
     pub first: Weekday,
+    pub look: CalendarLook,
 }
 
 /// What a calendar goes on from at its next declaration: where the cursor is
@@ -96,6 +98,7 @@ impl Month {
         min: Option<Date>,
         max: Option<Date>,
         first: Weekday,
+        look: CalendarLook,
     ) -> Self {
         Self {
             cursor: FALLBACK,
@@ -111,6 +114,7 @@ impl Month {
             min,
             max,
             first,
+            look,
         }
     }
 
@@ -280,8 +284,11 @@ impl Month {
 
     /// The month, row and column of `date` in the grids, if it is in one. A
     /// day of the month before the first or after the last is in the grid of
-    /// that one, dimmed.
+    /// that one, dimmed, unless the look leaves those out.
     pub fn position(&self, date: Date) -> Option<(usize, usize, usize)> {
+        if !self.look.outside_days && !self.on_page(date) {
+            return None;
+        }
         let months = (i64::from(date.year) - i64::from(self.page.year)) * 12
             + i64::from(date.month)
             - i64::from(self.page.month);
@@ -355,9 +362,10 @@ impl Month {
 
     /// Whether the cell of `date` in the grid of month `index` shows the
     /// selection: a day that another grid shows in its own month does not
-    /// show it again as a neighbour there.
+    /// show it again as a neighbour there, and a cell left empty shows nothing.
     pub fn shows(&self, index: usize, date: Date) -> bool {
-        date.first_of_month() == self.month_of(index) || !self.on_page(date)
+        date.first_of_month() == self.month_of(index)
+            || (self.look.outside_days && !self.on_page(date))
     }
 
     /// The days the band joins: the range, or the days from the first of an
