@@ -1662,6 +1662,7 @@ glassmere-core   fn kernel::NodeRef::id(&self) -> NodeId #[must_use] [impl<'a> N
 glassmere-core   fn kernel::NodeRef::kind(&self) -> Kind #[must_use] [impl<'a> NodeRef<'a>]
 glassmere-core   fn kernel::NodeRef::nth_child(&self, index: usize) -> Option<NodeRef<'a>> #[must_use] [impl<'a> NodeRef<'a>]
 glassmere-core   fn kernel::NodeRef::parent(&self) -> Option<NodeRef<'a>> #[must_use] [impl<'a> NodeRef<'a>]
+glassmere-core   fn kernel::NodeRef::pointer(&self) -> Option<Point> #[must_use] [impl<'a> NodeRef<'a>]
 glassmere-core   fn kernel::NodeRef::popup_open(&self) -> bool #[must_use] [impl<'a> NodeRef<'a>]
 glassmere-core   fn kernel::NodeRef::quiet(&self) -> bool #[must_use] [impl<'a> NodeRef<'a>]
 glassmere-core   fn kernel::NodeRef::radius(&self) -> f32 #[must_use] [impl<'a> NodeRef<'a>]
@@ -2993,11 +2994,20 @@ glassmere-core use suggest = ui::suggest
 glassmere-core use text_matches = collection::text_matches
 glassmere-core use zoom_step = window::zoom_step
 glassmere-widgets   fn Calendar::first_weekday(mut self, weekday: Weekday) -> Self
+glassmere-widgets   fn Calendar::look(mut self, look: CalendarLook) -> Self
 glassmere-widgets   fn Calendar::max(mut self, max: Date) -> Self
 glassmere-widgets   fn Calendar::min(mut self, min: Date) -> Self
 glassmere-widgets   fn Calendar::new(label: impl Into<String>) -> Self
 glassmere-widgets   fn Calendar::style(mut self, style: Style) -> Self
 glassmere-widgets   fn Calendar::today(mut self, today: Date) -> Self
+glassmere-widgets   fn CalendarLook::between(mut self, color: Color) -> Self
+glassmere-widgets   fn CalendarLook::day_radius(mut self, radius: f32) -> Self
+glassmere-widgets   fn CalendarLook::day_size(mut self, width: f32, height: f32) -> Self
+glassmere-widgets   fn CalendarLook::gap(mut self, gap: f32) -> Self
+glassmere-widgets   fn CalendarLook::outside_days(mut self, shown: bool) -> Self
+glassmere-widgets   fn CalendarLook::selected(mut self, paint: Paint) -> Self
+glassmere-widgets   fn CalendarLook::today(mut self, color: Color) -> Self
+glassmere-widgets   fn CalendarLook::today_ring(mut self, ring: bool) -> Self
 glassmere-widgets   fn Checkbox::new(label: impl Into<String>) -> Self
 glassmere-widgets   fn Checkbox::size(mut self, size: f32) -> Self
 glassmere-widgets   fn Checkbox::style(mut self, style: Style) -> Self
@@ -3009,6 +3019,7 @@ glassmere-widgets   fn ColorPicker::style(mut self, style: Style) -> Self
 glassmere-widgets   fn ColorPicker::swatches(mut self, swatches: impl IntoIterator<Item = Color>) -> Self
 glassmere-widgets   fn DatePicker::date_style(mut self, style: DateStyle) -> Self
 glassmere-widgets   fn DatePicker::first_weekday(mut self, weekday: Weekday) -> Self
+glassmere-widgets   fn DatePicker::look(mut self, look: CalendarLook) -> Self
 glassmere-widgets   fn DatePicker::max(mut self, max: Date) -> Self
 glassmere-widgets   fn DatePicker::min(mut self, min: Date) -> Self
 glassmere-widgets   fn DatePicker::new(label: impl Into<String>) -> Self
@@ -3022,6 +3033,7 @@ glassmere-widgets   fn Progress::style(mut self, style: Style) -> Self
 glassmere-widgets   fn Radio::new(label: impl Into<String>) -> Self
 glassmere-widgets   fn Radio::style(mut self, style: Style) -> Self
 glassmere-widgets   fn RangeCalendar::first_weekday(mut self, weekday: Weekday) -> Self
+glassmere-widgets   fn RangeCalendar::look(mut self, look: CalendarLook) -> Self
 glassmere-widgets   fn RangeCalendar::max(mut self, max: Date) -> Self
 glassmere-widgets   fn RangeCalendar::min(mut self, min: Date) -> Self
 glassmere-widgets   fn RangeCalendar::months(mut self, months: usize) -> Self
@@ -3067,6 +3079,7 @@ glassmere-widgets   variant RangePick::Range(DateRange)
 glassmere-widgets   variant RangePick::Start(Date)
 glassmere-widgets const DEFAULT_SWATCHES: [Color; 12]
 glassmere-widgets enum RangePick #[derive(Clone, Copy, Debug, Eq, PartialEq)] #[non_exhaustive]
+glassmere-widgets impl Default for CalendarLook
 glassmere-widgets impl Default for ColorPicker
 glassmere-widgets impl Default for TimeInput
 glassmere-widgets impl From<&Shortcut> for KeyCap
@@ -3128,6 +3141,7 @@ glassmere-widgets impl From<alloc::string::String> for Switch
 glassmere-widgets impl From<alloc::string::String> for TimeInput
 glassmere-widgets impl<'a, M: 'static> UiWidgets<'a, M> for Ui<'a, M>
 glassmere-widgets struct Calendar #[derive(Clone, Debug, Default)] #[must_use] (private fields)
+glassmere-widgets struct CalendarLook #[derive(Clone, Debug, PartialEq)] #[must_use] (private fields)
 glassmere-widgets struct Checkbox #[derive(Clone, Debug, Default)] #[must_use] (private fields)
 glassmere-widgets struct Collapsible #[derive(Clone, Debug, Default)] #[must_use] (private fields)
 glassmere-widgets struct ColorPicker #[derive(Clone, Debug, PartialEq)] #[must_use] (private fields)
@@ -3143,6 +3157,7 @@ glassmere-widgets struct Switch #[derive(Clone, Debug, Default)] #[must_use] (pr
 glassmere-widgets struct TimeInput #[derive(Clone, Debug, PartialEq)] #[must_use] (private fields)
 glassmere-widgets trait UiWidgets<'a, M>
 glassmere-widgets use Calendar = calendar::Calendar
+glassmere-widgets use CalendarLook = calendar::CalendarLook
 glassmere-widgets use Checkbox = checkbox::Checkbox
 glassmere-widgets use Collapsible = collapsible::Collapsible
 glassmere-widgets use ColorPicker = color::ColorPicker

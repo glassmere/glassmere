@@ -6,8 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `CalendarLook` for the days of a calendar: their size, gap and radius, the paint of the picked day, the colour of the band of a range, the colour of the mark of today and a ring in place of its dot, and whether the days of the months beside are shown. `Calendar`, `RangeCalendar` and `DatePicker` (its popup, and that of a `date_input`) take one with `look`; the default is the look they had.
+
 ### Fixed
 
+- `Style::accent_color` on a calendar colours the mark of today.
 - A widget wider than the scroll area around it no longer scrolls sideways to its end when it gets the focus or is brought into view: its start stays in sight, as the top of one that is taller already did.
 - What fades out with an `exit` effect keeps its place in the stack: a later sibling, one with a higher `z_index`, a popover or a dialog that covered it still does, also one that opens in the same frame. It was drawn over the whole window until it was gone.
 - On Windows a window that closes fades out like any other window, instead of staying on screen blank for a moment.

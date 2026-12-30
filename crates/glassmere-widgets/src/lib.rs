@@ -56,7 +56,7 @@ mod spinner;
 mod switch;
 mod time;
 
-pub use calendar::{Calendar, DatePicker, RangeCalendar, RangePick};
+pub use calendar::{Calendar, CalendarLook, DatePicker, RangeCalendar, RangePick};
 pub use checkbox::Checkbox;
 pub use collapsible::Collapsible;
 pub use color::{ColorPicker, DEFAULT_SWATCHES};
