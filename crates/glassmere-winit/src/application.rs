@@ -136,6 +136,19 @@ pub(crate) struct Application {
     started: Instant,
 }
 
+/// Hides the window before the fields go, its surface first among them. winit
+/// destroys a window a moment after its handle is dropped, and Windows would
+/// show it blank until then. A hidden window also gets the fade that Windows
+/// gives one that closes.
+#[cfg(windows)]
+impl Drop for Application {
+    fn drop(&mut self) {
+        if let Some(state) = &self.state {
+            state.window.set_visible(false);
+        }
+    }
+}
+
 /// How long a redraw is waited for before the view declares without one.
 /// Wayland gives none to a surface that is not shown.
 pub(crate) const UNDRAWN_AFTER: Duration = Duration::from_millis(100);
