@@ -33,23 +33,24 @@ const WINDOW_SIZE: (f32, f32) = (640.0, 480.0);
 /// indicator becomes one: near its top left, on its title.
 const FLOAT_GRAB: (f32, f32) = (40.0, 10.0);
 
-fn square(center: Point) -> Rect {
+fn square(center: Point, side: f32) -> Rect {
     Rect {
-        x: center.x - INDICATOR / 2.0,
-        y: center.y - INDICATOR / 2.0,
-        width: INDICATOR,
-        height: INDICATOR,
+        x: center.x - side / 2.0,
+        y: center.y - side / 2.0,
+        width: side,
+        height: side,
     }
 }
 
 /// Drop indicators at the middle of a group. Floating groups only take tabs.
-fn compass(bounds: Rect, float: bool) -> Vec<(DockZone, Rect)> {
+fn compass(node: &Node, float: bool) -> Vec<(DockZone, Rect)> {
+    let (bounds, indicator) = (node.bounds, node.px(INDICATOR));
     let center = Point {
         x: bounds.x + bounds.width / 2.0,
         y: bounds.y + bounds.height / 2.0,
     };
-    let step = INDICATOR + 4.0;
-    let mut zones = vec![(DockZone::Center, square(center))];
+    let step = indicator + node.px(4.0);
+    let mut zones = vec![(DockZone::Center, square(center, indicator))];
     if !float {
         for (zone, dx, dy) in [
             (DockZone::Left, -step, 0.0),
@@ -59,10 +60,13 @@ fn compass(bounds: Rect, float: bool) -> Vec<(DockZone, Rect)> {
         ] {
             zones.push((
                 zone,
-                square(Point {
-                    x: center.x + dx,
-                    y: center.y + dy,
-                }),
+                square(
+                    Point {
+                        x: center.x + dx,
+                        y: center.y + dy,
+                    },
+                    indicator,
+                ),
             ));
         }
     }
@@ -70,8 +74,10 @@ fn compass(bounds: Rect, float: bool) -> Vec<(DockZone, Rect)> {
 }
 
 /// Drop indicators at the middle of each edge of the whole dock.
-fn edges(bounds: Rect) -> [(DockZone, Rect); 4] {
-    let inset = INDICATOR / 2.0 + 8.0;
+fn edges(node: &Node) -> [(DockZone, Rect); 4] {
+    let (bounds, indicator) = (node.bounds, node.px(INDICATOR));
+    let inset = indicator / 2.0 + node.px(8.0);
+    let square = |at| square(at, indicator);
     let (cx, cy) = (
         bounds.x + bounds.width / 2.0,
         bounds.y + bounds.height / 2.0,
@@ -379,7 +385,11 @@ impl Context {
         }
         // Released over no indicator: float in the main window, or tear off again
         // from a detached one.
-        let loose = || drop_loose(area, native, &window, point, bounds);
+        let loose = || {
+            let at = self.local(dock, point);
+            drop_loose(area, native, &window, at, node.local_bounds())
+                .map(|(target, preview)| (target, preview.scaled(node.zoom)))
+        };
         if !bounds.contains(point) {
             return (None, loose());
         }
@@ -391,7 +401,7 @@ impl Context {
         // its own strip, so they are hit first.
         let indicator = group.and_then(|group| self.compass_zone(group, point));
         if indicator.is_none()
-            && let Some((zone, _)) = edges(bounds)
+            && let Some((zone, _)) = edges(node)
                 .into_iter()
                 .find(|(_, rect)| rect.contains(point))
         {
@@ -472,7 +482,7 @@ impl Context {
     fn compass_zone(&self, group: NodeId, point: Point) -> Option<DockZone> {
         let node = self.nodes.get(&group)?;
         let float = matches!(node.control, Control::DockGroup { float: true, .. });
-        compass(node.bounds, float)
+        compass(node, float)
             .into_iter()
             .find(|(_, rect)| rect.contains(point))
             .map(|(zone, _)| zone)
@@ -529,9 +539,9 @@ impl Context {
             start,
         );
         let bar = Rect {
-            x: x - 2.0,
+            x: x - strip.px(2.0),
             y: strip.bounds.y,
-            width: 4.0,
+            width: strip.px(4.0),
             height: strip.bounds.height,
         };
         (index, bar)
@@ -542,6 +552,7 @@ impl Context {
         let Some(drag) = self.pointer.dock_drag.as_ref().filter(|drag| drag.active) else {
             return;
         };
+        let zoom = self.nodes.get(&drag.dock).map_or(1.0, |dock| dock.zoom);
         // Nothing here is a node, so every rectangle names itself as damage.
         let mut painted = Vec::new();
         let theme = &self.config.theme;
@@ -553,16 +564,16 @@ impl Context {
             scene.primitives.push(Primitive::Quad {
                 rect: *preview,
                 color: Color(accent.0, accent.1, accent.2, 70),
-                radius: 6.0,
+                radius: 6.0 * zoom,
             });
         }
         let mut indicators = Vec::new();
         if let Some(dock) = self.nodes.get(&drag.dock) {
-            indicators.extend(edges(dock.bounds));
+            indicators.extend(edges(dock));
         }
         if let Some(group) = drag.group.and_then(|id| self.nodes.get(&id)) {
             let float = matches!(group.control, Control::DockGroup { float: true, .. });
-            indicators.extend(compass(group.bounds, float));
+            indicators.extend(compass(group, float));
         }
         let pointer = self.pointer.position.unwrap_or_default();
         for (zone, rect) in indicators {
@@ -572,23 +583,23 @@ impl Context {
             scene.primitives.push(Primitive::Quad {
                 rect,
                 color: theme.popup_border,
-                radius: 6.0,
+                radius: 6.0 * zoom,
             });
             scene.primitives.push(Primitive::Quad {
                 rect: Rect {
-                    x: rect.x + 1.0,
-                    y: rect.y + 1.0,
-                    width: rect.width - 2.0,
-                    height: rect.height - 2.0,
+                    x: rect.x + zoom,
+                    y: rect.y + zoom,
+                    width: rect.width - 2.0 * zoom,
+                    height: rect.height - 2.0 * zoom,
                 },
                 color: theme.popup,
-                radius: 5.0,
+                radius: 5.0 * zoom,
             });
             let inner = Rect {
-                x: rect.x + 6.0,
-                y: rect.y + 6.0,
-                width: rect.width - 12.0,
-                height: rect.height - 12.0,
+                x: rect.x + 6.0 * zoom,
+                y: rect.y + 6.0 * zoom,
+                width: rect.width - 12.0 * zoom,
+                height: rect.height - 12.0 * zoom,
             };
             scene.primitives.push(Primitive::Quad {
                 rect: side(inner, zone, 0.5),
@@ -597,11 +608,11 @@ impl Context {
                 } else {
                     theme.text_muted
                 },
-                radius: 2.0,
+                radius: 2.0 * zoom,
             });
         }
         let style = TextStyle {
-            font_size: 13.0,
+            font_size: 13.0 * zoom,
             family: theme.font_family.clone(),
             ..TextStyle::default()
         };
@@ -609,21 +620,21 @@ impl Context {
         if let Some(pointer) = self.pointer.position {
             let measured = measurer.measure_styled(&drag.title, &style, None);
             let rect = Rect {
-                x: pointer.x + 14.0,
-                y: pointer.y + 14.0,
-                width: measured.width + 16.0,
-                height: measured.height + 12.0,
+                x: pointer.x + 14.0 * zoom,
+                y: pointer.y + 14.0 * zoom,
+                width: measured.width + 16.0 * zoom,
+                height: measured.height + 12.0 * zoom,
             };
             painted.push(rect);
             scene.primitives.push(Primitive::Quad {
                 rect,
                 color: theme.popup,
-                radius: 6.0,
+                radius: 6.0 * zoom,
             });
             scene.primitives.push(Primitive::StyledText {
                 rect: Rect {
-                    x: rect.x + 8.0,
-                    y: rect.y + 6.0,
+                    x: rect.x + 8.0 * zoom,
+                    y: rect.y + 6.0 * zoom,
                     width: measured.width,
                     height: measured.height,
                 },

@@ -136,7 +136,7 @@ impl Context {
                     scene.primitives.push(Primitive::Quad {
                         rect: rect.translated(origin),
                         color,
-                        radius: 3.0,
+                        radius: node.px(3.0),
                     });
                 }
             }
@@ -166,10 +166,13 @@ impl Context {
                 };
                 if run.underline || is_link {
                     // The keyboard-active link gets a heavier underline.
-                    rule(rect.y + rect.height - 3.0, if active { 2.5 } else { 1.0 });
+                    rule(
+                        rect.y + rect.height - node.px(3.0),
+                        node.px(if active { 2.5 } else { 1.0 }),
+                    );
                 }
                 if run.strikethrough {
-                    rule(rect.y + rect.height * STRIKETHROUGH_AT, 1.0);
+                    rule(rect.y + rect.height * STRIKETHROUGH_AT, node.px(1.0));
                 }
             }
         }

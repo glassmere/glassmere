@@ -56,8 +56,10 @@ mod rich_text;
 mod text_area;
 mod toasts;
 mod window;
+mod zoom;
 pub(crate) use toasts::ToastOutbox;
 pub use window::WindowButtons;
+pub use zoom::ScaleToFit;
 
 pub use crate::widgets::dock::{DockOptions, DockPanel};
 
@@ -336,6 +338,8 @@ pub(crate) struct HostOutbox {
     pub outside: u32,
     /// Whether anything new is to be declared again once layout has seen it.
     pub awaits_layout: bool,
+    /// A container that scales its content to fit has no size to go by yet.
+    pub fits_new: bool,
     #[cfg(feature = "std")]
     pub watched: Vec<std::path::PathBuf>,
     /// The native menu and tray icon as the view last declared them.
@@ -746,6 +750,9 @@ pub struct Ui<'a, M: 'static = ()> {
     /// [`Style::inherited_text`] makes it from the styles declared above
     /// them. What is kept from an earlier frame is kept under the same one.
     pub(crate) text: u64,
+    /// How many of the window's logical pixels one is that is declared here:
+    /// 1 but in [`Ui::zoomed`] and [`Ui::scale_to_fit`].
+    pub(crate) zoom: f32,
     /// How what floats over the page comes and goes here, as
     /// [`Ui::popup_effects`] says; `None` for at once.
     pub(crate) popup_effects: Option<Rc<PopupEffects>>,
@@ -766,6 +773,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     /// The window's zoom, 1.0 at the system's scale; see `Effects::set_zoom`.
+    /// The scale of a container, [`Ui::zoomed`] for one, is not in it.
     #[must_use]
     pub fn zoom(&self) -> f32 {
         self.context.zoom()
@@ -1399,6 +1407,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             layers: &mut *self.layers,
             enabled: self.enabled,
             text: self.text,
+            zoom: self.zoom,
             popup_effects: self.popup_effects.clone(),
             handlers: &mut handlers,
             handler_base: self.handler_base + self.handlers.len() as u32,
@@ -1438,6 +1447,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             layers: self.layers,
             enabled: self.enabled,
             text: self.text,
+            zoom: self.zoom,
             popup_effects: self.popup_effects.clone(),
             handlers: self.handlers,
             handler_base: self.handler_base,
@@ -1582,7 +1592,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         let key = self.next_key();
         let mut hasher = crate::collections::StableHasher::new();
         // With what the content reads that the caller cannot name.
-        (state, self.enabled).hash(&mut hasher);
+        (state, self.enabled, self.zoom.to_bits()).hash(&mut hasher);
         self.context.hash_surroundings(&mut hasher);
         let hash = hasher.finish();
         let existing = self.context.child(self.parent, &key, Kind::Memo);

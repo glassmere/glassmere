@@ -6,7 +6,7 @@ use super::*;
 use crate::TooltipPlacement;
 
 /// How far a submenu's panel laps the row it opens beside.
-const LAP: f32 = 2.0;
+pub(super) const LAP: f32 = 2.0;
 
 /// The row a submenu's panel opens beside, and the menu that row is in.
 #[derive(Clone, Copy)]
@@ -16,6 +16,8 @@ pub(super) struct Opener {
     pub(super) padding: f32,
     pub(super) menu: Rect,
     pub(super) rtl: bool,
+    /// How far the panel laps the row.
+    pub(super) lap: f32,
 }
 
 impl Opener {
@@ -30,9 +32,10 @@ impl Opener {
             padding,
             menu,
             rtl,
+            lap,
         } = self;
-        let after = row.x + row.width - LAP;
-        let before = row.x - size.width + LAP;
+        let after = row.x + row.width - lap;
+        let before = row.x - size.width + lap;
         let fits = |x: f32| x >= 0.0 && x + size.width <= viewport.width;
         let (first, second) = if rtl {
             (before, after)
@@ -233,11 +236,8 @@ impl Context {
             // The node is repainted, and where its shadow fell before.
             let shadow = node_shadow(&self.config.theme, node).map(|shadow| shadow_reach(&shadow));
             // A focused scroll area's ring is drawn around it, outside its clip.
-            let ring = (node.kind == Kind::Scroll && self.focus.current == Some(id)).then(|| {
-                node.style
-                    .focus_ring
-                    .map_or(2.0, |ring| ring.width.max(0.0))
-            });
+            let ring = (node.kind == Kind::Scroll && self.focus.current == Some(id))
+                .then(|| node.focus_ring().width.max(0.0));
             let reach = shadow.unwrap_or(0.0).max(ring.unwrap_or(0.0));
             let painted = grown(node.clip, reach);
             // A node painted from its corner that only moved, in sight or
@@ -327,6 +327,7 @@ impl Context {
         // the tabs stop where the menu starts.
         let (offset_x, maximum_x) = (node.scroll.offset_x, node.scroll.maximum_x);
         let strip = node.kind == Kind::TabList;
+        let button = node.px(STRIP_BUTTON);
         let pinned = (node.kind == Kind::TabList && node.scroll.maximum_x > 0.0)
             .then(|| {
                 node.child_by_key(&self.nodes, &WidgetKey::named(STRIP_MENU))
@@ -342,7 +343,7 @@ impl Context {
             });
         let tabs = (strip && maximum_x > 0.0).then(|| {
             let menu = pinned.map_or(0.0, |(_, _, width)| width);
-            strip_tabs_rect(bounds, rtl, offset_x, maximum_x, menu)
+            strip_tabs_rect(bounds, rtl, (offset_x, maximum_x), menu, button)
         });
         for &child in children {
             // The scroll buttons sit over the edges of the part that shows
@@ -356,11 +357,7 @@ impl Context {
                     (bounds.x, bounds.x + bounds.width - menu)
                 };
                 // The start side is on the right in a right-to-left strip.
-                let x = if end == rtl {
-                    left
-                } else {
-                    right - STRIP_BUTTON
-                };
+                let x = if end == rtl { left } else { right - button };
                 let layout_x = self
                     .layout
                     .layout(self.nodes[&child].layout_id)
@@ -446,6 +443,7 @@ impl Context {
                     padding: row.style.inset(),
                     menu: self.nodes[&row.parent?].bounds,
                     rtl: row.resolved.rtl(),
+                    lap: row.px(LAP),
                 })
             })
     }
@@ -613,15 +611,20 @@ fn place_beside(node: &mut Node, placement: TooltipPlacement, owner: Rect, viewp
 /// What a scrolling tab strip shows of its tabs: its box, less the panel menu
 /// at the end edge and less the scroll button over each side that has tabs
 /// hidden past it, so nothing of a tab is drawn under a button.
-fn strip_tabs_rect(bounds: Rect, rtl: bool, offset_x: f32, maximum_x: f32, menu: f32) -> Rect {
+fn strip_tabs_rect(
+    bounds: Rect,
+    rtl: bool,
+    (offset_x, maximum_x): (f32, f32),
+    menu: f32,
+    button: f32,
+) -> Rect {
     let (start, end) = (offset_x >= 0.5, maximum_x - offset_x >= 0.5);
     // The start side is on the right in a right-to-left strip.
     let (left_button, right_button) = if rtl { (end, start) } else { (start, end) };
-    let left =
-        bounds.x + if rtl { menu } else { 0.0 } + if left_button { STRIP_BUTTON } else { 0.0 };
+    let left = bounds.x + if rtl { menu } else { 0.0 } + if left_button { button } else { 0.0 };
     let right = bounds.x + bounds.width
         - if rtl { 0.0 } else { menu }
-        - if right_button { STRIP_BUTTON } else { 0.0 };
+        - if right_button { button } else { 0.0 };
     Rect {
         x: left,
         width: (right - left).max(0.0),

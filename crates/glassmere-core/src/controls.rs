@@ -364,6 +364,8 @@ impl Control {
 pub enum Control {
     #[default]
     None,
+    /// The container's content is scaled by this; see `Ui::zoomed`.
+    Zoom(f32),
     /// A built-in widget that the kernel reaches through its hooks rather
     /// than by matching on a variant of its own.
     Widget(alloc::boxed::Box<dyn crate::widget_kind::WidgetKind>),

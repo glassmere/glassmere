@@ -113,6 +113,7 @@ impl<M: 'static> Ui<'_, M> {
         let mut child = self.scope(layer);
         // The layer is a child of the root, whatever it is declared in.
         child.text = child.context.inherited_at_root();
+        child.zoom = 1.0;
         // A bare panel draws no heading; the title still names the dialog.
         let title = if options.bare {
             String::new()

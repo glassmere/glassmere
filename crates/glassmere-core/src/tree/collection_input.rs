@@ -255,6 +255,7 @@ impl Context {
     }
 
     pub(super) fn grid_scroll_x(&mut self, rows: NodeId, delta: f32) -> bool {
+        let delta = delta / self.nodes.get(&rows).map_or(1.0, |node| node.zoom);
         self.collection_queue(rows, CollectionInput::ScrollX(delta))
     }
 

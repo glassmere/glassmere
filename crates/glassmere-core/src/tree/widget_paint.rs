@@ -34,16 +34,18 @@ impl<'a> PaintCx<'a> {
         NodeRef::new(self.context, self.id).expect("the painted node is in the tree")
     }
 
-    /// The node's box, in window coordinates.
+    /// The node's box, in window coordinates; in a container with a scale of
+    /// its own, those of a window with that scale, which is also how what the
+    /// widget paints is taken.
     #[must_use]
     pub fn bounds(&self) -> Rect {
-        self.node.bounds
+        self.node.local_bounds()
     }
 
     /// The node's box inside its padding.
     #[must_use]
     pub fn content_box(&self) -> Rect {
-        self.node.content_box()
+        self.node.content_box().scaled(self.node.zoom.recip())
     }
 
     /// Whether the node is laid out right to left, so that what sits at its
@@ -102,7 +104,7 @@ impl<'a> PaintCx<'a> {
     /// of the four when the style gives each corner its own.
     #[must_use]
     pub fn radius(&self) -> f32 {
-        self.shown.radius.smallest()
+        self.shown.radius.smallest() / self.node.zoom
     }
 
     /// The text colour as it is shown, mid-transition included.

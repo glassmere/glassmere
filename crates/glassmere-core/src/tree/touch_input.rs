@@ -873,9 +873,10 @@ impl Context {
         let Some(node) = self.nodes.get(&area) else {
             return false;
         };
+        let zoom = node.zoom;
         let local = Point {
-            x: center.x - node.bounds.x,
-            y: center.y - node.bounds.y,
+            x: (center.x - node.bounds.x) / zoom,
+            y: (center.y - node.bounds.y) / zoom,
         };
         self.note_update(area);
         let update = self
@@ -885,7 +886,11 @@ impl Context {
             .or_insert_with(|| ControlUpdate::Gesture(GestureResponse::default()));
         if let ControlUpdate::Gesture(gesture) = update {
             gesture.center = Some(local);
+            let (x, y) = (gesture.pan_x, gesture.pan_y);
             change(gesture, local);
+            // A pan is told in the area's own pixels too.
+            gesture.pan_x = x + (gesture.pan_x - x) / zoom;
+            gesture.pan_y = y + (gesture.pan_y - y) / zoom;
         }
         true
     }

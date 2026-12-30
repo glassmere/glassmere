@@ -84,6 +84,17 @@ impl Rect {
         }
     }
 
+    /// The rectangle `factor` times as large and as far from the origin.
+    #[must_use]
+    pub fn scaled(self, factor: f32) -> Self {
+        Self {
+            x: self.x * factor,
+            y: self.y * factor,
+            width: self.width * factor,
+            height: self.height * factor,
+        }
+    }
+
     /// The smallest rectangle that contains both. A rectangle with no width or
     /// height still counts by its position, so the union with an empty one can be
     /// larger than the other rectangle.
@@ -820,6 +831,73 @@ impl Primitive {
                 stroke: stroke.clone(),
             },
         }
+    }
+
+    /// The primitive `factor` times as large, about the origin: its place and
+    /// size, and every length in it, such as a font size, a radius and the
+    /// width of a stroke. Text and vector images are rasterized at the size
+    /// they end up at, which a layer with a scaling transform does not do.
+    #[must_use]
+    pub fn scaled(&self, factor: f32) -> Self {
+        let mut scaled = self.clone();
+        match &mut scaled {
+            Self::Quad { rect, radius, .. }
+            | Self::Image { rect, radius, .. }
+            | Self::Gradient { rect, radius, .. } => {
+                *rect = rect.scaled(factor);
+                *radius *= factor;
+            }
+            Self::RoundedQuad { rect, corners, .. } => {
+                *rect = rect.scaled(factor);
+                *corners = corners.map(|radius| radius * factor);
+            }
+            Self::Text {
+                rect, font_size, ..
+            } => {
+                *rect = rect.scaled(factor);
+                *font_size *= factor;
+            }
+            Self::StyledText { rect, style, .. } | Self::RichText { rect, style, .. } => {
+                *rect = rect.scaled(factor);
+                style.font_size *= factor;
+                style.letter_spacing *= factor;
+            }
+            Self::PushClip(rect) | Self::Custom { rect, .. } => *rect = rect.scaled(factor),
+            Self::PushLayer {
+                bounds, transform, ..
+            } => {
+                *bounds = bounds.scaled(factor);
+                transform.e *= factor;
+                transform.f *= factor;
+            }
+            Self::Shadow {
+                rect,
+                radius,
+                blur,
+                spread,
+                offset,
+                ..
+            } => {
+                *rect = rect.scaled(factor);
+                *radius *= factor;
+                *blur *= factor;
+                *spread *= factor;
+                offset.x *= factor;
+                offset.y *= factor;
+            }
+            Self::Path { path, stroke, .. } => {
+                *path = path.scaled(factor);
+                if let Some(stroke) = stroke {
+                    stroke.width *= factor;
+                    if let Some(dash) = &mut stroke.dash {
+                        dash.offset *= factor;
+                        dash.lengths.iter_mut().for_each(|length| *length *= factor);
+                    }
+                }
+            }
+            Self::PopClip | Self::PopLayer => {}
+        }
+        scaled
     }
 }
 

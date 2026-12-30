@@ -32,7 +32,7 @@ impl Context {
         // no handler is kept.
         let mut handlers = Vec::new();
         self.deliver_early();
-        self.declare(size, measurer, &mut handlers, view);
+        self.declare(size, measurer, &mut handlers, false, view);
         self.dispatch.handler_moves.clear();
         self.dispatch.freed_handlers.clear();
         // Only a handler takes what reached an event area; kept without one it
@@ -43,13 +43,18 @@ impl Context {
 
     /// Runs the view once and brings the tree, layout and scene up to date
     /// with it. The handlers it declares are left in `handlers`.
+    ///
+    /// With `again`, the view can be run once more: it is to be when this
+    /// returns true, which it does before it paints, as the layout has given
+    /// a container that scales its content to fit another size.
     pub(super) fn declare<M: 'static>(
         &mut self,
         size: Size,
         measurer: &mut impl TextMeasurer,
         handlers: &mut Vec<crate::app::Handler<M>>,
+        again: bool,
         view: impl FnOnce(&mut Ui<'_, M>),
-    ) {
+    ) -> bool {
         let measurer = &mut Timed {
             inner: measurer,
             spent: Duration::ZERO,
@@ -75,10 +80,7 @@ impl Context {
         let before = self.await_interaction(&mut waiting);
         self.await_sizes(&mut waiting);
         self.mark_awaiting(waiting);
-        self.declaration.skipped.set(0);
-        self.declaration.declared.set(0);
-        self.declaration.declared_bytes.set(0);
-        self.declaration.families.borrow_mut().clear();
+        self.reset_counts();
         live_mut(&mut self.nodes, self.root).resolved = self.root_text();
         let panics = self.misuse_panics();
         // The view measures through the same measurer the layout will use. It
@@ -106,6 +108,7 @@ impl Context {
             layers: &mut layers,
             enabled: true,
             text: self.inherited_at_root(),
+            zoom: 1.0,
             popup_effects: None,
             handlers,
             handler_base: 0,
@@ -132,11 +135,7 @@ impl Context {
             .as_ref()
             .map(crate::Store::graph)
             .unwrap_or_default();
-        self.host.redraw_requested = false;
-        self.redeclare.view_stale |= redraw;
-        self.redeclare.awaits_layout = host.awaits_layout;
-        self.redeclare.view_reads_scroll = self.redeclare.reading_scroll.get();
-        self.redeclare.view_reads_modality = self.redeclare.reading_modality.get();
+        self.note_reads(redraw, &host);
         self.apply_outbox(host);
         let size = Size::new(size.width.max(0.0), size.height.max(0.0));
         self.resize_root(size);
@@ -149,6 +148,9 @@ impl Context {
         drop(declare_span);
         self.stats.declare = declare_started.elapsed();
         self.layout_pass(size, measurer);
+        if again && self.misfits() {
+            return true;
+        }
         self.repair_hidden();
         self.prepare_controls(measurer);
         self.update_hover();
@@ -156,6 +158,25 @@ impl Context {
         self.stats.elements = self.declaration.declared.get();
         self.stats.element_bytes = self.declaration.declared_bytes.get();
         self.paint_and_finish(size, measurer);
+        false
+    }
+
+    fn reset_counts(&self) {
+        self.declaration.skipped.set(0);
+        self.declaration.declared.set(0);
+        self.declaration.declared_bytes.set(0);
+        self.declaration.families.borrow_mut().clear();
+    }
+
+    /// Keeps what the view that has just run asked for and read: it says when
+    /// the next one is due.
+    fn note_reads(&mut self, redraw: bool, host: &crate::ui::HostOutbox) {
+        self.host.redraw_requested = false;
+        self.redeclare.view_stale |= redraw;
+        self.redeclare.awaits_layout = host.awaits_layout;
+        self.redeclare.fits_new = host.fits_new;
+        self.redeclare.view_reads_scroll = self.redeclare.reading_scroll.get();
+        self.redeclare.view_reads_modality = self.redeclare.reading_modality.get();
     }
 
     /// Lets go of what layout has just found to be hidden, or a view that has
@@ -180,6 +201,7 @@ impl Context {
         self.redeclare.view_stale = false;
         self.redeclare.view_stale_handled = false;
         self.redeclare.reading_scroll.set(false);
+        self.redeclare.fitted.get_mut().clear();
         self.redeclare.reading_modality.set(false);
     }
 
@@ -267,7 +289,7 @@ impl Context {
         for (&(id, vertical), built) in self.redeclare.sizes.get_mut() {
             built.before = built.size;
             let stale = self.nodes.get(&id).is_some_and(|node| {
-                built.size != Some(side(node.bounds, vertical))
+                built.size != Some(side(node.local_bounds(), vertical))
                     || self.window.resizing && matches!(node.kind, Kind::Split | Kind::SplitRow)
             });
             if stale {
@@ -561,7 +583,7 @@ impl Context {
     /// something from it, a virtual range for one.
     pub(crate) fn read_viewport(&self, id: NodeId, axis: Axis) -> Option<f32> {
         let vertical = axis == Axis::Vertical;
-        let size = Some(side(self.nodes.get(&id)?.bounds, vertical));
+        let size = Some(side(self.nodes.get(&id)?.local_bounds(), vertical));
         let mut sizes = self.redeclare.sizes.borrow_mut();
         sizes.entry((id, vertical)).or_default().size = size;
         size
@@ -571,6 +593,35 @@ impl Context {
     pub(crate) fn read_size(&self, id: NodeId) -> Option<Size> {
         let width = self.read_viewport(id, Axis::Horizontal)?;
         Some(Size::new(width, self.read_viewport(id, Axis::Vertical)?))
+    }
+
+    /// [`Self::read_size`] for a scale that is chosen by it: when layout
+    /// gives the node another size, the view is declared again before
+    /// anything is painted.
+    pub(crate) fn read_size_to_fit(&self, id: NodeId) -> Option<Size> {
+        let size = self.read_size(id);
+        self.redeclare.fitted.borrow_mut().push((id, size));
+        size
+    }
+
+    /// Whether layout has just given a container another size than the scale
+    /// of its content was chosen for.
+    fn misfits(&self) -> bool {
+        let fitted = self.redeclare.fitted.borrow();
+        self.redeclare.fits_new
+            || fitted.iter().any(|&(id, size)| {
+                let node = self.nodes.get(&id).filter(|_| self.attached(id));
+                node.is_some_and(|node| {
+                    let bounds = node.local_bounds();
+                    size != Some(Size::new(bounds.width, bounds.height))
+                })
+            })
+    }
+
+    /// How far `id` is scrolled down, in its own pixels.
+    pub(crate) fn scrolled_to(&self, id: NodeId) -> Option<f32> {
+        let node = self.nodes.get(&id)?;
+        Some(node.scroll.offset / node.zoom)
     }
 
     /// What was built for a size that layout has since changed, or before
@@ -587,7 +638,7 @@ impl Context {
             let Some(node) = self.nodes.get(&id) else {
                 return false;
             };
-            let now = Some(side(node.bounds, vertical));
+            let now = Some(side(node.local_bounds(), vertical));
             // What is hidden with its tab is of any size.
             if [built.size, built.before] == [now; 2] || !self.attached(id) {
                 return true;
@@ -731,6 +782,7 @@ impl Context {
         let node = &self.nodes[&parent];
         let old_children = self.declaration.copy_ids(&node.children);
         let inherited = node.resolved.clone();
+        let outer_zoom = node.zoom;
         let total = elements.len();
         // A child is nearly always where it was last time, so it is looked
         // for there first. Only when one is not is a map of the children
@@ -776,7 +828,26 @@ impl Context {
                         false
                     }
                 });
-            let resolved = element.style.resolve_text(&inherited);
+            let factor = element.zoom_factor();
+            let zoom = outer_zoom * factor;
+            if zoom != 1.0 {
+                element.scale(zoom);
+            }
+            let resolved = if factor == 1.0 {
+                element.style.resolve_text(&inherited)
+            } else {
+                let mut inherited = inherited.clone();
+                inherited.font_size *= factor;
+                inherited.letter_spacing *= factor;
+                element.style.resolve_text(&inherited)
+            };
+            if let Some(id) = existing
+                && self.nodes[&id].zoom != zoom
+            {
+                live_mut(&mut self.nodes, id).set_zoom(zoom);
+                self.invalidate_paint(id);
+                self.paint.geometry_dirty = true;
+            }
             // A memoized container that was not declared again keeps the
             // children it has, so its subtree is never visited.
             let kept = existing.is_some_and(|id| {
@@ -822,11 +893,11 @@ impl Context {
                 }
                 Some(id) => {
                     self.stats.reused += 1;
-                    (id, self.update_node(id, element, resolved, measurer))
+                    (id, self.update_node(id, element, resolved, zoom, measurer))
                 }
                 None => {
                     created_here += 1;
-                    let made = self.create_node(parent, element, resolved, measurer);
+                    let made = self.create_node(parent, element, resolved, zoom, measurer);
                     let reveals = self.declaration.reveals_new.get_mut();
                     if let Some(at) = reveals.iter().position(|(of, _)| *of == seq) {
                         let (_, target) = reveals.swap_remove(at);
@@ -1032,10 +1103,11 @@ impl Context {
         id: NodeId,
         element: &mut Element,
         resolved: ResolvedText,
+        zoom: f32,
         measurer: &mut impl TextMeasurer,
     ) -> Vec<Element> {
         let (style_same, paint_changed) =
-            self.compare_and_remeasure(id, element, &resolved, measurer);
+            self.compare_and_remeasure(id, element, &resolved, zoom, measurer);
         // A shadow or a focus ring the new style shrinks or drops is gone
         // from a place only the old one says.
         if !style_same {
@@ -1043,7 +1115,10 @@ impl Context {
         }
         let node = live_mut(&mut self.nodes, id);
         self.declaration.attach_bound(id, node, element.seq);
-        let placed = self.declaration.place_of(element.seq, resolved.direction);
+        let placed = self
+            .declaration
+            .place_of(element.seq, resolved.direction)
+            .map(|place| place.scaled(zoom));
         // A placed node has no layout style, so one that is placed no longer
         // is given its own below.
         let unplaced = node.placed && placed.is_none();
@@ -1194,6 +1269,7 @@ impl Context {
         id: NodeId,
         element: &Element,
         resolved: &ResolvedText,
+        zoom: f32,
         measurer: &mut impl TextMeasurer,
     ) -> (bool, bool) {
         let frame = self.frame;
@@ -1262,8 +1338,12 @@ impl Context {
             node.changed_frame = frame;
         }
         if text_changed && element.kind.text_leaf(&element.control) {
-            let measured =
-                Measurement::leaf(element, resolved.text_style(element.style.wrap), measurer);
+            let measured = Measurement::leaf(
+                element,
+                resolved.text_style(element.style.wrap),
+                zoom,
+                measurer,
+            );
             self.stats.text_measures += 1;
             if self.layout.get_node_context(node.layout_id) != Some(&measured) {
                 self.layout
@@ -1286,7 +1366,7 @@ impl Context {
             }
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
         }
-        if let Some(measured) = Measurement::image(element)
+        if let Some(measured) = Measurement::image(element, zoom)
             && self.layout.get_node_context(node.layout_id) != Some(&measured)
         {
             self.layout
@@ -1307,14 +1387,18 @@ impl Context {
         parent: NodeId,
         element: &mut Element,
         resolved: ResolvedText,
+        zoom: f32,
         measurer: &mut impl TextMeasurer,
     ) -> (NodeId, Vec<Element>) {
-        let placed = self.declaration.place_of(element.seq, resolved.direction);
+        let placed = self
+            .declaration
+            .place_of(element.seq, resolved.direction)
+            .map(|place| place.scaled(zoom));
         debug_assert!(
             placed.is_some() || !self.nodes[&parent].placed,
             "what is inside a placed element is placed"
         );
-        let layout_id = self.new_leaf(element, &resolved, placed.is_some(), measurer);
+        let layout_id = self.new_leaf(element, &resolved, placed.is_some(), zoom, measurer);
         let id = NodeId(self.next_id);
         self.next_id = self
             .next_id
@@ -1342,6 +1426,7 @@ impl Context {
             layout_id,
             resolved,
         );
+        node.zoom = zoom;
         let mut enter = node.style.enter.as_deref().copied();
         if element.kind == Kind::Dialog {
             enter = self.take_over_scrim(&node.key, enter);
@@ -1411,15 +1496,21 @@ impl Context {
         element: &Element,
         resolved: &ResolvedText,
         placed: bool,
+        zoom: f32,
         measurer: &mut impl TextMeasurer,
     ) -> taffy::NodeId {
         let measured = if let Some(widget) = &element.custom {
             Measurement::fixed(widget.size)
         } else if element.kind.text_leaf(&element.control) {
             self.stats.text_measures += 1;
-            Measurement::leaf(element, resolved.text_style(element.style.wrap), measurer)
+            Measurement::leaf(
+                element,
+                resolved.text_style(element.style.wrap),
+                zoom,
+                measurer,
+            )
         } else {
-            Measurement::image(element).unwrap_or(Measurement::fixed(Size::default()))
+            Measurement::image(element, zoom).unwrap_or(Measurement::fixed(Size::default()))
         };
         if placed {
             if let Some(id) = self.declaration.layout_spare.pop() {

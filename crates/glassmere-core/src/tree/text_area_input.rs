@@ -112,11 +112,11 @@ impl AreaState {
     /// `primary`; `None` where a drag put it, which the view does not follow.
     /// Beside one that a press put there only the caret needs room: more would
     /// take the text from under the pointer, and its next move would select.
-    fn room_beside(&self, primary: (usize, usize), digit: f32) -> Option<f32> {
+    fn room_beside(&self, primary: (usize, usize), digit: f32, caret: f32) -> Option<f32> {
         if self.dragged == Some(primary) {
             None
         } else if self.pressed {
-            Some(2.0)
+            Some(caret)
         } else {
             Some(digit * 2.0)
         }
@@ -260,10 +260,10 @@ impl Context {
     pub(crate) fn area_view(&self, id: NodeId) -> Option<AreaView> {
         let node = self.nodes.get(&id)?;
         Some(AreaView {
-            scroll_y: node.scroll.offset,
+            scroll_y: node.scroll.offset / node.zoom,
             // What a bar along the bottom covers is not part of the view, so
             // that the last line and the caret scroll clear of it.
-            viewport: node.content_box().height - bar_below(node.scroll.maximum_x),
+            viewport: node.content_box().height / node.zoom - bar_below(node.scroll.maximum_x),
             primary: node.area.as_ref().and_then(|area| area.primary),
             dragged: node.area.as_ref().and_then(|area| area.dragged),
         })
@@ -893,10 +893,10 @@ impl Context {
             let style = text_style(*font_size, base);
             let line_height = font_size * 1.4;
             let digit = measurer.measure_styled("0", &style, None).width;
-            let room = area.room_beside(*primary, digit);
+            let room = area.room_beside(*primary, digit, node.px(2.0));
             let gutter = if *line_numbers {
                 // Room for a diagnostic dot on the left and a gap on the right.
-                digit * (total_lines.to_string().len().max(2) as f32) + 26.0
+                digit * (total_lines.to_string().len().max(2) as f32) + node.px(26.0)
             } else {
                 0.0
             };
@@ -956,11 +956,11 @@ impl Context {
             area.caret = caret.map(|caret| Rect {
                 x: content.x + gutter + caret.x - offset_x,
                 y: content.y + primary.0 as f32 * line_height - node.scroll.offset,
-                width: 2.0,
+                width: node.px(2.0),
                 height: line_height,
             });
             area.primary = Some(*primary);
-            let maximum = (*total_lines as f32 * line_height + bar_below(maximum_x)
+            let maximum = (*total_lines as f32 * line_height + node.px(bar_below(maximum_x))
                 - content.height)
                 .max(0.0);
             changed |= node.scroll.maximum != maximum;
@@ -1011,6 +1011,7 @@ impl Context {
             origin_x: text_x - node.scroll.offset_x,
             origin_y: content.y - node.scroll.offset,
             font_size: *font_size,
+            zoom: node.zoom,
         };
         let style = text_style(*font_size, node.text_style().base);
         scene.primitives.push(Primitive::PushClip(content));
@@ -1153,6 +1154,7 @@ struct AreaPainter<'a> {
     /// Where the top of line 0 is, after the scroll.
     origin_y: f32,
     font_size: f32,
+    zoom: f32,
 }
 
 impl AreaPainter<'_> {
@@ -1208,8 +1210,8 @@ impl AreaPainter<'_> {
             scene.primitives.push(Primitive::StyledText {
                 rect: self.line_rect(
                     line,
-                    self.content.x + (area.gutter - 12.0 - width).max(0.0),
-                    width + 4.0,
+                    self.content.x + (area.gutter - 12.0 * self.zoom - width).max(0.0),
+                    width + 4.0 * self.zoom,
                 ),
                 text: label,
                 style: style.clone(),
@@ -1228,13 +1230,13 @@ impl AreaPainter<'_> {
             if self.visible(*line) {
                 scene.primitives.push(Primitive::Quad {
                     rect: Rect {
-                        x: self.content.x + 2.0,
-                        y: self.row(*line) + self.line_height / 2.0 - 3.0,
-                        width: 6.0,
-                        height: 6.0,
+                        x: self.content.x + 2.0 * self.zoom,
+                        y: self.row(*line) + self.line_height / 2.0 - 3.0 * self.zoom,
+                        width: 6.0 * self.zoom,
+                        height: 6.0 * self.zoom,
                     },
                     color: severity.color(),
-                    radius: 3.0,
+                    radius: 3.0 * self.zoom,
                 });
             }
         }
@@ -1274,10 +1276,11 @@ impl AreaPainter<'_> {
                 scene.primitives.push(Primitive::Quad {
                     rect,
                     color,
-                    radius: 2.0,
+                    radius: 2.0 * self.zoom,
                 });
                 if current {
-                    stroke_inside(rect, 2.0, 1.5, theme.accent, 0.0, scene);
+                    let (radius, width) = (2.0 * self.zoom, 1.5 * self.zoom);
+                    stroke_inside(rect, radius, width, theme.accent, 0.0, scene);
                 }
                 underlays.push(Underlay {
                     line: mark.line,
@@ -1387,9 +1390,9 @@ impl AreaPainter<'_> {
                 scene.primitives.push(Primitive::Quad {
                     rect: Rect {
                         x: self.origin_x + from.x,
-                        y: self.row(line) + self.line_height - 2.0,
-                        width: (to.x - from.x).max(1.0),
-                        height: 1.0,
+                        y: self.row(line) + self.line_height - 2.0 * self.zoom,
+                        width: (to.x - from.x).max(self.zoom),
+                        height: self.zoom,
                     },
                     color: underline,
                     radius: 0.0,
@@ -1415,12 +1418,12 @@ impl AreaPainter<'_> {
             scene.primitives.push(Primitive::Quad {
                 rect: Rect {
                     x: self.origin_x + from.x.min(to.x),
-                    y: self.row(mark.line) + self.line_height - 3.0,
+                    y: self.row(mark.line) + self.line_height - 3.0 * self.zoom,
                     width: (to.x - from.x).abs().max(self.font_size * 0.5),
-                    height: 2.0,
+                    height: 2.0 * self.zoom,
                 },
                 color: severity.color(),
-                radius: 1.0,
+                radius: self.zoom,
             });
         }
     }
@@ -1449,7 +1452,7 @@ impl AreaPainter<'_> {
             let caret = layout
                 .geometry
                 .caret_at(selection.cursor.1 + shift, affinity);
-            let rect = self.line_rect(selection.cursor.0, self.origin_x + caret.x, 2.0);
+            let rect = self.line_rect(selection.cursor.0, self.origin_x + caret.x, 2.0 * self.zoom);
             scene.primitives.push(Primitive::Quad {
                 rect,
                 color,
@@ -1462,6 +1465,7 @@ impl AreaPainter<'_> {
                     .geometry
                     .mixed_direction(selection.cursor.1 + shift, affinity),
                 color,
+                self.zoom,
             );
         }
     }

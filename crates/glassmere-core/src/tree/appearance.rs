@@ -22,7 +22,7 @@ impl Context {
         let mut radius = node.style.corners();
         // A drop-down list or menu is rounded unless its style says.
         if node.kind == Kind::Popup && radius == Corners::ZERO {
-            radius = Corners::all(6.0);
+            radius = Corners::all(node.px(6.0));
         }
         let mut opacity = node.style.opacity;
         let mut transform = node.style.transform;

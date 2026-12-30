@@ -392,10 +392,22 @@ impl Path {
     /// A copy of the path with every point moved by `offset`.
     #[must_use]
     pub fn translated(&self, offset: Point) -> Self {
-        let moved = |point: Point| Point {
+        self.mapped(|point| Point {
             x: point.x + offset.x,
             y: point.y + offset.y,
-        };
+        })
+    }
+
+    /// A copy of the path `factor` times as large, about the origin.
+    #[must_use]
+    pub fn scaled(&self, factor: f32) -> Self {
+        self.mapped(|point| Point {
+            x: point.x * factor,
+            y: point.y * factor,
+        })
+    }
+
+    fn mapped(&self, moved: impl Fn(Point) -> Point) -> Self {
         Self {
             segments: self
                 .segments

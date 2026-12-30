@@ -19,6 +19,10 @@ pub(super) struct Node {
     pub(super) layout_id: taffy::NodeId,
     pub(super) bounds: Rect,
     pub(super) clip: Rect,
+    /// How many of the window's logical pixels one of the node's own is: 1
+    /// but in a container with a scale. What is in the node, but for what
+    /// its widget and its tooltip say, is in the window's.
+    pub(super) zoom: f32,
     pub(super) scroll: ScrollState,
     // Few nodes are a widget of the application's own; the rest pay one pointer.
     pub(super) custom: Option<Box<CustomWidget>>,
@@ -106,6 +110,7 @@ impl Node {
             layout_id,
             bounds: Rect::default(),
             clip: Rect::default(),
+            zoom: 1.0,
             scroll: ScrollState::default(),
             submits: false,
             custom: None,
@@ -542,7 +547,7 @@ impl Node {
     /// The room at the start of a menu row or a tab for an icon or a check
     /// mark.
     pub(super) fn lead(&self) -> f32 {
-        self.control.lead()
+        self.control.lead() * self.zoom
     }
 
     pub(super) fn semantics(&self) -> Semantics {

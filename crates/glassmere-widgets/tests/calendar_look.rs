@@ -307,30 +307,46 @@ fn the_band_takes_its_colour_and_the_radius_of_the_days_across_the_gaps() {
 
 #[test]
 fn the_preview_does_not_let_go_in_the_gap_between_two_days() {
+    preview_over_the_gaps(1.0);
+}
+
+#[test]
+fn nor_in_a_container_with_a_scale() {
+    preview_over_the_gaps(0.5);
+}
+
+fn preview_over_the_gaps(scale: f32) {
     let calendar = RangeCalendar::new("Period").look(small().gap(8.0).between(GREY));
     let mut shown = Shown::new(move |ui| {
-        ui.keyed("calendar", |ui| {
-            let calendar = calendar.clone().today(date(2026, 9, 17));
-            ui.range_calendar(calendar, None, pick_range());
+        ui.keyed("zoom", |ui| {
+            ui.zoomed(Style::default(), scale, |ui| {
+                ui.keyed("calendar", |ui| {
+                    let calendar = calendar.clone().today(date(2026, 9, 17));
+                    ui.range_calendar(calendar, None, pick_range());
+                });
+            });
         });
     });
-    let first = shown.bounds(shown.day(1, 0));
+    let day = |shown: &Shown, day: &str| {
+        shown.bounds(shown.find(&["zoom", "calendar", "$grid", "w1", day]))
+    };
+    let first = day(&shown, "d0");
     click(&mut shown.0.context, center(first));
     shown.0.frame();
-    let reached = shown.bounds(shown.day(1, 3));
+    let reached = day(&shown, "d3");
     shown.hover(center(reached));
     let near = shown.quads(GREY);
     assert_eq!(near.len(), 1);
     // Just past its right edge, then nearer to the next day.
     shown.hover(Point {
-        x: reached.x + reached.width + 1.0,
+        x: reached.x + reached.width + scale,
         y: center(reached).y,
     });
     assert_eq!(shown.quads(GREY), near);
     // Below it, between the weeks.
     shown.hover(Point {
         x: center(reached).x,
-        y: reached.y + reached.height + 1.0,
+        y: reached.y + reached.height + scale,
     });
     assert_eq!(shown.quads(GREY), near);
 }

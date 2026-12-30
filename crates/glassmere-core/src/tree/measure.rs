@@ -169,25 +169,25 @@ impl Measurement {
         }
     }
     /// An image's natural size; nothing until a file has loaded.
-    pub(super) fn image(element: &Element) -> Option<Self> {
+    pub(super) fn image(element: &Element, zoom: f32) -> Option<Self> {
         let Control::Image { image, .. } = &element.control else {
             return None;
         };
-        Some(Self::fixed(
-            image
-                .as_ref()
-                .map_or(Size::default(), glassmere_scene::Image::size),
-        ))
+        let size = image
+            .as_ref()
+            .map_or(Size::default(), glassmere_scene::Image::size);
+        Some(Self::fixed(zoom::scaled_size(size, zoom)))
     }
     /// A text leaf: plain, or the styled runs of a rich block, with room
     /// before it for what the control draws there.
     pub(super) fn leaf(
         element: &Element,
         text_style: TextStyle,
+        zoom: f32,
         measurer: &mut impl TextMeasurer,
     ) -> Self {
         let mut measured = Self::text_only(element, text_style, measurer);
-        measured.size.width += element.control.lead();
+        measured.size.width += element.control.lead() * zoom;
         measured
     }
 

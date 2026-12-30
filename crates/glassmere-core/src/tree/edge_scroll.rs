@@ -28,7 +28,7 @@ impl Context {
                     x: content.x + gutter,
                     width: content.width - gutter,
                     height: content.height
-                        - super::text_area_input::bar_below(node.scroll.maximum_x),
+                        - node.px(super::text_area_input::bar_below(node.scroll.maximum_x)),
                     ..content
                 })
             }
@@ -196,9 +196,10 @@ impl Context {
             return;
         }
         self.input.edge_scroll_at = Some(self.now);
+        let zoom = self.nodes[&id].zoom;
         let step = |distance: f32| {
-            let speed = (BASE_SPEED + SPEED_PER_PIXEL * distance.abs()).min(TOP_SPEED);
-            distance.signum() * speed * seconds
+            let speed = (BASE_SPEED + SPEED_PER_PIXEL * distance.abs() / zoom).min(TOP_SPEED);
+            distance.signum() * speed * seconds * zoom
         };
         if field.is_some() {
             self.scroll_field(id, step(over.x));

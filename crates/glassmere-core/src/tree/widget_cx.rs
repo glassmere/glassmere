@@ -71,14 +71,14 @@ impl<'a> NodeRef<'a> {
 
     #[must_use]
     pub fn bounds(&self) -> Rect {
-        self.node.bounds
+        self.node.local_bounds()
     }
 
     /// The corner radius its style gives it: the smallest of the four when the
     /// style gives each corner its own.
     #[must_use]
     pub fn radius(&self) -> f32 {
-        self.node.style.corners().smallest()
+        self.node.style.corners().smallest() / self.node.zoom
     }
 
     #[must_use]
@@ -126,10 +126,12 @@ impl<'a> NodeRef<'a> {
         self.context.pointer.hovered == Some(self.id)
     }
 
-    /// Where the pointer is in the window, when it is in it.
+    /// Where the pointer is in the window, when it is in it, in the
+    /// coordinates of [`bounds`](Self::bounds).
     #[must_use]
     pub fn pointer(&self) -> Option<Point> {
-        self.context.pointer.position
+        let position = self.context.pointer.position?;
+        Some(self.context.local(self.id, position))
     }
 }
 
@@ -165,12 +167,14 @@ impl Context {
 
     /// See [`WidgetKind::press`].
     pub(super) fn widget_press(&mut self, id: NodeId, position: Point) -> Option<bool> {
+        let position = self.local(id, position);
         self.with_widget(id, |widget, cx| widget.press(cx, position))
             .flatten()
     }
 
     /// See [`WidgetKind::drag`].
     pub(super) fn widget_drag(&mut self, id: NodeId, position: Point) -> Option<bool> {
+        let position = self.local(id, position);
         self.with_widget(id, |widget, cx| widget.drag(cx, position))
             .flatten()
     }
@@ -213,7 +217,9 @@ impl Context {
         scene: &mut Scene,
     ) {
         if let Some(Control::Widget(widget)) = self.nodes.get(&id).map(|node| &node.control) {
+            let from = scene.primitives.len();
             widget.paint_over(&PaintCx::new(self, id, shown), scene);
+            zoom::scale_painted(scene, from, self.nodes[&id].zoom);
         }
     }
 

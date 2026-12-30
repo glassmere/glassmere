@@ -272,7 +272,10 @@ impl Context {
         };
         let (pieces, radius) = match background.slice {
             Some(slice) => (
-                crate::image::nine_slice(slice, image.size(), node.bounds),
+                crate::image::nine_slice(slice, image.size(), node.local_bounds())
+                    .into_iter()
+                    .map(|(rect, source)| (rect.scaled(node.zoom), source))
+                    .collect::<Vec<_>>(),
                 0.0,
             ),
             None => (

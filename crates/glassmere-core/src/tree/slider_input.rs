@@ -2,7 +2,6 @@
 //! numbers that assistive technology and widgets of the application's own set.
 
 use super::*;
-use crate::controls::slider_track;
 
 /// The number `steps` of the slider's step away from the one it shows. Down
 /// from a maximum that no step lands on is to the last number that one does.
@@ -73,7 +72,7 @@ impl Context {
         let Some((_, (low, high))) = node.slider() else {
             return false;
         };
-        let track = slider_track(node.bounds);
+        let track = node.slider_track();
         let fraction = ((position.x - track.x) / track.width).clamp(0.0, 1.0);
         // A right-to-left slider has its minimum on the right.
         let fraction = if node.resolved.rtl() {
@@ -103,7 +102,7 @@ impl Context {
                 return node.bounds.x;
             };
             let fraction = ((value - from) / (to - from)) as f32;
-            let track = slider_track(node.bounds);
+            let track = node.slider_track();
             track.x
                 + track.width
                     * if node.resolved.rtl() {

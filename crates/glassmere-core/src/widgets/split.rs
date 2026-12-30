@@ -162,8 +162,8 @@ impl<M: 'static> Ui<'_, M> {
             Axis::Horizontal => size.width,
             Axis::Vertical => size.height,
         };
-        let window = along(self.context.size()).max(0.0);
-        let before = along(self.context.scene().size);
+        let window = along(self.window_room()).max(0.0);
+        let before = along(self.context.scene().size) / self.zoom;
         // One as large as the window was follows it: where nothing but the
         // minimums gives a split its size, lowered ones would keep it small.
         // One that did not fit the window does so once the window is larger.

@@ -130,6 +130,7 @@ impl RichEditorState {
         area: Rect,
         y: f32,
         queued: bool,
+        zoom: f32,
     ) -> bool {
         let mut changed = false;
         let maximum = (y - area.height).max(0.0);
@@ -162,7 +163,7 @@ impl RichEditorState {
         self.caret = caret.map(|(top, height, x)| Rect {
             x: area.x + x,
             y: area.y + top - scroll.offset,
-            width: 2.0,
+            width: 2.0 * zoom,
             height,
         });
         self.cursor = Some(cursor);
@@ -830,7 +831,7 @@ impl Context {
                     None
                 };
                 let reused = carried.and_then(|was| old[was].take());
-                let indent = RichBlockView::indent(view.kind);
+                let indent = node.px(RichBlockView::indent(view.kind));
                 let mut layout = reused.unwrap_or_else(|| {
                     changed = true;
                     let style = block_style(&base, view.kind, *font_size);
@@ -871,7 +872,7 @@ impl Context {
                     layout.view = view.clone();
                 }
                 if index > 0 {
-                    y += gap(blocks[index - 1].kind, view.kind);
+                    y += node.px(gap(blocks[index - 1].kind, view.kind));
                 }
                 changed |= layout.y != y;
                 layout.y = y;
@@ -884,7 +885,7 @@ impl Context {
                 state.style = Some(base);
             }
             state.note_taken(*anchor, *cursor, queued);
-            changed |= state.place_caret(&mut node.scroll, *cursor, area, y, queued);
+            changed |= state.place_caret(&mut node.scroll, *cursor, area, y, queued, node.zoom);
             node.rich_editor = Some(state);
             self.census.editable.insert(id);
             if changed {
@@ -926,9 +927,24 @@ impl Context {
                 x: area.x + layout.left,
                 y: top,
             };
-            Self::paint_block_marker(&marks, scene, layout, &style, base.rtl, area, top);
+            Self::paint_block_marker(
+                &marks,
+                scene,
+                layout,
+                &style,
+                base.rtl,
+                (area, node.zoom),
+                top,
+            );
             if node.enabled && start != end && index >= start.block && index <= end.block {
-                self.paint_block_selection(scene, layout, index, (start, end), origin, focused);
+                self.paint_block_selection(
+                    scene,
+                    layout,
+                    index,
+                    (start, end),
+                    (origin, node.zoom),
+                    focused,
+                );
             }
             for rule in layout.view.rules.iter().filter(|rule| rule.code) {
                 let range = layout.shifted(rule.range.start)..layout.shifted(rule.range.end);
@@ -936,7 +952,7 @@ impl Context {
                     scene.primitives.push(Primitive::Quad {
                         rect: rect.translated(origin),
                         color: marks.code,
-                        radius: 3.0,
+                        radius: node.px(3.0),
                     });
                 }
             }
@@ -953,7 +969,7 @@ impl Context {
                     color: ink,
                 });
             }
-            self.paint_block_rules(scene, layout, origin, ink);
+            self.paint_block_rules(scene, layout, origin, ink, node.zoom);
         }
         if focused && let Some(caret) = state.caret {
             scene.primitives.push(Primitive::Quad {
@@ -970,7 +986,7 @@ impl Context {
                         .geometry
                         .mixed_direction(cursor.offset, state.affinity)
                 });
-            super::control_paint::caret_flag(scene, caret, direction, theme.text);
+            super::control_paint::caret_flag(scene, caret, direction, theme.text, node.zoom);
         }
         scene.primitives.push(Primitive::PopClip);
     }
@@ -983,7 +999,7 @@ impl Context {
         layout: &BlockLayout,
         style: &TextStyle,
         rtl: bool,
-        area: Rect,
+        (area, zoom): (Rect, f32),
         top: f32,
     ) {
         let kind = layout.view.kind;
@@ -991,34 +1007,34 @@ impl Context {
             BlockKind::Code => scene.primitives.push(Primitive::Quad {
                 rect: Rect {
                     x: area.x,
-                    y: top - 4.0,
+                    y: top - 4.0 * zoom,
                     width: area.width,
-                    height: layout.height + 8.0,
+                    height: layout.height + 8.0 * zoom,
                 },
                 color: marks.code,
-                radius: 6.0,
+                radius: 6.0 * zoom,
             }),
             BlockKind::Quote => scene.primitives.push(Primitive::Quad {
                 rect: Rect {
                     x: if rtl {
-                        area.x + area.width - 3.0
+                        area.x + area.width - 3.0 * zoom
                     } else {
                         area.x
                     },
                     y: top,
-                    width: 3.0,
+                    width: 3.0 * zoom,
                     height: layout.height,
                 },
                 color: marks.quote,
-                radius: 1.5,
+                radius: 1.5 * zoom,
             }),
             BlockKind::Bullet | BlockKind::Numbered => {
                 scene.primitives.push(Primitive::StyledText {
                     rect: Rect {
                         x: if rtl {
-                            area.x + area.width - layout.indent + 4.0
+                            area.x + area.width - layout.indent + 4.0 * zoom
                         } else {
-                            area.x + 4.0
+                            area.x + 4.0 * zoom
                         },
                         y: top,
                         width: layout.indent,
@@ -1049,7 +1065,7 @@ impl Context {
         layout: &BlockLayout,
         index: usize,
         (start, end): (RichPosition, RichPosition),
-        origin: Point,
+        (origin, zoom): (Point, f32),
         focused: bool,
     ) {
         let theme = &self.config.theme;
@@ -1077,12 +1093,12 @@ impl Context {
                 Rect {
                     x: 0.0,
                     y: 0.0,
-                    width: 6.0,
+                    width: 6.0 * zoom,
                     height: layout.height,
                 }
             } else {
                 Rect {
-                    width: 6.0,
+                    width: 6.0 * zoom,
                     ..layout.geometry.caret(layout.shifted(to))
                 }
             });
@@ -1104,6 +1120,7 @@ impl Context {
         layout: &BlockLayout,
         origin: Point,
         foreground: Color,
+        zoom: f32,
     ) {
         let theme = &self.config.theme;
         let mut rule = |range: core::ops::Range<usize>, at: f32, color: Color| {
@@ -1111,7 +1128,7 @@ impl Context {
                 scene.primitives.push(Primitive::Quad {
                     rect: Rect {
                         y: rect.y + rect.height * at,
-                        height: 1.0,
+                        height: zoom,
                         ..rect
                     }
                     .translated(origin),

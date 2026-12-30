@@ -875,9 +875,8 @@ impl<M: 'static> Ui<'_, M> {
         let offset = self
             .context
             .child(self.parent, &WidgetKey::named("$scroll"), Kind::Scroll)
-            .and_then(|scroll| self.context.node(scroll))
-            .and_then(|node| node.scroll)
-            .map_or(0.0, |scroll| scroll.offset);
+            .and_then(|scroll| self.context.scrolled_to(scroll))
+            .unwrap_or(0.0);
         let list = VirtualListOptions {
             height,
             row_height: ROW_HEIGHT + ROW_GAP,

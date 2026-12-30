@@ -161,6 +161,8 @@ pub(crate) struct Editor {
     refused: Option<(String, TextSelection)>,
     pub geometry: TextGeometry,
     pub scroll_x: f32,
+    /// The room a field keeps for the caret after its text.
+    pub caret_room: f32,
     geometry_key: Option<(String, TextStyle)>,
     /// The width the geometry wraps at, for text that wraps.
     geometry_limit: Option<f32>,
@@ -304,6 +306,7 @@ impl Editor {
             refused: None,
             geometry: TextGeometry::default(),
             scroll_x: 0.0,
+            caret_room: 2.0,
             geometry_key: None,
             geometry_limit: None,
             style_epoch: None,
@@ -858,7 +861,7 @@ impl Editor {
     /// The furthest a field `width` wide scrolls: its text's end, with room
     /// for the caret after it.
     pub(crate) fn scroll_limit(&self, width: f32) -> f32 {
-        (self.geometry.size.width - width + 2.0).max(0.0)
+        (self.geometry.size.width - width + self.caret_room).max(0.0)
     }
 
     #[cfg(test)]
@@ -978,14 +981,14 @@ impl Editor {
             if x < self.scroll_x {
                 self.scroll_x = x;
             }
-            if x > self.scroll_x + width - 2.0 {
-                self.scroll_x = x - width + 2.0;
+            if x > self.scroll_x + width - self.caret_room {
+                self.scroll_x = x - width + self.caret_room;
             }
         }
         self.scroll_x = self.scroll_x.clamp(0.0, self.scroll_limit(width));
         let old_align = self.align_x;
         self.align_x = if rtl {
-            (width - 2.0 - self.geometry.size.width).max(0.0)
+            (width - self.caret_room - self.geometry.size.width).max(0.0)
         } else {
             0.0
         };
