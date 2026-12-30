@@ -73,11 +73,14 @@ impl Context {
         self.popup_levels().find(|popup| popup.owner == owner)
     }
 
-    /// The style of plain text inside `id`, on one line, or `None` once it is
-    /// gone.
+    /// The style of plain text inside `id`, on one line and in the pixels of
+    /// `id`, or `None` once it is gone.
     pub(crate) fn text_inside(&self, id: NodeId) -> Option<TextStyle> {
         let node = self.nodes.get(&id)?;
-        Some(node.resolved.text_style(glassmere_scene::TextWrap::None))
+        let mut style = node.resolved.text_style(glassmere_scene::TextWrap::None);
+        style.font_size /= node.zoom;
+        style.letter_spacing /= node.zoom;
+        Some(style)
     }
 
     /// The headings of the menu bar `owner` is one of, less those with

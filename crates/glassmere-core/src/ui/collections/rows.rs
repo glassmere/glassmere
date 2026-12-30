@@ -61,15 +61,14 @@ impl<Msg: 'static> Ui<'_, Msg> {
             let laid_out = owner
                 .and_then(|id| self.context.read_viewport(id, Axis::Vertical))
                 .filter(|height| height.is_finite() && *height > 0.0);
-            let window = self.context.size().height;
+            let window = self.window_room().height;
             options.height = laid_out.unwrap_or(options.height);
             window.max(options.height)
         } else {
             options.height
         };
         let mut native = owner
-            .and_then(|id| self.context.node(id))
-            .and_then(|node| node.scroll.map(|scroll| scroll.offset))
+            .and_then(|id| self.context.scrolled_to(id))
             .unwrap_or(state.scroll_offset());
         // The top row stays in place when the model reorders, unless the user
         // scrolled since the last declaration. A list at the top stays at the
@@ -77,7 +76,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
         if let Some(owner) = owner
             && native > 0.0
             && let Some(anchor) = self.context.list_anchor(owner)
-            && anchor.offset == native
+            && (anchor.offset - native).abs() < 0.01
             && let Some(index) = model.index_of(anchor.item)
         {
             native = geometry.top(index) + anchor.within;
@@ -242,7 +241,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
                             .map(|Color(r, g, b, a)| [r, g, b, a])
                             .hash(&mut hasher);
                         (core::ptr::from_ref(model).cast::<()>(), kind as u8).hash(&mut hasher);
-                        ui.text.hash(&mut hasher);
+                        (ui.text, ui.zoom.to_bits()).hash(&mut hasher);
                         height.to_bits().hash(&mut hasher);
                         // Never the zero that stands for no hash.
                         hasher.finish() | 1

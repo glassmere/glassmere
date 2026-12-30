@@ -127,17 +127,25 @@ impl<F, M> WidgetBuilder<F, M> {
 }
 
 impl WidgetInput {
-    /// Moves an event into the widget's own coordinates.
-    pub(crate) fn local(mut event: UiEvent, bounds: Rect) -> UiEvent {
+    /// Moves an event into the widget's own coordinates, `zoom` being the
+    /// scale it is drawn at.
+    pub(crate) fn local(mut event: UiEvent, bounds: Rect, zoom: f32) -> UiEvent {
         if let UiEvent::PointerDown { position, .. }
         | UiEvent::PointerUp { position, .. }
         | UiEvent::PointerMoved { position, .. }
         | UiEvent::DoubleClick { position, .. } = &mut event
         {
             *position = Point {
-                x: position.x - bounds.x,
-                y: position.y - bounds.y,
+                x: (position.x - bounds.x) / zoom,
+                y: (position.y - bounds.y) / zoom,
             };
+        }
+        if let UiEvent::Scroll {
+            delta_x, delta_y, ..
+        } = &mut event
+        {
+            *delta_x /= zoom;
+            *delta_y /= zoom;
         }
         event
     }

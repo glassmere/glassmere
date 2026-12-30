@@ -2,7 +2,6 @@
 
 use super::rich_text::selection_boxes;
 use super::*;
-use crate::FocusRing;
 use alloc::borrow::ToOwned;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -362,7 +361,7 @@ impl Context {
             stroke_corners(
                 node.bounds,
                 radius,
-                1.5,
+                node.px(1.5),
                 self.config.theme.danger,
                 0.0,
                 &mut scene,
@@ -637,7 +636,7 @@ impl Context {
             stroke_corners(
                 node.bounds,
                 radius,
-                1.0,
+                node.px(1.0),
                 self.config.theme.popup_border,
                 0.0,
                 scene,
@@ -658,7 +657,7 @@ impl Context {
             } else {
                 crate::animation::lerp_color(theme.track, theme.control_disabled, 0.5)
             };
-            let width = if self.config.high_contrast { 2.0 } else { 1.0 };
+            let width = node.px(if self.config.high_contrast { 2.0 } else { 1.0 });
             stroke_corners(node.bounds, radius, width, color, 0.0, scene);
         }
     }
@@ -685,7 +684,7 @@ impl Context {
         fill: Option<Color>,
         scene: &mut Scene,
     ) {
-        let ring = node.style.focus_ring.unwrap_or(FocusRing::new(2.0));
+        let ring = node.focus_ring();
         let invalid = node
             .field
             .as_ref()
@@ -728,7 +727,7 @@ impl Context {
         if (node.custom.is_some() || blends) && ring.width > 0.0 {
             let inside = inset + ring.width;
             let window = self.config.theme.window;
-            let gap = if blends { 2.0 } else { 1.0 };
+            let gap = node.px(if blends { 2.0 } else { 1.0 });
             stroke_corners(node.bounds, radius, gap, window, inside, scene);
         }
     }
@@ -740,7 +739,7 @@ impl Context {
     /// the ring is then inside, as every other node's is. A ring given an
     /// inset of its own stays where it was put.
     pub(super) fn ring_around(&self, node: &Node) -> Option<Rect> {
-        let ring = node.style.focus_ring.unwrap_or(FocusRing::new(2.0));
+        let ring = node.focus_ring();
         if node.kind != Kind::Scroll
             || ring.inset != 0.0
             || node.anim.is_some()
@@ -916,15 +915,15 @@ impl Context {
             // Under the text, as a rich text link's rule is under its run, or
             // through the middle of it.
             let y = match decoration {
-                crate::TextDecoration::LineThrough => rect.y + size.height / 2.0 - 0.5,
-                _ => rect.y + size.height - 3.0,
+                crate::TextDecoration::LineThrough => rect.y + size.height / 2.0 - node.px(0.5),
+                _ => rect.y + size.height - node.px(3.0),
             };
             scene.primitives.push(Primitive::Quad {
                 rect: Rect {
                     x: rect.x,
                     y,
                     width: width.min(rect.width),
-                    height: 1.0,
+                    height: node.px(1.0),
                 },
                 color: foreground,
                 radius: 0.0,
@@ -991,7 +990,7 @@ impl Context {
         if node.lead() <= 0.0 {
             return;
         }
-        let side = crate::ui::ICON;
+        let side = node.px(crate::ui::ICON);
         let content = node.content_box();
         let rect = Rect {
             x: if node.resolved.rtl() {
@@ -1016,7 +1015,7 @@ impl Context {
                 path,
                 fill: None,
                 stroke: Some(glassmere_scene::Stroke {
-                    width: 2.0,
+                    width: node.px(2.0),
                     color: foreground,
                     ..glassmere_scene::Stroke::default()
                 }),
@@ -1074,12 +1073,13 @@ impl Context {
 
     /// Thumbs for the axes a node scrolls on.
     fn paint_scrollbars(&self, id: NodeId, scene: &mut Scene) {
+        let node = &self.nodes[&id];
         let width = self.bar_width(id);
         for bar in self.bars(id, width).into_iter().flatten() {
             scene.primitives.push(Primitive::Quad {
                 rect: bar.thumb,
                 color: self.config.theme.scrollbar,
-                radius: width / 2.0,
+                radius: node.px(width) / 2.0,
             });
         }
     }
@@ -1109,9 +1109,9 @@ impl Context {
             width,
             height,
         } = node.bounds;
-        let bar = ROW_BAR_WIDTH.min(width / 4.0);
-        let offset = ROW_BAR_OFFSET.min(width / 4.0);
-        let inset = ROW_BAR_INSET.min(height / 4.0);
+        let bar = node.px(ROW_BAR_WIDTH).min(width / 4.0);
+        let offset = node.px(ROW_BAR_OFFSET).min(width / 4.0);
+        let inset = node.px(ROW_BAR_INSET).min(height / 4.0);
         let rect = Rect {
             x: if node.resolved.rtl() {
                 x + width - offset - bar
@@ -1155,6 +1155,7 @@ impl Context {
         let (left, right) = self.strip_area(id);
         let rtl = node.resolved.rtl();
         let shade = self.config.theme.scrim;
+        let (button, width) = (node.px(STRIP_BUTTON), node.px(STRIP_SHADE));
         let scroll = node.scroll;
         // The start side is on the right in a right-to-left strip.
         for (hidden, at_left) in [
@@ -1165,19 +1166,15 @@ impl Context {
                 continue;
             }
             let (x, from, to) = if at_left {
-                (left + STRIP_BUTTON, shade, Color::TRANSPARENT)
+                (left + button, shade, Color::TRANSPARENT)
             } else {
-                (
-                    right - STRIP_BUTTON - STRIP_SHADE,
-                    Color::TRANSPARENT,
-                    shade,
-                )
+                (right - button - width, Color::TRANSPARENT, shade)
             };
             scene.primitives.push(Primitive::Gradient {
                 rect: Rect {
                     x,
                     y: node.bounds.y,
-                    width: STRIP_SHADE,
+                    width,
                     height: node.bounds.height,
                 },
                 radius: 0.0,
@@ -1497,7 +1494,7 @@ fn paint_shadow(
 pub(super) fn node_shadow(theme: &Theme, node: &Node) -> Option<crate::Shadow> {
     node.style.shadow.as_deref().copied().or_else(|| {
         let floats = matches!(node.kind, Kind::Popup | Kind::Popover);
-        (floats && !node.bare()).then(|| theme.popup_shadow())
+        (floats && !node.bare()).then(|| zoom::scaled_shadow(theme.popup_shadow(), node.zoom))
     })
 }
 

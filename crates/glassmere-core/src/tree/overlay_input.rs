@@ -54,6 +54,7 @@ fn place_tooltip(
     rtl: bool,
     anchor: Rect,
     size: Size,
+    gap: f32,
     window: Rect,
 ) -> Rect {
     let side = match placement {
@@ -69,10 +70,10 @@ fn place_tooltip(
     let start = if rtl { right - size.width } else { anchor.x };
     let middle = anchor.y + (anchor.height - size.height) / 2.0;
     let at = |side: Side| match side {
-        Side::Below => (start, bottom + TOOLTIP_GAP),
-        Side::Above => (start, anchor.y - size.height - TOOLTIP_GAP),
-        Side::Left => (anchor.x - size.width - TOOLTIP_GAP, middle),
-        Side::Right => (right + TOOLTIP_GAP, middle),
+        Side::Below => (start, bottom + gap),
+        Side::Above => (start, anchor.y - size.height - gap),
+        Side::Left => (anchor.x - size.width - gap, middle),
+        Side::Right => (right + gap, middle),
     };
     let fits = |side: Side| {
         let (x, y) = at(side);
@@ -366,17 +367,26 @@ impl Context {
             node.resolved.rtl(),
             node.kind == Kind::TextArea,
         );
-        let Some(tooltip) = self.tooltip_for(owner, by).map(Cow::into_owned) else {
+        // Its style and what it has by default are in the pixels of its owner.
+        let zoom = node.zoom;
+        let Some(mut tooltip) = self.tooltip_for(owner, by).map(Cow::into_owned) else {
             return;
         };
+        if zoom != 1.0
+            && let Some(style) = &mut tooltip.style
+        {
+            style.scale(zoom);
+        }
         let custom = tooltip.style.as_deref();
         let positive = |value: Option<f32>, default: f32| {
             value.filter(|value| *value > 0.0).unwrap_or(default)
         };
-        let padding = positive(custom.map(|style| style.padding), 8.0);
-        let radius = positive(custom.map(|style| style.radius), 6.0);
+        let padding = positive(custom.map(|style| style.padding), 8.0 * zoom);
+        let radius = positive(custom.map(|style| style.radius), 6.0 * zoom);
         let style = TextStyle {
-            font_size: custom.and_then(|style| style.font_size).unwrap_or(13.0),
+            font_size: custom
+                .and_then(|style| style.font_size)
+                .unwrap_or(13.0 * zoom),
             family: custom
                 .and_then(|style| style.font_family.clone())
                 .unwrap_or_else(|| self.config.theme.font_family.clone()),
@@ -387,10 +397,11 @@ impl Context {
         };
         let wrap = match custom.map(|style| style.max_width) {
             Some(Length::Px(width)) => (width - padding * 2.0).max(1.0),
-            _ => 280.0,
+            _ => 280.0 * zoom,
         };
         let measured = measurer.measure_styled(&tooltip.text, &style, Some(wrap));
         let window = self.nodes[&self.root].bounds;
+        let gap = TOOLTIP_GAP * zoom;
         let size = Size::new(
             (measured.width + padding * 2.0).min(window.width),
             measured.height + padding * 2.0,
@@ -402,11 +413,11 @@ impl Context {
         });
         let rect = match pointer {
             Some(pointer) => {
-                let y = pointer.y + 18.0;
+                let y = pointer.y + 18.0 * zoom;
                 Rect {
                     x: pointer.x.clamp(0.0, (window.width - size.width).max(0.0)),
                     y: if y + size.height > window.height {
-                        (pointer.y - size.height - TOOLTIP_GAP).max(0.0)
+                        (pointer.y - size.height - gap).max(0.0)
                     } else {
                         y
                     },
@@ -414,9 +425,9 @@ impl Context {
                     height: size.height,
                 }
             }
-            None => place_tooltip(tooltip.placement, rtl, anchor, size, window),
+            None => place_tooltip(tooltip.placement, rtl, anchor, size, gap, window),
         };
-        self.paint_tooltip_bubble(scene, rect, radius, custom);
+        self.paint_tooltip_bubble(scene, rect, radius, custom, zoom);
         scene.primitives.push(Primitive::StyledText {
             rect: Rect {
                 x: rect.x + padding,
@@ -440,10 +451,11 @@ impl Context {
         rect: Rect,
         radius: f32,
         custom: Option<&Style>,
+        zoom: f32,
     ) {
         let shadow = custom
             .and_then(|style| style.shadow.as_deref().copied())
-            .unwrap_or_else(|| self.config.theme.tooltip_shadow());
+            .unwrap_or_else(|| zoom::scaled_shadow(self.config.theme.tooltip_shadow(), zoom));
         // An edge, so that a tooltip reads apart from a surface of its
         // colour: a rim just outside the bubble, which stays the quad drawn
         // right under the text.
@@ -456,7 +468,7 @@ impl Context {
                     .unwrap_or(self.config.theme.track),
             )
         } else {
-            (1.0, self.config.theme.popup_border)
+            (zoom, self.config.theme.popup_border)
         };
         self.painted_overlay(super::paint::grown(
             rect,
@@ -556,7 +568,7 @@ impl Context {
         };
         // The handle sits on the edge it moves, so the distance from its
         // middle to the pointer is how much the size is off.
-        let off = position.x - (node.bounds.x + node.bounds.width / 2.0);
+        let off = (position.x - (node.bounds.x + node.bounds.width / 2.0)) / node.zoom;
         let off = if node.resolved.rtl() { -off } else { off };
         self.set_size(sizer, size + off)
     }

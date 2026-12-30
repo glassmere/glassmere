@@ -245,24 +245,24 @@ impl Context {
                     }
                 }
                 (Queued::Area, Handler::Event(map) | Handler::Area { event: map, .. }) => {
-                    let bounds = node.bounds;
+                    let (bounds, zoom) = (node.bounds, node.zoom);
                     // Taken even when disabled, so that nothing waits for a
                     // declaration that will not come.
                     if let Some(event) = self.take_area_event(id)
                         && enabled
                     {
-                        out.extend(map(crate::WidgetInput::local(event, bounds)));
+                        out.extend(map(crate::WidgetInput::local(event, bounds, zoom)));
                     }
                 }
                 // Disabled too, so that a leave is not lost and the
                 // application left believing the pointer is still there.
                 (Queued::Hover(inside), Handler::Area { hover, .. }) => out.push(hover(inside)),
                 (Queued::Area, Handler::Widget { event, .. }) => {
-                    let bounds = node.bounds;
+                    let (bounds, zoom) = (node.bounds, node.zoom);
                     if let (Some(event_in), true, Some(map)) =
                         (self.take_area_event(id), enabled, event)
                     {
-                        out.extend(map(crate::WidgetInput::local(event_in, bounds)));
+                        out.extend(map(crate::WidgetInput::local(event_in, bounds, zoom)));
                     }
                 }
                 _ => {}
@@ -531,18 +531,24 @@ impl Context {
         size: Size,
         measurer: &mut impl TextMeasurer,
         asked: bool,
-        view: impl FnOnce(&mut Ui<'_, M>),
+        view: impl Fn(&mut Ui<'_, M>),
     ) -> FrameStats {
         self.redeclare.view_stale |= asked;
-        let mut boxed = self.take_slab::<M>();
-        let mut frame = core::mem::take(&mut boxed.downcast_mut::<HandlerSlab<M>>().unwrap().frame);
-        self.dispatch.handlers = Some(boxed);
-        self.declare(size, measurer, &mut frame, view);
-        let mut boxed = self.take_slab::<M>();
-        let slab = boxed.downcast_mut::<HandlerSlab<M>>().unwrap();
-        self.store_handlers(slab, &mut frame);
-        slab.frame = frame;
-        self.dispatch.handlers = Some(boxed);
+        for again in [true, false] {
+            let mut boxed = self.take_slab::<M>();
+            let mut frame =
+                core::mem::take(&mut boxed.downcast_mut::<HandlerSlab<M>>().unwrap().frame);
+            self.dispatch.handlers = Some(boxed);
+            let misfits = self.declare(size, measurer, &mut frame, again, &view);
+            let mut boxed = self.take_slab::<M>();
+            let slab = boxed.downcast_mut::<HandlerSlab<M>>().unwrap();
+            self.store_handlers(slab, &mut frame);
+            slab.frame = frame;
+            self.dispatch.handlers = Some(boxed);
+            if !misfits {
+                break;
+            }
+        }
         // Ahead of the input that comes from here on.
         self.flush_grid_pending();
         self.stats

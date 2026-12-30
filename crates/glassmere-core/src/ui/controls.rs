@@ -494,7 +494,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         let widest = longest.into_iter().map(row).fold(0.0, f32::max);
         // The padding of the panel and of a row, on both sides.
         let around = 2.0 * (4.0 + 5.0) + crate::MenuItem::lead(items);
-        let window = self.window_size().width;
+        let window = self.window_room().width;
         (widest + around).ceil().min(window).max(least)
     }
 
@@ -572,13 +572,13 @@ impl<'a, M: 'static> Ui<'a, M> {
         let mut shown = [0.0..f32::INFINITY, 0.0..0.0];
         if self.context.shows_part_of(items) {
             // The panel is as high as it is told, or as the window.
-            let height = height.min(self.context.size().height);
+            let height = height.min(self.window_room().height);
             let scroll = self
                 .parent
-                .and_then(|panel| self.context.node(panel)?.scroll);
+                .and_then(|panel| self.context.scrolled_to(panel));
             // The layout scrolls a list back that has become shorter.
             let end = popup_rows_height(items) - ROW_GAP - height;
-            let offset = scroll.map_or(0.0, |scroll| scroll.offset.min(end.max(0.0)));
+            let offset = scroll.map_or(0.0, |offset| offset.min(end.max(0.0)));
             // With a row to spare at both ends.
             shown[0] = offset - ROW..offset + height + ROW;
             // The highlighted row is scrolled to after the layout, and comes

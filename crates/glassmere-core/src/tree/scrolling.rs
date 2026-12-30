@@ -356,7 +356,8 @@ impl Context {
     pub(super) fn scroll_strip_step(&mut self, strip: NodeId, toward_end: bool) -> bool {
         let node = &self.nodes[&strip];
         let (left, right) = self.strip_area(strip);
-        let (left, right) = (left + STRIP_BUTTON, right - STRIP_BUTTON);
+        let button = node.px(STRIP_BUTTON);
+        let (left, right) = (left + button, right - button);
         // The start side is on the right in a right-to-left strip.
         let past_right = toward_end != node.resolved.rtl();
         let cut = |tab: &NodeId| {
@@ -380,7 +381,7 @@ impl Context {
         // Its hidden edge is brought to the button, at most a strip's width
         // on: a tab wider than the strip is shown a part at a time, and a
         // step always moves toward the side pressed.
-        let page = (right - left).max(STRIP_BUTTON);
+        let page = (right - left).max(button);
         target.is_some_and(|tab| {
             let shown = self.strip_extent(strip, tab);
             let sideways = if past_right {
@@ -410,7 +411,8 @@ impl Context {
         }
         let rtl = node.resolved.rtl();
         let (left, right) = self.strip_area(strip);
-        let (left, right) = (left + STRIP_BUTTON, right - STRIP_BUTTON);
+        let button = node.px(STRIP_BUTTON);
+        let (left, right) = (left + button, right - button);
         let shown = self.strip_extent(strip, target);
         // The start edge wins when the tab is wider than the strip: its label
         // shows from the first character, cut at the end.

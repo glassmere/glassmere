@@ -1290,8 +1290,14 @@ fn what_reached_an_area_waits_for_the_next_declaration_only_while_the_area_is_th
     assert_eq!(waiting(&context), [gone, kept]);
     // What reached an area that is gone has nobody to be answered by.
     // Declared as an app declares: `run` keeps nothing for an area.
-    context.declare::<()>(WINDOW, &mut MonospaceMeasurer, &mut Vec::new(), |ui| {
-        area(ui, "kept");
-    });
+    context.declare::<()>(
+        WINDOW,
+        &mut MonospaceMeasurer,
+        &mut Vec::new(),
+        false,
+        |ui| {
+            area(ui, "kept");
+        },
+    );
     assert_eq!(waiting(&context), [kept]);
 }

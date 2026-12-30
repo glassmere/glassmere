@@ -101,6 +101,7 @@ mod touch_input;
 mod types;
 mod widget_cx;
 mod widget_paint;
+mod zoom;
 use crate::clock::Instant;
 use crate::collections::{HashMap, HashSet};
 use crate::widget_kind::WidgetKind;
@@ -785,6 +786,10 @@ struct Redeclare {
     /// Whether the last declaration had something new in it that is to be
     /// built again once layout has seen it.
     awaits_layout: bool,
+    /// The containers of this declaration that scale their content to fit,
+    /// with the size they were found at, and whether one of them is new.
+    fitted: core::cell::RefCell<Vec<(NodeId, Option<Size>)>>,
+    fits_new: bool,
     settling: Settling,
     /// What the wheel step in progress moved: a plain scroll area, whose
     /// offset only the kernel uses, and anything else, which the view reads.
@@ -824,6 +829,8 @@ impl Default for Redeclare {
             view_reads_modality: false,
             sizes: core::cell::RefCell::default(),
             awaits_layout: false,
+            fitted: core::cell::RefCell::default(),
+            fits_new: false,
             settling: Settling::default(),
             wheel_moved_plain: false,
             wheel_moved_other: false,

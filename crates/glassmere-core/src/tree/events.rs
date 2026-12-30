@@ -1219,12 +1219,9 @@ impl Context {
         let mut target = self.focus.current;
         while let Some(id) = target {
             let node = &self.nodes[&id];
+            let step = node.px(KEY_SCROLL_STEP);
             if node.kind == Kind::Scroll && matches!(key, Key::ArrowLeft | Key::ArrowRight) {
-                let step = if key == Key::ArrowRight {
-                    KEY_SCROLL_STEP
-                } else {
-                    -KEY_SCROLL_STEP
-                };
+                let step = if key == Key::ArrowRight { step } else { -step };
                 if self.scroll_x_by(id, step) {
                     return true;
                 }
@@ -1240,8 +1237,8 @@ impl Context {
                 }
             } else if node.kind == Kind::Scroll {
                 let offset = match key {
-                    Key::ArrowUp => node.scroll.offset - KEY_SCROLL_STEP,
-                    Key::ArrowDown => node.scroll.offset + KEY_SCROLL_STEP,
+                    Key::ArrowUp => node.scroll.offset - step,
+                    Key::ArrowDown => node.scroll.offset + step,
                     Key::PageUp => node.scroll.offset - node.bounds.height * PAGE_FRACTION,
                     Key::PageDown => node.scroll.offset + node.bounds.height * PAGE_FRACTION,
                     Key::Home => 0.0,

@@ -7,25 +7,30 @@
 
 use super::rich_text::selection_boxes;
 use super::*;
-use crate::controls::slider_track;
 use alloc::vec::Vec;
 
 /// A small flag at the top of a caret in mixed-direction text, pointing the
 /// way the text at the caret runs.
-pub(super) fn caret_flag(scene: &mut Scene, caret: Rect, rtl: Option<bool>, color: Color) {
+pub(super) fn caret_flag(
+    scene: &mut Scene,
+    caret: Rect,
+    rtl: Option<bool>,
+    color: Color,
+    zoom: f32,
+) {
     let Some(rtl) = rtl else {
         return;
     };
     scene.primitives.push(Primitive::Quad {
         rect: Rect {
             x: if rtl {
-                caret.x - 4.0
+                caret.x - 4.0 * zoom
             } else {
                 caret.x + caret.width
             },
             y: caret.y,
-            width: 4.0,
-            height: 2.0,
+            width: 4.0 * zoom,
+            height: 2.0 * zoom,
         },
         color,
         radius: 0.0,
@@ -288,7 +293,9 @@ impl Context {
                 editor.cut = cut;
             }
             let (resolved, wrap) = (&node.resolved, node.style.wrap);
+            let caret_room = node.px(2.0);
             let reflowed = node.editor.as_mut().is_some_and(|editor| {
+                editor.caret_room = caret_room;
                 let reflowed = editor.prepare_in(
                     measurer,
                     || resolved.text_style(wrap),
@@ -382,7 +389,7 @@ impl Context {
                 rect: Rect {
                     x: origin.x,
                     y: origin.y,
-                    width: editor.geometry.size.width.max(content.width) + 2.0,
+                    width: editor.geometry.size.width.max(content.width) + editor.caret_room,
                     height: content.height,
                 },
                 text: if display.is_empty() {
@@ -404,8 +411,8 @@ impl Context {
                 for rect in editor.geometry.selection(editor.shown_range(range)) {
                     scene.primitives.push(Primitive::Quad {
                         rect: Rect {
-                            y: rect.y + rect.height - 2.0,
-                            height: 1.0,
+                            y: rect.y + rect.height - node.px(2.0),
+                            height: node.px(1.0),
                             ..rect
                         }
                         .translated(origin),
@@ -421,22 +428,25 @@ impl Context {
                 // The caret is in the colour of the text, as `caret-color: auto`
                 // is: a style may put the text on a fill `text` is not read on.
                 let color = node.resolved.foreground;
+                let caret = Rect {
+                    width: node.px(caret.width),
+                    ..caret.translated(origin)
+                };
                 scene.primitives.push(Primitive::Quad {
-                    rect: caret.translated(origin),
+                    rect: caret,
                     color,
                     radius: 0.0,
                 });
-                caret_flag(
-                    scene,
-                    caret.translated(origin),
-                    editor.caret_direction(),
-                    color,
-                );
+                caret_flag(scene, caret, editor.caret_direction(), color, node.zoom);
             }
             scene.primitives.push(Primitive::PopClip);
         }
         match node.control {
-            Control::Widget(ref widget) => widget.paint(&PaintCx::new(self, id, shown), scene),
+            Control::Widget(ref widget) => {
+                let from = scene.primitives.len();
+                widget.paint(&PaintCx::new(self, id, shown), scene);
+                zoom::scale_painted(scene, from, node.zoom);
+            }
             Control::RangeSlider { .. } => self.paint_range_track(node, scene),
             _ => {}
         }
@@ -453,7 +463,7 @@ impl Context {
         let [(low, span), (high, _)] = thumbs[..] else {
             return;
         };
-        let track = slider_track(node.bounds);
+        let track = node.slider_track();
         let at = |value: f64| ((value - span.0) / (span.1 - span.0)) as f32;
         let (from, to) = if node.resolved.rtl() {
             (1.0 - at(high), 1.0 - at(low))
@@ -467,7 +477,7 @@ impl Context {
             } else {
                 self.config.theme.control
             },
-            radius: 2.0,
+            radius: node.px(2.0),
         });
         scene.primitives.push(Primitive::Quad {
             rect: Rect {
@@ -480,7 +490,7 @@ impl Context {
             } else {
                 self.config.theme.text_disabled
             },
-            radius: 2.0,
+            radius: node.px(2.0),
         });
     }
 

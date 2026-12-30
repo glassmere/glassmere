@@ -41,7 +41,8 @@ impl Context {
     ) {
         if self.drop_marked(id) {
             let accent = self.config.theme.accent;
-            stroke_corners(bounds, radius, DROP_OUTLINE, accent, 0.0, scene);
+            let width = self.nodes[&id].px(DROP_OUTLINE);
+            stroke_corners(bounds, radius, width, accent, 0.0, scene);
         }
     }
 
@@ -49,7 +50,7 @@ impl Context {
     /// outline that a drag puts there.
     pub(super) fn drop_ring_inset(&self, id: NodeId) -> f32 {
         if self.drop_marked(id) {
-            DROP_OUTLINE + DROP_OUTLINE_GAP
+            self.nodes[&id].px(DROP_OUTLINE + DROP_OUTLINE_GAP)
         } else {
             0.0
         }

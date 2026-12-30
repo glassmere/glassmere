@@ -42,6 +42,7 @@ impl Context {
                     padding: row.style.inset(),
                     menu: self.nodes[&row.parent?].bounds,
                     rtl: row.resolved.rtl(),
+                    lap: row.px(super::super::bounds::LAP),
                 })
             });
         let node = live_mut(&mut self.nodes, id);
