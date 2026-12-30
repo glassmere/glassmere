@@ -242,13 +242,32 @@ pub(super) struct Ghost {
     /// ghost's own transform.
     clip: Rect,
     area: Rect,
-    /// The layers its ancestors drew it in, outermost first.
+    /// The layers it was drawn in that went with it, outermost first.
     around: Vec<(Rect, f32, Affine)>,
     effect: Effect,
     start: Duration,
     /// For the scrim of a dialog layer: the layer's key, and how far in the
     /// scrim was when it was closed.
     scrim: Option<(WidgetKey, f32)>,
+    place: Place,
+    /// The frame it was kept in.
+    frame: u64,
+}
+
+/// Where in the paint order a ghost goes: among the children of `host`, by the
+/// order they are painted in, right before `next`.
+#[derive(Clone, Copy, PartialEq)]
+struct Place {
+    host: NodeId,
+    /// The child after it that is still there, or none when it was the last.
+    /// Until `settle_ghosts` has looked for that one, the child that goes.
+    next: Option<NodeId>,
+    /// `Context::layer_rank` and the `z_index` of the child that went.
+    rank: u8,
+    z_index: i32,
+    /// For a popup, which is drawn over the whole tree but for the modal
+    /// dialogs over it: the child of the root it was opened in.
+    popup_in: Option<NodeId>,
 }
 
 /// What `paint` needs for one node this frame.
@@ -387,14 +406,125 @@ impl Context {
     /// Keeps a removed subtree's paint as a ghost when it declares an exit effect.
     pub(super) fn remove_with_exit(&mut self, id: NodeId) {
         if !self.config.reduced_motion {
-            self.capture_ghosts(id);
+            self.capture_ghosts(id, id);
         }
         self.remove(id);
     }
 
+    /// Takes the ghosts out whose place is inside the children `gone` of
+    /// `parent`, which are about to be removed, and gives them the place of
+    /// the child they are in.
+    pub(super) fn lift_ghosts(&mut self, parent: NodeId, gone: &[NodeId]) -> Vec<Ghost> {
+        let mut lifted = Vec::new();
+        if gone.is_empty() {
+            return lifted;
+        }
+        let mut at = 0;
+        while let Some(ghost) = self.animation.ghosts.get(at) {
+            // Nothing that was removed in this frame was in what goes now.
+            let host = (ghost.frame != self.frame).then_some(ghost.place.host);
+            let inside = host.and_then(|host| self.child_holding(parent, host));
+            if let (Some(host), Some(child)) = (host, inside.filter(|id| gone.contains(id))) {
+                let place = self.ghost_place(host, child);
+                let mut around = self.layers_going(host, child);
+                let mut ghost = self.animation.ghosts.remove(at);
+                around.append(&mut ghost.around);
+                ghost.around = around;
+                ghost.place = place;
+                lifted.push(ghost);
+            } else {
+                at += 1;
+            }
+        }
+        lifted
+    }
+
+    /// Puts the `lifted` ghosts back, over those of what they were in, and
+    /// finds each ghost whose next child of `parent` is gone the one after it.
+    pub(super) fn settle_ghosts(
+        &mut self,
+        parent: NodeId,
+        lifted: Vec<Ghost>,
+        old_children: &[NodeId],
+    ) {
+        self.animation.ghosts.extend(lifted);
+        let mut ghosts = self.animation.ghosts.iter();
+        if !ghosts.any(|ghost| ghost.place.host == parent) {
+            return;
+        }
+        let mut next = None;
+        for &id in old_children.iter().rev() {
+            match self.nodes.get(&id) {
+                Some(node) if node.parent == Some(parent) => {
+                    if !matches!(node.kind, Kind::Popup | Kind::Popover) {
+                        next = Some(id);
+                    }
+                }
+                _ => {
+                    for ghost in &mut self.animation.ghosts {
+                        if ghost.place.host == parent && ghost.place.next == Some(id) {
+                            ghost.place.next = next;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The child of `parent` that is `id` or holds it.
+    fn child_holding(&self, parent: NodeId, id: NodeId) -> Option<NodeId> {
+        let mut at = id;
+        loop {
+            let above = self.nodes.get(&at)?.parent?;
+            if above == parent {
+                return Some(at);
+            }
+            at = above;
+        }
+    }
+
+    /// The place of a ghost of node `id`, which goes as `gone` is removed:
+    /// that of `gone` among its siblings, or over the tree for a popup and
+    /// what is in one.
+    fn ghost_place(&self, id: NodeId, gone: NodeId) -> Place {
+        let mut at = id;
+        let mut popup = false;
+        loop {
+            let node = &self.nodes[&at];
+            popup |= matches!(node.kind, Kind::Popup | Kind::Popover);
+            if at == gone {
+                break;
+            }
+            at = node.parent.expect("a node inside the one that goes");
+        }
+        let popup_in = popup.then(|| self.child_holding(self.root, gone)).flatten();
+        let child = popup_in.unwrap_or(gone);
+        let node = &self.nodes[&child];
+        Place {
+            host: node.parent.unwrap_or(self.root),
+            next: Some(child),
+            rank: self.layer_rank(node),
+            z_index: node.style.z_index,
+            popup_in,
+        }
+    }
+
+    /// The layers of the window are the last children of the root: its
+    /// dialogs, and then the toasts. One that opens as something beside it
+    /// goes is over it all the same.
+    fn layer_rank(&self, node: &Node) -> u8 {
+        match node.kind {
+            _ if node.parent != Some(self.root) => 0,
+            Kind::Dialog => 1,
+            Kind::Toasts => 2,
+            _ => 0,
+        }
+    }
+
     /// Ghosts the topmost nodes of the subtree that declare an exit effect, so
-    /// a dialog panel fades even though its layer node is what gets removed.
-    fn capture_ghosts(&mut self, id: NodeId) {
+    /// a dialog panel fades even though its layer node is what gets removed:
+    /// `gone`, which `id` is or is inside of.
+    fn capture_ghosts(&mut self, id: NodeId, gone: NodeId) {
         let Some(node) = self.nodes.get(&id) else {
             return;
         };
@@ -403,7 +533,7 @@ impl Context {
         // by its own.
         let scrim = node.kind == Kind::Dialog;
         if let Some(effect) = exit.filter(|_| scrim) {
-            self.capture_scrim(id, effect);
+            self.capture_scrim(id, effect, gone);
         }
         let Some(effect) = exit.filter(|_| !scrim) else {
             // By place and not over a copy of the list: a table drops
@@ -414,12 +544,12 @@ impl Context {
                 .get(&id)
                 .and_then(|node| node.children.get(place))
             {
-                self.capture_ghosts(child);
+                self.capture_ghosts(child, gone);
                 place += 1;
             }
             return;
         };
-        self.capture_ghost(id, effect);
+        self.capture_ghost(id, effect, gone);
         // A popup is drawn over the window and not in what it opened from, so
         // it is not in the paint just kept.
         if self.census.popup_count + self.census.popover_count > 0 {
@@ -430,14 +560,14 @@ impl Context {
                 if matches!(node.kind, Kind::Popup | Kind::Popover)
                     && let Some(effect) = node.style.exit.as_deref().copied()
                 {
-                    self.capture_ghost(inner, effect);
+                    self.capture_ghost(inner, effect, gone);
                 }
             }
         }
     }
 
     /// Keeps what node `id` draws, without the popups opened from it.
-    fn capture_ghost(&mut self, id: NodeId, effect: Effect) {
+    fn capture_ghost(&mut self, id: NodeId, effect: Effect, gone: NodeId) {
         let mut primitives = Vec::new();
         self.paint(id).append_to(&mut primitives);
         let node = &self.nodes[&id];
@@ -460,7 +590,12 @@ impl Context {
         if node.unclipped() {
             area = clip;
         }
-        let around = self.layers_around(node);
+        let around = match node.parent {
+            Some(parent) if id != gone && !matches!(node.kind, Kind::Popup | Kind::Popover) => {
+                self.layers_going(parent, gone)
+            }
+            _ => Vec::new(),
+        };
         self.animation.ghosts.push(Ghost {
             primitives,
             bounds: node.bounds,
@@ -470,12 +605,14 @@ impl Context {
             effect,
             start: self.now,
             scrim: None,
+            place: self.ghost_place(id, gone),
+            frame: self.frame,
         });
         self.pending |= Dirty::PAINT;
     }
 
     /// Keeps what the dialog layer `id` draws itself, which is its scrim.
-    fn capture_scrim(&mut self, id: NodeId, effect: Effect) {
+    fn capture_scrim(&mut self, id: NodeId, effect: Effect, gone: NodeId) {
         let primitives = self.paint(id).primitives.clone();
         let node = &self.nodes[&id];
         let shown = node.anim.as_ref().and_then(|anim| anim.shown);
@@ -490,6 +627,8 @@ impl Context {
             effect,
             start: self.now,
             scrim: Some((key, level)),
+            place: self.ghost_place(id, gone),
+            frame: self.frame,
         });
         self.pending |= Dirty::PAINT;
     }
@@ -514,81 +653,231 @@ impl Context {
         enter.map(|enter| Effect { opacity, ..enter })
     }
 
-    /// The layers `node` is drawn inside of, outermost first, each as its
-    /// ancestor rests: a ghost is painted outside the tree, and has to bring
-    /// them along.
-    fn layers_around(&self, node: &Node) -> Vec<(Rect, f32, Affine)> {
+    /// The layers of node `id` and of what holds it up to `gone`, outermost
+    /// first, each as it rests: they go with `gone`, so a ghost of what is in
+    /// `id` has to bring them along.
+    fn layers_going(&self, id: NodeId, gone: NodeId) -> Vec<(Rect, f32, Affine)> {
         let mut layers = Vec::new();
-        let mut inner = node;
-        while let Some(id) = inner
-            .parent
-            .filter(|_| !matches!(inner.kind, Kind::Popup | Kind::Popover))
-        {
-            inner = &self.nodes[&id];
-            let shown = self.appearance(id, inner);
-            let affine = shown.transform.to_affine(inner.bounds);
+        let mut at = id;
+        loop {
+            let node = &self.nodes[&at];
+            let shown = self.appearance(at, node);
+            let affine = shown.transform.to_affine(node.bounds);
             if let Some((opacity, affine)) = layer_for(shown.opacity, affine) {
-                layers.push((self.layer_bounds(inner), opacity, affine));
+                layers.push((self.layer_bounds(node), opacity, affine));
+            }
+            // A popup is not drawn in what it was opened from.
+            match node.parent {
+                Some(parent) if at != gone && !matches!(node.kind, Kind::Popup | Kind::Popover) => {
+                    at = parent;
+                }
+                _ => break,
             }
         }
         layers.reverse();
         layers
     }
 
-    /// Paints ghosts after normal content and drops the finished ones.
-    pub(super) fn paint_ghosts(&mut self, scene: &mut Scene) {
+    /// Drops the ghosts that are finished and paints the others into the tree
+    /// just assembled in `primitives`, each at its place.
+    ///
+    /// What held a ghost may have shrunk without it, and it brings along what
+    /// it was clipped to. So the clips open at its place are closed for it and
+    /// opened again after it. A layer cannot be: in two parts, what covers the
+    /// ghost would let it through. It is made to reach as far as the ghost.
+    pub(super) fn paint_ghosts(&mut self, primitives: &mut Vec<Primitive>) {
         let now = self.now;
+        self.animation.ghosts.retain(|ghost| !ghost.progress(now).1);
+        if self.animation.ghosts.is_empty() {
+            return;
+        }
+        let mut last = None;
+        let mut slots = Vec::new();
+        for (index, ghost) in self.animation.ghosts.iter().enumerate() {
+            // Those that went together are mostly at one place.
+            let slot = match last {
+                Some((place, slot)) if place == ghost.place => slot,
+                _ => self.ghost_slot(&ghost.place, primitives.len()),
+            };
+            last = Some((ghost.place, slot));
+            slots.extend(slot.map(|slot| (slot, index)));
+        }
+        slots.sort_by_key(|(slot, _)| *slot);
         let window = self.nodes[&self.root].bounds;
         let mut drawn = Vec::new();
-        self.animation.ghosts.retain(|ghost| {
-            let (progress, finished) = ghost
-                .effect
-                .transition
-                .progress(now.saturating_sub(ghost.start));
-            if finished {
-                return false;
+        let mut waiting = slots.into_iter().peekable();
+        // A clip that ends after a ghost draws nothing over it.
+        let ends = |primitive: &Primitive| matches!(primitive, Primitive::PopClip);
+        let first = waiting.peek().map_or(primitives.len(), |(slot, _)| *slot);
+        if !primitives[first..].iter().all(ends) {
+            let tree = core::mem::take(primitives);
+            primitives.reserve_exact(tree.len());
+            // Where in `primitives` the clips and layers now open start.
+            let mut open: Vec<usize> = Vec::new();
+            for (at, primitive) in tree.into_iter().enumerate() {
+                if !ends(&primitive) && waiting.peek().is_some_and(|(slot, _)| *slot <= at) {
+                    let layer = |at: &usize| matches!(primitives[*at], Primitive::PushLayer { .. });
+                    let layers = open.iter().rposition(layer).map_or(0, |last| last + 1);
+                    let (outside, clips) = open.split_at(layers);
+                    primitives.extend(clips.iter().map(|_| Primitive::PopClip));
+                    while let Some((_, index)) = waiting.next_if(|(slot, _)| *slot <= at) {
+                        let area = self.animation.ghosts[index].paint(now, window, primitives);
+                        drawn.push(reach(primitives, outside, area, window));
+                    }
+                    for &clip in clips {
+                        primitives.push(primitives[clip].clone());
+                    }
+                }
+                match primitive {
+                    Primitive::PushClip(_) | Primitive::PushLayer { .. } => {
+                        open.push(primitives.len());
+                    }
+                    Primitive::PopClip | Primitive::PopLayer => {
+                        open.pop();
+                    }
+                    _ => {}
+                }
+                primitives.push(primitive);
             }
-            let opacity = crate::animation::lerp(1.0, ghost.effect.opacity, progress);
-            let transform = Transform::IDENTITY.lerp(ghost.effect.transform, progress);
-            let transform = transform.to_affine(ghost.bounds);
-            let area = moved(transform, ghost.area).map(|area| grown(area, 1.0));
-            let mut area = area.map_or(ghost.clip, |area| ghost.clip.intersect(area));
-            for &(bounds, opacity, transform) in &ghost.around {
-                scene.primitives.push(Primitive::PushLayer {
-                    bounds,
-                    opacity,
-                    transform,
-                });
-            }
-            for &(_, _, transform) in ghost.around.iter().rev() {
-                area = moved(transform, area)
-                    .map_or(window, |area| window.intersect(grown(area, 1.0)));
-            }
-            drawn.push(area);
-            scene.primitives.push(Primitive::PushClip(ghost.clip));
-            // A scrim is not moved, so one whose effect does not fade needs no
-            // layer.
-            let layered = ghost.scrim.is_none() || opacity < 1.0;
-            if layered {
-                scene.primitives.push(Primitive::PushLayer {
-                    bounds: ghost.area,
-                    opacity,
-                    transform,
-                });
-            }
-            scene.primitives.extend(ghost.primitives.iter().cloned());
-            if layered {
-                scene.primitives.push(Primitive::PopLayer);
-            }
-            scene.primitives.push(Primitive::PopClip);
-            let pops = ghost.around.iter().map(|_| Primitive::PopLayer);
-            scene.primitives.extend(pops);
-            true
-        });
+            // No chunk is where it was placed any more.
+            self.paint.assembly += 1;
+        }
+        for (_, index) in waiting {
+            drawn.push(self.animation.ghosts[index].paint(now, window, primitives));
+        }
         for rect in drawn {
             self.painted_overlay(rect);
         }
     }
+
+    /// The index in the scene just assembled, `end` long, that a ghost at
+    /// `place` goes before, or none where what holds it is not shown.
+    fn ghost_slot(&self, place: &Place, end: usize) -> Option<usize> {
+        let host = self.nodes.get(&place.host)?;
+        let children = &host.children;
+        let at = place
+            .next
+            .and_then(|next| children.iter().position(|child| *child == next))
+            .unwrap_or(children.len());
+        let from = (place.rank, place.z_index, at);
+        let after = children
+            .iter()
+            .enumerate()
+            .filter_map(|(at, child)| {
+                let node = &self.nodes[child];
+                let over = match place.popup_in {
+                    Some(layer) => {
+                        *child != layer
+                            && matches!(node.control, Control::Dialog { modal: true, .. })
+                    }
+                    None => !matches!(node.kind, Kind::Popup | Kind::Popover),
+                };
+                let order = (self.layer_rank(node), node.style.z_index, at);
+                (over && order >= from).then_some((order, node))
+            })
+            .min_by_key(|(order, _)| *order);
+        let placed = |node: &Node| {
+            let chunk = node.paint_cache.as_ref()?;
+            let (assembly, at) = chunk.placed.get();
+            (assembly == self.paint.assembly).then(|| (at, chunk.clone()))
+        };
+        if let Some((_, node)) = after
+            && let Some((mut slot, _)) = placed(node)
+        {
+            // The popovers beneath a modal dialog are drawn right before it,
+            // over the content.
+            if place.rank == 0 && place.popup_in.is_none() && node.kind == Kind::Dialog {
+                for popover in self.popovers().iter().rev() {
+                    if let Some((at, chunk)) = placed(&self.nodes[popover])
+                        && at + chunk.count() == slot
+                    {
+                        slot = at;
+                    }
+                }
+            }
+            return Some(slot);
+        }
+        if place.popup_in.is_some() {
+            return Some(end);
+        }
+        // Nothing is drawn of what is inside a node that is clipped away.
+        let mut node = host;
+        loop {
+            if node.hidden {
+                return None;
+            }
+            if let Some((at, chunk)) = placed(node) {
+                return Some(at + chunk.count() - (chunk.primitives.len() - chunk.split));
+            }
+            node = self.nodes.get(&node.parent?)?;
+        }
+    }
+}
+
+impl Ghost {
+    /// How far its effect is at `now`, and whether it is over.
+    fn progress(&self, now: Duration) -> (f32, bool) {
+        let elapsed = now.saturating_sub(self.start);
+        self.effect.transition.progress(elapsed)
+    }
+
+    /// Adds what it draws at `now` to `primitives` and returns where that is.
+    fn paint(&self, now: Duration, window: Rect, primitives: &mut Vec<Primitive>) -> Rect {
+        let (progress, _) = self.progress(now);
+        let opacity = crate::animation::lerp(1.0, self.effect.opacity, progress);
+        let transform = Transform::IDENTITY.lerp(self.effect.transform, progress);
+        let transform = transform.to_affine(self.bounds);
+        let area = moved(transform, self.area).map(|area| grown(area, 1.0));
+        let mut area = area.map_or(self.clip, |area| self.clip.intersect(area));
+        for &(bounds, opacity, transform) in &self.around {
+            primitives.push(Primitive::PushLayer {
+                bounds,
+                opacity,
+                transform,
+            });
+        }
+        for &(_, _, transform) in self.around.iter().rev() {
+            area = moved(transform, area).map_or(window, |area| window.intersect(grown(area, 1.0)));
+        }
+        primitives.push(Primitive::PushClip(self.clip));
+        // A scrim is not moved, so one whose effect does not fade needs no
+        // layer.
+        let layered = self.scrim.is_none() || opacity < 1.0;
+        if layered {
+            primitives.push(Primitive::PushLayer {
+                bounds: self.area,
+                opacity,
+                transform,
+            });
+        }
+        primitives.extend(self.primitives.iter().cloned());
+        if layered {
+            primitives.push(Primitive::PopLayer);
+        }
+        primitives.push(Primitive::PopClip);
+        primitives.extend(self.around.iter().map(|_| Primitive::PopLayer));
+        area
+    }
+}
+
+/// Makes the layers among the clips and layers that start at `open` reach as
+/// far as `area`, drawn inside them, and returns what that can change.
+fn reach(primitives: &mut [Primitive], open: &[usize], area: Rect, window: Rect) -> Rect {
+    let mut area = area;
+    let mut changed = area;
+    for &at in open.iter().rev() {
+        if let Primitive::PushLayer {
+            bounds, transform, ..
+        } = &mut primitives[at]
+        {
+            *bounds = bounds.union(area);
+            area = moved(*transform, area).map_or(window, |area| grown(area, 1.0));
+            // A layer that is moved, or reaches further than it did, can be
+            // sampled at other points, which shows anywhere in it.
+            changed = window;
+        }
+    }
+    changed
 }
 
 fn layer_for(opacity: f32, affine: Affine) -> Option<(f32, Affine)> {

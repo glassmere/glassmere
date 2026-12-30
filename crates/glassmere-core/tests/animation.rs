@@ -944,7 +944,7 @@ fn the_ghost_of_a_panel_keeps_its_shadow_and_is_cut_by_the_window_only() {
 }
 
 #[test]
-fn a_ghost_stays_under_the_layers_its_ancestors_put_around_it() {
+fn a_ghost_stays_in_the_layers_of_what_held_it() {
     let view = |shown: bool| {
         move |ui: &mut Ui<'_>| {
             ui.keyed("page", |ui| {
@@ -970,7 +970,7 @@ fn a_ghost_stays_under_the_layers_its_ancestors_put_around_it() {
     let note = bounds(&context, &["page", "note"]);
     frame_at(&mut context, 1000, view(false));
     frame_at(&mut context, 1100, view(false));
-    // The page's layer, which holds nothing now, and the one around the ghost.
+    // The page's own layer, which the ghost is in.
     let around: Vec<_> = context
         .scene()
         .primitives
@@ -982,7 +982,7 @@ fn a_ghost_stays_under_the_layers_its_ancestors_put_around_it() {
             _ => None,
         })
         .collect();
-    assert_eq!(around, [Affine::translate(100.0, 0.0); 2]);
+    assert_eq!(around, [Affine::translate(100.0, 0.0)]);
     // Damaged where it is drawn, 100 px to the right of its box.
     let x = note.x + note.width / 2.0 + 100.0;
     assert!(damaged_at(&context, x, note.y + note.height / 2.0 + 10.0));

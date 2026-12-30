@@ -604,7 +604,7 @@ fn toast(ui: &mut Ui<'_>, shown: bool) {
 }
 
 #[test]
-fn a_node_that_fades_out_leaves_its_ghost_after_the_tree_and_then_nothing() {
+fn a_node_that_fades_out_leaves_its_ghost_at_its_place_in_the_tree_and_then_nothing() {
     let mut context = Context::new();
     let at = |millis| Duration::from_millis(millis);
     context.set_now(at(0));
@@ -615,17 +615,25 @@ fn a_node_that_fades_out_leaves_its_ghost_after_the_tree_and_then_nothing() {
     let without = painted_once(|ui| toast(ui, false));
     assert!(context.animating());
     // The tree is the one of a context that never had the toast, and the ghost
-    // is drawn over it, in a layer, inside the clip of the node it was.
+    // is drawn before what follows it, in a layer, inside the clip of the node
+    // it was. The window's own clip, open there, is closed around it.
     let primitives = &context.scene().primitives;
-    assert_eq!(primitives[..without.primitives.len()], without.primitives);
+    let added = primitives.len() - without.primitives.len();
+    let place = primitives.iter().zip(&without.primitives);
+    let place = place.take_while(|(now, then)| now == then).count();
+    let (before, rest) = primitives.split_at(place);
+    let (ghost, after) = rest.split_at(added);
+    assert_eq!([before, after].concat(), without.primitives);
     assert!(matches!(
-        primitives[without.primitives.len()..],
+        ghost,
         [
+            Primitive::PopClip,
             Primitive::PushClip(_),
             Primitive::PushLayer { .. },
             ..,
             Primitive::PopLayer,
-            Primitive::PopClip
+            Primitive::PopClip,
+            Primitive::PushClip(_)
         ]
     ));
     assert!(primitives.len() > without.primitives.len() + 4);
