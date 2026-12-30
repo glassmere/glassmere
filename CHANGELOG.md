@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- What fades out with an `exit` effect keeps its place in the stack: a later sibling, one with a higher `z_index`, a popover or a dialog that covered it still does, also one that opens in the same frame. It was drawn over the whole window until it was gone.
 - On Windows a window that closes fades out like any other window, instead of staying on screen blank for a moment.
 
 ## [0.2.3] - 2026-12-26

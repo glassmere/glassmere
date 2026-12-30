@@ -678,13 +678,18 @@ impl Context {
         for rect in core::mem::take(&mut self.paint.painted_overlays) {
             self.add_damage(rect);
         }
-        self.paint_ghosts(&mut over);
         self.paint_dock_drag(&mut over, measurer);
         self.paint_tooltip(&mut over, measurer);
         // Nothing from here on runs the application's code. The chunks are
         // written over the last scene's primitives, and what they do not
         // reach is cut off.
-        self.paint.assembly += 1;
+        // A ghost finds its place by where the chunks are put, so then none of
+        // them is left where the last assembly put it.
+        self.paint.assembly += if self.animation.ghosts.is_empty() {
+            1
+        } else {
+            2
+        };
         let assembly = self.paint.assembly;
         let mut primitives = core::mem::take(&mut self.paint.scene.primitives);
         let mut at = 0;
@@ -696,6 +701,7 @@ impl Context {
             assert_eq!(chunk.assert_placed(&primitives, from), at);
         }
         primitives.truncate(at);
+        self.paint_ghosts(&mut primitives);
         primitives.append(&mut over.primitives);
         let mut scene = Scene { size, primitives };
         // A scene that has shrunk well below the room it holds gives back
@@ -859,6 +865,8 @@ impl Context {
         }
         self.give_spare(parent, elements);
         let unmatched = self.unmatched_children(available, &old_children, matched_in_place, total);
+        let ghosts = self.lift_ghosts(parent, &unmatched);
+        let removes = !unmatched.is_empty();
         for id in unmatched {
             // A dock panel another parent claimed is no longer a child here.
             if self
@@ -869,6 +877,9 @@ impl Context {
                 removed_here += 1;
                 self.remove_with_exit(id);
             }
+        }
+        if removes {
+            self.settle_ghosts(parent, ghosts, &old_children);
         }
         // With no new list made, the children are those there were, less
         // any that followed.
