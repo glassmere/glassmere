@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a breaking change raises the minor version; see [API stability](docs/api-stability.md).
 
+## [Unreleased]
+
+### Fixed
+
+- A new window that is larger than its screen, as a size in logical pixels can be on a scaled one, opens as large as the screen has room for, on Windows without the taskbar, instead of reaching past its edges. A window that opens maximized is restored to that size too. A window that cannot be resized keeps its size, and so does a remembered one that lies over several screens.
+
 ## [0.2.3] - 2026-12-26
 
 The API only grows in this release, but a literal of `FocusScope`, `DialogOptions` or `PopoverOptions` that names every field needs the new ones or `..Default::default()`. These changes in behaviour need no edit to compile, but an application or its tests may notice them; the entries are under Changed and Fixed:

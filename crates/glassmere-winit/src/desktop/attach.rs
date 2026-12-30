@@ -10,10 +10,42 @@ use crate::{
 };
 use std::sync::Arc;
 use winit::{
-    dpi::LogicalSize,
+    dpi::{LogicalSize, PhysicalPosition, PhysicalSize, Position},
     event_loop::ActiveEventLoop,
+    monitor::MonitorHandle,
     window::{Window, WindowAttributes},
 };
+
+/// What a window can take of `screen` where the system says so, which is on
+/// Windows: all but the taskbar.
+#[cfg(target_os = "windows")]
+fn room(screen: &MonitorHandle) -> Option<placement::ScreenRect> {
+    use winit::platform::windows::MonitorHandleExtWindows;
+    let (left, top, right, bottom) = glassmere_win32::work_area(screen.hmonitor())?;
+    Some(placement::ScreenRect {
+        x: left,
+        y: top,
+        width: right.abs_diff(left),
+        height: bottom.abs_diff(top),
+    })
+}
+
+/// What the frame and the title bar of the system add to a window on `screen`,
+/// where that is known before there is a window.
+#[cfg(target_os = "windows")]
+fn frame(screen: &MonitorHandle) -> (u32, u32) {
+    glassmere_win32::frame_size((screen.scale_factor() * 96.0).round() as u32)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn frame(_: &MonitorHandle) -> (u32, u32) {
+    (0, 0)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn room(_: &MonitorHandle) -> Option<placement::ScreenRect> {
+    None
+}
 
 /// A raster image as winit's window icon, which takes straight alpha.
 fn window_icon(image: &glassmere_scene::Image) -> Option<winit::window::Icon> {
@@ -238,6 +270,9 @@ impl Desktop {
             screen = None;
         }
         attributes = startup.apply(attributes);
+        if Self::fit(event_loop, screen.as_ref(), &mut attributes) {
+            screen = None;
+        }
         #[cfg(target_os = "windows")]
         if let Some(owner) = owner.and_then(|key| self.windows.get(&key)?.state.as_ref()) {
             use winit::platform::windows::WindowAttributesExtWindows;
@@ -324,6 +359,73 @@ impl Desktop {
             attributes = attributes.with_corner_preference(CornerPreference::Round);
         }
         attributes
+    }
+
+    /// Makes a window that is larger than its screen as large as there is room
+    /// for, and says whether it did: what is past the edge, such as the
+    /// buttons of a title bar the window draws itself, is out of reach. The
+    /// scale of the screen can do that to a size that fits elsewhere. It counts
+    /// for a maximized window too, which has this size once it is restored.
+    ///
+    /// The screen is the one the window was on, else `screen`, else the
+    /// primary one. Wayland names none, and there the compositor has the say.
+    /// A window that cannot be resized keeps its size.
+    fn fit(
+        event_loop: &ActiveEventLoop,
+        screen: Option<&MonitorHandle>,
+        attributes: &mut WindowAttributes,
+    ) -> bool {
+        let rect = |screen: &MonitorHandle| {
+            let (corner, size) = (screen.position(), screen.size());
+            placement::ScreenRect {
+                x: corner.x,
+                y: corner.y,
+                width: size.width,
+                height: size.height,
+            }
+        };
+        // Only a window that was open before has a position by now, in pixels.
+        let corner = match attributes.position {
+            Some(Position::Physical(at)) => Some((at.x, at.y)),
+            _ => None,
+        };
+        let was_on = corner.and_then(|(x, y)| {
+            let screens = event_loop.available_monitors();
+            // Inside of the corner, which can lie a little off the screen.
+            let grip = (f64::from(x) + 50.0, f64::from(y) + 15.0);
+            placement::screen_at(screens.map(|screen| (screen.clone(), rect(&screen))), grip)
+        });
+        let Some(screen) = was_on
+            .or_else(|| screen.cloned())
+            .or_else(|| event_loop.primary_monitor())
+        else {
+            return false;
+        };
+        let Some(size) = attributes.inner_size.filter(|_| attributes.resizable) else {
+            return false;
+        };
+        let size = size.to_physical::<u32>(screen.scale_factor());
+        let all = event_loop.available_monitors();
+        let several = (all.count() > 1)
+            .then(|| placement::around(event_loop.available_monitors().map(|one| rect(&one))))
+            .flatten();
+        let room = room(&screen).unwrap_or_else(|| rect(&screen));
+        let frame = if attributes.decorations {
+            frame(&screen)
+        } else {
+            (0, 0)
+        };
+        let outer = (size.width + frame.0, size.height + frame.1);
+        let Some((corner, outer)) = placement::fitted(outer, corner, room, several) else {
+            return false;
+        };
+        let inner = (
+            outer.0.saturating_sub(frame.0),
+            outer.1.saturating_sub(frame.1),
+        );
+        attributes.inner_size = Some(PhysicalSize::<u32>::from(inner).into());
+        attributes.position = Some(PhysicalPosition::<i32>::from(corner).into());
+        true
     }
 
     /// Moves a window to the centre of a screen, by the frame the user sees.

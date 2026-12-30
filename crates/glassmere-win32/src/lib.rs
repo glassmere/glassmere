@@ -30,8 +30,8 @@ use windows_sys::Win32::{
     Graphics::{
         Dwm::DwmExtendFrameIntoClientArea,
         Gdi::{
-            COLOR_WINDOW, CreateSolidBrush, DeleteObject, FillRect, GdiFlush, GetDC, GetSysColor,
-            ReleaseDC, ScreenToClient,
+            COLOR_WINDOW, CreateSolidBrush, DeleteObject, FillRect, GdiFlush, GetDC,
+            GetMonitorInfoW, GetSysColor, HMONITOR, MONITORINFO, ReleaseDC, ScreenToClient,
         },
     },
     System::{
@@ -44,12 +44,13 @@ use windows_sys::Win32::{
     UI::Controls::MARGINS,
     UI::{
         Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
+        HiDpi::AdjustWindowRectExForDpi,
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::{
             ASFW_ANY, AllowSetForegroundWindow, GetClientRect, GetCursorPos, HTCLOSE, HTMAXBUTTON,
             HTMINBUTTON, IsWindowVisible, SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST,
             SystemParametersInfoW, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
-            WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
+            WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WS_EX_WINDOWEDGE, WS_OVERLAPPEDWINDOW,
         },
     },
 };
@@ -314,6 +315,47 @@ pub fn cursor_position(window: isize) -> Option<(i32, i32)> {
     // SAFETY: `point` is a live local that Windows writes.
     let read = unsafe { GetCursorPos(&raw mut point) } != 0;
     read.then(|| to_client(window as HWND, point)).flatten()
+}
+
+/// What a window can take of a screen, which is all of it but the taskbar: its
+/// left, top, right and bottom in the pixels of the desktop. `monitor` is the
+/// handle of the screen. `None` when Windows would not say.
+#[must_use]
+pub fn work_area(monitor: isize) -> Option<(i32, i32, i32, i32)> {
+    let mut screen = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..MONITORINFO::default()
+    };
+    // SAFETY: `screen` is a live local whose size Windows is told, and a
+    // handle that is no longer valid only makes the call fail.
+    let read = unsafe { GetMonitorInfoW(monitor as HMONITOR, &raw mut screen) } != 0;
+    let area = screen.rcWork;
+    read.then_some((area.left, area.top, area.right, area.bottom))
+}
+
+/// How much wider and taller a resizable window with the frame and the title
+/// bar of the system is than what is in it, on a screen of `dpi` dots per inch.
+#[must_use]
+pub fn frame_size(dpi: u32) -> (u32, u32) {
+    let mut frame = RECT::default();
+    // SAFETY: `frame` is a live local; the call only computes.
+    let known = unsafe {
+        AdjustWindowRectExForDpi(
+            &raw mut frame,
+            WS_OVERLAPPEDWINDOW,
+            0,
+            WS_EX_WINDOWEDGE,
+            dpi,
+        )
+    } != 0;
+    if known {
+        (
+            frame.right.abs_diff(frame.left),
+            frame.bottom.abs_diff(frame.top),
+        )
+    } else {
+        (0, 0)
+    }
 }
 
 /// Registers `app_id` for the current user with the name Windows shows beside

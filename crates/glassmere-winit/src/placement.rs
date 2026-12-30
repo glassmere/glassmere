@@ -64,6 +64,61 @@ pub(crate) fn centered_corner(screen: ScreenRect, window: (u32, u32)) -> (i32, i
     )
 }
 
+/// The smallest rectangle around all of `screens`, or `None` without any.
+pub(crate) fn around(screens: impl IntoIterator<Item = ScreenRect>) -> Option<ScreenRect> {
+    screens.into_iter().reduce(|all, screen| {
+        let (x, y) = (all.x.min(screen.x), all.y.min(screen.y));
+        let end = |start: i32, side: u32| start.saturating_add_unsigned(side);
+        ScreenRect {
+            x,
+            y,
+            width: end(all.x, all.width)
+                .max(end(screen.x, screen.width))
+                .abs_diff(x),
+            height: end(all.y, all.height)
+                .max(end(screen.y, screen.height))
+                .abs_diff(y),
+        }
+    })
+}
+
+/// The corner and the size, in physical pixels, for a window of `size` that
+/// is larger than `room`, what a window can take of its screen: cut to the
+/// room and inside it, in the middle unless `corner` says where it was. `None`
+/// for a window that fits. A window that was at `corner` and lies within
+/// `screens`, the rectangle around several screens, fits too: its user drew it
+/// over more than one.
+pub(crate) fn fitted(
+    size: (u32, u32),
+    corner: Option<(i32, i32)>,
+    room: ScreenRect,
+    screens: Option<ScreenRect>,
+) -> Option<((i32, i32), (u32, u32))> {
+    let within = |(x, y): (i32, i32), all: ScreenRect| {
+        x >= all.x
+            && y >= all.y
+            && x.saturating_add_unsigned(size.0) <= all.x.saturating_add_unsigned(all.width)
+            && y.saturating_add_unsigned(size.1) <= all.y.saturating_add_unsigned(all.height)
+    };
+    if size.0 <= room.width && size.1 <= room.height
+        || corner
+            .zip(screens)
+            .is_some_and(|(corner, all)| within(corner, all))
+    {
+        return None;
+    }
+    let size = (size.0.min(room.width), size.1.min(room.height));
+    let (x, y) = corner.unwrap_or_else(|| centered_corner(room, size));
+    let inside = |at: i32, side: u32, start: i32, whole: u32| {
+        at.clamp(start, start.saturating_add_unsigned(whole - side))
+    };
+    let corner = (
+        inside(x, size.0, room.x, room.width),
+        inside(y, size.1, room.y, room.height),
+    );
+    Some((corner, size))
+}
+
 /// The screen `placement` asks for, or `None` to leave the window to the
 /// system. Each source is asked only when the placement needs it:
 ///
@@ -143,6 +198,54 @@ mod tests {
         assert_eq!(centered_corner(RIGHT, (800, 600)), (1920 + 880, -200 + 420));
         // Bigger than the screen: the corner is left of and above the screen's.
         assert_eq!(centered_corner(LEFT, (2000, 1100)), (-40, -10));
+    }
+
+    #[test]
+    fn a_window_larger_than_its_screen_is_cut_to_the_room_there() {
+        // A full HD screen with a taskbar, at 125 %: 1440 by 900 is 1800 by 1125.
+        let room = ScreenRect {
+            height: 1020,
+            ..LEFT
+        };
+        assert_eq!(fitted((1800, 1000), None, room, None), None);
+        assert_eq!(
+            fitted((1800, 1125), None, room, None),
+            Some(((60, 0), (1800, 1020)))
+        );
+        // One that was somewhere stays as near to that as it can.
+        assert_eq!(
+            fitted((1800, 1125), Some((192, 194)), room, None),
+            Some(((120, 0), (1800, 1020)))
+        );
+        assert_eq!(
+            fitted((3000, 700), Some((-50, 300)), room, None),
+            Some(((0, 300), (1920, 700)))
+        );
+        // The room of a screen that does not start at the corner of the desktop.
+        assert_eq!(
+            fitted((3000, 1000), None, RIGHT, None),
+            Some(((1920, 20), (2560, 1000)))
+        );
+    }
+
+    #[test]
+    fn a_window_its_user_drew_over_two_screens_keeps_its_size() {
+        let both = around([LEFT, RIGHT]).unwrap();
+        assert_eq!(
+            both,
+            ScreenRect {
+                x: 0,
+                y: -200,
+                width: 4480,
+                height: 1440
+            }
+        );
+        let wide = (3000, 900);
+        assert_eq!(fitted(wide, Some((100, 50)), LEFT, Some(both)), None);
+        // It has never been open yet, or reaches past both of them.
+        assert!(fitted(wide, None, LEFT, Some(both)).is_some());
+        assert!(fitted(wide, Some((1800, 50)), LEFT, Some(both)).is_some());
+        assert_eq!(around([]), None);
     }
 
     #[test]

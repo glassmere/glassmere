@@ -3855,12 +3855,14 @@ glassmere-win32 fn attach(window: isize) -> Option<Caption>
 glassmere-win32 fn attach_menu(window: isize, menu: Menu, dark: bool) -> Option<MenuBar> #[cfg(feature = "menu")] #[must_use]
 glassmere-win32 fn cursor_position(window: isize) -> Option<(i32, i32)> #[must_use]
 glassmere-win32 fn frame_shadow(window: isize)
+glassmere-win32 fn frame_size(dpi: u32) -> (u32, u32) #[must_use]
 glassmere-win32 fn high_contrast() -> Option<bool> #[must_use]
 glassmere-win32 fn high_contrast_is_light() -> bool #[must_use]
 glassmere-win32 fn register_app_id(app_id: &str, name: &str) -> bool
 glassmere-win32 fn show_filled(window: isize, [red, green, blue]: [u8; 3], show: impl FnOnce())
 glassmere-win32 fn startup_show_command() -> Option<i32> #[must_use]
 glassmere-win32 fn text_scale() -> Option<f32>
+glassmere-win32 fn work_area(monitor: isize) -> Option<(i32, i32, i32, i32)> #[must_use]
 glassmere-win32 impl Drop for Caption
 glassmere-win32 impl Drop for MenuBar #[cfg(feature = "menu")]
 glassmere-win32 struct Caption (private fields)
