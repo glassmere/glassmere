@@ -871,6 +871,71 @@ fn an_exiting_node_repaints_its_ghost_and_not_the_window() {
     assert!(!context.animating());
 }
 
+/// What fades out under a dialog, or under a sibling in a translucent box,
+/// never shows through what covers it, and what is repainted for it is the
+/// same as the whole window painted again.
+#[test]
+fn a_node_that_exits_under_others_repaints_them_as_they_were() {
+    let sheet = |ui: &mut Ui<'_>, name: &str, side: f32, color: Color, style: Style| {
+        let style = Style {
+            offset: Some((20.0, 20.0)),
+            width: Length::Px(side),
+            height: Length::Px(side),
+            background: Some(color),
+            ..style
+        };
+        ui.keyed(name, |ui| ui.container(style, |_| {}));
+    };
+    let view = |ui: &mut Ui<'_>, shown: bool, dialog: bool| {
+        let page = Style {
+            width: Length::Px(300.0),
+            height: Length::Px(340.0),
+            background: Some(Color::rgb(60, 60, 90)),
+            ..Style::default().opacity(if dialog { 1.0 } else { 0.6 })
+        };
+        ui.keyed("page", |ui| {
+            ui.container(page, |ui| {
+                if shown {
+                    let leaving = Style::default().exit(Effect::fade(200));
+                    sheet(ui, "gone", 250.0, Color::rgb(255, 0, 0), leaving);
+                }
+                if !dialog {
+                    sheet(ui, "cover", 200.0, Color::rgb(0, 90, 0), Style::default());
+                }
+            });
+        });
+        let options = DialogOptions::new("On top");
+        ui.dialog("dialog", dialog, options, |_| (), |ui| ui.label("Body"));
+    };
+    for (dialog, scale) in [(true, 1.0), (true, 1.5), (false, 1.0), (false, 1.5)] {
+        let mut context = Context::new();
+        let mut incremental = CpuRenderer::with_text_system(fonts());
+        let mut whole = CpuRenderer::with_text_system(fonts());
+        let physical = [SIZE.width, SIZE.height].map(|side| (side * scale) as u32);
+        let mut frame = |at: u64, shown: bool| {
+            context.set_now(Duration::from_millis(at));
+            context.run(SIZE, &mut MonospaceMeasurer, |ui| view(ui, shown, dialog));
+            let damage = context.damage_regions().to_vec();
+            let scene = context.scene();
+            let partial = incremental
+                .render_damaged(physical, scale, scene, CLEAR, &damage)
+                .to_vec();
+            let full = whole.render(physical, scale, scene, CLEAR).to_vec();
+            let name = format!("dialog {dialog}, scale {scale}, {at} ms");
+            assert_frames_match(&partial, &full, physical[0] as usize, &name);
+            // Inside the dialog's panel, or the sibling that covers it.
+            let (x, y) = if dialog { (160.0, 170.0) } else { (60.0, 60.0) };
+            let at = (y * scale) as usize * physical[0] as usize + (x * scale) as usize;
+            full.as_chunks::<4>().0[at]
+        };
+        let covered = frame(0, true);
+        for at in (1000..1200).step_by(16).chain([1200]) {
+            assert_eq!(frame(at, false), covered, "dialog {dialog}, {at} ms");
+        }
+        assert!(!context.animating());
+    }
+}
+
 /// A progress bar of unknown length and a spinner move by themselves, and
 /// what they need from the window is their own boxes and nothing around them.
 #[test]
