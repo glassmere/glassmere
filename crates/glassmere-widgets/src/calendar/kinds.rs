@@ -197,7 +197,20 @@ impl CalendarGrid {
     fn show(&self, cx: &mut InputCx<'_>, grid: NodeId, month: &Month) {
         Self::keep(cx, grid, month.clone());
         if let Some(page) = month.asked(month.cursor) {
-            cx.update(grid, ControlUpdate::Month(page));
+            Self::ask(cx, grid, page);
+        }
+    }
+
+    /// Asks the application for `page`, which input before its answer goes on
+    /// from. The calendar around the grid sends it: a node has one update for
+    /// each frame, and that of the grid may be a pick.
+    fn ask(cx: &mut InputCx<'_>, grid: NodeId, page: Date) {
+        if let Some(widget) = cx.widget_mut::<Self>(grid) {
+            widget.month.chosen = Some(page);
+        }
+        let calendar = cx.node(grid).and_then(|grid| Some(grid.parent()?.id()));
+        if let Some(calendar) = calendar {
+            cx.update(calendar, ControlUpdate::Month(page));
         }
     }
 
@@ -242,7 +255,7 @@ impl CalendarGrid {
         if month.ranged && anchor.is_none() {
             month.anchor = Some(date);
         }
-        self.show(cx, grid, &month);
+        Self::keep(cx, grid, month);
         // A date on a range calendar is its first end.
         let update = match anchor {
             Some(anchor) => ControlUpdate::Range(DateRange::new(anchor, date)),
@@ -263,8 +276,7 @@ impl CalendarGrid {
             return false;
         };
         if month.chosen.is_some() {
-            cx.update(grid, ControlUpdate::Month(month.page.plus_months(months)));
-            cx.repaint(grid);
+            Self::ask(cx, grid, month.page.plus_months(months));
         } else {
             self.show(cx, grid, &month.stepped(months));
         }

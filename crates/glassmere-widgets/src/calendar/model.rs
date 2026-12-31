@@ -41,8 +41,8 @@ pub(crate) struct Month {
     pub page: Date,
     /// How many adjacent months are on show.
     pub count: usize,
-    /// The page the application chose, which the calendar asks for and does
-    /// not turn.
+    /// The page the application chose, or was asked for since, which the
+    /// calendar does not turn itself.
     pub chosen: Option<Date>,
     /// The day, or the days from one to the other, that are picked.
     pub selected: Option<DateRange>,

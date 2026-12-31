@@ -496,7 +496,7 @@ impl Context {
         (!self.dispatch.early.is_empty()
             || self.ahead_of_grid(event)
             || self.ahead_of_focus(event)
-            || self.ahead_of_text(event)
+            || self.ahead_of_press(event)
             || self.ahead_of_command(event))
             && match event {
                 // A host goes on with a key or a gesture that nothing takes.
@@ -510,8 +510,9 @@ impl Context {
     }
 
     /// Whether `event` presses a field that was typed into since the last
-    /// frame, which has yet to find where the characters are.
-    fn ahead_of_text(&self, event: &Event) -> bool {
+    /// frame, which has yet to find where the characters are, or a calendar
+    /// whose range is yet to be sent, which the next pick would replace.
+    fn ahead_of_press(&self, event: &Event) -> bool {
         let position = match event {
             Event::PointerDown { .. } => self.pointer.position,
             Event::Touch {
@@ -521,9 +522,13 @@ impl Context {
             } => Some(*position),
             _ => None,
         };
-        let pressed = position.and_then(|position| self.hit_test(position));
-        let typed = pressed.and_then(|id| self.dispatch.updates.get(&id));
-        matches!(typed, Some(ControlUpdate::Text(_)))
+        let Some(pressed) = position.and_then(|position| self.hit_test(position)) else {
+            return false;
+        };
+        let waiting = |id| self.dispatch.updates.get(&id);
+        let calendar = || waiting(self.widget_keyboard_owner(pressed)?);
+        matches!(waiting(pressed), Some(ControlUpdate::Text(_)))
+            || matches!(calendar(), Some(ControlUpdate::Range(_)))
     }
 
     /// Whether `event` is a key or a press that comes before the declaration
@@ -586,7 +591,8 @@ impl Context {
         if self.dispatch.queued.iter().any(queued)
             || self.find_bar_changes()
             || (self.path_to(focused).iter()).any(|id| match updates.get(id) {
-                Some(ControlUpdate::Dismiss) => true,
+                // A calendar asks for the month that its grid is to show.
+                Some(ControlUpdate::Dismiss | ControlUpdate::Month(_)) => true,
                 Some(ControlUpdate::Choice(_)) => key == Some(Key::Tab),
                 _ => false,
             })
@@ -608,10 +614,7 @@ impl Context {
             (Some(ControlUpdate::Collection(inputs)), Some(key)) => {
                 self.ahead_of_rows(focused, inputs, key)
             }
-            (
-                Some(ControlUpdate::Date(_) | ControlUpdate::Range(_) | ControlUpdate::Month(_)),
-                _,
-            ) => true,
+            (Some(ControlUpdate::Date(_) | ControlUpdate::Range(_)), _) => true,
             (None, Some(Key::ArrowDown)) => self.ahead_of_suggestions(focused),
             _ => false,
         }
