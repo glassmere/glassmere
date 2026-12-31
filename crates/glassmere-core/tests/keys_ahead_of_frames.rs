@@ -154,7 +154,10 @@ fn dates(page: &Page, ui: &mut Ui<'_, Message<Page>>) {
             "Day",
             page.day.or(Some(today)),
             page.month.unwrap_or(today),
-            on(|page: &mut Page, day| page.day = Some(day)),
+            on(|page: &mut Page, day: Date| {
+                page.day = Some(day);
+                page.sent.push(format!("day {}", day.day));
+            }),
             on(|page: &mut Page, month| page.month = Some(month)),
         );
     });
@@ -509,6 +512,15 @@ fn each_press_on_an_arrow_of_a_calendar_turns_it() {
         for driven in pressed("day", parts) {
             assert_eq!(driven.state().month, month, "{parts:?}");
         }
+    }
+}
+
+/// An application may switch each day on and off.
+#[test]
+fn each_day_pressed_within_a_frame_is_sent() {
+    let days: [&[&str]; 2] = [&["$grid", "w2", "d2"], &["$grid", "w2", "d4"]];
+    for driven in pressed("day", &days) {
+        assert_eq!(driven.state().sent, ["day 16", "day 18"]);
     }
 }
 

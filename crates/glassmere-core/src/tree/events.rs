@@ -511,7 +511,7 @@ impl Context {
 
     /// Whether `event` presses a field that was typed into since the last
     /// frame, which has yet to find where the characters are, or a calendar
-    /// whose range is yet to be sent, which the next pick would replace.
+    /// whose pick is yet to be sent, which the next one would replace.
     fn ahead_of_press(&self, event: &Event) -> bool {
         let position = match event {
             Event::PointerDown { .. } => self.pointer.position,
@@ -528,7 +528,10 @@ impl Context {
         let waiting = |id| self.dispatch.updates.get(&id);
         let calendar = || waiting(self.widget_keyboard_owner(pressed)?);
         matches!(waiting(pressed), Some(ControlUpdate::Text(_)))
-            || matches!(calendar(), Some(ControlUpdate::Range(_)))
+            || matches!(
+                calendar(),
+                Some(ControlUpdate::Date(_) | ControlUpdate::Range(_))
+            )
     }
 
     /// Whether `event` is a key or a press that comes before the declaration
