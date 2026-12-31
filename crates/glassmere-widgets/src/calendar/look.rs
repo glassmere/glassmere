@@ -45,6 +45,11 @@ pub struct CalendarLook {
     pub(crate) today: Option<Color>,
     pub(crate) today_ring: bool,
     pub(crate) outside_days: bool,
+    pub(crate) weekday_font_size: f32,
+    pub(crate) weekday_height: f32,
+    pub(crate) arrow_font_size: Option<f32>,
+    pub(crate) selected_font_weight: u16,
+    pub(crate) joined: bool,
 }
 
 impl Default for CalendarLook {
@@ -59,6 +64,11 @@ impl Default for CalendarLook {
             today: None,
             today_ring: false,
             outside_days: true,
+            weekday_font_size: 13.0,
+            weekday_height: 28.0,
+            arrow_font_size: None,
+            selected_font_weight: 700,
+            joined: true,
         }
     }
 }
@@ -126,6 +136,41 @@ impl CalendarLook {
     /// six weeks, so that the calendar keeps its height.
     pub fn outside_days(mut self, shown: bool) -> Self {
         self.outside_days = shown;
+        self
+    }
+
+    /// The text size of the weekday names in logical pixels, 13 by default.
+    pub fn weekday_font_size(mut self, size: f32) -> Self {
+        self.weekday_font_size = size.max(0.0);
+        self
+    }
+
+    /// The height of the row of weekday names in logical pixels, 28 by
+    /// default.
+    pub fn weekday_height(mut self, height: f32) -> Self {
+        self.weekday_height = height.max(0.0);
+        self
+    }
+
+    /// The text size of the arrows on the two buttons of the header, in
+    /// logical pixels. By default it is that of the title between them.
+    pub fn arrow_font_size(mut self, size: f32) -> Self {
+        self.arrow_font_size = Some(size.max(0.0));
+        self
+    }
+
+    /// The font weight of the picked day, and of both ends of a range, on the
+    /// usual 100 to 900 scale; 700 by default.
+    pub fn selected_font_weight(mut self, weight: u16) -> Self {
+        self.selected_font_weight = weight;
+        self
+    }
+
+    /// Whether the days between the ends of a range are one band, as by
+    /// default. Otherwise each is a filled cell like the ends, with the
+    /// [`gap`](Self::gap) between them, in the colour of the band.
+    pub fn joined(mut self, joined: bool) -> Self {
+        self.joined = joined;
         self
     }
 

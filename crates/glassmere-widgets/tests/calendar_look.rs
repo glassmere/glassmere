@@ -4,7 +4,9 @@
 mod support;
 
 use glassmere_core::app::Action as Msg;
-use glassmere_core::{Action, Date, DateRange, Event, Key, Modifiers, NodeId, Paint, Style, Ui};
+use glassmere_core::{
+    Action, Date, DateRange, Direction, Event, Key, Modifiers, NodeId, Paint, Style, Ui,
+};
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use glassmere_widgets::{Calendar, CalendarLook, DatePicker, RangeCalendar, UiWidgets};
 use support::{Driven, click, on};
@@ -161,6 +163,27 @@ impl Shown {
             .unwrap_or_else(|| panic!("no text {text}"))
     }
 
+    /// The size and the weight `text` is drawn in.
+    fn font(&self, text: &str) -> (f32, u16) {
+        self.0
+            .context
+            .scene()
+            .primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                Primitive::Text {
+                    text: drawn,
+                    font_size,
+                    ..
+                } if drawn == text => Some((*font_size, 400)),
+                Primitive::StyledText {
+                    text: drawn, style, ..
+                } if drawn == text => Some((style.font_size, style.weight)),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no text {text}"))
+    }
+
     fn hover(&mut self, at: Point) {
         self.0.context.event(Event::pointer_moved(at));
         self.0.frame();
@@ -205,6 +228,41 @@ fn the_default_is_the_look_of_a_calendar_without_one() {
     assert_eq!(plain.quads(selection), [(picked, 8.0)]);
     assert_eq!(plain.quads(plain.0.context.theme().accent).len(), 1);
     assert_eq!(plain.days().len(), 42);
+    let name = plain.bounds(plain.find(&["calendar", "$grid", "$weekdays", "c0"]));
+    assert_eq!(name.height, 28.0);
+    assert_eq!(plain.font("Mo"), (13.0, 400));
+    assert_eq!(plain.font("›").0, plain.font("September 2026").0);
+    assert_eq!(plain.font("21").1, 700);
+}
+
+#[test]
+fn the_weekday_names_take_their_size_and_the_height_of_their_row() {
+    let look = small().weekday_font_size(11.0).weekday_height(16.0);
+    let shown = Shown::calendar(Calendar::new("Day").look(look));
+    let name = shown.bounds(shown.find(&["calendar", "$grid", "$weekdays", "c0"]));
+    assert_eq!((name.width, name.height), (34.0, 16.0));
+    assert_eq!(shown.bounds(shown.day(0, 0)).y, name.y + 16.0 + 2.0);
+    assert_eq!(shown.font("Mo").0, 11.0);
+}
+
+#[test]
+fn the_arrows_take_a_size_of_their_own_beside_the_title() {
+    let look = CalendarLook::default().arrow_font_size(17.0);
+    let style = Style::default().font_size(13.5);
+    let shown = Shown::calendar(Calendar::new("Day").style(style).look(look));
+    let sizes = ["‹", "September 2026", "›"].map(|text| shown.font(text).0);
+    assert_eq!(sizes, [17.0, 13.5, 17.0]);
+}
+
+#[test]
+fn the_picked_day_and_the_ends_of_a_range_take_the_weight() {
+    let look = CalendarLook::default().selected_font_weight(600);
+    let shown = Shown::calendar(Calendar::new("Day").look(look.clone()));
+    assert_eq!(["21", "22"].map(|day| shown.font(day).1), [600, 400]);
+    let calendar = RangeCalendar::new("Period").look(look);
+    let shown = Shown::range(calendar, date(2026, 9, 14), date(2026, 9, 16));
+    let weights = ["14", "15", "16"].map(|day| shown.font(day).1);
+    assert_eq!(weights, [600, 400, 600]);
 }
 
 #[test]
@@ -237,11 +295,17 @@ fn a_size_that_is_not_one_is_none() {
     let look = CalendarLook::default()
         .day_size(-4.0, f32::NAN)
         .gap(-1.0)
-        .day_radius(f32::NAN);
+        .day_radius(f32::NAN)
+        .weekday_font_size(f32::NAN)
+        .weekday_height(-1.0)
+        .arrow_font_size(f32::NAN);
     let expected = CalendarLook::default()
         .day_size(0.0, 0.0)
         .gap(0.0)
-        .day_radius(0.0);
+        .day_radius(0.0)
+        .weekday_font_size(0.0)
+        .weekday_height(0.0)
+        .arrow_font_size(0.0);
     assert_eq!(look, expected);
 }
 
@@ -303,6 +367,57 @@ fn the_band_takes_its_colour_and_the_radius_of_the_days_across_the_gaps() {
     assert_eq!(band[0].0.x, first.x + first.width / 2.0);
     assert_eq!(band[0].0.x + band[0].0.width, last.x + last.width / 2.0);
     assert_eq!(band[0].1, 6.0);
+}
+
+/// `small`, with each day between the ends of a range filled on its own.
+fn filled() -> CalendarLook {
+    small()
+        .selected(Paint::background(LIGHT))
+        .between(GREY)
+        .joined(false)
+}
+
+#[test]
+fn days_that_are_not_joined_are_filled_as_the_ends_are() {
+    let calendar = RangeCalendar::new("Period").look(filled());
+    // Thursday the 10th to Tuesday the 15th, over two weeks.
+    let mut shown = Shown::range(calendar, date(2026, 9, 10), date(2026, 9, 15));
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        shown.0.context.set_direction(direction);
+        shown.0.frame();
+        let cells = |days: &[(usize, usize)]| -> Vec<(Rect, f32)> {
+            days.iter()
+                .map(|(row, column)| (shown.bounds(shown.day(*row, *column)), 6.0))
+                .collect()
+        };
+        assert_eq!(shown.quads(LIGHT), cells(&[(1, 3), (2, 1)]));
+        assert_eq!(
+            shown.quads(GREY),
+            cells(&[(1, 4), (1, 5), (1, 6), (2, 0)]),
+            "{direction:?}"
+        );
+    }
+}
+
+#[test]
+fn days_that_are_not_joined_follow_the_pointer_from_the_first_pick() {
+    let calendar = RangeCalendar::new("Period")
+        .today(date(2026, 9, 17))
+        .look(filled());
+    let mut shown = Shown::new(move |ui| {
+        ui.keyed("calendar", |ui| {
+            ui.range_calendar(calendar.clone(), None, pick_range());
+        });
+    });
+    let first = shown.bounds(shown.day(1, 1));
+    click(&mut shown.0.context, center(first));
+    shown.0.frame();
+    // It has the paint of a picked day, and the one under the pointer has not.
+    for (row, column, between) in [(1, 1, 0), (1, 4, 3), (1, 2, 1), (0, 6, 2)] {
+        shown.hover(center(shown.bounds(shown.day(row, column))));
+        assert_eq!(shown.quads(GREY).len(), between, "{row} {column}");
+        assert_eq!(shown.quads(LIGHT), [(first, 6.0)]);
+    }
 }
 
 #[test]

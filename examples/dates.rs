@@ -1,8 +1,9 @@
 //! Dates: a calendar, date pickers and a two-month period picker over a range
-//! of days, with the names of months and weekdays following the language. It
-//! starts in English; run it with `--features icu` and the dates follow the
-//! language as well, and with `--rtl` to mirror it. A typed return date that
-//! cannot be picked stays in its field, outlined, until focus leaves it.
+//! of days with presets, with the names of months and weekdays following the
+//! language. It starts in English; run it with `--features icu` and the dates
+//! follow the language as well, and with `--rtl` to mirror it. A typed return
+//! date that cannot be picked stays in its field, outlined, until focus leaves
+//! it.
 use glassmere::UiWidgets;
 use glassmere::fluent::FluentMessages;
 use glassmere::{
@@ -32,6 +33,22 @@ const TODAY: Date = Date {
     day: 17,
 };
 
+/// The buttons under the period picker: the days each one picks, and the month
+/// the picker then shows first, which for all of them is that of today.
+fn presets() -> [(&'static str, DateRange, Date); 3] {
+    let day = |month, day| Date {
+        month,
+        day,
+        ..TODAY
+    };
+    let (october, november) = (day(10, 1), day(11, 1));
+    [
+        ("October", DateRange::new(october, day(10, 31)), october),
+        ("November", DateRange::new(november, day(11, 30)), november),
+        ("All days", DateRange::new(FIRST, LAST), TODAY),
+    ]
+}
+
 #[derive(Clone)]
 enum Msg {
     Locale(&'static str),
@@ -41,6 +58,9 @@ enum Msg {
     Return(Option<Date>),
     Leaves(Option<Time>),
     Period(RangePick),
+    Preset(DateRange, Date),
+    /// The month the period picker is turned to.
+    Month(Date),
     Apply,
 }
 
@@ -56,6 +76,10 @@ struct Dates {
     draft: Option<DateRange>,
     /// Whether a first day is picked and the last is not.
     picking: bool,
+    /// The first month in that calendar.
+    month: Date,
+    /// How many times a preset was picked.
+    presets: usize,
 }
 
 /// Switches the messages, and with `--features icu` the date format.
@@ -113,22 +137,36 @@ impl Dates {
     /// buttons for both: the first click sets one end, the second sends the
     /// range, in order. Escape drops a first click.
     fn period(&self, ui: &mut Ui<'_, Msg>) {
-        ui.column(Style::default().gap(8.0), |ui| {
+        let column = Style::default().gap(8.0).max_width(Length::Percent(1.0));
+        ui.column(column, |ui| {
             ui.label("Period");
             let months = if ui.window_size().width < 720.0 { 1 } else { 2 };
-            ui.range_calendar_with(
-                RangeCalendar::new("Accounting period")
-                    .months(months)
-                    .min(FIRST)
-                    .max(LAST)
-                    .today(TODAY),
-                self.draft,
-                Msg::Period,
-            );
+            // Each preset starts the calendar over: the days it already has
+            // would change nothing in it, and a first click would stay.
+            ui.keyed(format!("period-{}", self.presets), |ui| {
+                ui.range_calendar_month(
+                    RangeCalendar::new("Accounting period")
+                        .months(months)
+                        .min(FIRST)
+                        .max(LAST)
+                        .today(TODAY),
+                    self.draft,
+                    self.month,
+                    Msg::Period,
+                    Msg::Month,
+                );
+            });
             // Not while the calendar shows one end of a new period.
             let changed = !self.picking && self.draft != self.period;
-            ui.enabled(changed, |ui| {
-                ui.button(Button::new("Apply").on_click(Msg::Apply));
+            ui.row(wrapping(8.0), |ui| {
+                for (label, range, month) in presets() {
+                    let button = Button::new(label).on_click(Msg::Preset(range, month));
+                    ui.keyed(label, |ui| ui.button(button));
+                }
+                ui.spacer(Style::default().grow(1.0));
+                ui.enabled(changed, |ui| {
+                    ui.button(Button::new("Apply").on_click(Msg::Apply));
+                });
             });
             ui.label(match self.period {
                 Some(period) => format!(
@@ -177,6 +215,13 @@ impl App for Dates {
                     self.draft = Some(range);
                 }
             }
+            Msg::Preset(range, month) => {
+                self.draft = Some(range);
+                self.month = month;
+                self.picking = false;
+                self.presets += 1;
+            }
+            Msg::Month(month) => self.month = month,
             Msg::Apply => self.period = self.draft,
         }
     }
@@ -323,6 +368,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             period,
             draft: period,
             picking: false,
+            month: TODAY,
+            presets: 0,
         },
     )?;
     Ok(())
@@ -351,6 +398,8 @@ mod tests {
                 period: None,
                 draft: None,
                 picking: false,
+                month: TODAY,
+                presets: 0,
             },
         )
     }
@@ -474,6 +523,23 @@ mod tests {
                 .zip(Date::new(2026, 10, 14))
                 .map(|(from, to)| DateRange::new(from, to))
         );
+    }
+
+    #[test]
+    fn a_preset_shows_its_month_and_drops_a_first_click() {
+        let mut harness = dates(SIZE);
+        // The second time it is the period that the calendar already has.
+        for _ in 0..2 {
+            let day = period_day(&harness, 0, 2, 2);
+            harness.click(day);
+            assert!(harness.state().picking);
+            let november = harness.by_label("November");
+            harness.click(november);
+            assert!(!harness.state().picking);
+            // The 1st is the Sunday of the first week of November's grid.
+            let first = harness.context().node(period_day(&harness, 0, 0, 6));
+            assert_eq!(first.unwrap().selected, Some(true));
+        }
     }
 
     #[test]

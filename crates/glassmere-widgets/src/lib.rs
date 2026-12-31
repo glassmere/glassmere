@@ -253,7 +253,58 @@ pub trait UiWidgets<'a, M> {
             core::borrow::BorrowMut::<Ui<'a, M>>::borrow_mut(self),
             calendar,
             range,
+            None,
             move |pick| Some(on_change(pick)),
+        )
+    }
+
+    /// [`range_calendar_with`](Self::range_calendar_with) with the month on
+    /// show kept by the application, as [`calendar_month`](Self::calendar_month)
+    /// is [`calendar`](Self::calendar): the first month on show is `month` (any
+    /// day in it) wherever the range begins, so that a range of a whole year
+    /// can open on the month of today. The buttons and the keys that turn the
+    /// page send `on_month(first day of the month)`, and a pick only the pick.
+    ///
+    /// A first pick stays while the months are turned. Another `range`, such
+    /// as that of a preset, drops it and sends [`RangePick::Cleared`]. The
+    /// range that the calendar has already changes nothing, so the first pick
+    /// stays: where a preset may be that range, declare the calendar under a
+    /// [key](Ui::keyed) that changes with each preset, and it starts over.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::{Date, DateRange};
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(640.0, 360.0), &mut MonospaceMeasurer, |ui| {
+    /// let day = |month, day| Date::new(2026, month, day).unwrap();
+    /// let year = DateRange::new(day(1, 1), day(12, 31));
+    /// let today = day(9, 21);
+    /// ui.range_calendar_month("Period", Some(year), today, |_pick| (), |_month| ());
+    /// # });
+    /// ```
+    #[track_caller]
+    fn range_calendar_month(
+        &mut self,
+        calendar: impl Into<RangeCalendar>,
+        range: Option<DateRange>,
+        month: Date,
+        on_change: impl Fn(RangePick) -> M + 'static,
+        on_month: impl Fn(Date) -> M + 'static,
+    ) -> Response<'a>
+    where
+        Self: core::borrow::BorrowMut<Ui<'a, M>>,
+        M: 'static,
+    {
+        calendar::range_calendar_in(
+            core::borrow::BorrowMut::<Ui<'a, M>>::borrow_mut(self),
+            calendar,
+            range,
+            month,
+            on_change,
+            on_month,
         )
     }
 

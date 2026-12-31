@@ -5,7 +5,7 @@
 //! on show are the grid's own, which input moves and the next declaration
 //! goes on from, because the application's state does not hold them.
 
-use super::model::{Month, View, WEEKS};
+use super::model::{Mark, Month, View, WEEKS};
 use super::{GRID, POPUP};
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -375,7 +375,8 @@ impl CalendarGrid {
     }
 
     /// The band under the days from one end of a range to the other: one
-    /// strip for each run of days in a week.
+    /// strip for each run of days in a week, or for each day when the look
+    /// does not join them.
     fn paint_band(&self, cx: &PaintCx<'_>, scene: &mut Scene) {
         let grid = cx.this();
         let Some(band) = self.month.band(self.preview_end(grid)) else {
@@ -407,10 +408,20 @@ impl CalendarGrid {
                 let mut run: Option<Rect> = None;
                 for column in 0..7 {
                     let date = self.month.date(index, row, column);
-                    let rect = (band.contains(date) && self.month.shows(index, date))
+                    let cell = (band.contains(date) && self.month.shows(index, date))
                         .then(|| self.cell_at(grid, index, row, column))
-                        .flatten()
-                        .map(|cell| Self::band_cell(cell.bounds(), date, band, cx.rtl()));
+                        .flatten();
+                    if !look.joined {
+                        // The ends have the paint of a picked day.
+                        if let Some(cell) = cell
+                            && matches!(self.month.mark(date), Mark::None | Mark::Between)
+                        {
+                            strip(cell.bounds());
+                        }
+                        continue;
+                    }
+                    let rect =
+                        cell.map(|cell| Self::band_cell(cell.bounds(), date, band, cx.rtl()));
                     run = match (run, rect) {
                         (Some(so_far), Some(rect)) => Some(so_far.union(rect)),
                         (Some(done), None) => {
