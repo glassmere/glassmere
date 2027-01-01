@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - `Style::accent_color` on a calendar colours the mark of today.
+- Presses on a calendar that come faster than the frames all count: each one on an arrow of a `calendar_month` asks for a month further, and each day or range picked is sent, also when an arrow or another day is pressed right after it.
 - A widget wider than the scroll area around it no longer scrolls sideways to its end when it gets the focus or is brought into view: its start stays in sight, as the top of one that is taller already did.
 - What fades out with an `exit` effect keeps its place in the stack: a later sibling, one with a higher `z_index`, a popover or a dialog that covered it still does, also one that opens in the same frame. It was drawn over the whole window until it was gone.
 - On Windows a window that closes fades out like any other window, instead of staying on screen blank for a moment.

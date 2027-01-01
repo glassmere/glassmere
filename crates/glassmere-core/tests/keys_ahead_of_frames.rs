@@ -13,7 +13,7 @@ use glassmere_core::{
 use glassmere_scene::{Point, Size};
 use glassmere_widgets::{DatePicker, RangeCalendar, UiWidgets};
 use std::mem::take;
-use support::{Driven, act, center, click, on, types};
+use support::{Driven, act, center, click, key, on, types};
 
 const CITIES: [&str; 5] = ["Amsterdam", "Berlin", "Bern", "Bergen", "Brno"];
 const COMMANDS: [&str; 4] = ["Copy file", "Move line", "Move file", "Copy line"];
@@ -154,7 +154,10 @@ fn dates(page: &Page, ui: &mut Ui<'_, Message<Page>>) {
             "Day",
             page.day.or(Some(today)),
             page.month.unwrap_or(today),
-            on(|page: &mut Page, day| page.day = Some(day)),
+            on(|page: &mut Page, day: Date| {
+                page.day = Some(day);
+                page.sent.push(format!("day {}", day.day));
+            }),
             on(|page: &mut Page, month| page.month = Some(month)),
         );
     });
@@ -475,6 +478,111 @@ fn a_calendar_sends_what_is_picked_and_each_month_it_asks_for() {
             let state = driven.state();
             assert_eq!((state.day, state.month), (day, month), "{keys}");
         }
+    }
+}
+
+const NEXT: &[&str] = &["$header", "$next"];
+const PREVIOUS: &[&str] = &["$header", "$previous"];
+
+/// The page after `parts` of `calendar` were pressed: one after the other,
+/// then all within one frame, with the mouse and with a finger.
+fn pressed(calendar: &str, parts: &[&[&str]]) -> [Driven<Page>; 3] {
+    [(click as fn(&mut _, _), true), (click, false), (tap, false)].map(|(press, paced)| {
+        let mut driven = Driven::new(Size::new(600.0, 1600.0), Page::default(), page);
+        settle(&mut driven);
+        for part in parts {
+            let middle = center(&driven.context, &[&[calendar], *part].concat());
+            press(&mut driven.context, middle);
+            if paced {
+                settle(&mut driven);
+            }
+        }
+        settle(&mut driven);
+        driven
+    })
+}
+
+#[test]
+fn each_press_on_an_arrow_of_a_calendar_turns_it() {
+    for (parts, month) in [
+        (&[NEXT, NEXT][..], Date::new(2027, 2, 1)),
+        (&[NEXT, PREVIOUS], Date::new(2026, 12, 1)),
+        (&[NEXT, PREVIOUS, NEXT], Date::new(2027, 1, 1)),
+    ] {
+        for driven in pressed("day", parts) {
+            assert_eq!(driven.state().month, month, "{parts:?}");
+        }
+    }
+}
+
+/// An application may switch each day on and off.
+#[test]
+fn each_day_pressed_within_a_frame_is_sent() {
+    let days: [&[&str]; 2] = [&["$grid", "w2", "d2"], &["$grid", "w2", "d4"]];
+    for driven in pressed("day", &days) {
+        assert_eq!(driven.state().sent, ["day 16", "day 18"]);
+    }
+}
+
+#[test]
+fn a_day_and_a_month_pressed_within_a_frame_are_both_sent() {
+    let january = Date::new(2027, 1, 1);
+    let day: &[&str] = &["$grid", "w2", "d2"];
+    for driven in pressed("day", &[day, NEXT]) {
+        let state = driven.state();
+        assert_eq!((state.day, state.month), (Date::new(2026, 12, 16), january));
+    }
+    // It is the day that was on screen when it was pressed.
+    let days = [(2027, 1, 13), (2026, 12, 16), (2026, 12, 16)];
+    for (driven, (year, month, day_of)) in pressed("day", &[NEXT, day]).iter().zip(days) {
+        let state = driven.state();
+        let picked = Date::new(year, month, day_of);
+        assert_eq!((state.day, state.month), (picked, january));
+    }
+}
+
+#[test]
+fn keys_and_presses_on_the_arrows_of_a_calendar_go_on_from_each_other() {
+    for paced in [true, false] {
+        let mut driven = Driven::new(Size::new(600.0, 1600.0), Page::default(), page);
+        settle(&mut driven);
+        let next = center(&driven.context, &["day", "$header", "$next"]);
+        let page_down = |context: &mut Context| key(context, Key::PageDown);
+        let steps: [&dyn Fn(&mut Context); 5] = [
+            &|context| click(context, next),
+            &page_down,
+            &|context| click(context, next),
+            &|context| types(context, "→"),
+            &|context| types(context, "⏎"),
+        ];
+        for step in steps {
+            step(&mut driven.context);
+            if paced {
+                settle(&mut driven);
+            }
+        }
+        settle(&mut driven);
+        let state = driven.state();
+        assert_eq!(state.month, Date::new(2027, 3, 1), "{paced}");
+        assert_eq!(state.day, Date::new(2027, 3, 25), "{paced}");
+    }
+}
+
+/// The third press begins another range, which would take the place of it.
+#[test]
+fn a_range_is_sent_when_another_is_begun_within_the_frame() {
+    let days: [&[&str]; 3] = [
+        &["$grid", "w1", "d0"],
+        &["$grid", "w1", "d3"],
+        &["$grid", "w2", "d2"],
+    ];
+    let december = |day| Date::new(2026, 12, day).unwrap();
+    for driven in pressed("span", &days) {
+        let span = DateRange::new(december(7), december(10));
+        assert_eq!(driven.state().span, Some(span));
+        let grid = driven.context.find(&["span", "$grid"]).unwrap();
+        let value = driven.context.node(grid).unwrap().value.unwrap();
+        assert!(value.contains("2026-12-16"), "{value}");
     }
 }
 

@@ -358,10 +358,14 @@ pub(crate) fn calendar_in<'a, M: 'static>(
         .placed(grid_view(ui, &[(&key, Kind::Column)]));
     let updates: Updates<M> = Box::new(move |update| match update {
         ControlUpdate::Date(date) => Some(on_pick(date)),
-        ControlUpdate::Month(month) => Some(on_month(month)),
         _ => None,
     });
-    declare_calendar(ui, key, calendar, month, updates)
+    let response = declare_calendar(ui, key, calendar, month, updates);
+    ui.set_handler(Handler::Map(Box::new(move |update| match update {
+        ControlUpdate::Month(month) => Some(on_month(month)),
+        _ => None,
+    })));
+    response
 }
 
 /// What [`UiWidgets::range_calendar_with`](crate::UiWidgets::range_calendar_with)

@@ -2,7 +2,7 @@
 mod support;
 
 use glassmere_core::app::Action as Msg;
-use glassmere_core::{Action, Date, Event, Key, Modifiers, NodeId, Ui};
+use glassmere_core::{Action, Date, Event, Key, Modifiers, NodeId, Style, Ui};
 use glassmere_scene::Size;
 use glassmere_widgets::{Calendar, UiWidgets};
 use support::{Driven, center, click, on};
@@ -174,6 +174,44 @@ fn a_pick_sends_the_day_and_leaves_the_month_to_the_application() {
     assert_eq!(app.state().picks, [date(2027, 4, 1)]);
     assert!(app.state().asked.is_empty());
     assert_eq!(title(&app, "calendar"), "March 2027");
+}
+
+/// An application that does not follow it, also when what it shows is kept in a
+/// memo that nothing changes.
+#[test]
+fn a_calendar_that_is_not_turned_asks_for_the_same_month_again() {
+    for kept in [false, true] {
+        let mut app = Driven::new(ROOT, controlled(date(2027, 3, 1)), move |state, ui| {
+            if kept {
+                ui.keyed("memo", |ui| {
+                    ui.memo(&(), Style::default(), |ui| view(state, ui));
+                });
+            } else {
+                view(state, ui);
+            }
+        });
+        let path: &[&str] = if kept { &["memo"] } else { &[] };
+        let next = center(
+            &app.context,
+            &[path, &["calendar", "$header", "$next"]].concat(),
+        );
+        for _ in 0..2 {
+            click(&mut app.context, next);
+            app.frame();
+        }
+        assert_eq!(app.state().asked, [date(2027, 4, 1); 2], "{kept}");
+        // A key within the same frame is for the month that stays on show.
+        click(&mut app.context, next);
+        app.context.event(Event::KeyDown {
+            key: Key::Enter,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+        for _ in 0..3 {
+            app.frame();
+        }
+        assert_eq!(app.state().picks, [date(2027, 3, 21)], "{kept}");
+    }
 }
 
 #[test]
