@@ -288,7 +288,6 @@ from_text!(Calendar);
 from_text!(DatePicker);
 from_text!(RangeCalendar);
 
-const WEEKDAY_HEIGHT: f32 = 28.0;
 const PADDING: f32 = 8.0;
 /// The room between two months side by side.
 const MONTH_GAP: f32 = 16.0;
@@ -361,15 +360,21 @@ pub(crate) fn calendar_in<'a, M: 'static>(
         _ => None,
     });
     let response = declare_calendar(ui, key, calendar, month, updates);
+    send_months(ui, on_month);
+    response
+}
+
+/// Sends `on_month` for each month that the calendar declared last asks for.
+fn send_months<M: 'static>(ui: &mut Ui<'_, M>, on_month: impl Fn(Date) -> M + 'static) {
     ui.set_handler(Handler::Map(Box::new(move |update| match update {
         ControlUpdate::Month(month) => Some(on_month(month)),
         _ => None,
     })));
-    response
 }
 
 /// What [`UiWidgets::range_calendar_with`](crate::UiWidgets::range_calendar_with)
-/// tells of the picking of a range.
+/// and [`range_calendar_month`](crate::UiWidgets::range_calendar_month) tell
+/// of the picking of a range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RangePick {
@@ -401,19 +406,21 @@ pub(crate) fn range_calendar<'a, M: 'static>(
     range: Option<DateRange>,
     on_pick: impl Fn(DateRange) -> M + 'static,
 ) -> Response<'a> {
-    range_calendar_with(ui, calendar, range, move |pick| match pick {
+    range_calendar_with(ui, calendar, range, None, move |pick| match pick {
         RangePick::Range(range) => Some(on_pick(range)),
         _ => None,
     })
 }
 
 /// [`range_calendar`], telling `on_change` of every [`RangePick`], which may
-/// answer with no message.
+/// answer with no message. `month` is the first on show when the application
+/// keeps it, as [`range_calendar_in`] has it.
 #[track_caller]
 pub(crate) fn range_calendar_with<'a, M: 'static>(
     ui: &mut Ui<'a, M>,
     calendar: impl Into<RangeCalendar>,
     range: Option<DateRange>,
+    month: Option<Date>,
     on_change: impl Fn(RangePick) -> Option<M> + 'static,
 ) -> Response<'a> {
     let RangeCalendar { calendar, months } = calendar.into();
@@ -423,6 +430,7 @@ pub(crate) fn range_calendar_with<'a, M: 'static>(
     let month = declared(&calendar, range)
         .months(months)
         .ranged()
+        .chosen(month)
         .placed(view);
     // Another range or new limits drop a first pick here, where no input is.
     if view.is_some_and(|view| view.anchor.is_some())
@@ -441,6 +449,23 @@ pub(crate) fn range_calendar_with<'a, M: 'static>(
         })
     });
     declare_calendar(ui, key, calendar, month, updates)
+}
+
+/// [`range_calendar_with`] showing `month` first and sending `on_month`, as
+/// [`calendar_in`] does.
+#[track_caller]
+pub(crate) fn range_calendar_in<'a, M: 'static>(
+    ui: &mut Ui<'a, M>,
+    calendar: impl Into<RangeCalendar>,
+    range: Option<DateRange>,
+    month: Date,
+    on_change: impl Fn(RangePick) -> M + 'static,
+    on_month: impl Fn(Date) -> M + 'static,
+) -> Response<'a> {
+    let on_change = move |pick| Some(on_change(pick));
+    let response = range_calendar_with(ui, calendar, range, Some(month), on_change);
+    send_months(ui, on_month);
+    response
 }
 
 /// The container of a calendar, `key` by which `grid_view` found `month`.
@@ -802,6 +827,7 @@ fn calendar_title<M: 'static>(ui: &mut Ui<'_, M>, month: &Month, index: usize) {
             text: arrow.into(),
             style: Style {
                 radius: look.day_radius,
+                font_size: look.arrow_font_size,
                 ..cell(look, look.day_height)
             },
             enabled: month.can_step(months),
@@ -830,8 +856,8 @@ fn calendar_weekdays<M: 'static>(grid: &mut Ui<'_, M>, month: &Month) {
                     text: context.tr(&format!("glassmere-weekday-short-{weekday}"), &[]),
                     style: Style {
                         foreground: Some(theme.text_muted),
-                        font_size: Some(13.0),
-                        ..cell(&month.look, WEEKDAY_HEIGHT)
+                        font_size: Some(month.look.weekday_font_size),
+                        ..cell(&month.look, month.look.weekday_height)
                     },
                     control: kinds::weekday(
                         context.tr(&format!("glassmere-weekday-{weekday}"), &[]),
@@ -891,7 +917,7 @@ fn calendar_week<M: 'static>(grid: &mut Ui<'_, M>, month: &Month, index: usize, 
                         foreground: paint.foreground.or(outside.then_some(theme.text_muted)),
                         opacity: paint.opacity.unwrap_or(1.0),
                         transform: paint.transform.unwrap_or_default(),
-                        font_weight: selected.then_some(700),
+                        font_weight: selected.then_some(look.selected_font_weight),
                         // A pointer over the selection leaves it as it is,
                         // and a day that cannot be picked is dimmed, not boxed.
                         states: Some(Box::new(if selected {

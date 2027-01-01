@@ -8,7 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- `CalendarLook` for the days of a calendar: their size, gap and radius, the paint of the picked day, the colour of the band of a range, the colour of the mark of today and a ring in place of its dot, and whether the days of the months beside are shown. `Calendar`, `RangeCalendar` and `DatePicker` (its popup, and that of a `date_input`) take one with `look`; the default is the look they had.
+- `CalendarLook` for the days of a calendar: their size, gap and radius, the paint and the weight of the picked day, the colour of the band of a range and whether it joins the days or fills each on its own, the colour of the mark of today and a ring in place of its dot, the size of the weekday names and the height of their row, the size of the arrows, and whether the days of the months beside are shown. `Calendar`, `RangeCalendar` and `DatePicker` (its popup, and that of a `date_input`) take one with `look`; the default is the look they had.
+- `range_calendar_month` is `range_calendar_with` on a month that the application keeps, as `calendar_month` is for one day: a range of a whole year can open on the current month, and a preset can bring its own.
 - `Ui::zoomed` draws one container at a scale of its own, as `Effects::set_zoom` does for the window: text, spacing, images and hit areas, and the menus and tooltips opened inside.
 - `Ui::scale_to_fit` with `ScaleToFit` draws a page made for one size as large as it fits, never above 1, and with `min_scale` it stops there and scrolls. `Rect::scaled`, `Path::scaled` and `Primitive::scaled` do it to what is painted.
 

@@ -9,7 +9,7 @@ use glassmere_core::{
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Segment, Size};
 use glassmere_widgets::{RangeCalendar, RangePick, UiWidgets};
-use support::{Driven, click, on};
+use support::{Driven, center, click, on};
 
 const ROOT: Size = Size::new(700.0, 500.0);
 
@@ -28,6 +28,12 @@ struct Periods {
     /// Declare with `range_calendar_with`, which fills `told`.
     with: bool,
     told: Vec<RangePick>,
+    /// Declare with `range_calendar_month` on this month, which fills `told`
+    /// and `asked`.
+    month: Option<Date>,
+    asked: Vec<Date>,
+    /// Whether the application shows the month it is asked for.
+    follows: bool,
     months: usize,
     min: Option<Date>,
     max: Option<Date>,
@@ -81,8 +87,16 @@ fn view(state: &Periods, ui: &mut Ui<'_, Msg<Periods>>) {
         return;
     }
     ui.keyed("calendar", |ui| {
-        if state.with {
-            let told = on(|s: &mut Periods, pick: RangePick| s.told.push(pick));
+        let told = on(|s: &mut Periods, pick: RangePick| s.told.push(pick));
+        if let Some(month) = state.month {
+            let asked = on(|s: &mut Periods, month: Date| {
+                s.asked.push(month);
+                if s.follows {
+                    s.month = Some(month);
+                }
+            });
+            ui.range_calendar_month(calendar(state), state.range, month, told, asked);
+        } else if state.with {
             ui.range_calendar_with(calendar(state), state.range, told);
         } else {
             ui.range_calendar(calendar(state), state.range, pick());
@@ -932,4 +946,172 @@ fn limits_that_disable_the_first_pick_drop_it_and_say_so() {
         app.state().told,
         [RangePick::Start(from), RangePick::Cleared]
     );
+}
+
+/// `months` months from December 2026 with the whole of that year picked, in
+/// an application that shows the month it is asked for.
+fn turned(months: usize) -> Periods {
+    Periods {
+        months,
+        range: Some(range(date(2026, 1, 1), date(2026, 12, 31))),
+        month: Some(date(2026, 12, 17)),
+        follows: true,
+        ..Periods::default()
+    }
+}
+
+/// A click on `$previous` or `$next`, without the frame after it.
+fn turn(app: &mut Driven<Periods>, button: &str) {
+    let months = app.state().months;
+    let outer = if button == "$next" { months - 1 } else { 0 };
+    let outer = format!("h{outer}");
+    let path = if months == 1 {
+        vec!["calendar", "$header", button]
+    } else {
+        vec!["calendar", "$header", &outer, button]
+    };
+    let button = find(app, &path).unwrap();
+    tap(app, button);
+}
+
+#[test]
+fn it_shows_the_month_it_is_given_whatever_the_range_is() {
+    for months in [1, 2] {
+        let mut app = focused(turned(months));
+        assert_eq!(title(&app, 0), "December 2026");
+        assert_eq!(cursor(&app), "2026-12-01, in range");
+        // As a preset does: another range, and a month that it does not begin in.
+        let state = app.state_mut();
+        state.range = Some(range(date(2026, 4, 1), date(2026, 6, 30)));
+        state.month = Some(date(2026, 5, 1));
+        app.frame();
+        assert_eq!(title(&app, 0), "May 2026");
+        assert_eq!(cursor(&app), "2026-05-01, in range");
+        assert!(app.state().told.is_empty());
+        assert!(app.state().asked.is_empty());
+    }
+}
+
+#[test]
+fn its_buttons_and_keys_ask_for_a_month_and_wait_for_it() {
+    let mut app = focused(Periods {
+        follows: false,
+        ..turned(2)
+    });
+    turn(&mut app, "$next");
+    app.frame();
+    assert_eq!(app.state().asked, [date(2027, 1, 1)]);
+    assert_eq!(title(&app, 0), "December 2026", "it is not turned");
+    // The second month is on show, and the one after it is not.
+    press(&mut app, &[Key::PageDown]);
+    assert_eq!(cursor(&app), "2027-01-01");
+    assert_eq!(app.state().asked.len(), 1);
+    press(&mut app, &[Key::PageDown]);
+    assert_eq!(app.state().asked[1..], [date(2027, 1, 1)]);
+    assert_eq!(title(&app, 0), "December 2026");
+    app.state_mut().follows = true;
+    turn(&mut app, "$previous");
+    app.frame();
+    assert_eq!(app.state().asked[2..], [date(2026, 11, 1)]);
+    assert_eq!(title(&app, 0), "November 2026");
+}
+
+#[test]
+fn a_pick_sends_only_the_pick_and_leaves_the_month_to_the_application() {
+    let mut app = app(turned(1));
+    // 1 January is a dimmed day of the last week but one.
+    let dimmed = day(&app, 0, 4, 4);
+    tap(&mut app, dimmed);
+    app.frame();
+    assert_eq!(app.state().told, [RangePick::Start(date(2027, 1, 1))]);
+    assert!(app.state().asked.is_empty());
+    assert_eq!(title(&app, 0), "December 2026");
+}
+
+#[test]
+fn a_first_pick_stays_while_the_application_turns_the_months() {
+    for months in [1, 2] {
+        let mut app = app(turned(months));
+        let (from, to) = (date(2026, 12, 16), date(2027, 2, 3));
+        click_day(&mut app, from);
+        for _ in 0..2 {
+            turn(&mut app, "$next");
+            app.frame();
+        }
+        assert_eq!(title(&app, 0), "February 2027");
+        click_day(&mut app, to);
+        let state = app.state();
+        assert_eq!(
+            state.told,
+            [RangePick::Start(from), RangePick::Range(range(from, to))]
+        );
+        assert_eq!(state.asked, [date(2027, 1, 1), date(2027, 2, 1)]);
+    }
+}
+
+#[test]
+fn picks_and_turns_within_a_frame_all_count() {
+    let mut app = app(turned(2));
+    let (from, to) = (date(2026, 12, 16), date(2027, 1, 20));
+    let first = cell(&app, from);
+    tap(&mut app, first);
+    turn(&mut app, "$next");
+    app.frame();
+    let second = cell(&app, to);
+    tap(&mut app, second);
+    turn(&mut app, "$next");
+    turn(&mut app, "$next");
+    for _ in 0..3 {
+        app.frame();
+    }
+    let state = app.state();
+    assert_eq!(
+        state.told,
+        [RangePick::Start(from), RangePick::Range(range(from, to))]
+    );
+    // Of two turns in a frame it asks for the month they lead to.
+    assert_eq!(state.asked, [date(2027, 1, 1), date(2027, 3, 1)]);
+    assert_eq!(title(&app, 0), "March 2027");
+}
+
+#[test]
+fn a_preset_drops_a_first_pick_and_shows_its_month() {
+    let mut app = app(turned(1));
+    let from = date(2026, 12, 16);
+    click_day(&mut app, from);
+    let state = app.state_mut();
+    state.range = Some(range(date(2026, 1, 1), date(2026, 6, 30)));
+    state.month = Some(date(2026, 6, 1));
+    for _ in 0..3 {
+        app.frame();
+    }
+    assert_eq!(
+        app.state().told,
+        [RangePick::Start(from), RangePick::Cleared]
+    );
+    assert_eq!(title(&app, 0), "June 2026");
+    assert_eq!(named(&app, "range end"), ["2026-06-30"]);
+}
+
+/// The same range is no news to the calendar, which another key starts over.
+#[test]
+fn a_preset_of_the_range_it_has_is_shown_under_another_key() {
+    let year = range(date(2026, 1, 1), date(2026, 12, 31));
+    let mut app = Driven::new(ROOT, "one", move |key: &&str, ui| {
+        ui.keyed(*key, |ui| {
+            let (told, asked) = (on(|_, _: RangePick| ()), on(|_, _: Date| ()));
+            ui.range_calendar_month("Period", Some(year), date(2026, 12, 1), told, asked);
+        });
+    });
+    let value = |app: &Driven<&str>| {
+        let grid = app.context.find(&[*app.state(), "$grid"]).unwrap();
+        app.context.node(grid).unwrap().value.unwrap()
+    };
+    let day = center(&app.context, &["one", "$grid", "w2", "d2"]);
+    click(&mut app.context, day);
+    app.frame();
+    assert_eq!(value(&app), "Range from 2026-12-16, pick the last day");
+    *app.state_mut() = "another";
+    app.frame();
+    assert_eq!(value(&app), "2026-01-01 to 2026-12-31");
 }
