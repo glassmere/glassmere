@@ -351,8 +351,8 @@ impl Context {
         self.paint_selected_row_bar(id, node, &mut scene);
         // A form field's control is outlined while its value is invalid,
         // and the focus ring, drawn in the same colour, takes its place
-        // while it shows.
-        if !self.ring_shown(id)
+        // while it shows, unless its style draws none.
+        if !(self.ring_shown(id) && node.focus_ring().width > 0.0)
             && node
                 .field
                 .as_ref()

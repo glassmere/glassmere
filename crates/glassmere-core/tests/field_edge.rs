@@ -237,6 +237,29 @@ fn the_focus_ring_and_the_error_outline_are_drawn_over_the_edge() {
 }
 
 #[test]
+fn the_error_outline_stays_while_a_focused_field_draws_no_ring() {
+    let mut context = Context::new();
+    let form = |ui: &mut Ui<'_, ()>| {
+        ui.keyed("email", |ui| {
+            ui.form_field(FormField::new("Email").error("Wrong".to_owned()), |ui| {
+                ui.keyed("input", |ui| {
+                    let bare = Style::button().no_focus_ring();
+                    ui.text_input(TextInput::new("Email").style(bare), "ada@", |_| ());
+                });
+            });
+        });
+    };
+    context.run(Size::new(400.0, 300.0), &mut MonospaceMeasurer, form);
+    let email = context.find(&["email", "input"]).unwrap();
+    context.action(email, Action::Focus);
+    context.run(Size::new(400.0, 300.0), &mut MonospaceMeasurer, form);
+    assert_eq!(context.focused(), Some(email));
+    let danger = context.theme().danger;
+    let outline = strokes(&context).into_iter().find(|(_, c)| *c == danger);
+    assert_eq!(outline.map(|(width, _)| width), Some(1.5));
+}
+
+#[test]
 fn a_disabled_field_has_the_disabled_fill_text_and_a_dimmer_edge() {
     for theme in themes() {
         let high_contrast = theme.name.starts_with("high-contrast");

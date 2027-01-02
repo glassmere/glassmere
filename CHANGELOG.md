@@ -12,10 +12,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `range_calendar_month` is `range_calendar_with` on a month that the application keeps, as `calendar_month` is for one day: a range of a whole year can open on the current month, and a preset can bring its own.
 - `Ui::zoomed` draws one container at a scale of its own, as `Effects::set_zoom` does for the window: text, spacing, images and hit areas, and the menus and tooltips opened inside.
 - `Ui::scale_to_fit` with `ScaleToFit` draws a page made for one size as large as it fits, never above 1, and with `min_scale` it stops there and scrolls. `Rect::scaled`, `Path::scaled` and `Primitive::scaled` do it to what is painted.
+- `NodeRef::focus_ring_shown` tells a widget that paints a focus ring of its own whether it is to show.
 
 ### Fixed
 
 - `Style::accent_color` on a calendar colours the mark of today.
+- A calendar rings the day under its cursor only while the keyboard is used, as other widgets do with their focus ring, and not after a click. The second ring around all its days is gone.
+- A form field with an error keeps its outline while it has the focus and a `focus_ring` of `FocusRing::NONE`.
 - Presses on a calendar that come faster than the frames all count: each one on an arrow of a `calendar_month` asks for a month further, and each day or range picked is sent, also when an arrow or another day is pressed right after it.
 - A widget wider than the scroll area around it no longer scrolls sideways to its end when it gets the focus or is brought into view: its start stays in sight, as the top of one that is taller already did.
 - What fades out with an `exit` effect keeps its place in the stack: a later sibling, one with a higher `z_index`, a popover or a dialog that covered it still does, also one that opens in the same frame. It was drawn over the whole window until it was gone.

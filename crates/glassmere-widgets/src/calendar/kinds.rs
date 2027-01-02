@@ -328,16 +328,14 @@ impl CalendarGrid {
         });
     }
 
-    /// The cell of the day the keys act on, while the calendar has them and
-    /// shows it.
+    /// The cell of the day the keys act on, while the calendar has them,
+    /// shows it and is used by the keyboard.
     fn ringed<'a>(&self, grid: NodeRef<'a>) -> Option<NodeRef<'a>> {
         let keys = match self.popup_field(grid) {
-            Some(field) => field.focused() && field.popup_open(),
-            None => grid.focused(),
+            Some(field) => field.focus_ring_shown() && field.popup_open(),
+            None => grid.focus_ring_shown(),
         };
-        (keys && !grid.quiet())
-            .then(|| self.cell(grid, self.month.cursor))
-            .flatten()
+        keys.then(|| self.cell(grid, self.month.cursor)).flatten()
     }
 
     /// A ring around the day the keys act on, while the calendar has them.
