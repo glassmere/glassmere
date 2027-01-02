@@ -4,8 +4,8 @@
 use glassmere::UiWidgets;
 use glassmere::{
     Align, App, AppOptions, AutoFlow, Button, CustomWidget, Effects, GridArea, Justify, Label,
-    Length, Primitive, Rect, Role, ScaleToFit, Semantics, Size, Style, TextInput, TextWrap, Theme,
-    Track, TrackSize, Ui, WidgetBuilder, WidgetInput, run,
+    Length, Primitive, Rect, Role, ScaleToFit, ScrollFade, Semantics, Size, Style, TextInput,
+    TextWrap, Theme, Track, TrackSize, Ui, WidgetBuilder, WidgetInput, run,
 };
 
 #[derive(Clone)]
@@ -409,7 +409,9 @@ fn scrolling(ui: &mut Ui<'_, Msg>, heading: Style, card: &Style, full: &Style, t
         .height(Length::Px(104.0))
         .padding(8.0)
         .radius(10.0)
-        .background(theme.surface);
+        .background(theme.surface)
+        // The cards go away into it where there are more of them.
+        .scroll_fade(ScrollFade::new(theme.surface, 48.0));
     // The strip is the surface, so its cards are a step lighter to keep their edges.
     let strip_card = card
         .clone()

@@ -333,6 +333,50 @@ impl Gradient {
     }
 }
 
+/// How what a container scrolls goes away at its edges; see
+/// [`Style::scroll_fade`](crate::Style::scroll_fade).
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[must_use]
+pub struct ScrollFade {
+    /// The colour the content fades into: that of the container, or of what is
+    /// behind it when it has none.
+    pub color: Color,
+    /// How far from the edge the fade starts, in logical pixels, and at most
+    /// half of the container.
+    pub length: f32,
+}
+
+impl ScrollFade {
+    /// A fade into `color` over the last `length` logical pixels.
+    pub const fn new(color: Color, length: f32) -> Self {
+        Self { color, length }
+    }
+
+    /// Its length in a container with a side of `room`.
+    pub(crate) fn within(self, room: f32) -> f32 {
+        super::engine::Finite::finite(self.length)
+            .min(room / 2.0)
+            .max(0.0)
+    }
+
+    /// The ramp to the edge, `shown` of it: gentle at both ends, so that
+    /// neither shows as a line.
+    pub(crate) fn stops(self, shown: f32) -> Vec<glassmere_scene::GradientStop> {
+        const LAST: usize = glassmere_scene::MAX_GRADIENT_STOPS - 1;
+        let Color(red, green, blue, alpha) = self.color;
+        let stops = (0..=LAST).map(|step| {
+            let at = step as f32 / LAST as f32;
+            let eased = at * at * (3.0 - 2.0 * at);
+            let alpha = f32::from(alpha) * eased * shown + 0.5;
+            glassmere_scene::GradientStop {
+                at,
+                color: Color(red, green, blue, alpha as u8),
+            }
+        });
+        stops.collect()
+    }
+}
+
 /// A blurred rounded rectangle behind a node, or inside its edges.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[must_use]

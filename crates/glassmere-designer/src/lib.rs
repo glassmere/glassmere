@@ -51,7 +51,7 @@ const PALETTE: [(&str, &str); 12] = [
 ];
 
 /// Offered while a property's name is typed.
-const PROPERTIES: [&str; 41] = [
+const PROPERTIES: [&str; 42] = [
     "width",
     "height",
     "min-width",
@@ -80,6 +80,7 @@ const PROPERTIES: [&str; 41] = [
     "area",
     "aspect-ratio",
     "shadow",
+    "scroll-fade",
     "hover.background",
     "pressed.background",
     "enabled",

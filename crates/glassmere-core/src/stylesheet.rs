@@ -74,7 +74,7 @@ use glassmere_scene::{Color, Corners, FontFamily, TextAlign, TextWrap};
 /// | Spacing | `padding`, `padding-top`, `padding-right`, `padding-bottom`, `padding-left`, `margin`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`, `gap`, `row-gap`, `column-gap` (`gap` sets both) |
 /// | Border and shape | `border`, `border-width`, `border-color`, `border-top-width`, `border-right-width`, `border-bottom-width`, `border-left-width`, `radius` (one to four numbers, as CSS's `border-radius` reads them), `radius-top-left`, `radius-top-right`, `radius-bottom-right`, `radius-bottom-left`, `shadow`, `gradient` |
 /// | Alignment | `align-items`, `align-self`, `justify-self` (`start`, `center`, `end`, `stretch`, `baseline`; the two `-self` ones also `auto`), `align-content`, `justify-content` (`start`, `center`, `end`, `stretch`, `space-between`, `space-around`, `space-evenly`) |
-/// | Flow | `wrap-items`, `reverse`, `blocks-pointer`, `overflow` (`visible`, `hidden`), `visibility` (`visible`, `hidden`), `z-index`, `direction` (`ltr`, `rtl`) |
+/// | Flow | `wrap-items`, `reverse`, `blocks-pointer`, `overflow` (`visible`, `hidden`), `visibility` (`visible`, `hidden`), `z-index`, `scroll-fade` (`40 #222222`, `none`), `direction` (`ltr`, `rtl`) |
 /// | Grid | `columns`, `rows`, `auto-columns`, `auto-rows` (`120 50% 1fr auto minmax(100, 1fr) repeat(3, 1fr) repeat(auto-fill, minmax(120, 1fr))`), `auto-flow` (`row`, `column`, `row dense`, `column dense`), `areas` (`"header header" "nav main"`, `.` for an empty cell), `area` (`column row [colspan rowspan]`, `auto` for a line left to auto-flow, or the name of an area) |
 /// | Colour | `background`, `foreground` (`#rrggbb` or `#rrggbbaa`), `accent-color` (a colour as those, or `auto` for the theme's `accent`) |
 /// | Image | `background-image` (`url(panel.png)`, relative to the sheet's file once the host has called `rebase`, or `none`), `background-fit` (`cover`, `contain`, `fill`, `none`), `background-slice` (nine-slice insets in image pixels: one number, `vertical horizontal`, or `top right bottom left`; `none`), `background-tint` (`foreground`, a colour, `none`) |
@@ -988,6 +988,7 @@ fn apply_motion(style: &mut Style, key: &str, value: &str) -> Result<bool, Strin
         "exit-opacity" | "exit-translate" | "exit-scale" | "exit-rotate" | "exit-transition" => {
             effect(&mut style.exit, &key[5..], value)?;
         }
+        "scroll-fade" => style.scroll_fade = scroll_fade(value)?,
         "z-index" => {
             style.z_index = value
                 .trim()
@@ -1640,6 +1641,19 @@ fn gradient(value: &str) -> Result<crate::Gradient, String> {
             .collect::<Result<_, String>>()?,
         radial,
     })
+}
+
+/// `length colour`, or `none`.
+fn scroll_fade(value: &str) -> Result<Option<Box<crate::ScrollFade>>, String> {
+    if value == "none" {
+        return Ok(None);
+    }
+    let words: Vec<&str> = value.split_whitespace().collect();
+    let [length, hex] = words[..] else {
+        return Err(format!("scroll-fade `{value}` is `length colour`"));
+    };
+    let fade = crate::ScrollFade::new(color(hex)?, number(length)?);
+    Ok(Some(Box::new(fade)))
 }
 
 /// One side of the padding, the others being what they were.

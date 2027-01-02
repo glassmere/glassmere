@@ -490,6 +490,13 @@ impl Style {
         i32,
         "Sets where the node stands among overlapping siblings: higher values are painted later and hit first. 0 by default.",
     );
+    setter!(
+        scroll_fade,
+        scroll_fade,
+        ScrollFade,
+        boxed,
+        "Fades what the node scrolls at each edge that hides more of it.",
+    );
 
     /// Takes the node out of flow and places its top-left corner `x` and `y`
     /// logical pixels from the parent's top-left corner.

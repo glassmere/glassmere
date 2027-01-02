@@ -257,8 +257,9 @@ impl Context {
             let node = &self.nodes[&id];
             if matches!(node.kind, Kind::Scroll | Kind::Popup | Kind::Collection) {
                 let bounds = self.nodes[&target].bounds;
-                let top = node.bounds.y + node.style.inset();
-                let bottom = node.bounds.y + node.bounds.height - node.style.inset();
+                let padding = node.clear_of_edges(node.bounds.height);
+                let top = node.bounds.y + padding;
+                let bottom = node.bounds.y + node.bounds.height - padding;
                 // The start edge wins when the target is taller than the view.
                 let delta = if bounds.y < top {
                     bounds.y - top
@@ -272,7 +273,7 @@ impl Context {
                 // target is wider than the view.
                 let node = &self.nodes[&id];
                 let bounds = self.nodes[&target].bounds;
-                let padding = node.style.inset();
+                let padding = node.clear_of_edges(node.bounds.width);
                 let (left, right) = (
                     node.bounds.x + padding,
                     node.bounds.x + node.bounds.width - padding,

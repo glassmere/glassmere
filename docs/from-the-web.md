@@ -40,6 +40,7 @@ These are the ones to set on purpose, or the first screen looks off.
 | `z-index` | `Style::z_index`, among siblings; later siblings are on top at the same value |
 | `overflow: hidden` | every container clips its children to its box; `Style::unclipped(true)` lets them show past it |
 | `overflow: auto` | `ui.scroll(style, ..)` |
+| `mask-image: linear-gradient(..)` on a scroller, with `scroll-padding` | `scroll_fade(ScrollFade::new(color, length))`, a ramp of a colour over the content rather than a mask |
 | `display: grid` | `ui.grid(style, ..)` with `columns`, `rows`, `areas` |
 | `display: none` | do not declare the widget; `Style::hidden(true)` hides it but keeps its room |
 | `<fieldset disabled>` | `ui.enabled(false, ..)` |
