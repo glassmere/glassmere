@@ -212,6 +212,16 @@ impl Node {
         self.resolved.rtl() && self.kind != Kind::TextArea
     }
 
+    /// How far from the edges of a side of `length` what is scrolled into view
+    /// stays: inside the padding, and out of what fades at the edges.
+    pub(super) fn clear_of_edges(&self, length: f32) -> f32 {
+        let inset = self.style.inset();
+        match self.style.scroll_fade.as_deref() {
+            Some(fade) if self.kind != Kind::TabList => inset.max(fade.within(length)),
+            _ => inset,
+        }
+    }
+
     /// Whether the box is laid out by its padding and border alone, so that
     /// each side can have its own: a container, or a button that holds content.
     pub(super) fn has_sides(&self) -> bool {

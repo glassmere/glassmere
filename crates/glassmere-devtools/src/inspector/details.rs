@@ -60,6 +60,7 @@ fn also_set(style: &Style) -> String {
         focusable,
         cursor,
         z_index,
+        scroll_fade,
         focus_ring,
         direction,
         base_direction,

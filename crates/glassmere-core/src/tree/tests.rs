@@ -1317,10 +1317,12 @@ fn grid_filters_that_are_due_together_are_sent_in_the_same_order_in_every_contex
 /// A node is kept for every widget there is and an element is copied for
 /// every widget of every frame, so their sizes are memory and time. A node
 /// was 1,352 bytes before the custom widget few have went behind a `Box`.
+/// The pointer of `scroll_fade` in the style made a node 1,208 and an element
+/// 1,064, which the measurement does not show.
 /// Raise a limit only with a measurement of `form/redeclare-10000`.
 #[test]
 fn node_and_element_stay_small() {
     let (node, element) = (size_of::<Node>(), size_of::<Element>());
-    assert!(node <= 1200, "Node is {node} bytes");
-    assert!(element <= 1056, "Element is {element} bytes");
+    assert!(node <= 1208, "Node is {node} bytes");
+    assert!(element <= 1064, "Element is {element} bytes");
 }

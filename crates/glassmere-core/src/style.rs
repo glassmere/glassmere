@@ -31,8 +31,8 @@ pub(crate) use layout::Flow;
 pub use layout::{Align, AutoFlow, Direction, GridArea, Justify, Length, Track, TrackSize};
 pub use text::ResolvedText;
 pub use values::{
-    AutoEdges, Cursor, Edges, FocusRing, Gradient, Paint, Shadow, TextCut, TextDecoration,
-    TextOverflow,
+    AutoEdges, Cursor, Edges, FocusRing, Gradient, Paint, ScrollFade, Shadow, TextCut,
+    TextDecoration, TextOverflow,
 };
 
 /// Overrides applied on top of the theme defaults while a state is active.
@@ -356,6 +356,13 @@ pub struct Style {
     /// something above the whole window. Layout and the focus order still
     /// follow the declaration order.
     pub z_index: i32,
+    /// Fades what the node scrolls into a colour at each edge that hides more
+    /// of it, so that one sees where there is something left to scroll to. The
+    /// fade goes as the last of the content comes into view, takes no room and
+    /// lets the pointer through, and what gets the focus or is scrolled into
+    /// view stops clear of it. Nothing on a node that does not scroll, nor on
+    /// a tab strip, which has shades of its own.
+    pub scroll_fade: Option<Box<ScrollFade>>,
     /// How the node shows keyboard focus; `None` draws a ring 2 logical pixels
     /// wide in the theme's `focus` colour.
     pub focus_ring: Option<FocusRing>,
@@ -448,6 +455,7 @@ impl Default for Style {
             blocks_pointer: false,
             offset_end: None,
             z_index: 0,
+            scroll_fade: None,
             focus_ring: None,
             focusable: true,
             cursor: None,

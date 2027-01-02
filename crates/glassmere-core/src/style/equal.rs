@@ -55,7 +55,7 @@ impl Style {
                 offset_end, area, area_name)
             && unset_or_eq!(Option::is_none, self, other;
                 gradient, shadow, background_image, states, transition, layout_transition,
-                enter, exit, animation, radius_corners)
+                enter, exit, animation, radius_corners, scroll_fade)
             && unset_or_eq!(Vec::is_empty, self, other;
                 columns, rows, auto_columns, auto_rows, areas)
     }
@@ -224,6 +224,7 @@ mod tests {
             focusable = false,
             cursor = Some(Cursor::Default),
             z_index = 1,
+            scroll_fade = Some(Box::new(ScrollFade::new(Color::WHITE, 1.0))),
             focus_ring = Some(FocusRing::new(1.0)),
             direction = Some(Direction::Ltr),
             base_direction = Some(Direction::Ltr),

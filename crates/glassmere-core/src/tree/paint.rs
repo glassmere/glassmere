@@ -346,6 +346,7 @@ impl Context {
         let split = close_clip_for_children(node, &mut scene);
         // A range slider's thumb rings itself: its box is the whole slider.
         let focused = self.ring_shown(id) && node.range_thumb().is_none();
+        self.paint_scroll_fade(node, radius, &mut scene);
         self.paint_scrollbars(id, &mut scene);
         self.paint_strip_edges(id, &mut scene);
         self.paint_selected_row_bar(id, node, &mut scene);
@@ -585,44 +586,7 @@ impl Context {
         if let Some(gradient) = &node.style.gradient
             && gradient.stops.len() >= 2
         {
-            let (from, to) = (
-                Point {
-                    x: gradient.from.0,
-                    y: gradient.from.1,
-                },
-                Point {
-                    x: gradient.to.0,
-                    y: gradient.to.1,
-                },
-            );
-            let stops = gradient.stops.clone();
-            let bounds = node.bounds;
-            if radius == Corners::all(radius.top_left) {
-                scene.primitives.push(Primitive::Gradient {
-                    rect: bounds,
-                    radius: radius.top_left,
-                    from,
-                    to,
-                    stops,
-                    radial: gradient.radial,
-                });
-            } else if bounds.width > 0.0 && bounds.height > 0.0 {
-                // `Gradient` has one radius: a ramp over corners that differ
-                // is a path, which has as many as it needs.
-                let brush = if gradient.radial {
-                    Brush::Radial { from, to, stops }
-                } else {
-                    Brush::Linear { from, to, stops }
-                };
-                scene.primitives.push(Primitive::Path {
-                    path: Path::rounded_rect_corners(bounds, radius),
-                    fill: Some(Fill {
-                        brush,
-                        rule: FillRule::default(),
-                    }),
-                    stroke: None,
-                });
-            }
+            push_ramp(node.bounds, radius, (**gradient).clone(), scene);
         }
         if node.style.border_sides.is_some() && node.has_sides() {
             self.paint_border_sides(node, scene);
@@ -1071,6 +1035,73 @@ impl Context {
         }
     }
 
+    /// `Style::scroll_fade`, over what the node scrolls and under its bars.
+    fn paint_scroll_fade(&self, node: &Node, radius: Corners, scene: &mut Scene) {
+        let Some(fade) = node.style.scroll_fade.as_deref() else {
+            return;
+        };
+        if node.kind == Kind::TabList {
+            return;
+        }
+        let border = node.border_edges();
+        let inner = Rect {
+            x: node.bounds.x + border.left,
+            y: node.bounds.y + border.top,
+            width: node.bounds.width - border.left - border.right,
+            height: node.bounds.height - border.top - border.bottom,
+        };
+        let edge = border.left.max(border.right);
+        let edge = edge.max(border.top).max(border.bottom);
+        let radius = Corners::new(
+            (radius.top_left - edge).max(0.0),
+            (radius.top_right - edge).max(0.0),
+            (radius.bottom_right - edge).max(0.0),
+            (radius.bottom_left - edge).max(0.0),
+        );
+        let scroll = self.scroll_of(node);
+        let (before, after) = (scroll.offset_x, scroll.maximum_x - scroll.offset_x);
+        let (left, right) = if node.scrolls_x_from_end() {
+            (after, before)
+        } else {
+            (before, after)
+        };
+        // What is hidden past each edge, and the ramp to that edge from a
+        // part of the way to it, in the units of a gradient.
+        let (tall, wide) = (inner.height, inner.width);
+        let edges = [
+            (scroll.offset, tall, [(0.0, 1.0), (0.0, 0.0)]),
+            (
+                scroll.maximum - scroll.offset,
+                tall,
+                [(0.0, 0.0), (0.0, 1.0)],
+            ),
+            (left, wide, [(1.0, 0.0), (0.0, 0.0)]),
+            (right, wide, [(0.0, 0.0), (1.0, 0.0)]),
+        ];
+        for (hidden, room, [far, to]) in edges {
+            let length = fade.within(room);
+            if length <= 0.0 || hidden <= 0.0 {
+                continue;
+            }
+            // It comes with the first pixels that are hidden and goes with the
+            // last, instead of all at once.
+            let shown = (hidden / (length / 2.0)).min(1.0);
+            let start = 1.0 - length / room;
+            let from = (
+                far.0 + (to.0 - far.0) * start,
+                far.1 + (to.1 - far.1) * start,
+            );
+            // Over the whole of the node, so that its corners hold it in.
+            let ramp = crate::Gradient {
+                from,
+                to,
+                stops: fade.stops(shown),
+                radial: false,
+            };
+            push_ramp(inner, radius, ramp, scene);
+        }
+    }
+
     /// Thumbs for the axes a node scrolls on.
     fn paint_scrollbars(&self, id: NodeId, scene: &mut Scene) {
         let node = &self.nodes[&id];
@@ -1355,6 +1386,39 @@ pub(super) fn corner_quad(rect: Rect, color: Color, corners: Corners) -> Primiti
             color,
             corners,
         }
+    }
+}
+
+/// `rect` filled with a ramp: a `Gradient`, which has one radius, where the
+/// `corners` are equal, and a path, which has as many as it needs, where they
+/// differ.
+fn push_ramp(rect: Rect, corners: Corners, ramp: crate::Gradient, scene: &mut Scene) {
+    let point = |(x, y)| Point { x, y };
+    let (from, to) = (point(ramp.from), point(ramp.to));
+    let (stops, radial) = (ramp.stops, ramp.radial);
+    if corners == Corners::all(corners.top_left) {
+        scene.primitives.push(Primitive::Gradient {
+            rect,
+            radius: corners.top_left,
+            from,
+            to,
+            stops,
+            radial,
+        });
+    } else if rect.width > 0.0 && rect.height > 0.0 {
+        let brush = if radial {
+            Brush::Radial { from, to, stops }
+        } else {
+            Brush::Linear { from, to, stops }
+        };
+        scene.primitives.push(Primitive::Path {
+            path: Path::rounded_rect_corners(rect, corners),
+            fill: Some(Fill {
+                brush,
+                rule: FillRule::default(),
+            }),
+            stroke: None,
+        });
     }
 }
 

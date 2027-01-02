@@ -164,6 +164,7 @@ glassmere-core   const fn FocusRing::inset(mut self, inset: f32) -> Self
 glassmere-core   const fn FocusRing::new(width: f32) -> Self
 glassmere-core   const fn ScaleToFit::min_scale(mut self, scale: f32) -> Self #[must_use]
 glassmere-core   const fn ScaleToFit::new(design: Size) -> Self #[must_use]
+glassmere-core   const fn ScrollFade::new(color: Color, length: f32) -> Self
 glassmere-core   const kernel::WidgetFlags::HANDLE: WidgetFlags
 glassmere-core   const kernel::WidgetFlags::SWITCH: WidgetFlags
 glassmere-core   const kernel::WidgetFlags::TAKES_VALUE: WidgetFlags
@@ -516,6 +517,8 @@ glassmere-core   field RichRun::strikethrough: bool
 glassmere-core   field RichRun::text: String
 glassmere-core   field RichRun::underline: bool
 glassmere-core   field RichText::runs: Vec<RichRun>
+glassmere-core   field ScrollFade::color: Color
+glassmere-core   field ScrollFade::length: f32
 glassmere-core   field ScrollState::maximum: f32
 glassmere-core   field ScrollState::maximum_x: f32
 glassmere-core   field ScrollState::offset: f32
@@ -612,6 +615,7 @@ glassmere-core   field Style::radius_corners: Option<Box<Corners>>
 glassmere-core   field Style::reverse: bool
 glassmere-core   field Style::row_gap: Option<f32>
 glassmere-core   field Style::rows: Vec<Track>
+glassmere-core   field Style::scroll_fade: Option<Box<ScrollFade>>
 glassmere-core   field Style::shadow: Option<Box<Shadow>>
 glassmere-core   field Style::shrink: f32
 glassmere-core   field Style::states: Option<Box<StateStyles>>
@@ -1372,6 +1376,7 @@ glassmere-core   fn Style::resolve_text(&self, inherited: &ResolvedText) -> Reso
 glassmere-core   fn Style::reverse(mut self, value: bool) -> Self
 glassmere-core   fn Style::row_gap(mut self, value: f32) -> Self
 glassmere-core   fn Style::rows(mut self, value: Vec<Track>) -> Self
+glassmere-core   fn Style::scroll_fade(mut self, value: ScrollFade) -> Self
 glassmere-core   fn Style::set_property(&mut self, name: &str, value: &str) -> Result<(), CoreError>
 glassmere-core   fn Style::shadow(mut self, shadow: Shadow) -> Self
 glassmere-core   fn Style::shrink(mut self, value: f32) -> Self
@@ -2667,6 +2672,7 @@ glassmere-core struct RichRun #[derive(Clone, Debug, Default, PartialEq)] #[must
 glassmere-core struct RichText #[derive(Clone, Debug, Default, PartialEq)] #[must_use]
 glassmere-core struct RowHeights #[derive(Clone, Debug, Default)] (private fields)
 glassmere-core struct ScaleToFit #[derive(Clone, Copy, Debug, PartialEq)] (private fields)
+glassmere-core struct ScrollFade #[derive(Clone, Copy, Debug, PartialEq)] #[must_use]
 glassmere-core struct ScrollState #[derive(Clone, Copy, Debug, Default, PartialEq)]
 glassmere-core struct Selection #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 glassmere-core struct Semantics #[derive(Clone, Debug, Default, PartialEq)]
@@ -2904,6 +2910,7 @@ glassmere-core use RichText = rich_text::RichText
 glassmere-core use Role = tree::Role
 glassmere-core use RowHeights = collection::RowHeights
 glassmere-core use ScaleToFit = ui::ScaleToFit
+glassmere-core use ScrollFade = style::ScrollFade
 glassmere-core use ScrollState = tree::ScrollState
 glassmere-core use Selection = selection::Selection
 glassmere-core use Semantics = tree::Semantics
