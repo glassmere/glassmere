@@ -286,6 +286,51 @@ fn the_cursor_ring_is_a_rounded_rectangle_inside_its_cell() {
     assert!(!segments.iter().any(|s| matches!(s, Segment::Quad(..))));
 }
 
+/// The boxes of what is drawn in the colour of the focus rings.
+fn rings(app: &Driven<Dates>) -> Vec<Rect> {
+    let focus = app.context.theme().focus;
+    let drawn = app.context.scene().primitives.iter();
+    drawn
+        .filter_map(|primitive| match primitive {
+            Primitive::Path {
+                path,
+                stroke: Some(stroke),
+                ..
+            } if stroke.color == focus => Some(path.bounds()),
+            Primitive::Quad { rect, color, .. } if *color == focus => Some(*rect),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_only_ring_is_the_cursors_and_it_shows_after_a_key_and_not_after_a_click() {
+    let mut app = app(selected(date(2026, 9, 21)));
+    let wednesday = center(&app.context, &["calendar", "$grid", "w2", "d2"]);
+    click(&mut app.context, wednesday);
+    app.frame();
+    assert_eq!(app.context.focused(), Some(grid(&app)));
+    assert_eq!(cursor(&app), "2026-09-16");
+    assert!(rings(&app).is_empty(), "on the day that was clicked");
+    let next = center(&app.context, &["calendar", "$header", "$next"]);
+    click(&mut app.context, next);
+    app.frame();
+    assert_eq!(cursor(&app), "2026-10-16");
+    assert!(rings(&app).is_empty(), "on a day that nobody picked");
+    // The grid has no ring of its own around that of the day.
+    key(&mut app.context, Key::ArrowRight);
+    app.frame();
+    assert_eq!(cursor(&app), "2026-10-17");
+    let cell = app.context.node(day(&app, 2, 5)).unwrap().bounds;
+    let drawn = rings(&app);
+    assert_eq!(drawn.len(), 1);
+    let ring = drawn[0];
+    assert!(ring.x >= cell.x && ring.x + ring.width <= cell.x + cell.width);
+    click(&mut app.context, next);
+    app.frame();
+    assert!(rings(&app).is_empty(), "the pointer is used again");
+}
+
 #[test]
 fn the_mark_follows_the_month_on_show_and_moves_with_the_application() {
     let mut app = app(Dates {

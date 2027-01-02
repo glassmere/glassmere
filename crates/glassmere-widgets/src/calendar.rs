@@ -9,8 +9,8 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use glassmere_core::kernel::{ControlUpdate, Element, Handler, Kind, WidgetKey};
 use glassmere_core::{
-    Align, Date, DateRange, DateStyle, Direction, Justify, Length, MessageArg, NodeId, Paint,
-    Response, StateStyles, Style, Tooltip, Ui, Weekday,
+    Align, Date, DateRange, DateStyle, Direction, FocusRing, Justify, Length, MessageArg, NodeId,
+    Paint, Response, StateStyles, Style, Tooltip, Ui, Weekday,
 };
 use glassmere_scene::Color;
 pub use look::CalendarLook;
@@ -651,6 +651,8 @@ fn calendar_body<M: 'static>(
         style: Style {
             width: Length::Px(months_width(month)),
             gap: month.look.gap,
+            // The ring is around the day the keys act on.
+            focus_ring: Some(FocusRing::NONE),
             ..Style::default()
         },
         control: kinds::grid(

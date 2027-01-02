@@ -1660,6 +1660,7 @@ glassmere-core   fn kernel::NodeRef::bounds(&self) -> Rect #[must_use] [impl<'a>
 glassmere-core   fn kernel::NodeRef::child(&self, name: &str) -> Option<NodeRef<'a>> #[must_use] [impl<'a> NodeRef<'a>]
 glassmere-core   fn kernel::NodeRef::children(&self) -> impl Iterator<Item = NodeRef<'a>> + 'a [impl<'a> NodeRef<'a>]
 glassmere-core   fn kernel::NodeRef::enabled(&self) -> bool #[must_use] [impl<'a> NodeRef<'a>]
+glassmere-core   fn kernel::NodeRef::focus_ring_shown(&self) -> bool #[must_use] [impl<'a> NodeRef<'a>]
 glassmere-core   fn kernel::NodeRef::focused(&self) -> bool #[must_use] [impl<'a> NodeRef<'a>]
 glassmere-core   fn kernel::NodeRef::hovered(&self) -> bool #[must_use] [impl<'a> NodeRef<'a>]
 glassmere-core   fn kernel::NodeRef::id(&self) -> NodeId #[must_use] [impl<'a> NodeRef<'a>]

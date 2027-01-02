@@ -114,6 +114,13 @@ impl<'a> NodeRef<'a> {
         self.context.focus.quiet == Some(self.id)
     }
 
+    /// Whether the node shows the focus ring: it has the focus, and the
+    /// keyboard brought it there or was used since the last press.
+    #[must_use]
+    pub fn focus_ring_shown(&self) -> bool {
+        self.context.ring_shown(self.id)
+    }
+
     /// Whether the node holds the focus.
     #[must_use]
     pub fn focused(&self) -> bool {

@@ -763,3 +763,32 @@ fn the_popup_starts_at_the_value_each_time_it_opens() {
     app.frame();
     assert_eq!(title(&app), "September 2026");
 }
+
+#[test]
+fn a_popup_opened_by_a_click_rings_a_day_once_a_key_is_used() {
+    // A Monday, where Home leaves the cursor.
+    let mut app = app(valued(date(2026, 9, 21)));
+    let ringed = |app: &Driven<Form>| {
+        let focus = app.context.theme().focus;
+        let day = center(&app.context, &["picker", "$popup", "$grid", "w3", "d0"]);
+        app.context.scene().primitives.iter().any(|primitive| {
+            matches!(primitive, Primitive::Path { path, stroke: Some(stroke), .. }
+                if stroke.color == focus && path.bounds().contains(day))
+        })
+    };
+    let middle = center(&app.context, &["picker"]);
+    click(&mut app.context, middle);
+    app.frame();
+    assert!(is_open(&app));
+    assert_eq!(cursor(&app), "2026-09-21");
+    assert!(!ringed(&app));
+    key(&mut app, Key::Home);
+    assert_eq!(cursor(&app), "2026-09-21");
+    assert!(ringed(&app));
+    // A press on the title leaves the popup open and the cursor where it is.
+    let title = center(&app.context, &["picker", "$popup", "$header", "$title"]);
+    click(&mut app.context, title);
+    app.frame();
+    assert!(is_open(&app));
+    assert!(!ringed(&app));
+}

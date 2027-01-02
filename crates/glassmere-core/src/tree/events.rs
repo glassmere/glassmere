@@ -690,12 +690,16 @@ impl Context {
         pending.values().map(VecDeque::len).sum()
     }
 
-    /// Repaints the focused widget when the ring it shows changes with it.
+    /// Repaints the focused widget when the ring it shows changes with it, and
+    /// the part its keys act on, which has one of its own in a calendar.
     fn set_keyboard_modality(&mut self, keyboard: bool) {
         if keyboard != self.focus.keyboard_modality {
             self.focus.keyboard_modality = keyboard;
             if let Some(id) = self.focus.current {
                 self.invalidate_paint(id);
+                if let Some(part) = self.widget_active_descendant(id) {
+                    self.invalidate_paint(part);
+                }
             }
         }
     }
